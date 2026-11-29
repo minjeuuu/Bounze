@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.view.SoundEffectConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -450,10 +451,25 @@ private fun RetroMuseRootApp(
     BackHandler(enabled = !settings.walkthroughCompleted) {
         // Unskippable first-launch walkthrough — user must finish setup steps.
     }
-    BackHandler(enabled = settings.walkthroughCompleted && isNowPlayingOpen && !showSettingsDialog && !showQueueManager && !showCommandPalette && !showCreativeStudio) {
+    BackHandler(
+        enabled = settings.walkthroughCompleted &&
+            isNowPlayingOpen &&
+            !showSettingsDialog &&
+            !showQueueManager &&
+            !showCommandPalette &&
+            !showCreativeStudio
+    ) {
         isNowPlayingOpen = false
     }
-    BackHandler(enabled = settings.walkthroughCompleted && !isNowPlayingOpen && !showSettingsDialog && !showQueueManager && !showCommandPalette && !showCreativeStudio && selectedTab != 0) {
+    BackHandler(
+        enabled = settings.walkthroughCompleted &&
+            !isNowPlayingOpen &&
+            !showSettingsDialog &&
+            !showQueueManager &&
+            !showCommandPalette &&
+            !showCreativeStudio &&
+            selectedTab != 0
+    ) {
         selectedTab = 0
         isNavBarVisible = true
     }
@@ -780,7 +796,9 @@ private fun RetroMuseRootApp(
                                                 },
                                                 onUpdateSettings = { vm.updateSettings(it) },
                                                 onImportTtBluescreensFont = {
-                                                    importFontLauncher.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/octet-stream", "*/*"))
+                                                    importFontLauncher.launch(
+                                                        arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/octet-stream", "*/*")
+                                                    )
                                                 },
                                                 onSaveWidgetLayout = { vm.saveWidgetLayout(it) },
                                                 onSelectBuddy = { vm.selectCompanionBuddy(it) },
@@ -881,7 +899,6 @@ private fun RetroMuseRootApp(
                     }
                 }
 
-                // True Floating Mini-Player + Auto-Hiding Capsule Navigation Dock
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -918,7 +935,12 @@ private fun RetroMuseRootApp(
                         )
                     }
                     AnimatedVisibility(
-                        visible = isCompact && !isNowPlayingOpen && !showSettingsDialog && !showQueueManager && !showCreativeStudio && (!settings.hideNavOnScroll || isNavBarVisible),
+                        visible = isCompact &&
+                            !isNowPlayingOpen &&
+                            !showSettingsDialog &&
+                            !showQueueManager &&
+                            !showCreativeStudio &&
+                            (!settings.hideNavOnScroll || isNavBarVisible),
                         enter = slideInVertically(
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioLowBouncy,
@@ -946,7 +968,6 @@ private fun RetroMuseRootApp(
                     }
                 }
 
-                // Expandable Full-Screen Now Playing Overlay Sheet
                 AnimatedVisibility(
                     visible = isNowPlayingOpen,
                     enter = slideInVertically(
@@ -1149,7 +1170,6 @@ private fun RetroMuseRootApp(
                     }
                 }
 
-                // Full-Screen Neo-Brutalist Pro Settings Studio
                 AnimatedVisibility(
                     visible = showSettingsDialog,
                     enter = slideInVertically(
@@ -1185,7 +1205,6 @@ private fun RetroMuseRootApp(
                     )
                 }
 
-                // Full-Screen Power Queue Manager
                 AnimatedVisibility(
                     visible = showQueueManager,
                     enter = slideInVertically(
@@ -1211,7 +1230,6 @@ private fun RetroMuseRootApp(
                     )
                 }
 
-                // Full-Screen Brutalist Creative & Social Export Studio
                 AnimatedVisibility(
                     visible = showCreativeStudio,
                     enter = slideInVertically(tween(220)) { it } + fadeIn(tween(180)),
@@ -1231,7 +1249,6 @@ private fun RetroMuseRootApp(
                     )
                 }
 
-                // Floating Brutalist Command Palette
                 AnimatedVisibility(
                     visible = showCommandPalette,
                     enter = fadeIn(tween(140)),
@@ -1271,7 +1288,6 @@ private fun RetroMuseRootApp(
                     )
                 }
 
-                // Rubber-Band Slap-Stamp Feedback Overlay
                 BrutalSlapStampOverlay(
                     event = slapStampEvent,
                     onFinished = { slapStampEvent = null },
@@ -1387,7 +1403,7 @@ private fun RetroMuseCapsuleDock(
                         onVerticalDrag = { _, dragAmount -> dragY += dragAmount },
                         onDragEnd = {
                             if (dragY < -44f) {
-                                view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                 onOpenCommandPalette()
                             }
                             dragY = 0f
@@ -1447,11 +1463,11 @@ private fun RetroMuseCapsuleDock(
                             )
                             .combinedClickable(
                                 onClick = {
-                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                     onSelectTab(idx)
                                 },
                                 onLongClick = {
-                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                     onOpenCommandPalette()
                                 }
                             )
@@ -1491,11 +1507,11 @@ private fun RetroMuseCapsuleDock(
                     .combinedClickable(
                         onClick = {
                             diceSpins += 1
-                            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             onDiceRoll()
                         },
                         onLongClick = {
-                            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                             onOpenCommandPalette()
                         }
                     )
