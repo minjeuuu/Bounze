@@ -1,8 +1,6 @@
 package com.example.orng.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,7 +62,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-// --- Pure helpers (unit-testable) ---
+// --- Pure helpers ---
 
 data class BlockShape(
     val id: String,
@@ -173,7 +170,7 @@ fun clearTetrisFullRows(board: List<List<Int>>): Pair<List<List<Int>>, Int> {
     return (emptyRows + remaining) to cleared
 }
 
-// --- 6. AUTHENTIC DRAG-AND-DROP BLOCK BLAST 8x8 ---
+// --- 6. BLOCK BLAST 8x8 ---
 
 @Composable
 fun BlockBlastGame(
@@ -186,12 +183,12 @@ fun BlockBlastGame(
 
     val jewelColors = remember {
         listOf(
-            Color(0xFF00E5FF), // Electric Cyan
-            Color(0xFFFF4D9E), // Bubblegum Pink
-            Color(0xFFCCFF00), // Acid Lime
-            Color(0xFFFFD84D), // Sunny Yellow
-            Color(0xFFB388FF), // Hyper Violet
-            Color(0xFFFF7A3D)  // Candy Tangerine
+            Color(0xFF00E5FF),
+            Color(0xFFFF4D9E),
+            Color(0xFFCCFF00),
+            Color(0xFFFFD84D),
+            Color(0xFFB388FF),
+            Color(0xFFFF7A3D)
         )
     }
 
@@ -206,7 +203,6 @@ fun BlockBlastGame(
     var statusText by remember { mutableStateOf("Drag any block onto the 8×8 board — clear full rows & columns!") }
     var gameOver by remember { mutableStateOf(false) }
 
-    // Real drag-and-drop geometry in root coordinates
     var containerBounds by remember { mutableStateOf(Rect.Zero) }
     var boardBounds by remember { mutableStateOf(Rect.Zero) }
     var slotBounds by remember { mutableStateOf(List(3) { Rect.Zero }) }
@@ -298,7 +294,6 @@ fun BlockBlastGame(
     val hoverAnchor = if (draggingSlot in 0..2) computeHoverAnchor(draggingSlot, dragFingerRoot) else null
     val draggingShape = if (draggingSlot in 0..2) tray.getOrNull(draggingSlot) else null
 
-    // Preview which full rows/cols WILL explode if dropped at hoverAnchor!
     val previewBlastRows = remember(board, draggingShape, hoverAnchor) {
         if (draggingShape == null || hoverAnchor == null) emptySet()
         else {
@@ -377,7 +372,6 @@ fun BlockBlastGame(
                     }
                 }
             } else {
-                // 8x8 Neo-Brutalist Block Blast Board with Hard Offset Shadow
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                     Box(
                         modifier = Modifier
@@ -440,13 +434,9 @@ fun BlockBlastGame(
                                                     },
                                                     shape = RoundedCornerShape(6.dp)
                                                 )
-                                                .clickable {
-                                                    // Tap fallback if user prefers tapping instead of dragging
-                                                    placeShapeAt(selectedSlot, r, c)
-                                                }
+                                                .clickable { placeShapeAt(selectedSlot, r, c) }
                                         ) {
                                             if (cellVal > 0 || isGhost) {
-                                                // Glossy jewel highlight bevel
                                                 Box(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
@@ -460,8 +450,7 @@ fun BlockBlastGame(
                             }
                         }
 
-                        // Bouncy Combo / Blast Floating Banner
-                        androidx.compose.animation.AnimatedVisibility(
+                        AnimatedVisibility(
                             visible = blastBanner != null,
                             enter = scaleIn(spring(dampingRatio = 0.45f)) + fadeIn(),
                             exit = scaleOut() + fadeOut(),
@@ -487,7 +476,6 @@ fun BlockBlastGame(
                     }
                 }
 
-                // 3-Piece Press-and-Drag Polyomino Tray
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -592,7 +580,6 @@ fun BlockBlastGame(
             }
         }
 
-        // Floating Full-Scale Dragged Polyomino Overlay (lifted above thumb!)
         if (draggingShape != null && boardBounds.width > 1f) {
             val cellPx = boardBounds.width / 8f
             val maxR = (draggingShape.cells.maxOfOrNull { it.first } ?: 0) + 1
@@ -609,7 +596,6 @@ fun BlockBlastGame(
                 draggingShape.cells.forEach { (dr, dc) ->
                     val x = startX + dc * cellPx
                     val y = startY + dr * cellPx
-                    // Drop shadow
                     drawRoundRect(
                         color = Color(0x88000000),
                         topLeft = Offset(x + 5f, y + 6f),
@@ -646,13 +632,13 @@ fun BlockBlastGame(
 private data class TetrisPiece(val cells: List<Pair<Int, Int>>, val colorIdx: Int)
 
 private val tetrisTetrominoes = listOf(
-    TetrisPiece(listOf(0 to 0, 0 to 1, 0 to 2, 0 to 3), 0), // I
-    TetrisPiece(listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1), 1), // O
-    TetrisPiece(listOf(0 to 0, 0 to 1, 0 to 2, 1 to 1), 2), // T
-    TetrisPiece(listOf(0 to 1, 0 to 2, 1 to 0, 1 to 1), 3), // S
-    TetrisPiece(listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2), 4), // Z
-    TetrisPiece(listOf(0 to 0, 1 to 0, 1 to 1, 1 to 2), 5), // J
-    TetrisPiece(listOf(0 to 2, 1 to 0, 1 to 1, 1 to 2), 0)  // L
+    TetrisPiece(listOf(0 to 0, 0 to 1, 0 to 2, 0 to 3), 0),
+    TetrisPiece(listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1), 1),
+    TetrisPiece(listOf(0 to 0, 0 to 1, 0 to 2, 1 to 1), 2),
+    TetrisPiece(listOf(0 to 1, 0 to 2, 1 to 0, 1 to 1), 3),
+    TetrisPiece(listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2), 4),
+    TetrisPiece(listOf(0 to 0, 1 to 0, 1 to 1, 1 to 2), 5),
+    TetrisPiece(listOf(0 to 2, 1 to 0, 1 to 1, 1 to 2), 0)
 )
 
 @Composable
@@ -802,7 +788,6 @@ fun PastelTetrisGame(
                 OrngPillBadge(text = "PTS $score", useMono = true, bgColor = tokens.palette.cardHighlight)
                 OrngPillBadge(text = "L$level · ${lines}LN", useMono = true)
             }
-            // Next piece mini card
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
@@ -855,7 +840,6 @@ fun PastelTetrisGame(
                     val cellW = size.width / 10f
                     val cellH = size.height / 18f
 
-                    // Subtle grid
                     for (r in 1 until 18) {
                         drawLine(tokens.palette.borderColor.copy(alpha = 0.2f), Offset(0f, r * cellH), Offset(size.width, r * cellH), 1f)
                     }
@@ -863,7 +847,6 @@ fun PastelTetrisGame(
                         drawLine(tokens.palette.borderColor.copy(alpha = 0.2f), Offset(c * cellW, 0f), Offset(c * cellW, size.height), 1f)
                     }
 
-                    // Placed cells
                     for (r in 0 until 18) {
                         for (c in 0 until 10) {
                             val v = board[r][c]
@@ -886,7 +869,6 @@ fun PastelTetrisGame(
                         }
                     }
 
-                    // Ghost landing silhouette
                     val activeColor = blockColors[currentPiece.colorIdx % blockColors.size]
                     currentPiece.cells.forEach { (dr, dc) ->
                         val r = ghostRow + dr
@@ -902,7 +884,6 @@ fun PastelTetrisGame(
                         }
                     }
 
-                    // Active falling piece
                     currentPiece.cells.forEach { (dr, dc) ->
                         val r = pieceRow + dr
                         val c = pieceCol + dc
@@ -925,7 +906,6 @@ fun PastelTetrisGame(
                 }
             }
 
-            // Arcade D-pad controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -989,7 +969,7 @@ fun BeatBrickBreakerGame(
 
     data class BrickCell(val row: Int, val col: Int, var hp: Int, val colorIdx: Int)
     data class BallState(var x: Float, var y: Float, var vx: Float, var vy: Float)
-    data class DropPower(var x: Float, var y: Float, val kind: String) // WIDE, MULTI, SHIELD
+    data class DropPower(var x: Float, var y: Float, val kind: String)
 
     val rows = 5
     val cols = 7
@@ -1047,7 +1027,6 @@ fun BeatBrickBreakerGame(
             val paddleHalfW = if (wideTicks > 0) 0.17f else 0.115f
             val paddleY = 0.89f
 
-            // Powerups fall
             val pIt = powerups.listIterator()
             while (pIt.hasNext()) {
                 val p = pIt.next()
@@ -1068,7 +1047,6 @@ fun BeatBrickBreakerGame(
                 }
             }
 
-            // Update balls
             val toRemoveBalls = mutableListOf<BallState>()
             for (idx in balls.indices) {
                 val b = balls[idx]
@@ -1084,7 +1062,6 @@ fun BeatBrickBreakerGame(
                     b.y = 0.03f; b.vy = abs(b.vy)
                 }
 
-                // Paddle bounce
                 if (b.vy > 0f && b.y in (paddleY - 0.03f)..(paddleY + 0.035f) && abs(b.x - paddleX) <= paddleHalfW + 0.02f) {
                     val rel = ((b.x - paddleX) / paddleHalfW).coerceIn(-1f, 1f)
                     b.vx = rel * 0.012f
@@ -1101,7 +1078,6 @@ fun BeatBrickBreakerGame(
                     }
                 }
 
-                // Brick collision
                 val brickW = 1f / cols
                 val brickH = 0.068f
                 val topOffset = 0.08f
@@ -1208,7 +1184,6 @@ fun BeatBrickBreakerGame(
                 val brickH = size.height * 0.068f
                 val topOff = size.height * 0.08f
 
-                // Shield line
                 if (shieldActive) {
                     drawLine(
                         color = tokens.palette.success,
@@ -1218,7 +1193,6 @@ fun BeatBrickBreakerGame(
                     )
                 }
 
-                // Bricks
                 bricks.forEach { br ->
                     val x = br.col * brickW + 4f
                     val y = topOff + br.row * brickH + 3f
@@ -1240,7 +1214,6 @@ fun BeatBrickBreakerGame(
                     )
                 }
 
-                // Powerups
                 powerups.forEach { p ->
                     val col = when (p.kind) {
                         "WIDE" -> tokens.palette.accent2
@@ -1251,7 +1224,6 @@ fun BeatBrickBreakerGame(
                     drawCircle(tokens.palette.ink, radius = 10f, center = Offset(p.x * size.width, p.y * size.height), style = Stroke(2f))
                 }
 
-                // Balls
                 balls.forEach { b ->
                     val cx = b.x * size.width
                     val cy = b.y * size.height
@@ -1260,7 +1232,6 @@ fun BeatBrickBreakerGame(
                     drawCircle(Color.White, radius = 3.5f, center = Offset(cx - 2f, cy - 2f))
                 }
 
-                // Paddle
                 val pHalfW = (if (wideTicks > 0) 0.17f else 0.115f) * size.width
                 val px = paddleX * size.width
                 val py = size.height * 0.89f
