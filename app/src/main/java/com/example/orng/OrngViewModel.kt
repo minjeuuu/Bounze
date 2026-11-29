@@ -229,7 +229,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     // Google Sign-In (Credential Manager + Firebase Auth) & Firestore Cloud Sync
     private val credentialManager: CredentialManager by lazy { CredentialManager.create(context) }
-    val youtubeCloudRepo = YouTubeCloudRepository(context)
+    val youtubeCloudRepo by lazy { YouTubeCloudRepository(context) }
     private val _googleAccount = MutableStateFlow(
         runCatching { Firebase.auth.currentUser?.toAccountSnapshot() }.getOrNull() ?: GoogleAccountSnapshot()
     )
