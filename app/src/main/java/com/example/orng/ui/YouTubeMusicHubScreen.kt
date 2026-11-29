@@ -69,6 +69,13 @@ import com.example.orng.online.YtMusicItem
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.launch
 
+private data class Quad<A, B, C, D>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D
+)
+
 /**
  * Account-Free YouTube Music, Charts, Curated Mixes & Ad-Free HD Video Hub.
  * Zero sign-in gates, zero horizontal scrolling, audio-first streaming.
@@ -94,7 +101,7 @@ fun YouTubeMusicHubScreen(
     val tokens = LocalOrngTokens.current
     val scope = rememberCoroutineScope()
 
-    var section by remember { mutableStateOf("HOME") } // HOME, CHARTS, CURATED, NEW_VIDEOS, RADIO, SEARCH
+    var section by remember { mutableStateOf("HOME") }
     var selectedMood by remember { mutableStateOf("Energize") }
     var selectedChart by remember { mutableStateOf("Global Top 50") }
     var selectedCurated by remember { mutableStateOf("Midnight Drive") }
@@ -123,14 +130,14 @@ fun YouTubeMusicHubScreen(
 
     val chartPacks = remember {
         listOf(
-            Triple("Global Top 50", "WORLD", "global top 50 songs official audio 2026", Color(0xFFCCFF00)),
-            Triple("K-Pop Hits", "SEOUL", "kpop top hits official audio mv 2026", Color(0xFFFF9DE2)),
-            Triple("Eurovision", "STAGE", "eurovision song contest official audio", Color(0xFF7CD4FF)),
-            Triple("J-Pop & Anime", "TOKYO", "jpop anime opening hits official audio", Color(0xFFFFD84D)),
-            Triple("T-Pop & Asian", "BKK", "tpop asian pop hits official audio", Color(0xFFC7B8FF)),
-            Triple("Indie & Alt", "ALT", "indie alternative songs official audio", Color(0xFF4BE3B0)),
-            Triple("Pop Chart", "POP", "top pop songs hits official audio", Color(0xFFFF9F68)),
-            Triple("Dance & EDM", "CLUB", "electronic dance edm hits official audio", Color(0xFFFDA4AF))
+            Quad("Global Top 50", "WORLD", "global top 50 songs official audio 2026", Color(0xFFCCFF00)),
+            Quad("K-Pop Hits", "SEOUL", "kpop top hits official audio mv 2026", Color(0xFFFF9DE2)),
+            Quad("Eurovision", "STAGE", "eurovision song contest official audio", Color(0xFF7CD4FF)),
+            Quad("J-Pop & Anime", "TOKYO", "jpop anime opening hits official audio", Color(0xFFFFD84D)),
+            Quad("T-Pop & Asian", "BKK", "tpop asian pop hits official audio", Color(0xFFC7B8FF)),
+            Quad("Indie & Alt", "ALT", "indie alternative songs official audio", Color(0xFF4BE3B0)),
+            Quad("Pop Chart", "POP", "top pop songs hits official audio", Color(0xFFFF9F68)),
+            Quad("Dance & EDM", "CLUB", "electronic dance edm hits official audio", Color(0xFFFDA4AF))
         )
     }
 
@@ -228,7 +235,6 @@ fun YouTubeMusicHubScreen(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 156.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Neo-Brutalist Header + 3x2 Grid Section Switcher (Zero Sign-In, Zero Horizontal Scroll)
         item {
             OrngCard(containerColor = tokens.palette.surface) {
                 Column(
@@ -338,7 +344,6 @@ fun YouTubeMusicHubScreen(
             }
         }
 
-        // Contextual Selector Grids (Zero Left-Right Scrolling!)
         item {
             when (section) {
                 "HOME" -> {
@@ -602,7 +607,6 @@ fun YouTubeMusicHubScreen(
             }
         }
 
-        // Quick Play / Shuffle + In-Feed Filter Bar when results are loaded
         if (!isLoading && items.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
