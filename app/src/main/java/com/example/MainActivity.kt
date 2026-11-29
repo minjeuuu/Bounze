@@ -1,0 +1,1534 @@
+package com.example
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.SoundEffectConstants
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.orng.OrngViewModel
+import com.example.orng.companion.CartoonTransitionOverlay
+import com.example.orng.data.TrackEntity
+import com.example.orng.lyrics.LrcParser
+import com.example.orng.lyrics.LyricsProvider
+import com.example.orng.ui.AudioSignalInfoDialog
+import com.example.orng.ui.BrutalSlapStampOverlay
+import com.example.orng.ui.BrutalistCommandPaletteOverlay
+import com.example.orng.ui.BrutalistCreativeStudioScreen
+import com.example.orng.ui.DspAndToolsScreen
+import com.example.orng.ui.ExploreStudioHub
+import com.example.orng.ui.LaunchWalkthroughScreen
+import com.example.orng.ui.LibraryAndShelvesScreen
+import com.example.orng.ui.MiniPlayerBar
+import com.example.orng.ui.OrngBackdrop
+import com.example.orng.ui.PlayerTabScreen
+import com.example.orng.ui.QueueManagerFullScreen
+import com.example.orng.ui.QuickJumpPaletteDialog
+import com.example.orng.ui.RetroMuseIcons
+import com.example.orng.ui.SearchTabScreen
+import com.example.orng.ui.SettingsFullScreen
+import com.example.orng.ui.SlapStampEvent
+import com.example.orng.ui.TrackTagEditorDialog
+import com.example.orng.ui.bouncyClick
+import com.example.orng.visualizer.VisualizerRegistry
+import com.example.ui.theme.AlbumArtPastelExtractor
+import com.example.ui.theme.ChromeStyle
+import com.example.ui.theme.FontPairing
+import com.example.ui.theme.LocalOrngTokens
+import com.example.ui.theme.OrngTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+private data class NavDest(val label: String, val icon: ImageVector, val testTag: String)
+
+class MainActivity : ComponentActivity() {
+    private val viewModel: OrngViewModel by viewModels()
+
+    @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val windowSizeClass = calculateWindowSizeClass(this)
+            RetroMuseRootApp(
+                vm = viewModel,
+                widthSizeClass = windowSizeClass.widthSizeClass
+            )
+        }
+    }
+}
+
+@Composable
+private fun RetroMuseRootApp(
+    vm: OrngViewModel,
+    widthSizeClass: WindowWidthSizeClass
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val palette by vm.activePalette.collectAsStateWithLifecycle()
+    val playback by vm.playback.collectAsStateWithLifecycle()
+    val tracks by vm.tracks.collectAsStateWithLifecycle()
+    val allLyrics by vm.allLyrics.collectAsStateWithLifecycle()
+    val playlists by vm.playlists.collectAsStateWithLifecycle()
+    val playlistRefs by vm.playlistRefs.collectAsStateWithLifecycle()
+    val shelves by vm.shelves.collectAsStateWithLifecycle()
+    val shelfItems by vm.shelfItems.collectAsStateWithLifecycle()
+    val shelfDecor by vm.shelfDecor.collectAsStateWithLifecycle()
+    val companion by vm.companionState.collectAsStateWithLifecycle()
+    val coinLedger by vm.coinLedger.collectAsStateWithLifecycle()
+    val arcadeScores by vm.arcadeScores.collectAsStateWithLifecycle()
+    val listeningEvents by vm.listeningEvents.collectAsStateWithLifecycle()
+    val customThemes by vm.customThemes.collectAsStateWithLifecycle()
+    val customEqPresets by vm.customEqPresets.collectAsStateWithLifecycle()
+    val visPresets by vm.visualizerPresets.collectAsStateWithLifecycle()
+    val widgetLayouts by vm.widgetLayouts.collectAsStateWithLifecycle()
+    val visConfig by vm.visualizerConfig.collectAsStateWithLifecycle()
+    val telemetry by vm.telemetry.collectAsStateWithLifecycle()
+    val importProgress by vm.importProgress.collectAsStateWithLifecycle()
+    val autoScanStatus by vm.autoScanStatus.collectAsStateWithLifecycle()
+    val hasAudioPermission by vm.hasAudioPermission.collectAsStateWithLifecycle()
+    val toastMsg by vm.toast.collectAsStateWithLifecycle()
+    val companionSnapshot by vm.companionUiState.collectAsStateWithLifecycle()
+    val lyricsFetchStatus by vm.lyricsFetchStatus.collectAsStateWithLifecycle()
+    val cartoonTransition by vm.cartoonTransition.collectAsStateWithLifecycle()
+    val googleAccount by vm.googleAccount.collectAsStateWithLifecycle()
+    val cloudSavedYouTube by vm.cloudSavedYouTube.collectAsStateWithLifecycle()
+    val offlineDownloads by vm.offlineDownloads.collectAsStateWithLifecycle()
+    val activeDownloadTasks by vm.activeDownloadTasks.collectAsStateWithLifecycle()
+    val pronunciationByTrack by vm.pronunciationByTrack.collectAsStateWithLifecycle()
+    val youtubeFallbackEvent by vm.youtubeFallbackEvent.collectAsStateWithLifecycle()
+    val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+
+    LaunchedEffect(Unit) {
+        vm.attemptAutoGoogleSignIn(context)
+    }
+
+    val currentTrackId = playback.currentTrack?.id ?: ""
+    val currentBookmarks by remember(currentTrackId) {
+        vm.db.bookmarkDao().observeBookmarksForTrack(currentTrackId)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val currentLyricsEntity = remember(currentTrackId, allLyrics) {
+        allLyrics.firstOrNull { it.trackId == currentTrackId }
+    }
+    val activeLyricLine = remember(currentLyricsEntity, playback.positionMs) {
+        currentLyricsEntity?.let { ent ->
+            val parsed = LrcParser.parse(ent.lrcText, ent.translationText)
+            val idx = LrcParser.activeLineIndex(parsed, playback.positionMs, ent.offsetMs)
+            parsed.lines.getOrNull(idx)?.text.orEmpty()
+        }.orEmpty()
+    }
+
+    val fontPairing = remember(settings.fontPairingId) {
+        FontPairing.entries.firstOrNull { it.id == settings.fontPairingId } ?: FontPairing.AUTO_THEME
+    }
+    val equippedAccessories = remember(companion.equippedAccessoriesJson) {
+        runCatching { Json.decodeFromString<List<String>>(companion.equippedAccessoriesJson).toSet() }
+            .getOrDefault(emptySet())
+    }
+    val allGeomIds = remember { VisualizerRegistry.geometries.map { it.id }.toSet() }
+
+    val visibleLibraryCategoriesOrdered = remember(settings.libraryVisibleCategoriesJson) {
+        runCatching { Json.decodeFromString<List<String>>(settings.libraryVisibleCategoriesJson) }
+            .getOrDefault(emptyList())
+    }
+    val visibleLibraryCategories = remember(visibleLibraryCategoriesOrdered) {
+        visibleLibraryCategoriesOrdered.toSet()
+    }
+
+    // 4-Tab Shell (Library, Equalizer, Search, Menu) + Expandable Now Playing, Settings, & Queue Overlays
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var isNowPlayingOpen by remember { mutableStateOf(false) }
+    var nowPlayingInitialMode by remember { mutableStateOf("DECK") }
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    var settingsInitialCategory by remember { mutableStateOf<String?>(null) }
+    var showQueueManager by remember { mutableStateOf(false) }
+    var showAudioInfo by remember { mutableStateOf(false) }
+    var showQuickJump by remember { mutableStateOf(false) }
+    var showCommandPalette by remember { mutableStateOf(false) }
+    var showCreativeStudio by remember { mutableStateOf(false) }
+    var creativeStudioTab by remember { mutableStateOf("RECEIPT") }
+    var slapStampEvent by remember { mutableStateOf<SlapStampEvent?>(null) }
+    var editingTrack by remember { mutableStateOf<TrackEntity?>(null) }
+    var isNavBarVisible by remember { mutableStateOf(true) }
+
+    LaunchedEffect(youtubeFallbackEvent?.first) {
+        if (youtubeFallbackEvent != null) {
+            nowPlayingInitialMode = "VIDEO"
+            isNowPlayingOpen = true
+        }
+    }
+
+    fun triggerSlapStamp(label: String, color: Color = Color(0xFFCCFF00)) {
+        slapStampEvent = SlapStampEvent(
+            id = System.nanoTime(),
+            text = label,
+            bgColor = color
+        )
+    }
+
+    val navBarScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -6f) {
+                    isNavBarVisible = false
+                } else if (available.y > 4f) {
+                    isNavBarVisible = true
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    var pendingTrimRange by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    var pendingLrcExport by remember { mutableStateOf<String?>(null) }
+    var pendingCardLines by remember { mutableStateOf<List<String>?>(null) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(toastMsg?.id) {
+        val msg = toastMsg ?: return@LaunchedEffect
+        val res = snackbarHostState.showSnackbar(
+            message = msg.text,
+            actionLabel = msg.actionLabel,
+            duration = SnackbarDuration.Short
+        )
+        if (res == SnackbarResult.ActionPerformed) msg.onAction?.invoke()
+        vm.dismissToast()
+    }
+
+    val openFilesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.forEach { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+        vm.importFiles(uris)
+    }
+
+    val openFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            vm.importFolder(treeUri)
+        }
+    }
+
+    val mediaPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        val audioPerm = if (Build.VERSION.SDK_INT >= 33) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        if (results[audioPerm] == true) {
+            vm.refreshAudioPermissionAndAutoScan()
+        } else {
+            vm.showToast("Audio permission denied — use Sync Folder or Files / Drive instead")
+        }
+    }
+
+    val importFontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importTtBluescreensFont(uri)
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importBackup(uri)
+    }
+
+    val exportWavLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri ->
+        val range = pendingTrimRange
+        if (uri != null && range != null) {
+            vm.exportWavTrim(uri, range.first, range.second)
+        }
+        pendingTrimRange = null
+    }
+
+    val exportLrcLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val text = pendingLrcExport
+        if (uri != null && text != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                }.onSuccess {
+                    withContext(Dispatchers.Main) { vm.showToast("Exported .lrc file") }
+                }.onFailure { err ->
+                    withContext(Dispatchers.Main) { vm.showToast("LRC export failed: ${err.message}") }
+                }
+            }
+        }
+        pendingLrcExport = null
+    }
+
+    val exportCardLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        val lines = pendingCardLines
+        if (uri != null && lines != null) {
+            vm.exportLyricCard(uri, lines)
+        }
+        pendingCardLines = null
+    }
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) vm.exportBackupJson(uri)
+    }
+
+    val exportZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) vm.exportBackupZip(uri)
+    }
+
+    val coverPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val target = editingTrack ?: return@rememberLauncherForActivityResult
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val savedUri = runCatching {
+                    val dir = File(context.filesDir, "covers").apply { mkdirs() }
+                    val outFile = File(dir, "cover_${target.id}_${UUID.randomUUID().toString().take(6)}.jpg")
+                    context.contentResolver.openInputStream(uri)?.use { inp ->
+                        outFile.outputStream().use { inp.copyTo(it) }
+                    }
+                    Uri.fromFile(outFile).toString()
+                }.getOrNull()
+                if (savedUri != null) {
+                    withContext(Dispatchers.Main) {
+                        val updated = target.copy(artUri = savedUri)
+                        editingTrack = updated
+                        vm.updateTrackMetadata(updated)
+                    }
+                }
+            }
+        }
+    }
+
+    fun requestScanWithPermission() {
+        val audioPerm = if (Build.VERSION.SDK_INT >= 33) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        val granted = ContextCompat.checkSelfPermission(context, audioPerm) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            vm.scanDeviceMusic()
+        } else {
+            val perms = buildList {
+                add(audioPerm)
+                if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            }.toTypedArray()
+            mediaPermLauncher.launch(perms)
+        }
+    }
+
+    fun playClickFeedback() {
+        if (settings.tactileUiSounds) {
+            view.playSoundEffect(SoundEffectConstants.CLICK)
+        }
+    }
+
+    val destinations = remember {
+        listOf(
+            NavDest("Library", RetroMuseIcons.NavLibraryGrid, "nav_library"),
+            NavDest("Equalizer", RetroMuseIcons.NavEqualizerBars, "nav_dsp"),
+            NavDest("Search", RetroMuseIcons.NavSearchLens, "nav_search"),
+            NavDest("Menu", RetroMuseIcons.NavMenuBars, "nav_explore")
+        )
+    }
+
+    fun switchTab(idx: Int) {
+        if (idx == selectedTab) return
+        playClickFeedback()
+        selectedTab = idx
+        isNavBarVisible = true
+    }
+
+    BackHandler(enabled = !settings.walkthroughCompleted) {
+        // Unskippable first-launch walkthrough — user must finish setup steps.
+    }
+    BackHandler(enabled = settings.walkthroughCompleted && isNowPlayingOpen && !showSettingsDialog && !showQueueManager && !showCommandPalette && !showCreativeStudio) {
+        isNowPlayingOpen = false
+    }
+    BackHandler(enabled = settings.walkthroughCompleted && !isNowPlayingOpen && !showSettingsDialog && !showQueueManager && !showCommandPalette && !showCreativeStudio && selectedTab != 0) {
+        selectedTab = 0
+        isNavBarVisible = true
+    }
+
+    OrngTheme(
+        palette = palette,
+        gridPaperOverride = settings.gridPaperEnabled,
+        paperBackdropStyle = settings.paperBackdropStyle,
+        stickersOverride = settings.stickersEnabled,
+        fontPairing = fontPairing,
+        autoThemeFont = settings.autoThemeFont,
+        fontScale = settings.fontScale,
+        borderThicknessOverrideDp = settings.borderThicknessOverrideDp,
+        shadowOffsetOverrideDp = settings.shadowOffsetOverrideDp,
+        customAccentHex = settings.customAccentHex,
+        chromeStyleOverrideId = settings.chromeStyleOverrideId
+    ) {
+        val tokens = LocalOrngTokens.current
+        val isCompact = widthSizeClass == WindowWidthSizeClass.Compact
+        val progress = (playback.positionMs.toFloat() / playback.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+
+        OrngBackdrop {
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (!settings.walkthroughCompleted) {
+                    LaunchWalkthroughScreen(
+                        settings = settings,
+                        onUpdateSettings = { vm.updateSettings(it) },
+                        onSelectTheme = { vm.selectTheme(it) },
+                        onFinishWalkthrough = {
+                            playClickFeedback()
+                            vm.completeWalkthrough()
+                        }
+                    )
+                } else {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (!isCompact) {
+                        NavigationRail(
+                            containerColor = tokens.palette.surface,
+                            contentColor = tokens.palette.ink,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
+                        ) {
+                            Spacer(Modifier.height(12.dp))
+                            destinations.forEachIndexed { idx, dest ->
+                                NavigationRailItem(
+                                    selected = selectedTab == idx,
+                                    onClick = {
+                                        isNowPlayingOpen = false
+                                        switchTab(idx)
+                                    },
+                                    icon = { Icon(dest.icon, contentDescription = dest.label, modifier = Modifier.size(22.dp)) },
+                                    alwaysShowLabel = false,
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = tokens.palette.accent,
+                                        selectedTextColor = tokens.palette.accent,
+                                        indicatorColor = tokens.palette.accent2.copy(alpha = 0.45f),
+                                        unselectedIconColor = tokens.palette.inkMuted,
+                                        unselectedTextColor = tokens.palette.inkMuted
+                                    ),
+                                    modifier = Modifier.testTag(dest.testTag)
+                                )
+                            }
+                        }
+                    }
+
+                    Scaffold(
+                        containerColor = Color.Transparent,
+                        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                        snackbarHost = {
+                            SnackbarHost(
+                                hostState = snackbarHostState,
+                                modifier = Modifier
+                                    .navigationBarsPadding()
+                                    .padding(bottom = if (isCompact) 86.dp else 18.dp)
+                            )
+                        }
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                                .nestedScroll(navBarScrollConnection)
+                                .pointerInput(selectedTab) {
+                                    var edgeStartX = 0f
+                                    var dragTotal = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { pos ->
+                                            edgeStartX = pos.x
+                                            dragTotal = 0f
+                                        },
+                                        onHorizontalDrag = { _, dragAmount ->
+                                            dragTotal += dragAmount
+                                        },
+                                        onDragEnd = {
+                                            val edgeThresholdPx = 72.dp.toPx()
+                                            val fromLeftEdge = edgeStartX <= edgeThresholdPx
+                                            val fromRightEdge = edgeStartX >= (size.width - edgeThresholdPx)
+                                            if (fromLeftEdge && dragTotal > 90f && selectedTab > 0) {
+                                                switchTab(selectedTab - 1)
+                                            } else if (fromRightEdge && dragTotal < -90f && selectedTab < destinations.lastIndex) {
+                                                switchTab(selectedTab + 1)
+                                            }
+                                            dragTotal = 0f
+                                        }
+                                    )
+                                },
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .widthIn(max = if (widthSizeClass == WindowWidthSizeClass.Expanded) 980.dp else 740.dp)
+                            ) {
+                                AnimatedContent(
+                                    targetState = selectedTab,
+                                    transitionSpec = {
+                                        val dir = if (targetState > initialState) 1 else -1
+                                        val enter = slideInHorizontally(
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        ) { dir * (it / 4) } + fadeIn(tween(220))
+                                        val exit = slideOutHorizontally(tween(180)) { -dir * (it / 5) } + fadeOut(tween(150))
+                                        enter togetherWith exit
+                                    },
+                                    label = "retromuse_tab_transition"
+                                ) { activeTab ->
+                                    when (activeTab) {
+                                        0 -> LibraryAndShelvesScreen(
+                                            tracks = tracks,
+                                            lyrics = allLyrics,
+                                            playlists = playlists,
+                                            playlistRefs = playlistRefs,
+                                            shelves = shelves,
+                                            shelfItems = shelfItems,
+                                            shelfDecor = shelfDecor,
+                                            shelfStyleId = settings.shelfStyleId,
+                                            spineViewEnabled = settings.spineViewEnabled,
+                                            currentTrackId = playback.currentTrack?.id,
+                                            importProgress = importProgress,
+                                            autoScanStatus = autoScanStatus,
+                                            hasAudioPermission = hasAudioPermission,
+                                            visibleCategories = visibleLibraryCategories,
+                                            orderedCategories = visibleLibraryCategoriesOrdered,
+                                            libraryViewMode = settings.libraryViewMode,
+                                            librarySortOrder = settings.librarySortOrder,
+                                            librarySortReversed = settings.librarySortReversed,
+                                            showTrackCounters = settings.showTrackCounters,
+                                            onToggleCategoryVisibility = { vm.toggleLibraryCategory(it) },
+                                            onMoveCategory = { cat, delta -> vm.moveLibraryCategory(cat, delta) },
+                                            onChangeViewMode = { mode -> vm.updateSettings { it.copy(libraryViewMode = mode) } },
+                                            onChangeSortOrder = { sort, rev ->
+                                                vm.updateSettings { it.copy(librarySortOrder = sort, librarySortReversed = rev) }
+                                            },
+                                            onToggleTrackCounters = { on -> vm.updateSettings { it.copy(showTrackCounters = on) } },
+                                            onPlayTrack = { t, q ->
+                                                playClickFeedback()
+                                                vm.playTrack(t, q)
+                                            },
+                                            onPlayNext = { vm.playNextInQueue(it) },
+                                            onAddToQueue = { vm.addToQueue(it) },
+                                            onToggleFavorite = { vm.toggleFavorite(it) },
+                                            onEditTags = { editingTrack = it },
+                                            onPickFiles = {
+                                                openFilesLauncher.launch(arrayOf("audio/*", "*/*"))
+                                            },
+                                            onPickFolder = {
+                                                openFolderLauncher.launch(null)
+                                            },
+                                            onScanDevice = { requestScanWithPermission() },
+                                            onAutoRescan = { vm.runAutoDiscovery(showFeedback = true) },
+                                            onChangeShelfStyle = { id -> vm.updateSettings { it.copy(shelfStyleId = id) } },
+                                            onToggleSpineView = { vm.updateSettings { it.copy(spineViewEnabled = !it.spineViewEnabled) } },
+                                            onMoveShelfItem = { item, targetShelf -> vm.moveShelfItem(item, targetShelf) },
+                                            onAutoSortShelves = { mode -> vm.autoSortShelfItems(mode) },
+                                            onUnlockDecor = { decor -> vm.unlockOrToggleDecor(decor) },
+                                            onCreatePlaylist = { name, ids, isSmart, rules -> vm.createPlaylist(name, ids, isSmart, rules) },
+                                            onAddTracksToPlaylist = { pid, ids -> ids.forEach { tid -> vm.addTrackToPlaylist(pid, tid) } },
+                                            onOpenSearchTab = { switchTab(2) },
+                                            companionBuddyId = companion.selectedBuddy,
+                                            equippedAccessories = equippedAccessories,
+                                            companionSnapshot = companionSnapshot,
+                                            onPetCompanion = { vm.onPetCompanion() },
+                                            onSmartAutoDj = { vm.startSmartAutoDjQueue() },
+                                            onBatchTagMood = { folderLabel, moodTag -> vm.batchTagFolderMood(folderLabel, moodTag) },
+                                            onOpenYouTubeMusic = { switchTab(3) },
+                                            onOpenAnalytics = { switchTab(1) },
+                                            currentTrack = playback.currentTrack,
+                                            isPlaying = playback.isPlaying,
+                                            listeningEvents = listeningEvents,
+                                            onDiceRoll = {
+                                                playClickFeedback()
+                                                val rolled = vm.playRandomDiceTrack()
+                                                if (rolled != null) {
+                                                    triggerSlapStamp("DICE DROP!", Color(0xFFFFD84D))
+                                                }
+                                            },
+                                            onOpenCreativeStudio = { tool ->
+                                                playClickFeedback()
+                                                creativeStudioTab = tool
+                                                showCreativeStudio = true
+                                            },
+                                            onOpenCommandPalette = {
+                                                playClickFeedback()
+                                                showCommandPalette = true
+                                            },
+                                            onOpenNowPlaying = {
+                                                playClickFeedback()
+                                                nowPlayingInitialMode = "DECK"
+                                                isNowPlayingOpen = true
+                                            },
+                                            onTriggerSlapStamp = { lbl, col -> triggerSlapStamp(lbl, col) },
+                                            isDarkTheme = palette.isDark,
+                                            onToggleDarkMode = {
+                                                playClickFeedback()
+                                                vm.toggleQuickDarkMode()
+                                            }
+                                        )
+
+                                        1 -> DspAndToolsScreen(
+                                            settings = settings,
+                                            playback = playback,
+                                            telemetry = telemetry,
+                                            customEqPresets = customEqPresets,
+                                            tracks = tracks,
+                                            listeningEvents = listeningEvents,
+                                            onUpdateSettings = { vm.updateSettings(it) },
+                                            onApplyEqPreset = { vm.applyNamedEqPreset(it) },
+                                            onUpdateEqBand = { idx, dbVal -> vm.updateEqBand(idx, dbVal) },
+                                            onSaveCustomEq = { vm.saveCustomEqPreset(it) },
+                                            onDeleteCustomEq = { vm.deleteCustomEqPreset(it) },
+                                            onRenameCustomEq = { preset, newName -> vm.renameCustomEqPreset(preset, newName) },
+                                            onDuplicateCustomEq = { vm.duplicateCustomEqPreset(it) },
+                                            onImportCustomEqJson = { json -> vm.importCustomEqPresetJson(json) },
+                                            onApplyEqBandsDirect = { name, preamp, bands -> vm.applyEqBandsDirect(name, preamp, bands) },
+                                            onAssignEqToTrack = { vm.assignEqToCurrentTrack() },
+                                            onUpdateTrackBpm = { trackId, bpm -> vm.updateTrackBpm(trackId, bpm) },
+                                            onSpeedChange = { sp, pp -> vm.setPlaybackSpeed(sp, pp) },
+                                            onApplyVibe = { vm.applyVibePreset(it) },
+                                            onStartSleepTimer = { vm.startSleepTimer(it) },
+                                            onTogglePomodoro = { vm.togglePomodoro() },
+                                            onResetPomodoro = { vm.resetPomodoro(it) },
+                                            companionBuddyId = companion.selectedBuddy,
+                                            equippedAccessories = equippedAccessories,
+                                            companionSnapshot = companionSnapshot,
+                                            onPetCompanion = { vm.onPetCompanion() },
+                                            onOpenAudioInfo = {
+                                                playClickFeedback()
+                                                showAudioInfo = true
+                                            },
+                                            onOpenAudioSettings = {
+                                                playClickFeedback()
+                                                settingsInitialCategory = "AUDIO"
+                                                showSettingsDialog = true
+                                            },
+                                            onShowToast = { vm.showToast(it) }
+                                        )
+
+                                        2 -> SearchTabScreen(
+                                            tracks = tracks,
+                                            lyrics = allLyrics,
+                                            playlists = playlists,
+                                            playlistRefs = playlistRefs,
+                                            currentTrackId = playback.currentTrack?.id,
+                                            companionBuddyId = companion.selectedBuddy,
+                                            googleAccount = googleAccount,
+                                            offlineDownloads = offlineDownloads,
+                                            activeDownloads = activeDownloadTasks,
+                                            recentSearchesJson = settings.recentSearchesJson,
+                                            onSaveRecentSearches = { json -> vm.updateSettings { it.copy(recentSearchesJson = json) } },
+                                            onPlayTrack = { t, q ->
+                                                playClickFeedback()
+                                                nowPlayingInitialMode = "DECK"
+                                                vm.playTrack(t, q)
+                                            },
+                                            onPlayNext = { vm.playNextInQueue(it) },
+                                            onAddToQueue = { vm.addToQueue(it) },
+                                            onToggleFavorite = { vm.toggleFavorite(it) },
+                                            onEditTags = { editingTrack = it },
+                                            onPickFiles = {
+                                                openFilesLauncher.launch(arrayOf("audio/*", "*/*"))
+                                            },
+                                            onSignInGoogle = { vm.signInWithGoogle(context) },
+                                            onPlayYouTubeAudio = { yt ->
+                                                playClickFeedback()
+                                                vm.playYouTubeMusicItem(yt, openVideo = false) { videoMode ->
+                                                    nowPlayingInitialMode = if (videoMode) "VIDEO" else "DECK"
+                                                    isNowPlayingOpen = true
+                                                }
+                                            },
+                                            onWatchYouTubeVideo = { yt ->
+                                                playClickFeedback()
+                                                vm.playYouTubeMusicItem(yt, openVideo = true) { _ ->
+                                                    nowPlayingInitialMode = "VIDEO"
+                                                    isNowPlayingOpen = true
+                                                }
+                                            },
+                                            onSaveYouTubeTrack = { yt ->
+                                                vm.saveYouTubeItemToLibrary(yt)
+                                            },
+                                            onDownloadYouTubeMedia = { yt, isVid ->
+                                                vm.downloadYouTubeMedia(yt, isVid)
+                                            }
+                                        )
+
+                                        3 -> ExploreStudioHub(
+                                            settings = settings,
+                                            paletteName = palette.name,
+                                            playback = playback,
+                                            telemetry = telemetry,
+                                            tracks = tracks,
+                                            lyrics = allLyrics,
+                                            listeningEvents = listeningEvents,
+                                            customThemes = customThemes,
+                                            widgetLayouts = widgetLayouts,
+                                            companion = companion,
+                                            equippedAccessories = equippedAccessories,
+                                            coinLedger = coinLedger,
+                                            arcadeScores = arcadeScores,
+                                            activeLyricLine = activeLyricLine,
+                                            onSelectTheme = { themeId ->
+                                                vm.selectTheme(themeId)
+                                            },
+                                            onSaveCustomTheme = { n, dark, bg, surf, ink, a1, a2, r, b, ov ->
+                                                vm.saveCustomTheme(n, dark, bg, surf, ink, a1, a2, r, b, ov)
+                                            },
+                                            onUpdateSettings = { vm.updateSettings(it) },
+                                            onImportTtBluescreensFont = {
+                                                importFontLauncher.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/octet-stream", "*/*"))
+                                            },
+                                            onSaveWidgetLayout = { vm.saveWidgetLayout(it) },
+                                            onSelectBuddy = { vm.selectCompanionBuddy(it) },
+                                            onSetPlacement = { vm.setCompanionPlacement(it) },
+                                            onToggleChatter = { vm.toggleIdleChatter() },
+                                            onPetCompanion = { vm.onPetCompanion() },
+                                            onBuyOrEquipWardrobe = { id, cost, name -> vm.buyOrEquipWardrobe(id, cost, name) },
+                                            onTogglePlay = { vm.togglePlayPause() },
+                                            onSeekStart = { vm.seekTo(0L) },
+                                            onPlaySnippetTrack = { t -> vm.playTrack(t) },
+                                            onPauseAudio = { if (playback.isPlaying) vm.togglePlayPause() },
+                                            onRecordArcadeScore = { gid, tid, sc, acc, grade, coinsWon ->
+                                                vm.recordArcadeResult(gid, tid, sc, acc, grade, coinsWon)
+                                            },
+                                            onOpenEqualizer = { switchTab(1) },
+                                            onOpenQuickJump = {
+                                                playClickFeedback()
+                                                showQuickJump = true
+                                            },
+                                            onOpenSettings = {
+                                                playClickFeedback()
+                                                settingsInitialCategory = null
+                                                showSettingsDialog = true
+                                            },
+                                            onOpenSettingsCategory = { cat ->
+                                                playClickFeedback()
+                                                settingsInitialCategory = cat
+                                                showSettingsDialog = true
+                                            },
+                                            onReplayWalkthrough = {
+                                                playClickFeedback()
+                                                vm.resetWalkthrough()
+                                            },
+                                            onPlayRadioStream = { title, url, genre ->
+                                                playClickFeedback()
+                                                nowPlayingInitialMode = "DECK"
+                                                vm.playOnlineRadioStream(
+                                                    stationName = title,
+                                                    genre = genre,
+                                                    streamUrl = url,
+                                                    country = "LIVE"
+                                                )
+                                                isNowPlayingOpen = true
+                                            },
+                                            onPlayYouTubeAudio = { yt ->
+                                                playClickFeedback()
+                                                vm.playYouTubeMusicItem(yt, openVideo = false) { videoMode ->
+                                                    nowPlayingInitialMode = if (videoMode) "VIDEO" else "DECK"
+                                                    isNowPlayingOpen = true
+                                                }
+                                            },
+                                            onWatchYouTubeVideo = { yt ->
+                                                playClickFeedback()
+                                                vm.playYouTubeMusicItem(yt, openVideo = true) { _ ->
+                                                    nowPlayingInitialMode = "VIDEO"
+                                                    isNowPlayingOpen = true
+                                                }
+                                            },
+                                            onSaveYouTubeTrack = { yt ->
+                                                vm.saveYouTubeItemToLibrary(yt)
+                                            },
+                                            googleAccount = googleAccount,
+                                            cloudSavedYouTube = cloudSavedYouTube,
+                                            offlineDownloads = offlineDownloads,
+                                            activeDownloadTasks = activeDownloadTasks,
+                                            onSignInGoogle = { vm.signInWithGoogle(context) },
+                                            onSignOutGoogle = { vm.signOutGoogle() },
+                                            onDownloadYouTubeMedia = { yt, isVid -> vm.downloadYouTubeMedia(yt, isVid) },
+                                            onPlayOfflineDownload = { dl ->
+                                                playClickFeedback()
+                                                vm.playOfflineDownload(dl) { isVid ->
+                                                    nowPlayingInitialMode = if (isVid) "VIDEO" else "DECK"
+                                                    isNowPlayingOpen = true
+                                                }
+                                            },
+                                            onDeleteOfflineDownload = { dl -> vm.deleteOfflineDownload(dl) },
+                                            onRemoveCloudSavedYouTube = { vid -> vm.removeCloudSavedYouTube(vid) },
+                                            onShowToast = { vm.showToast(it) },
+                                            onOpenQueue = {
+                                                playClickFeedback()
+                                                showQueueManager = true
+                                            },
+                                            onOpenAudioInfo = {
+                                                playClickFeedback()
+                                                showAudioInfo = true
+                                            },
+                                            companionSnapshot = companionSnapshot,
+                                            dailyQuestClaimedToday = settings.dailyQuestClaimedDay == todayKey,
+                                            onClaimDailyQuest = { vm.claimDailyQuestCoins() },
+                                            onOpenCreativeStudio = { tool ->
+                                                playClickFeedback()
+                                                creativeStudioTab = tool
+                                                showCreativeStudio = true
+                                            },
+                                            isDarkTheme = palette.isDark,
+                                            onToggleDarkMode = {
+                                                playClickFeedback()
+                                                vm.toggleQuickDarkMode()
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // True Floating Mini-Player + Auto-Hiding Capsule Navigation Dock (Zero Opaque Backdrop)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    AnimatedVisibility(
+                        visible = !isNowPlayingOpen && !showSettingsDialog && !showQueueManager && playback.currentTrack != null,
+                        enter = slideInVertically(tween(200)) { it } + fadeIn(tween(180)),
+                        exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140))
+                    ) {
+                        MiniPlayerBar(
+                            track = playback.currentTrack,
+                            isPlaying = playback.isPlaying,
+                            progress = progress,
+                            onTogglePlay = {
+                                playClickFeedback()
+                                vm.togglePlayPause()
+                            },
+                            onSkipNext = {
+                                playClickFeedback()
+                                vm.skipNext()
+                            },
+                            onOpenQueue = {
+                                playClickFeedback()
+                                showQueueManager = true
+                            },
+                            onExpand = {
+                                playClickFeedback()
+                                nowPlayingInitialMode = "DECK"
+                                isNowPlayingOpen = true
+                            }
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = isCompact && !isNowPlayingOpen && !showSettingsDialog && !showQueueManager && !showCreativeStudio && (!settings.hideNavOnScroll || isNavBarVisible),
+                        enter = slideInVertically(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        ) { it + 48 } + fadeIn(tween(180)),
+                        exit = slideOutVertically(tween(190)) { it + 48 } + fadeOut(tween(150))
+                    ) {
+                        RetroMuseCapsuleDock(
+                            destinations = destinations,
+                            selectedTab = selectedTab,
+                            onSelectTab = { idx -> switchTab(idx) },
+                            onOpenCommandPalette = {
+                                playClickFeedback()
+                                showCommandPalette = true
+                            },
+                            onDiceRoll = {
+                                playClickFeedback()
+                                val rolled = vm.playRandomDiceTrack()
+                                if (rolled != null) {
+                                    triggerSlapStamp("DICE DROP!", Color(0xFFFFD84D))
+                                }
+                            }
+                        )
+                    }
+                }
+
+                // Expandable Full-Screen Now Playing Overlay Sheet
+                AnimatedVisibility(
+                    visible = isNowPlayingOpen,
+                    enter = slideInVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) { it } + fadeIn(tween(220)),
+                    exit = slideOutVertically(tween(240)) { it } + fadeOut(tween(180))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(tokens.palette.bg),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = if (widthSizeClass == WindowWidthSizeClass.Expanded) 860.dp else 740.dp)
+                        ) {
+                            PlayerTabScreen(
+                                playback = playback,
+                                settings = settings,
+                                telemetry = telemetry,
+                                visConfig = visConfig,
+                                visFavorites = visPresets,
+                                unlockedGeometryIds = allGeomIds,
+                                bookmarks = currentBookmarks,
+                                playlists = playlists,
+                                lyricsEntity = currentLyricsEntity,
+                                companionBuddyId = companion.selectedBuddy,
+                                equippedAccessories = equippedAccessories,
+                                showCompanionOnStage = false,
+                                coins = 0,
+                                companionSnapshot = companionSnapshot,
+                                onSelectSkin = { id -> vm.updateSettings { it.copy(activeSkinId = id) } },
+                                onSelectSeekbarStyle = { id -> vm.updateSettings { it.copy(seekbarStyleId = id) } },
+                                onSetStageMode = { mode -> vm.setNowPlayingStageMode(mode) },
+                                onScrubbingChanged = { scrubbing -> vm.setScrubbing(scrubbing) },
+                                onCycleMood = {
+                                    val order = listOf("Cozy", "Focus", "Dreamy", "Hype")
+                                    val nextMood = order[(order.indexOf(settings.moodBadge) + 1) % order.size]
+                                    vm.updateSettings { it.copy(moodBadge = nextMood) }
+                                },
+                                onCycleVisualizerMode = {
+                                    val nextMode = when (settings.visualizerMode) {
+                                        "OFF" -> "DIM"
+                                        "DIM" -> "FULL_BLEED"
+                                        else -> "OFF"
+                                    }
+                                    vm.updateSettings {
+                                        it.copy(
+                                            visualizerMode = nextMode,
+                                            visualizerOnPlayer = nextMode != "OFF"
+                                        )
+                                    }
+                                },
+                                onSetVisualizerMode = { mode ->
+                                    vm.updateSettings {
+                                        it.copy(
+                                            visualizerMode = mode,
+                                            visualizerOnPlayer = mode != "OFF"
+                                        )
+                                    }
+                                },
+                                onUpdateVisualizer = { vm.updateVisualizer(it) },
+                                onUnlockGeometry = { geomId, _, _ ->
+                                    vm.updateVisualizer { c -> c.copy(geometryId = geomId) }
+                                },
+                                onSaveVisualizerFavorite = { vm.saveVisualizerFavorite(it) },
+                                onRandomizeVisualizer = {
+                                    vm.updateVisualizer { c ->
+                                        c.copy(
+                                            geometryId = VisualizerRegistry.geometries.random().id,
+                                            motionId = VisualizerRegistry.motions.random().id,
+                                            paletteId = VisualizerRegistry.palettes.random().id,
+                                            reactivityId = VisualizerRegistry.reactivities.random().id
+                                        )
+                                    }
+                                },
+                                onTogglePlay = { vm.togglePlayPause() },
+                                onNext = { vm.skipNext() },
+                                onPrev = { vm.skipPrevious() },
+                                onSeekMs = { vm.seekTo(it) },
+                                onSkipDelta = { vm.skipDeltaSeconds(it) },
+                                onCycleRepeat = { vm.cycleRepeatMode() },
+                                onCycleShuffle = { vm.cycleShuffleMode() },
+                                onSpeedChange = { vm.setPlaybackSpeed(it) },
+                                onVolumeChange = { vm.setVolume(it) },
+                                onToggleMute = { vm.toggleMute() },
+                                onToggleFavorite = { vm.toggleFavorite(it) },
+                                onToggleDislike = { id -> vm.toggleDislike(id) },
+                                onDeleteTrack = { trk -> vm.deleteTrack(trk) },
+                                onEditTags = { trk -> editingTrack = trk },
+                                onAddTrackToPlaylist = { pid, tid -> vm.addTrackToPlaylist(pid, tid) },
+                                onSetAbLoop = { a, b -> vm.setAbPoints(a, b) },
+                                onAddBookmark = { tid, pos, note -> vm.addBookmark(tid, pos, note) },
+                                onExportWavTrim = { startMs, endMs ->
+                                    pendingTrimRange = startMs to endMs
+                                    val name = playback.currentTrack?.title?.replace(' ', '_') ?: "clip"
+                                    exportWavLauncher.launch("${name}_trim.wav")
+                                },
+                                onSelectTrack = { vm.playTrack(it) },
+                                onMoveQueueItem = { from, to -> vm.moveQueueItem(from, to) },
+                                onSaveQueueAsPlaylist = { vm.saveQueueAsPlaylist(it) },
+                                onNudgeLyricsOffset = { tid, delta -> vm.nudgeLyricsOffset(tid, delta) },
+                                onSaveLyrics = { tid, txt, off -> vm.saveLyrics(tid, txt, off) },
+                                onExportLrc = { lrcText ->
+                                    pendingLrcExport = lrcText
+                                    val title = playback.currentTrack?.title ?: "lyrics"
+                                    exportLrcLauncher.launch("${title.replace(' ', '_')}.lrc")
+                                },
+                                onExportLyricCard = { lines ->
+                                    pendingCardLines = lines
+                                    val title = playback.currentTrack?.title ?: "lyric_card"
+                                    exportCardLauncher.launch("${title.replace(' ', '_')}_card.png")
+                                },
+                                onPetCompanion = { vm.onPetCompanion() },
+                                onCollapse = {
+                                    playClickFeedback()
+                                    isNowPlayingOpen = false
+                                },
+                                onOpenLibrary = {
+                                    playClickFeedback()
+                                    isNowPlayingOpen = false
+                                    selectedTab = 0
+                                },
+                                onOpenQuickJump = {
+                                    playClickFeedback()
+                                    showQuickJump = true
+                                },
+                                onOpenSettings = {
+                                    playClickFeedback()
+                                    settingsInitialCategory = null
+                                    showSettingsDialog = true
+                                },
+                                onOpenTimer = {
+                                    playClickFeedback()
+                                    isNowPlayingOpen = false
+                                    selectedTab = 1
+                                },
+                                lyricsFetchStatus = lyricsFetchStatus,
+                                onSelectLyricsProviderAndFetch = { provider, customTitle, customArtist ->
+                                    vm.updateSettings { it.copy(preferredLyricsProviderId = provider.id) }
+                                    playback.currentTrack?.let { trk ->
+                                        vm.fetchOnlineLyricsForTrack(
+                                            track = trk,
+                                            provider = provider,
+                                            customTitle = customTitle,
+                                            customArtist = customArtist,
+                                            silent = false
+                                        )
+                                    }
+                                },
+                                initialMode = nowPlayingInitialMode,
+                                pronunciationLrc = pronunciationByTrack[currentTrackId].orEmpty(),
+                                onTogglePronunciation = { on -> vm.updateSettings { it.copy(lyricsShowPronunciation = on) } },
+                                onGeneratePronunciation = { vm.generatePronunciationForCurrentTrack() },
+                                onDownloadCurrentTrack = { isVid -> vm.downloadCurrentTrackOrVideo(isVid) },
+                                onDownloadVideoById = { vid -> vm.downloadCurrentTrackOrVideo(downloadVideo = true, overrideVideoId = vid) },
+                                onTranslateLyrics = { lang -> vm.translateLyricsForCurrentTrack(lang) },
+                                onKaraokeChange = { strength ->
+                                    vm.updateSettings { it.copy(karaokeStrength = strength) }
+                                },
+                                onOpenFullDsp = {
+                                    playClickFeedback()
+                                    isNowPlayingOpen = false
+                                    selectedTab = 1
+                                },
+                                onStartTrackRadio = { trk ->
+                                    playClickFeedback()
+                                    vm.startSmartAutoDjQueue()
+                                    vm.showToast("Started radio mix from ${trk.title}")
+                                },
+                                onUpdateLyricsStyle = { mode ->
+                                    vm.updateSettings { it.copy(lyricsStyleMode = mode) }
+                                },
+                                onPitchChange = { st -> vm.setPitchShiftSemitones(st) },
+                                onReverbChange = { preset, wet -> vm.setReverbEffect(preset, wet) },
+                                onApplyEffectsPreset = { preset -> vm.applyEffectsPreset(preset) },
+                                onSetLyricsOffsetMs = { tid, off -> vm.setLyricsOffsetMs(tid, off) },
+                                onSetSleepTimerMinutes = { mins -> vm.startSleepTimer(mins) },
+                                sleepTimerRemainingSec = playback.sleepRemainingSec,
+                                onShowToast = { vm.showToast(it) },
+                                onOpenCreativeStudio = {
+                                    playClickFeedback()
+                                    creativeStudioTab = "RECEIPT"
+                                    showCreativeStudio = true
+                                },
+                                onTriggerSlapStamp = { lbl, col -> triggerSlapStamp(lbl, col) },
+                                onEnrichTrackCredits = { trk -> vm.enrichTrackCreditsOnline(trk) },
+                                isDarkTheme = palette.isDark,
+                                onToggleDarkMode = {
+                                    playClickFeedback()
+                                    vm.toggleQuickDarkMode()
+                                }
+                            )
+                        }
+                    }
+                }
+                } // end walkthroughCompleted else
+
+                // Full-Screen Neo-Brutalist Pro Settings Studio
+                AnimatedVisibility(
+                    visible = showSettingsDialog,
+                    enter = slideInVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) { it / 2 } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(190)) { it / 2 } + fadeOut(tween(150))
+                ) {
+                    SettingsFullScreen(
+                        settings = settings,
+                        trackCount = tracks.size,
+                        initialCategory = settingsInitialCategory,
+                        onDismiss = { showSettingsDialog = false },
+                        onUpdateSettings = { vm.updateSettings(it) },
+                        onScanDevice = { requestScanWithPermission() },
+                        onPickFolder = { openFolderLauncher.launch(null) },
+                        onExportJson = { exportJsonLauncher.launch("bounze_backup.json") },
+                        onExportZip = { exportZipLauncher.launch("bounze_backup.zip") },
+                        onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "application/zip", "*/*")) },
+                        onClearCache = { vm.clearImageCache() },
+                        onReplayWalkthrough = {
+                            showSettingsDialog = false
+                            vm.resetWalkthrough()
+                        },
+                        onWipeProfile = { vm.wipeProfile() },
+                        isDarkTheme = palette.isDark,
+                        onToggleDarkMode = {
+                            playClickFeedback()
+                            vm.toggleQuickDarkMode()
+                        }
+                    )
+                }
+
+                // Full-Screen Power Queue Manager
+                AnimatedVisibility(
+                    visible = showQueueManager,
+                    enter = slideInVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) { it } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(190)) { it } + fadeOut(tween(150))
+                ) {
+                    QueueManagerFullScreen(
+                        playback = playback,
+                        onDismiss = { showQueueManager = false },
+                        onSelectTrack = { trk ->
+                            playClickFeedback()
+                            vm.playTrack(trk, playback.queue)
+                        },
+                        onMoveItem = { from, to -> vm.moveQueueItem(from, to) },
+                        onRemoveItem = { idx -> vm.removeQueueItem(idx) },
+                        onShuffleQueue = { vm.shuffleCurrentQueue() },
+                        onClearQueue = { vm.clearQueue() },
+                        onSaveAsPlaylist = { name -> vm.saveQueueAsPlaylist(name) }
+                    )
+                }
+
+                // Full-Screen Brutalist Creative & Social Export Studio (Receipt, Stickers, Riso, Mixtape)
+                AnimatedVisibility(
+                    visible = showCreativeStudio,
+                    enter = slideInVertically(tween(220)) { it } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(150))
+                ) {
+                    BrutalistCreativeStudioScreen(
+                        initialTool = creativeStudioTab,
+                        tracks = tracks,
+                        currentTrack = playback.currentTrack,
+                        listeningEvents = listeningEvents,
+                        onSaveMixtapePlaylist = { name, ids ->
+                            vm.createPlaylist(name, ids, false, "")
+                            triggerSlapStamp("MIXTAPE SAVED!", Color(0xFFFF9DE2))
+                        },
+                        onShowToast = { vm.showToast(it) },
+                        onDismiss = { showCreativeStudio = false }
+                    )
+                }
+
+                // Floating Brutalist Command Palette (Long-press Search or Swipe-up on Dock)
+                AnimatedVisibility(
+                    visible = showCommandPalette,
+                    enter = fadeIn(tween(140)),
+                    exit = fadeOut(tween(120))
+                ) {
+                    BrutalistCommandPaletteOverlay(
+                        tracks = tracks,
+                        onPlayTrack = { t ->
+                            playClickFeedback()
+                            vm.playTrack(t)
+                            triggerSlapStamp("SPINNING!", Color(0xFFCCFF00))
+                        },
+                        onSelectTheme = { themeId ->
+                            vm.selectTheme(themeId)
+                            triggerSlapStamp("THEME SWAPPED!", Color(0xFFC7B8FF))
+                        },
+                        onApplyEqPreset = { presetName ->
+                            vm.applyNamedEqPreset(presetName)
+                            triggerSlapStamp("EQ: ${presetName.uppercase()}", Color(0xFF7CD4FF))
+                        },
+                        onStartSleepTimer = { mins ->
+                            vm.startSleepTimer(mins)
+                            triggerSlapStamp("SLEEP ${mins}M", Color(0xFFFFD84D))
+                        },
+                        onOpenCreativeTool = { tool ->
+                            creativeStudioTab = tool
+                            showCreativeStudio = true
+                        },
+                        onLaunchYouTubeUrl = { url ->
+                            vm.playYouTubeUrl(url, openVideo = false) { isVid ->
+                                nowPlayingInitialMode = if (isVid) "VIDEO" else "DECK"
+                                isNowPlayingOpen = true
+                                triggerSlapStamp("YT STREAM!", Color(0xFFFF785A))
+                            }
+                        },
+                        onDismiss = { showCommandPalette = false }
+                    )
+                }
+
+                // Rubber-Band Slap-Stamp Feedback Overlay (LIKED!, QUEUED ->, DICE DROP!, etc.)
+                BrutalSlapStampOverlay(
+                    event = slapStampEvent,
+                    onFinished = { slapStampEvent = null },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 18.dp, end = 18.dp)
+                )
+
+                // Smooth clean transitions handled natively by Compose AnimatedContent without intrusive cartoon popups
+            }
+
+            if (showAudioInfo) {
+                AudioSignalInfoDialog(
+                    track = playback.currentTrack,
+                    settings = settings,
+                    onDismiss = { showAudioInfo = false },
+                    onOpenAudioSettings = {
+                        settingsInitialCategory = "AUDIO"
+                        showSettingsDialog = true
+                    }
+                )
+            }
+
+            if (showQuickJump) {
+                QuickJumpPaletteDialog(
+                    tracks = tracks,
+                    onDismiss = { showQuickJump = false },
+                    onPlayTrack = { vm.playTrack(it) },
+                    onNavigateTab = {
+                        selectedTab = it.coerceIn(0, 3)
+                        isNavBarVisible = true
+                    },
+                    onSelectTheme = { vm.selectTheme(it) },
+                    onOpenNowPlaying = { isNowPlayingOpen = true }
+                )
+            }
+
+            editingTrack?.let { target ->
+                TrackTagEditorDialog(
+                    track = target,
+                    onDismiss = { editingTrack = null },
+                    onPickCoverArt = {
+                        coverPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    onSave = { updated ->
+                        vm.updateTrackMetadata(updated)
+                        editingTrack = null
+                    }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RetroMuseCapsuleDock(
+    destinations: List<NavDest>,
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+    onOpenCommandPalette: () -> Unit = {},
+    onDiceRoll: () -> Unit = {}
+) {
+    val tokens = LocalOrngTokens.current
+    val view = LocalView.current
+    val isIosGlass = tokens.chromeStyle == ChromeStyle.IOS_LIQUID_GLASS
+    val isObsidian = tokens.chromeStyle == ChromeStyle.POWERAMP_PRO
+    val dockShape = RoundedCornerShape(if (isIosGlass) 32.dp else 28.dp)
+    val shadowDp = when {
+        isIosGlass -> 0.dp
+        isObsidian -> 2.dp
+        else -> 4.dp
+    }
+    val dockBg = when {
+        isIosGlass && tokens.palette.isDark -> Color(0xD91A1626)
+        isIosGlass -> Color(0xF0FFFFFF)
+        tokens.palette.isDark -> Color(0xFF15161B)
+        else -> Color(0xFF121216)
+    }
+    val dockBorderColor = when {
+        isIosGlass && tokens.palette.isDark -> Color.White.copy(alpha = 0.24f)
+        isIosGlass -> Color.Black.copy(alpha = 0.12f)
+        tokens.palette.isDark -> tokens.palette.borderColor
+        else -> Color(0xFF0A0A0D)
+    }
+    val dockBorderWidth = if (isIosGlass) 1.2.dp else 2.4.dp
+    val dockIconIdle = if (isIosGlass && !tokens.palette.isDark) Color(0xFF5D5F70) else Color(0xFFC2C6D4)
+    val activePillBg = if (isIosGlass) tokens.palette.accent.copy(alpha = if (tokens.palette.isDark) 0.30f else 0.16f) else tokens.palette.accent
+    val activePillInk = if (isIosGlass) tokens.palette.accent else tokens.palette.onAccent
+
+    var diceSpins by remember { mutableIntStateOf(0) }
+    val diceRotation by animateFloatAsState(
+        targetValue = diceSpins * 360f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        label = "floating_dice_roll_rot"
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Main Floating Capsule Dock (Swipe-Up anywhere on Dock or Long-Press Search opens Command Palette!)
+        Box(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .widthIn(max = 304.dp)
+                .padding(end = shadowDp, bottom = shadowDp)
+                .pointerInput(Unit) {
+                    var dragY = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dragY = 0f },
+                        onVerticalDrag = { _, dragAmount -> dragY += dragAmount },
+                        onDragEnd = {
+                            if (dragY < -44f) {
+                                view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                onOpenCommandPalette()
+                            }
+                            dragY = 0f
+                        }
+                    )
+                }
+        ) {
+            if (shadowDp > 0.dp) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .offset(x = shadowDp, y = shadowDp)
+                        .background(
+                            if (tokens.palette.isDark) tokens.palette.accent.copy(alpha = 0.72f) else Color(0xFF000000),
+                            dockShape
+                        )
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(dockShape)
+                    .background(dockBg, dockShape)
+                    .border(dockBorderWidth, dockBorderColor, dockShape)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                destinations.forEachIndexed { idx, dest ->
+                    val selected = selectedTab == idx
+                    val pillScale by animateFloatAsState(
+                        targetValue = if (selected) 1.05f else 0.94f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy),
+                        label = "dock_scale_$idx"
+                    )
+                    val bgCol by animateColorAsState(
+                        targetValue = if (selected) activePillBg else Color.Transparent,
+                        animationSpec = tween(180),
+                        label = "dock_bg_$idx"
+                    )
+                    val fgCol = if (selected) activePillInk else dockIconIdle
+                    val itemShape = RoundedCornerShape(22.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .graphicsLayer {
+                                scaleX = pillScale
+                                scaleY = pillScale
+                            }
+                            .clip(itemShape)
+                            .background(bgCol, itemShape)
+                            .then(
+                                if (selected && !isIosGlass) {
+                                    Modifier.border(2.dp, Color(0xFFFFFFFF).copy(alpha = 0.85f), itemShape)
+                                } else Modifier
+                            )
+                            .combinedClickable(
+                                onClick = {
+                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                    onSelectTab(idx)
+                                },
+                                onLongClick = {
+                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                    onOpenCommandPalette()
+                                }
+                            )
+                            .testTag(dest.testTag),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = dest.icon,
+                            contentDescription = dest.label,
+                            tint = fgCol,
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Interactive Floating "Dice Roll" Discovery Keycap Button
+        val diceShape = RoundedCornerShape(18.dp)
+        Box(
+            modifier = Modifier
+                .padding(end = shadowDp, bottom = shadowDp)
+        ) {
+            if (shadowDp > 0.dp) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .offset(x = shadowDp, y = shadowDp)
+                        .background(Color(0xFF000000), diceShape)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(diceShape)
+                    .background(Color(0xFFFFD84D), diceShape)
+                    .border(2.4.dp, Color(0xFF111111), diceShape)
+                    .combinedClickable(
+                        onClick = {
+                            diceSpins += 1
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                            onDiceRoll()
+                        },
+                        onLongClick = {
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            onOpenCommandPalette()
+                        }
+                    )
+                    .testTag("floating_dice_roll_btn"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Casino,
+                    contentDescription = "Roll Random Track Dice",
+                    tint = Color(0xFF111111),
+                    modifier = Modifier
+                        .size(26.dp)
+                        .graphicsLayer { rotationZ = diceRotation }
+                )
+            }
+        }
+    }
+}

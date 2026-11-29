@@ -1,0 +1,2327 @@
+package com.example.orng
+
+import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.example.orng.audio.AmbientAudioEngine
+import com.example.orng.audio.AmbientLevels
+import com.example.orng.audio.AudioAnalysisBus
+import com.example.orng.audio.AudioTelemetry
+import com.example.orng.audio.EqPresets
+import com.example.orng.audio.OrngPlaybackService
+import com.example.orng.audio.WavTrimmerExporter
+import com.example.orng.companion.CartoonTransitionEvent
+import com.example.orng.companion.CompanionCatalog
+import com.example.orng.companion.CompanionStateManager
+import com.example.orng.companion.CompanionUiSnapshot
+import com.example.orng.companion.WeirdCartoonCast
+import com.example.orng.data.ArcadeScoreEntity
+import com.example.orng.data.AudioImporter
+import com.example.orng.data.BackupManager
+import com.example.orng.data.BookmarkEntity
+import com.example.orng.data.CoinLedgerEntity
+import com.example.orng.data.CompanionEntity
+import com.example.orng.data.CustomEqPresetEntity
+import com.example.orng.data.CustomThemeEntity
+import com.example.orng.data.DemoLibraryGenerator
+import com.example.orng.data.ImportProgress
+import com.example.orng.data.ListeningEventEntity
+import com.example.orng.data.LyricsEntity
+import com.example.orng.data.OrngDatabase
+import com.example.orng.data.OrngPreferences
+import com.example.orng.data.OrngSettingsState
+import com.example.orng.data.PlaylistEntity
+import com.example.orng.data.PlaylistTrackCrossRef
+import com.example.orng.data.RepeatModeState
+import com.example.orng.data.ShelfDecorEntity
+import com.example.orng.data.ShelfEntity
+import com.example.orng.data.ShelfItemEntity
+import com.example.orng.data.ShuffleModeState
+import com.example.orng.data.TrackEntity
+import com.example.orng.data.VisualizerPresetEntity
+import com.example.orng.data.WidgetLayoutEntity
+import com.example.orng.data.encodeFloatList
+import com.example.orng.data.parseFloatList
+import androidx.credentials.CredentialManager
+import com.example.orng.auth.GoogleAccountSnapshot
+import com.example.orng.auth.GoogleAuthManager
+import com.example.orng.auth.SavedYouTubeTrackDoc
+import kotlinx.coroutines.flow.map
+import com.example.orng.auth.YouTubeCloudRepository
+import com.example.orng.auth.toAccountSnapshot
+import com.example.orng.lyrics.LrcParser
+import com.example.orng.lyrics.LyricCardExporter
+import com.example.orng.lyrics.LyricsFetchStatus
+import com.example.orng.lyrics.LyricsProvider
+import com.example.orng.lyrics.LyricsTranslator
+import com.example.orng.lyrics.OnlineLyricsRepository
+import com.example.orng.online.BounzeOnlineService
+import com.example.orng.online.DownloadTaskProgress
+import com.example.orng.online.OfflineDownloadItem
+import com.example.orng.online.OfflineMediaDownloader
+import com.example.orng.online.YouTubeMusicService
+import com.example.orng.online.YtMusicItem
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.example.orng.lyrics.ParsedLyrics
+import com.example.orng.visualizer.VisualizerConfig
+import com.example.orng.widgets.WidgetCommandBus
+import com.example.orng.widgets.WidgetSyncManager
+import com.example.ui.theme.AlbumArtPastelExtractor
+import com.example.ui.theme.BorderStyle
+import com.example.ui.theme.DecorativeOverlay
+import com.example.ui.theme.OrngThemePalette
+import com.example.ui.theme.OrngThemes
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+data class ToastMessage(
+    val id: String = UUID.randomUUID().toString(),
+    val text: String,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null
+)
+
+data class PlaybackUiState(
+    val currentTrack: TrackEntity? = null,
+    val queue: List<TrackEntity> = emptyList(),
+    val queueIndex: Int = 0,
+    val historyIds: List<String> = emptyList(),
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val abLoopStartMs: Long? = null,
+    val abLoopEndMs: Long? = null,
+    val volume: Float = 1f,
+    val isMuted: Boolean = false,
+    val sleepRemainingSec: Int = 0,
+    val pomodoroRemainingSec: Int = 25 * 60,
+    val pomodoroRunning: Boolean = false,
+    val pomodoroSessionsCompleted: Int = 0
+)
+
+class OrngViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val context = application.applicationContext
+    val db = OrngDatabase.getInstance(context)
+    val prefs = OrngPreferences(context)
+    val importer = AudioImporter(context, db)
+    val backupManager = BackupManager(context, db, prefs)
+    private val ambientEngine = AmbientAudioEngine()
+
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var mediaController: MediaController? = null
+
+    val settings: StateFlow<OrngSettingsState> = prefs.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, OrngSettingsState())
+
+    val tracks: StateFlow<List<TrackEntity>> = db.trackDao().observeAllTracks()
+        .map { list -> list.filter { it.isLocalFile } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val allLyrics: StateFlow<List<LyricsEntity>> = db.lyricsDao().observeAllLyrics()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val playlists: StateFlow<List<PlaylistEntity>> = db.playlistDao().observePlaylists()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val playlistRefs: StateFlow<List<PlaylistTrackCrossRef>> = db.playlistDao().observePlaylistTrackRefs()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val shelves: StateFlow<List<ShelfEntity>> = db.shelfDao().observeShelves()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val shelfItems: StateFlow<List<ShelfItemEntity>> = db.shelfDao().observeShelfItems()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val shelfDecor: StateFlow<List<ShelfDecorEntity>> = db.shelfDao().observeShelfDecor()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val companionState: StateFlow<CompanionEntity> = db.companionDao().observeCompanion()
+        .combine(MutableStateFlow(Unit)) { entity, _ -> entity ?: CompanionEntity() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, CompanionEntity())
+
+    val coinLedger: StateFlow<List<CoinLedgerEntity>> = db.companionDao().observeCoinLedger()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val arcadeScores: StateFlow<List<ArcadeScoreEntity>> = db.arcadeAndStatsDao().observeArcadeScores()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val listeningEvents: StateFlow<List<ListeningEventEntity>> = db.arcadeAndStatsDao().observeListeningEvents()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val customThemes: StateFlow<List<CustomThemeEntity>> = db.customizationDao().observeCustomThemes()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val customEqPresets: StateFlow<List<CustomEqPresetEntity>> = db.customizationDao().observeCustomEqPresets()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val visualizerPresets: StateFlow<List<VisualizerPresetEntity>> = db.customizationDao().observeVisualizerPresets()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val widgetLayouts: StateFlow<List<WidgetLayoutEntity>> = db.customizationDao().observeWidgetLayouts()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val telemetry: StateFlow<AudioTelemetry> = AudioAnalysisBus.telemetry
+
+    val companionManager = CompanionStateManager()
+    val companionUiState: StateFlow<CompanionUiSnapshot> = companionManager.snapshot
+    private val _isLyricsMode = MutableStateFlow(false)
+
+    private val _playback = MutableStateFlow(PlaybackUiState())
+    val playback: StateFlow<PlaybackUiState> = _playback.asStateFlow()
+
+    private val _visualizerConfig = MutableStateFlow(VisualizerConfig())
+    val visualizerConfig: StateFlow<VisualizerConfig> = _visualizerConfig.asStateFlow()
+
+    private val _importProgress = MutableStateFlow<ImportProgress?>(null)
+    val importProgress: StateFlow<ImportProgress?> = _importProgress.asStateFlow()
+
+    private val _toast = MutableStateFlow<ToastMessage?>(null)
+    val toast: StateFlow<ToastMessage?> = _toast.asStateFlow()
+
+    private val _autoScanStatus = MutableStateFlow("Ready")
+    val autoScanStatus: StateFlow<String> = _autoScanStatus.asStateFlow()
+
+    private val _hasAudioPermission = MutableStateFlow(checkAudioPermission())
+    val hasAudioPermission: StateFlow<Boolean> = _hasAudioPermission.asStateFlow()
+
+    private val _lyricsFetchStatus = MutableStateFlow(LyricsFetchStatus())
+    val lyricsFetchStatus: StateFlow<LyricsFetchStatus> = _lyricsFetchStatus.asStateFlow()
+
+    private val _cartoonTransition = MutableStateFlow<CartoonTransitionEvent?>(null)
+    val cartoonTransition: StateFlow<CartoonTransitionEvent?> = _cartoonTransition.asStateFlow()
+
+    // Google Sign-In (Credential Manager + Firebase Auth) & Firestore Cloud Sync
+    private val credentialManager: CredentialManager by lazy { CredentialManager.create(context) }
+    val youtubeCloudRepo = YouTubeCloudRepository(context)
+    private val _googleAccount = MutableStateFlow(
+        runCatching { Firebase.auth.currentUser?.toAccountSnapshot() }.getOrNull() ?: GoogleAccountSnapshot()
+    )
+    val googleAccount: StateFlow<GoogleAccountSnapshot> = _googleAccount.asStateFlow()
+    private val _cloudSavedYouTube = MutableStateFlow<List<SavedYouTubeTrackDoc>>(emptyList())
+    val cloudSavedYouTube: StateFlow<List<SavedYouTubeTrackDoc>> = _cloudSavedYouTube.asStateFlow()
+    private var cloudSyncJob: Job? = null
+
+    // Offline Media Downloader (Online Music + Ad-Free Music Videos -> 100% Offline)
+    val offlineDownloads: StateFlow<List<OfflineDownloadItem>> = OfflineMediaDownloader.downloads
+    val activeDownloadTasks: StateFlow<Map<String, DownloadTaskProgress>> = OfflineMediaDownloader.activeTasks
+
+    // Sing-Along Phonetic Pronunciation (Romanization) cache stored safely in filesDir/lyrics_pron
+    private val _pronunciationByTrack = MutableStateFlow<Map<String, String>>(emptyMap())
+    val pronunciationByTrack: StateFlow<Map<String, String>> = _pronunciationByTrack.asStateFlow()
+
+    // Emitted if ExoPlayer fails on a YouTube direct stream URL so UI instantly fails over to embedded ad-free player
+    private val _youtubeFallbackEvent = MutableStateFlow<Pair<Long, String>?>(null)
+    val youtubeFallbackEvent: StateFlow<Pair<Long, String>?> = _youtubeFallbackEvent.asStateFlow()
+
+    private var lyricsFetchJob: Job? = null
+
+    private val _extractedArtTheme = MutableStateFlow<OrngThemePalette?>(null)
+    val activePalette: StateFlow<OrngThemePalette> = combine(
+        settings,
+        customThemes,
+        _extractedArtTheme
+    ) { s, customs, artTheme ->
+        val customMatch = customs.firstOrNull { it.id == s.activeThemeId }
+        val base = if (customMatch != null) {
+            customMatch.toPalette()
+        } else {
+            OrngThemes.byId(s.activeThemeId)
+        }
+        if (s.albumArtTintEnabled && artTheme != null) artTheme else base
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, OrngThemes.AcidLimeBrutal)
+
+    private var sleepJob: Job? = null
+    private var pomodoroJob: Job? = null
+    private var playbackSecondAccum = 0
+    private var lastWidgetPushMs = 0L
+
+    private val widgetCommandReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            val cmd = intent?.getStringExtra(WidgetCommandBus.EXTRA_CMD) ?: return
+            val arg = intent.getStringExtra(WidgetCommandBus.EXTRA_ARG) ?: ""
+            when (cmd) {
+                "TOGGLE_PLAY" -> togglePlayPause()
+                "NEXT" -> skipNext()
+                "PREV" -> skipPrevious()
+                "TOGGLE_TIMER" -> togglePomodoro()
+                "PLAY_ALBUM" -> {
+                    val match = tracks.value.firstOrNull { it.album.equals(arg, ignoreCase = true) }
+                        ?: tracks.value.firstOrNull()
+                    match?.let { playTrack(it) }
+                }
+            }
+        }
+    }
+
+    init {
+        ContextCompat.registerReceiver(
+            context,
+            widgetCommandReceiver,
+            IntentFilter(WidgetCommandBus.ACTION_ORNG_WIDGET_CMD),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
+        viewModelScope.launch {
+            DemoLibraryGenerator.ensureInitialized(db, context)
+            // Purge any previously leaked online radio / YouTube stream rows so Local Library stays 100% real local files
+            runCatching {
+                db.trackDao().getAllTracksOnce()
+                    .filter { !it.isLocalFile }
+                    .forEach { db.trackDao().deleteTrack(it.id) }
+            }
+            OfflineMediaDownloader.refreshDownloads(context)
+            loadPronunciationCacheFromDisk()
+            connectMediaController()
+            if (settings.value.autoScanOnLaunch) {
+                runAutoDiscovery(showFeedback = false)
+            }
+        }
+
+        // Observe Google Sign-In state and attach/detach Firestore cloud saved YouTube listener safely
+        viewModelScope.launch {
+            googleAccount.collect { acc ->
+                cloudSyncJob?.cancel()
+                if (acc.isSignedIn && acc.uid.isNotBlank()) {
+                    cloudSyncJob = viewModelScope.launch {
+                        youtubeCloudRepo.observeSavedTracks(acc.uid).collect { docs ->
+                            _cloudSavedYouTube.value = docs
+                        }
+                    }
+                } else {
+                    _cloudSavedYouTube.value = emptyList()
+                }
+            }
+        }
+
+        // Keep companion reactive state synced with playback, audio energy, lyrics, and focus timer
+        viewModelScope.launch {
+            combine(playback, telemetry, settings, _isLyricsMode) { pb, tel, st, lyricsActive ->
+                Triple(pb, tel, st) to lyricsActive
+            }.collect { (triple, lyricsActive) ->
+                val (pb, tel, st) = triple
+                companionManager.onContextChanged(
+                    isPlaying = pb.isPlaying,
+                    telemetry = tel,
+                    bpm = pb.currentTrack?.bpm ?: 104,
+                    moodBadge = st.moodBadge,
+                    isLyricsMode = lyricsActive,
+                    isStudying = pb.pomodoroRunning
+                )
+            }
+        }
+
+        // Keep ambient sound engine synced with settings
+        viewModelScope.launch {
+            settings.collect { s ->
+                ambientEngine.updateLevels(
+                    AmbientLevels(
+                        rain = s.ambientRain,
+                        cafe = s.ambientCafe,
+                        vinyl = s.ambientVinyl,
+                        ocean = s.ambientOcean,
+                        fireplace = s.ambientFire,
+                        brownNoise = s.ambientNoise
+                    )
+                )
+            }
+        }
+
+        // Sync queue with tracks (starts completely empty until files/folders are imported)
+        viewModelScope.launch {
+            tracks.collect { list ->
+                val cur = _playback.value
+                if (list.isEmpty()) {
+                    if (cur.currentTrack != null || cur.queue.isNotEmpty()) {
+                        mediaController?.stop()
+                        mediaController?.clearMediaItems()
+                        _playback.value = PlaybackUiState(
+                            volume = cur.volume,
+                            isMuted = cur.isMuted,
+                            sleepRemainingSec = cur.sleepRemainingSec,
+                            pomodoroRemainingSec = cur.pomodoroRemainingSec,
+                            pomodoroRunning = cur.pomodoroRunning,
+                            pomodoroSessionsCompleted = cur.pomodoroSessionsCompleted
+                        )
+                        prefs.update { it.copy(activeTrackId = "", activePositionMs = 0L) }
+                    }
+                    return@collect
+                }
+
+                val currentStillExists = cur.currentTrack?.let { ct -> list.any { it.id == ct.id } } ?: false
+                if (cur.queue.isEmpty() || !currentStillExists) {
+                    val savedId = settings.value.activeTrackId
+                    val startTrack = list.firstOrNull { it.id == savedId } ?: list.first()
+                    val startIndex = list.indexOf(startTrack).coerceAtLeast(0)
+                    _playback.value = cur.copy(
+                        currentTrack = startTrack,
+                        queue = list,
+                        queueIndex = startIndex,
+                        durationMs = startTrack.durationMs
+                    )
+                    updateArtTintForTrack(startTrack)
+                    syncControllerQueue(list, startIndex, autoPlay = false)
+                }
+            }
+        }
+
+        // 120ms position & coin ticker
+        viewModelScope.launch {
+            while (true) {
+                delay(180L)
+                val mc = mediaController
+                if (mc != null) {
+                    val pos = mc.currentPosition.coerceAtLeast(0L)
+                    val dur = mc.duration.takeIf { it > 0 } ?: _playback.value.currentTrack?.durationMs ?: 0L
+                    val playing = mc.isPlaying
+                    val cur = _playback.value
+
+                    // A-B Loop enforcement
+                    val a = cur.abLoopStartMs
+                    val b = cur.abLoopEndMs
+                    if (playing && a != null && b != null && b > a + 500L && pos >= b) {
+                        mc.seekTo(a)
+                    }
+
+                    _playback.value = cur.copy(
+                        isPlaying = playing,
+                        positionMs = pos,
+                        durationMs = dur
+                    )
+
+                    if (playing && !cur.isMuted && cur.volume > 0.05f) {
+                        playbackSecondAccum++
+                        if (playbackSecondAccum >= 55) { // ~10s real playback
+                            playbackSecondAccum = 0
+                            onRealPlaybackChunk(cur.currentTrack)
+                        }
+                    }
+
+                    val now = System.currentTimeMillis()
+                    if (now - lastWidgetPushMs > 2500L) {
+                        lastWidgetPushMs = now
+                        pushWidgets()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun connectMediaController() {
+        val token = SessionToken(context, ComponentName(context, OrngPlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            runCatching {
+                val controller = future.get()
+                mediaController = controller
+                controller.addListener(object : Player.Listener {
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        val id = mediaItem?.mediaId ?: return
+                        val track = _playback.value.queue.firstOrNull { it.id == id }
+                            ?: tracks.value.firstOrNull { it.id == id }
+                        if (track != null) {
+                            val idx = _playback.value.queue.indexOfFirst { it.id == id }.coerceAtLeast(0)
+                            val prev = _playback.value.currentTrack
+                            val nextHist = if (prev != null && prev.id != track.id) {
+                                (_playback.value.historyIds + prev.id).takeLast(30)
+                            } else _playback.value.historyIds
+                            _playback.value = _playback.value.copy(
+                                currentTrack = track,
+                                queueIndex = idx,
+                                historyIds = nextHist,
+                                abLoopStartMs = null,
+                                abLoopEndMs = null
+                            )
+                            viewModelScope.launch {
+                                prefs.update { it.copy(activeTrackId = track.id) }
+                                if (track.isLocalFile) {
+                                    db.trackDao().upsertTrack(
+                                        track.copy(playCount = track.playCount + 1, lastPlayedAt = System.currentTimeMillis())
+                                    )
+                                }
+                                updateArtTintForTrack(track)
+                                ensureOnlineLyricsForTrack(track)
+                                pushWidgets()
+                            }
+                        }
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        _playback.value = _playback.value.copy(isPlaying = isPlaying)
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        val cur = _playback.value.currentTrack ?: return
+                        if (cur.id.startsWith("yt_") && !cur.isLocalFile) {
+                            val vid = cur.id.removePrefix("yt_")
+                            mediaController?.pause()
+                            _youtubeFallbackEvent.value = System.nanoTime() to vid
+                        } else if (cur.id.startsWith("stream_")) {
+                            showToast("Stream temporarily offline — try another station")
+                        }
+                    }
+                })
+
+                val q = _playback.value.queue
+                if (q.isNotEmpty() && controller.mediaItemCount == 0) {
+                    syncControllerQueue(q, _playback.value.queueIndex, autoPlay = false)
+                }
+            }
+        }, MoreExecutors.directExecutor())
+    }
+
+    private fun syncControllerQueue(queue: List<TrackEntity>, startIndex: Int, autoPlay: Boolean) {
+        val mc = mediaController ?: return
+        val items = queue.map { t ->
+            MediaItem.Builder()
+                .setMediaId(t.id)
+                .setUri(Uri.parse(t.uriString))
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(t.title)
+                        .setArtist(t.artist)
+                        .setAlbumTitle(t.album)
+                        .build()
+                )
+                .build()
+        }
+        if (items.isEmpty()) return
+        mc.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), 0L)
+        mc.prepare()
+        applyRepeatAndShuffle(mc)
+        applySpeedAndPitch(mc)
+        if (autoPlay) mc.play()
+    }
+
+    fun playTrack(track: TrackEntity, newQueue: List<TrackEntity>? = null) {
+        val q = newQueue ?: if (_playback.value.queue.any { it.id == track.id }) {
+            _playback.value.queue
+        } else {
+            tracks.value.ifEmpty { listOf(track) }
+        }
+        val idx = q.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        _playback.value = _playback.value.copy(
+            currentTrack = track,
+            queue = q,
+            queueIndex = idx,
+            durationMs = track.durationMs,
+            abLoopStartMs = null,
+            abLoopEndMs = null
+        )
+        updateArtTintForTrack(track)
+        ensureOnlineLyricsForTrack(track)
+        viewModelScope.launch {
+            prefs.update { it.copy(activeTrackId = track.id) }
+            track.eqPresetId?.let { applyNamedEqPreset(it) }
+        }
+        syncControllerQueue(q, idx, autoPlay = true)
+    }
+
+    fun playNextInQueue(track: TrackEntity) {
+        val curQ = _playback.value.queue.toMutableList()
+        val existingIdx = curQ.indexOfFirst { it.id == track.id }
+        val curIdx = _playback.value.queueIndex
+        if (existingIdx >= 0 && existingIdx != curIdx) curQ.removeAt(existingIdx)
+        val insertIdx = (curIdx + 1).coerceIn(0, curQ.size)
+        curQ.add(insertIdx, track)
+        _playback.value = _playback.value.copy(queue = curQ)
+        mediaController?.let { mc ->
+            mc.addMediaItem(
+                insertIdx.coerceAtMost(mc.mediaItemCount),
+                MediaItem.Builder().setMediaId(track.id).setUri(Uri.parse(track.uriString)).build()
+            )
+        }
+        showToast("Playing next: ${track.title}")
+    }
+
+    fun addToQueue(track: TrackEntity) {
+        val curQ = _playback.value.queue.toMutableList()
+        curQ.add(track)
+        _playback.value = _playback.value.copy(queue = curQ)
+        mediaController?.addMediaItem(
+            MediaItem.Builder().setMediaId(track.id).setUri(Uri.parse(track.uriString)).build()
+        )
+        showToast("Added to queue: ${track.title}")
+    }
+
+    fun moveQueueItem(from: Int, to: Int) {
+        val curQ = _playback.value.queue.toMutableList()
+        if (from !in curQ.indices || to !in curQ.indices) return
+        val item = curQ.removeAt(from)
+        curQ.add(to, item)
+        val curIdx = _playback.value.queueIndex
+        val newIdx = when {
+            curIdx == from -> to
+            from < curIdx && to >= curIdx -> curIdx - 1
+            from > curIdx && to <= curIdx -> curIdx + 1
+            else -> curIdx
+        }
+        _playback.value = _playback.value.copy(queue = curQ, queueIndex = newIdx)
+        mediaController?.moveMediaItem(from, to)
+    }
+
+    fun removeQueueItem(index: Int) {
+        val curQ = _playback.value.queue.toMutableList()
+        if (index !in curQ.indices) return
+        val removed = curQ.removeAt(index)
+        val curIdx = _playback.value.queueIndex
+        val nextIdx = when {
+            curQ.isEmpty() -> 0
+            index < curIdx -> (curIdx - 1).coerceAtLeast(0)
+            index == curIdx -> curIdx.coerceAtMost(curQ.lastIndex)
+            else -> curIdx
+        }
+        _playback.value = _playback.value.copy(
+            queue = curQ,
+            queueIndex = nextIdx,
+            currentTrack = curQ.getOrNull(nextIdx)
+        )
+        mediaController?.removeMediaItem(index)
+        showToast("Removed ${removed.title} from queue")
+    }
+
+    fun shuffleCurrentQueue() {
+        val curQ = _playback.value.queue
+        if (curQ.size <= 1) return
+        val active = _playback.value.currentTrack
+        val rest = curQ.filter { it.id != active?.id }.shuffled()
+        val nextQ = if (active != null) listOf(active) + rest else curQ.shuffled()
+        _playback.value = _playback.value.copy(queue = nextQ, queueIndex = 0)
+        syncControllerQueue(nextQ, 0, autoPlay = _playback.value.isPlaying)
+        showToast("Shuffled ${nextQ.size} tracks in queue")
+    }
+
+    fun clearQueue() {
+        mediaController?.stop()
+        mediaController?.clearMediaItems()
+        _playback.value = _playback.value.copy(
+            queue = emptyList(),
+            queueIndex = 0,
+            currentTrack = null,
+            isPlaying = false,
+            positionMs = 0L
+        )
+        showToast("Queue cleared")
+    }
+
+    fun clearImageCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                getApplication<Application>().cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            }
+            showToast("Cleared image & temp cache")
+        }
+    }
+
+    fun togglePlayPause() {
+        val mc = mediaController
+        if (mc == null) {
+            _playback.value.currentTrack?.let { playTrack(it) }
+            return
+        }
+        if (mc.mediaItemCount == 0 && _playback.value.queue.isNotEmpty()) {
+            syncControllerQueue(_playback.value.queue, _playback.value.queueIndex, autoPlay = true)
+            return
+        }
+        if (mc.isPlaying) mc.pause() else mc.play()
+    }
+
+    fun skipNext() {
+        val s = settings.value
+        if (s.shuffleMode == ShuffleModeState.SMART.name && _playback.value.queue.size > 2) {
+            val cur = _playback.value.currentTrack
+            val candidates = _playback.value.queue.filter {
+                it.id != cur?.id && it.artist != cur?.artist && it.album != cur?.album
+            }.ifEmpty { _playback.value.queue.filter { it.id != cur?.id } }
+            candidates.randomOrNull()?.let {
+                companionManager.onTrackSkipped(it.title)
+                playTrack(it)
+            }
+            return
+        }
+        val q = _playback.value.queue
+        val nextTrack = q.getOrNull(_playback.value.queueIndex + 1) ?: q.firstOrNull()
+        nextTrack?.let { companionManager.onTrackSkipped(it.title) }
+        mediaController?.seekToNextMediaItem()
+    }
+
+    fun skipPrevious() {
+        val mc = mediaController ?: return
+        if (mc.currentPosition > 3500L) {
+            mc.seekTo(0L)
+        } else {
+            val q = _playback.value.queue
+            val prevTrack = q.getOrNull(_playback.value.queueIndex - 1)
+            prevTrack?.let { companionManager.onTrackSkipped(it.title) }
+            mc.seekToPreviousMediaItem()
+        }
+    }
+
+    fun setScrubbing(scrubbing: Boolean) {
+        companionManager.onScrubbingChanged(scrubbing)
+    }
+
+    fun setLyricsMode(active: Boolean) {
+        _isLyricsMode.value = active
+    }
+
+    fun startSmartAutoDjQueue() {
+        val all = tracks.value
+        if (all.isEmpty()) {
+            showToast("Import tracks first to start Smart Auto-DJ")
+            return
+        }
+        val anchor = _playback.value.currentTrack ?: all.first()
+        val ordered = buildList {
+            add(anchor)
+            val remaining = all.filter { it.id != anchor.id }.toMutableList()
+            var cur = anchor
+            while (remaining.isNotEmpty()) {
+                val next = remaining.minByOrNull { cand ->
+                    val bpmDist = kotlin.math.abs(cand.bpm - cur.bpm)
+                    val genreBonus = if (cand.genre.equals(cur.genre, ignoreCase = true)) -12 else 0
+                    val artistPenalty = if (cand.artist.equals(cur.artist, ignoreCase = true)) 18 else 0
+                    bpmDist + genreBonus + artistPenalty
+                } ?: break
+                add(next)
+                remaining.remove(next)
+                cur = next
+            }
+        }
+        companionManager.onCheer("Auto-DJ Mix Ready!")
+        playTrack(ordered.first(), ordered)
+        showToast("Smart Auto-DJ queued ${ordered.size} BPM-matched tracks")
+    }
+
+    fun batchTagFolderMood(folderLabel: String, moodTag: String) {
+        val matching = tracks.value.filter { it.folderLabel == folderLabel }
+        if (matching.isEmpty()) return
+        viewModelScope.launch {
+            matching.forEach { t ->
+                val existing = t.moodTags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                val merged = (existing + moodTag).distinct().joinToString(", ")
+                db.trackDao().upsertTrack(t.copy(moodTags = merged))
+            }
+            companionManager.onCheer("Tagged $folderLabel!")
+            showToast("Tagged ${matching.size} tracks in $folderLabel as $moodTag")
+        }
+    }
+
+    fun restartTrack() {
+        mediaController?.seekTo(0L)
+    }
+
+    fun seekTo(ms: Long) {
+        val clamped = ms.coerceIn(0L, _playback.value.durationMs.coerceAtLeast(1L))
+        mediaController?.seekTo(clamped)
+        _playback.value = _playback.value.copy(positionMs = clamped)
+    }
+
+    fun skipDeltaSeconds(deltaSec: Int) {
+        seekTo(_playback.value.positionMs + deltaSec * 1000L)
+    }
+
+    fun setVolume(vol: Float) {
+        val v = vol.coerceIn(0f, 1f)
+        mediaController?.volume = if (_playback.value.isMuted) 0f else v
+        _playback.value = _playback.value.copy(volume = v)
+    }
+
+    fun toggleMute() {
+        val muted = !_playback.value.isMuted
+        mediaController?.volume = if (muted) 0f else _playback.value.volume
+        _playback.value = _playback.value.copy(isMuted = muted)
+    }
+
+    fun cycleRepeatMode() {
+        val modes = RepeatModeState.entries
+        val cur = runCatching { RepeatModeState.valueOf(settings.value.repeatMode) }.getOrDefault(RepeatModeState.ALL)
+        val next = modes[(modes.indexOf(cur) + 1) % modes.size]
+        viewModelScope.launch {
+            prefs.update { it.copy(repeatMode = next.name) }
+            mediaController?.let { applyRepeatAndShuffle(it) }
+        }
+        showToast("Repeat: ${next.name.replace('_', ' ')}")
+    }
+
+    fun cycleShuffleMode() {
+        val modes = ShuffleModeState.entries
+        val cur = runCatching { ShuffleModeState.valueOf(settings.value.shuffleMode) }.getOrDefault(ShuffleModeState.OFF)
+        val next = modes[(modes.indexOf(cur) + 1) % modes.size]
+        viewModelScope.launch {
+            prefs.update { it.copy(shuffleMode = next.name) }
+            mediaController?.let { applyRepeatAndShuffle(it) }
+        }
+        showToast("Shuffle: ${next.name}")
+    }
+
+    private fun applyRepeatAndShuffle(mc: MediaController) {
+        val rep = runCatching { RepeatModeState.valueOf(settings.value.repeatMode) }.getOrDefault(RepeatModeState.ALL)
+        mc.repeatMode = when (rep) {
+            RepeatModeState.OFF -> Player.REPEAT_MODE_OFF
+            RepeatModeState.ONE -> Player.REPEAT_MODE_ONE
+            RepeatModeState.ALL, RepeatModeState.AB_LOOP -> Player.REPEAT_MODE_ALL
+        }
+        mc.shuffleModeEnabled = settings.value.shuffleMode == ShuffleModeState.STANDARD.name
+    }
+
+    fun setAbPoints(startMs: Long?, endMs: Long?) {
+        _playback.value = _playback.value.copy(abLoopStartMs = startMs, abLoopEndMs = endMs)
+    }
+
+    fun setPlaybackSpeed(speed: Float, pitchPreserve: Boolean = settings.value.pitchPreserve) {
+        val sp = speed.coerceIn(0.25f, 3.0f)
+        viewModelScope.launch {
+            prefs.update { it.copy(playbackSpeed = sp, pitchPreserve = pitchPreserve) }
+            mediaController?.let { applySpeedAndPitch(it, sp, pitchPreserve, settings.value.pitchShiftSemitones) }
+        }
+    }
+
+    fun setPitchShiftSemitones(semitones: Float) {
+        val st = semitones.coerceIn(-6f, 6f)
+        viewModelScope.launch {
+            prefs.update { it.copy(pitchShiftSemitones = st) }
+            mediaController?.let { applySpeedAndPitch(it, settings.value.playbackSpeed, settings.value.pitchPreserve, st) }
+        }
+    }
+
+    fun setReverbEffect(preset: String, wet: Float) {
+        val clamped = wet.coerceIn(0f, 1f)
+        viewModelScope.launch {
+            prefs.update {
+                it.copy(
+                    reverbPreset = if (clamped <= 0.01f) "Off" else preset.ifBlank { "Hall" },
+                    reverbWet = clamped
+                )
+            }
+        }
+    }
+
+    fun applyEffectsPreset(presetKey: String) {
+        viewModelScope.launch {
+            when (presetKey) {
+                "SLOWED_REVERB" -> {
+                    prefs.update {
+                        it.copy(
+                            playbackSpeed = 0.85f,
+                            pitchShiftSemitones = -2.0f,
+                            pitchPreserve = true,
+                            reverbPreset = "Hall",
+                            reverbWet = 0.55f
+                        )
+                    }
+                    mediaController?.let { applySpeedAndPitch(it, 0.85f, true, -2.0f) }
+                    showToast("Effects: Slowed + Reverb")
+                }
+                "SPED_UP" -> {
+                    prefs.update {
+                        it.copy(
+                            playbackSpeed = 1.22f,
+                            pitchShiftSemitones = 2.0f,
+                            pitchPreserve = true,
+                            reverbPreset = "Off",
+                            reverbWet = 0f
+                        )
+                    }
+                    mediaController?.let { applySpeedAndPitch(it, 1.22f, true, 2.0f) }
+                    showToast("Effects: Sped Up")
+                }
+                else -> {
+                    prefs.update {
+                        it.copy(
+                            playbackSpeed = 1.0f,
+                            pitchShiftSemitones = 0f,
+                            pitchPreserve = true,
+                            reverbPreset = "Off",
+                            reverbWet = 0f
+                        )
+                    }
+                    mediaController?.let { applySpeedAndPitch(it, 1.0f, true, 0f) }
+                    showToast("Effects: Original")
+                }
+            }
+        }
+    }
+
+    private fun applySpeedAndPitch(
+        mc: MediaController,
+        speed: Float = settings.value.playbackSpeed,
+        pitchPreserve: Boolean = settings.value.pitchPreserve,
+        pitchSemitones: Float = settings.value.pitchShiftSemitones
+    ) {
+        val semiFactor = java.lang.Math.pow(2.0, pitchSemitones.toDouble() / 12.0).toFloat()
+        val basePitch = if (pitchPreserve) 1.0f else speed
+        val finalPitch = (basePitch * semiFactor).coerceIn(0.25f, 3f)
+        mc.playbackParameters = PlaybackParameters(speed.coerceIn(0.25f, 3f), finalPitch)
+    }
+
+    fun applyVibePreset(name: String) {
+        val preset = EqPresets.vibePresets.firstOrNull { it.name == name } ?: return
+        val eq = EqPresets.builtIn.firstOrNull { it.name == preset.eqPresetName } ?: EqPresets.builtIn.first()
+        viewModelScope.launch {
+            prefs.update {
+                it.copy(
+                    playbackSpeed = preset.speed,
+                    pitchPreserve = preset.pitchPreserve,
+                    reverbPreset = preset.reverbPreset,
+                    reverbWet = preset.reverbWet,
+                    eqPresetName = eq.name,
+                    eqPreampDb = eq.preampDb,
+                    eqBandsJson = encodeFloatList(eq.bandsDb)
+                )
+            }
+            mediaController?.let { applySpeedAndPitch(it, preset.speed, preset.pitchPreserve) }
+        }
+        showToast("Applied vibe: $name")
+    }
+
+    fun applyNamedEqPreset(name: String) {
+        val builtin = EqPresets.builtIn.firstOrNull { it.name == name }
+        if (builtin != null) {
+            viewModelScope.launch {
+                prefs.update {
+                    it.copy(
+                        eqPresetName = builtin.name,
+                        eqPreampDb = builtin.preampDb,
+                        eqBandsJson = encodeFloatList(builtin.bandsDb)
+                    )
+                }
+            }
+            return
+        }
+        val custom = customEqPresets.value.firstOrNull { it.name == name } ?: return
+        viewModelScope.launch {
+            prefs.update {
+                it.copy(
+                    eqPresetName = custom.name,
+                    eqPreampDb = custom.preampDb,
+                    eqBandsJson = custom.bandsJson
+                )
+            }
+        }
+    }
+
+    fun saveCustomEqPreset(name: String) {
+        if (name.isBlank()) return
+        val s = settings.value
+        viewModelScope.launch {
+            db.customizationDao().upsertEqPreset(
+                CustomEqPresetEntity(
+                    id = "eq_${UUID.randomUUID().toString().take(8)}",
+                    name = name.trim(),
+                    preampDb = s.eqPreampDb,
+                    bandsJson = s.eqBandsJson
+                )
+            )
+            prefs.update { it.copy(eqPresetName = name.trim()) }
+            showToast("Saved EQ profile: ${name.trim()}")
+        }
+    }
+
+    fun deleteCustomEqPreset(id: String) {
+        viewModelScope.launch {
+            db.customizationDao().deleteEqPreset(id)
+            showToast("Deleted custom EQ profile")
+        }
+    }
+
+    fun renameCustomEqPreset(preset: CustomEqPresetEntity, newName: String) {
+        val clean = newName.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            db.customizationDao().upsertEqPreset(preset.copy(name = clean))
+            if (settings.value.eqPresetName == preset.name) {
+                prefs.update { it.copy(eqPresetName = clean) }
+            }
+            showToast("Renamed profile to $clean")
+        }
+    }
+
+    fun duplicateCustomEqPreset(preset: CustomEqPresetEntity) {
+        viewModelScope.launch {
+            val copyName = "${preset.name} Copy"
+            db.customizationDao().upsertEqPreset(
+                preset.copy(
+                    id = "eq_${UUID.randomUUID().toString().take(8)}",
+                    name = copyName
+                )
+            )
+            showToast("Duplicated profile: $copyName")
+        }
+    }
+
+    fun importCustomEqPresetJson(rawJson: String) {
+        viewModelScope.launch {
+            runCatching {
+                val obj = org.json.JSONObject(rawJson.trim())
+                val name = obj.optString("name", "Imported Profile").trim().ifBlank { "Imported Profile" }
+                val preamp = obj.optDouble("preampDb", 0.0).toFloat().coerceIn(-12f, 12f)
+                val arr = obj.getJSONArray("bands")
+                val bands = List(10) { idx ->
+                    if (idx < arr.length()) arr.optDouble(idx, 0.0).toFloat().coerceIn(-12f, 12f) else 0f
+                }
+                val encoded = encodeFloatList(bands)
+                db.customizationDao().upsertEqPreset(
+                    CustomEqPresetEntity(
+                        id = "eq_${UUID.randomUUID().toString().take(8)}",
+                        name = name,
+                        preampDb = preamp,
+                        bandsJson = encoded
+                    )
+                )
+                prefs.update {
+                    it.copy(eqPresetName = name, eqPreampDb = preamp, eqBandsJson = encoded)
+                }
+                showToast("Imported & loaded EQ profile: $name")
+            }.onFailure {
+                showToast("Invalid EQ profile JSON format")
+            }
+        }
+    }
+
+    fun applyEqBandsDirect(name: String, preampDb: Float, bands: List<Float>) {
+        viewModelScope.launch {
+            val normalized = List(10) { idx -> bands.getOrElse(idx) { 0f }.coerceIn(-12f, 12f) }
+            prefs.update {
+                it.copy(
+                    eqPresetName = name,
+                    eqPreampDb = preampDb.coerceIn(-12f, 12f),
+                    eqBandsJson = encodeFloatList(normalized)
+                )
+            }
+        }
+    }
+
+    fun assignEqToCurrentTrack() {
+        val track = _playback.value.currentTrack ?: return
+        val presetName = settings.value.eqPresetName
+        viewModelScope.launch {
+            if (track.isLocalFile) {
+                db.trackDao().upsertTrack(track.copy(eqPresetId = presetName))
+            }
+            showToast("Assigned $presetName EQ to ${track.title}")
+        }
+    }
+
+    fun updateTrackBpm(trackId: String, bpm: Int) {
+        val cleanBpm = bpm.coerceIn(40, 240)
+        viewModelScope.launch {
+            val target = tracks.value.firstOrNull { it.id == trackId } ?: _playback.value.currentTrack ?: return@launch
+            val updated = target.copy(bpm = cleanBpm)
+            if (updated.isLocalFile) {
+                db.trackDao().upsertTrack(updated)
+            }
+            if (_playback.value.currentTrack?.id == updated.id) {
+                _playback.value = _playback.value.copy(currentTrack = updated)
+            }
+            showToast("Saved $cleanBpm BPM to ${updated.title}")
+        }
+    }
+
+    fun playOnlineRadioStream(
+        stationName: String,
+        genre: String,
+        streamUrl: String,
+        country: String,
+        faviconUrl: String? = null
+    ) {
+        val cleanUrl = streamUrl.trim()
+        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+            showToast("Enter a valid http:// or https:// audio stream URL")
+            return
+        }
+        val streamTrack = TrackEntity(
+            id = "stream_${UUID.randomUUID().toString().take(8)}",
+            uriString = cleanUrl,
+            title = stationName.ifBlank { "Bounze Live Stream" },
+            artist = "LIVE RADIO · ${country.uppercase()}",
+            album = genre.ifBlank { "Online Stream" },
+            genre = genre.ifBlank { "Radio" },
+            durationMs = 0L,
+            codec = "STREAM",
+            sampleRateHz = 48000,
+            bitDepth = 16,
+            bitrateKbps = 192,
+            artUri = faviconUrl,
+            folderLabel = "Online Radio"
+        )
+        playTrack(streamTrack, listOf(streamTrack))
+        showToast("Tuning live stream: ${streamTrack.title}")
+    }
+
+    fun playYouTubeMusicItem(
+        item: YtMusicItem,
+        openVideo: Boolean = false,
+        onReadyOpenPlayer: (videoMode: Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val initialVideoId = item.videoId.takeIf { it.isNotBlank() && !it.startsWith("search_") }
+            val provisionalTrack = TrackEntity(
+                id = if (initialVideoId != null) "yt_$initialVideoId" else "yt_${item.title.hashCode()}",
+                uriString = if (initialVideoId != null) "https://www.youtube.com/watch?v=$initialVideoId" else "",
+                title = item.title.ifBlank { "YouTube Music" },
+                artist = item.artist.ifBlank { "YouTube Music" },
+                album = item.album.ifBlank { "YouTube Music" },
+                genre = if (openVideo || item.isVideo) "Music Video" else "YouTube Music",
+                durationMs = item.durationSec.coerceAtLeast(180L) * 1000L,
+                codec = if (openVideo) "YT VIDEO" else "STREAMING",
+                sampleRateHz = 48000,
+                bitDepth = 24,
+                bitrateKbps = 256,
+                artUri = item.thumbnailUrl,
+                folderLabel = "YouTube Stream"
+            )
+            // Immediately display & open player so playback feels instantaneous with zero lag!
+            _playback.value = _playback.value.copy(
+                currentTrack = provisionalTrack,
+                queue = listOf(provisionalTrack),
+                queueIndex = 0,
+                durationMs = provisionalTrack.durationMs,
+                abLoopStartMs = null,
+                abLoopEndMs = null
+            )
+            updateArtTintForTrack(provisionalTrack)
+            ensureOnlineLyricsForTrack(provisionalTrack)
+            if (openVideo) {
+                mediaController?.pause()
+                onReadyOpenPlayer(true)
+                return@launch
+            }
+            onReadyOpenPlayer(false)
+
+            val effectiveItem = if (initialVideoId == null) {
+                kotlinx.coroutines.withTimeoutOrNull(2800L) {
+                    YouTubeMusicService.findVideoIdForTrack(item.title, item.artist)
+                } ?: item
+            } else {
+                item
+            }
+            val resolved = kotlinx.coroutines.withTimeoutOrNull(2600L) {
+                YouTubeMusicService.resolveStreams(effectiveItem.videoId)
+            }
+            val audioUrl = resolved?.audioStreamUrl ?: resolved?.videoStreamUrl
+            val ytTrack = TrackEntity(
+                id = "yt_${effectiveItem.videoId}",
+                uriString = audioUrl ?: "https://www.youtube.com/watch?v=${effectiveItem.videoId}",
+                title = effectiveItem.title.ifBlank { resolved?.title.orEmpty() },
+                artist = effectiveItem.artist.ifBlank { resolved?.artist.orEmpty() },
+                album = effectiveItem.album.ifBlank { "YouTube Music" },
+                genre = if (effectiveItem.isVideo) "Music Video" else "YouTube Music",
+                durationMs = (resolved?.durationSec?.takeIf { it > 0 } ?: effectiveItem.durationSec).coerceAtLeast(180L) * 1000L,
+                codec = if (audioUrl != null) "OPUS/AAC" else "YT PLAYER",
+                sampleRateHz = 48000,
+                bitDepth = 24,
+                bitrateKbps = 256,
+                artUri = effectiveItem.thumbnailUrl.ifBlank { resolved?.thumbnailUrl },
+                folderLabel = "YouTube Stream"
+            )
+            if (audioUrl != null) {
+                playTrack(ytTrack, listOf(ytTrack))
+            } else {
+                // Direct stream blocked/timed out — seamlessly switch to embedded Ad-Free YouTube player so audio plays immediately!
+                _playback.value = _playback.value.copy(
+                    currentTrack = ytTrack,
+                    queue = listOf(ytTrack),
+                    queueIndex = 0,
+                    durationMs = ytTrack.durationMs
+                )
+                mediaController?.pause()
+                onReadyOpenPlayer(true)
+            }
+        }
+    }
+
+    fun playYouTubeUrl(
+        urlOrId: String,
+        openVideo: Boolean = false,
+        onReadyOpenPlayer: (videoMode: Boolean) -> Unit = {}
+    ) {
+        val vid = YouTubeMusicService.extractYouTubeVideoId(urlOrId)
+        if (vid == null) {
+            showToast("Paste a valid YouTube or YouTube Music link")
+            return
+        }
+        playYouTubeMusicItem(
+            item = YtMusicItem(
+                videoId = vid,
+                title = "YouTube Stream",
+                artist = "YouTube Music",
+                thumbnailUrl = "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
+                isVideo = openVideo
+            ),
+            openVideo = openVideo,
+            onReadyOpenPlayer = onReadyOpenPlayer
+        )
+    }
+
+    fun playRandomDiceTrack(): TrackEntity? {
+        val pool = tracks.value
+        if (pool.isEmpty()) {
+            showToast("Import music or stream from YouTube to roll the dice!")
+            return null
+        }
+        val currentId = _playback.value.currentTrack?.id
+        val candidates = pool.filter { it.id != currentId }.ifEmpty { pool }
+        val picked = candidates.random()
+        playTrack(picked, pool.shuffled())
+        return picked
+    }
+
+    fun signInWithGoogle(activityContext: Context) {
+        GoogleAuthManager.onGoogleSignInClicked(
+            context = activityContext,
+            credentialManager = credentialManager,
+            onAuthSuccess = { acc ->
+                _googleAccount.value = acc
+                showToast("Signed in as ${acc.displayName.ifBlank { acc.email }}")
+            },
+            onAuthError = { msg ->
+                showToast(msg.ifBlank { "Google Sign-In failed — Guest Mode stays active" })
+            },
+            onAuthCancelled = {
+                showToast("Google Sign-In cancelled — Guest Mode stays active")
+            },
+            scope = viewModelScope
+        )
+    }
+
+    fun attemptAutoGoogleSignIn(activityContext: Context) {
+        GoogleAuthManager.attemptAutoSignIn(
+            context = activityContext,
+            credentialManager = credentialManager,
+            onAuthSuccess = { acc -> _googleAccount.value = acc },
+            onUnauthenticated = { _googleAccount.value = GoogleAccountSnapshot() },
+            scope = viewModelScope
+        )
+    }
+
+    fun signOutGoogle() {
+        GoogleAuthManager.signOut(
+            credentialManager = credentialManager,
+            scope = viewModelScope,
+            onSignOutComplete = {
+                _googleAccount.value = GoogleAccountSnapshot()
+                _cloudSavedYouTube.value = emptyList()
+                showToast("Signed out — switched to Guest Mode")
+            }
+        )
+    }
+
+    fun saveYouTubeItemToLibrary(item: YtMusicItem) {
+        viewModelScope.launch {
+            val acc = googleAccount.value
+            if (acc.isSignedIn && acc.uid.isNotBlank()) {
+                youtubeCloudRepo.saveTrack(item)
+                showToast("Saved '${item.title}' to YouTube Cloud")
+            } else {
+                showToast("Sign in with Google to cloud-save, or tap OFFLINE M4A to download to Library")
+            }
+        }
+    }
+
+    private var lastLightThemeId: String = "neobrutal_paper"
+    private var lastDarkThemeId: String = "midnight_brutal"
+
+    fun toggleQuickDarkMode() {
+        val currentId = settings.value.activeThemeId
+        val currentTheme = com.example.ui.theme.OrngThemes.byId(currentId)
+        val nextId = if (currentTheme.isDark) {
+            lastDarkThemeId = currentId
+            lastLightThemeId
+        } else {
+            lastLightThemeId = currentId
+            lastDarkThemeId
+        }
+        selectTheme(nextId)
+        showToast(if (currentTheme.isDark) "Switched to Light Mode" else "Switched to Dark Mode")
+    }
+
+    fun cleanDuplicateAndBrokenTracks() {
+        viewModelScope.launch {
+            val all = db.trackDao().getAllTracksOnce()
+            val seenKeys = mutableSetOf<String>()
+            var removed = 0
+            all.forEach { t ->
+                val isOnlineStray = !t.isLocalFile
+                val isMissingFile = t.uriString.startsWith("file://") &&
+                    !File(Uri.parse(t.uriString).path.orEmpty()).exists()
+                val key = "${t.title.trim().lowercase()}|${t.artist.trim().lowercase()}|${t.durationMs / 2000L}"
+                if (isOnlineStray || isMissingFile || !seenKeys.add(key)) {
+                    db.trackDao().deleteTrack(t.id)
+                    removed++
+                }
+            }
+            showToast(if (removed > 0) "Cleaned $removed duplicate or broken entries" else "Library is spotless — 0 duplicates found")
+        }
+    }
+
+    fun removeCloudSavedYouTube(videoId: String) {
+        val acc = googleAccount.value
+        if (!acc.isSignedIn || acc.uid.isBlank()) return
+        viewModelScope.launch {
+            youtubeCloudRepo.removeTrack(videoId)
+            showToast("Removed from Cloud Saved")
+        }
+    }
+
+    fun downloadYouTubeMedia(item: YtMusicItem, downloadVideo: Boolean) {
+        viewModelScope.launch {
+            showToast(if (downloadVideo) "Downloading video '${item.title}'..." else "Downloading audio '${item.title}'...")
+            val result = OfflineMediaDownloader.downloadMedia(context, item, downloadVideo = downloadVideo)
+            result.onSuccess { dl ->
+                if (!downloadVideo) {
+                    val localFile = File(dl.localPath)
+                    val offlineTrack = TrackEntity(
+                        id = "yt_${dl.videoId}",
+                        uriString = Uri.fromFile(localFile).toString(),
+                        title = dl.title,
+                        artist = dl.artist,
+                        album = "Offline Downloads",
+                        genre = "Downloaded Audio",
+                        durationMs = dl.durationSec.coerceAtLeast(180L) * 1000L,
+                        codec = "M4A OFFLINE",
+                        sampleRateHz = 48000,
+                        bitDepth = 24,
+                        bitrateKbps = 256,
+                        artUri = dl.coverLocalPath?.takeIf { it.isNotBlank() } ?: item.thumbnailUrl,
+                        folderLabel = "Offline Downloads"
+                    )
+                    db.trackDao().upsertTrack(offlineTrack)
+                }
+                showToast(if (downloadVideo) "Video saved offline: ${dl.title}" else "Audio saved offline: ${dl.title}")
+            }.onFailure { err ->
+                showToast(err.message ?: "Download failed — check connection")
+            }
+        }
+    }
+
+    fun downloadCurrentTrackOrVideo(downloadVideo: Boolean, overrideVideoId: String? = null) {
+        val track = _playback.value.currentTrack ?: return
+        val vid = overrideVideoId?.takeIf { it.isNotBlank() }
+            ?: track.id.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
+        if (vid.isNullOrBlank()) {
+            viewModelScope.launch {
+                val found = YouTubeMusicService.findVideoIdForTrack(track.title, track.artist)
+                if (found != null) {
+                    downloadYouTubeMedia(found, downloadVideo)
+                } else {
+                    showToast("Track is already local or not matched online")
+                }
+            }
+            return
+        }
+        downloadYouTubeMedia(
+            YtMusicItem(
+                videoId = vid,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                durationSec = (track.durationMs / 1000L).coerceAtLeast(180L),
+                thumbnailUrl = track.artUri.orEmpty(),
+                isVideo = downloadVideo
+            ),
+            downloadVideo = downloadVideo
+        )
+    }
+
+    fun playOfflineDownload(dl: OfflineDownloadItem, onReadyOpenPlayer: (videoMode: Boolean) -> Unit) {
+        val file = File(dl.localPath)
+        if (!file.exists()) {
+            showToast("Downloaded file missing — refreshing vault")
+            OfflineMediaDownloader.refreshDownloads(context)
+            return
+        }
+        val trk = TrackEntity(
+            id = "yt_${dl.videoId}",
+            uriString = Uri.fromFile(file).toString(),
+            title = dl.title,
+            artist = dl.artist,
+            album = "Offline Downloads",
+            genre = if (dl.isVideo) "Offline Video" else "Offline Audio",
+            durationMs = dl.durationSec.coerceAtLeast(180L) * 1000L,
+            codec = if (dl.isVideo) "MP4 OFFLINE" else "M4A OFFLINE",
+            sampleRateHz = 48000,
+            bitDepth = 24,
+            bitrateKbps = 256,
+            artUri = dl.coverLocalPath?.takeIf { it.isNotBlank() },
+            folderLabel = "Offline Downloads"
+        )
+        if (dl.isVideo) {
+            _playback.value = _playback.value.copy(
+                currentTrack = trk,
+                queue = listOf(trk),
+                queueIndex = 0,
+                durationMs = trk.durationMs
+            )
+            onReadyOpenPlayer(true)
+        } else {
+            playTrack(trk, listOf(trk))
+            onReadyOpenPlayer(false)
+        }
+    }
+
+    fun deleteOfflineDownload(dl: OfflineDownloadItem) {
+        OfflineMediaDownloader.deleteDownload(context, dl)
+        showToast("Deleted offline ${if (dl.isVideo) "video" else "audio"}: ${dl.title}")
+    }
+
+    private suspend fun loadPronunciationCacheFromDisk() = withContext(Dispatchers.IO) {
+        val dir = File(context.filesDir, "lyrics_pron")
+        if (!dir.exists()) return@withContext
+        val map = mutableMapOf<String, String>()
+        dir.listFiles()?.filter { it.extension == "lrc" }?.forEach { file ->
+            runCatching {
+                val id = file.nameWithoutExtension
+                val text = file.readText()
+                if (text.isNotBlank()) map[id] = text
+            }
+        }
+        _pronunciationByTrack.value = map
+    }
+
+    private suspend fun persistPronunciation(trackId: String, pronLrc: String) = withContext(Dispatchers.IO) {
+        val dir = File(context.filesDir, "lyrics_pron").apply { mkdirs() }
+        val safeName = trackId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        File(dir, "$safeName.lrc").writeText(pronLrc)
+        _pronunciationByTrack.value = _pronunciationByTrack.value + (trackId to pronLrc)
+    }
+
+    fun generatePronunciationForCurrentTrack() {
+        val track = _playback.value.currentTrack ?: return
+        viewModelScope.launch {
+            val existing = db.lyricsDao().getLyricsForTrack(track.id)
+            if (existing == null || existing.lrcText.isBlank()) {
+                showToast("Load lyrics first to generate pronunciation")
+                return@launch
+            }
+            _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
+                isLoading = true,
+                message = "Generating sing-along pronunciation..."
+            )
+            val pron = LyricsTranslator.romanizeLrc(existing.lrcText)
+            if (pron.isNotBlank()) {
+                persistPronunciation(track.id, pron)
+                prefs.update { it.copy(lyricsShowPronunciation = true) }
+                _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
+                    isLoading = false,
+                    message = "Pronunciation ready"
+                )
+                showToast("Sing-along pronunciation generated!")
+            } else {
+                _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
+                    isLoading = false,
+                    message = "Lyrics already use Latin script"
+                )
+                showToast("These lyrics are already in Latin characters")
+            }
+        }
+    }
+
+    fun translateLyricsForCurrentTrack(targetLang: String = settings.value.lyricsTranslationTargetLang) {
+        val track = _playback.value.currentTrack ?: return
+        viewModelScope.launch {
+            val existing = db.lyricsDao().getLyricsForTrack(track.id)
+            if (existing == null || existing.lrcText.isBlank()) {
+                showToast("Load lyrics first to translate")
+                return@launch
+            }
+            _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
+                isLoading = true,
+                message = "Translating lyrics (${targetLang.uppercase()})..."
+            )
+            val translated = LyricsTranslator.translateLrc(existing.lrcText, targetLang)
+            if (LyricsTranslator.hasNonLatinScript(existing.lrcText)) {
+                val pron = LyricsTranslator.romanizeLrc(existing.lrcText)
+                if (pron.isNotBlank()) persistPronunciation(track.id, pron)
+            }
+            if (translated.isNotBlank()) {
+                db.lyricsDao().upsertLyrics(existing.copy(translationText = translated))
+                _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
+                    isLoading = false,
+                    message = "Translated to ${targetLang.uppercase()}"
+                )
+                showToast("Lyrics translated to ${targetLang.uppercase()}")
+            } else {
+                _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
+                    isLoading = false,
+                    message = "Translation unavailable offline"
+                )
+                showToast("Could not translate lyrics right now")
+            }
+        }
+    }
+
+    fun updateEqBand(index: Int, dbVal: Float) {
+        viewModelScope.launch {
+            val list = parseFloatList(settings.value.eqBandsJson, 10).toMutableList()
+            if (index in list.indices) list[index] = dbVal.coerceIn(-12f, 12f)
+            prefs.update { it.copy(eqPresetName = "Custom", eqBandsJson = encodeFloatList(list)) }
+        }
+    }
+
+    fun updateSettings(transform: (OrngSettingsState) -> OrngSettingsState) {
+        viewModelScope.launch {
+            prefs.update(transform)
+            pushWidgets()
+        }
+    }
+
+    fun selectTheme(themeId: String) {
+        val theme = OrngThemes.byId(themeId)
+        val wantGrid = theme.overlay == DecorativeOverlay.GRID_PAPER
+        val wantStickers = false
+        updateSettings {
+            it.copy(
+                activeThemeId = themeId,
+                gridPaperEnabled = wantGrid,
+                stickersEnabled = wantStickers
+            )
+        }
+    }
+
+    fun saveCustomTheme(
+        name: String,
+        isDark: Boolean,
+        bgHex: String,
+        surfaceHex: String,
+        inkHex: String,
+        accentHex: String,
+        accent2Hex: String,
+        cornerRadiusDp: Float,
+        borderStyle: BorderStyle,
+        overlay: DecorativeOverlay
+    ) {
+        val id = "custom_theme_${UUID.randomUUID().toString().take(8)}"
+        viewModelScope.launch {
+            db.customizationDao().upsertCustomTheme(
+                CustomThemeEntity(
+                    id = id,
+                    name = name.ifBlank { "My Pastel Theme" },
+                    isDark = isDark,
+                    bgHex = bgHex,
+                    surfaceHex = surfaceHex,
+                    surface2Hex = surfaceHex,
+                    inkHex = inkHex,
+                    accentHex = accentHex,
+                    accent2Hex = accent2Hex,
+                    cornerRadiusDp = cornerRadiusDp,
+                    borderStyle = borderStyle.name,
+                    overlay = overlay.name
+                )
+            )
+            prefs.update { it.copy(activeThemeId = id) }
+            showToast("Saved custom theme: $name")
+        }
+    }
+
+    private fun updateArtTintForTrack(track: TrackEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val bmp = loadTrackBitmap(track)
+            if (bmp != null) {
+                val base = OrngThemes.byId(settings.value.activeThemeId)
+                _extractedArtTheme.value = AlbumArtPastelExtractor.extractPastelTheme(bmp, base)
+            } else {
+                val seed = AlbumArtPastelExtractor.hexToColor(track.artSeedColorHex, OrngThemes.LavenderMilk.accent2)
+                val acc = AlbumArtPastelExtractor.hexToColor(track.artAccentColorHex, OrngThemes.LavenderMilk.accent)
+                val base = OrngThemes.byId(settings.value.activeThemeId)
+                _extractedArtTheme.value = base.copy(accent = acc, accent2 = seed)
+            }
+        }
+    }
+
+    fun loadTrackBitmap(track: TrackEntity): Bitmap? {
+        val uriStr = track.artUri ?: return null
+        return runCatching {
+            val uri = Uri.parse(uriStr)
+            if (uri.scheme == "file") {
+                BitmapFactory.decodeFile(uri.path)
+            } else {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            }
+        }.getOrNull()
+    }
+
+    private fun checkAudioPermission(): Boolean {
+        val perm = if (Build.VERSION.SDK_INT >= 33) {
+            android.Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            android.Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return ContextCompat.checkSelfPermission(context, perm) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
+    fun refreshAudioPermissionAndAutoScan() {
+        val granted = checkAudioPermission()
+        _hasAudioPermission.value = granted
+        if (granted) {
+            runAutoDiscovery(showFeedback = true)
+        }
+    }
+
+    fun runAutoDiscovery(showFeedback: Boolean = true) {
+        viewModelScope.launch {
+            val granted = checkAudioPermission()
+            _hasAudioPermission.value = granted
+            val savedTrees = parseUnlockedSet(settings.value.savedSafTreeUrisJson).toList()
+            if (!granted && savedTrees.isEmpty()) {
+                _autoScanStatus.value = "Grant audio permission or add a folder for auto-detection"
+                return@launch
+            }
+            _autoScanStatus.value = "Auto-detecting audio & .lrc files..."
+            val res = importer.autoDiscoverAllSources(
+                scanMediaStore = granted,
+                savedTreeUris = savedTrees
+            ) { prog ->
+                _importProgress.value = prog
+            }
+            _importProgress.value = null
+            _autoScanStatus.value = "Auto-synced · +${res.audioAdded} audio, +${res.lrcPaired} .lrc"
+            if (showFeedback || res.audioAdded > 0 || res.lrcPaired > 0) {
+                showToast("Auto-detected ${res.audioAdded} audio & ${res.lrcPaired} .lrc files")
+            }
+        }
+    }
+
+    fun importFiles(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val (added, skipped) = importer.importDocumentUris(uris) { prog ->
+                _importProgress.value = prog
+            }
+            _importProgress.value = null
+            showToast("Imported $added tracks ($skipped skipped)")
+        }
+    }
+
+    fun importFolder(treeUri: Uri) {
+        viewModelScope.launch {
+            val existingTrees = parseUnlockedSet(settings.value.savedSafTreeUrisJson)
+            val nextTrees = (existingTrees + treeUri.toString()).toList()
+            prefs.update { it.copy(savedSafTreeUrisJson = Json.encodeToString(nextTrees)) }
+            val (added, skipped) = importer.importFolderTree(treeUri) { prog ->
+                _importProgress.value = prog
+            }
+            _importProgress.value = null
+            _autoScanStatus.value = "Folder synced · +$added tracks"
+            showToast("Folder synced: $added added ($skipped skipped) & .lrc paired")
+        }
+    }
+
+    fun scanDeviceMusic() {
+        viewModelScope.launch {
+            _hasAudioPermission.value = checkAudioPermission()
+            val (added, skipped) = importer.scanDeviceMediaStore { prog ->
+                _importProgress.value = prog
+            }
+            val lrcPaired = importer.autoPairDeviceLrcFiles()
+            _importProgress.value = null
+            _autoScanStatus.value = "Auto-synced · +$added audio, +$lrcPaired .lrc"
+            showToast("Detected $added tracks & paired $lrcPaired .lrc files ($skipped existing)")
+        }
+    }
+
+    fun updateTrackMetadata(updated: TrackEntity) {
+        viewModelScope.launch {
+            if (updated.isLocalFile) {
+                db.trackDao().upsertTrack(updated)
+            }
+            if (_playback.value.currentTrack?.id == updated.id) {
+                _playback.value = _playback.value.copy(currentTrack = updated)
+            }
+            showToast("Updated metadata for ${updated.title}")
+        }
+    }
+
+    fun enrichTrackCreditsOnline(track: TrackEntity) {
+        viewModelScope.launch {
+            showToast("Looking up full credits for ${track.title}...")
+            val credits = BounzeOnlineService.fetchExtendedTrackCredits(track.title, track.artist)
+            val merged = track.copy(
+                albumArtist = credits.albumArtist.ifBlank { track.albumArtist.ifBlank { track.artist } },
+                composer = credits.composer.ifBlank { track.composer },
+                producer = credits.producer.ifBlank { track.producer },
+                distributor = credits.distributor.ifBlank { track.distributor },
+                isrc = credits.isrc.ifBlank { track.isrc },
+                discNumber = credits.discNumber.ifBlank { track.discNumber },
+                copyright = credits.copyright.ifBlank { track.copyright }
+            )
+            if (merged.isLocalFile) {
+                db.trackDao().upsertTrack(merged)
+            }
+            if (_playback.value.currentTrack?.id == merged.id) {
+                _playback.value = _playback.value.copy(currentTrack = merged)
+            }
+            val foundAny = listOf(credits.composer, credits.producer, credits.distributor, credits.isrc).any { it.isNotBlank() }
+            showToast(if (foundAny) "Loaded track credits & ISRC!" else "Updated available credits for ${track.title}")
+        }
+    }
+
+    fun toggleFavorite(track: TrackEntity) {
+        updateTrackMetadata(track.copy(isFavorite = !track.isFavorite))
+    }
+
+    fun toggleDislike(trackId: String) {
+        viewModelScope.launch {
+            val current = parseUnlockedSet(settings.value.dislikedTrackIdsJson)
+            val next = if (current.contains(trackId)) current - trackId else current + trackId
+            prefs.update { it.copy(dislikedTrackIdsJson = Json.encodeToString(next.toList())) }
+            showToast(if (next.contains(trackId)) "Marked thumbs down" else "Cleared thumbs down")
+        }
+    }
+
+    fun deleteTrack(track: TrackEntity) {
+        viewModelScope.launch {
+            db.trackDao().deleteTrack(track.id)
+            val curQ = _playback.value.queue.filterNot { it.id == track.id }
+            if (curQ.isEmpty()) {
+                mediaController?.stop()
+                mediaController?.clearMediaItems()
+                _playback.value = _playback.value.copy(
+                    currentTrack = null,
+                    queue = emptyList(),
+                    queueIndex = 0,
+                    isPlaying = false,
+                    positionMs = 0L,
+                    durationMs = 0L
+                )
+            } else if (_playback.value.currentTrack?.id == track.id) {
+                val nextTrack = curQ.first()
+                _playback.value = _playback.value.copy(
+                    currentTrack = nextTrack,
+                    queue = curQ,
+                    queueIndex = 0,
+                    durationMs = nextTrack.durationMs
+                )
+                syncControllerQueue(curQ, 0, autoPlay = _playback.value.isPlaying)
+            } else {
+                val nextIdx = curQ.indexOfFirst { it.id == _playback.value.currentTrack?.id }.coerceAtLeast(0)
+                _playback.value = _playback.value.copy(queue = curQ, queueIndex = nextIdx)
+            }
+            showToast("Removed ${track.title} from library")
+        }
+    }
+
+    fun setNowPlayingStageMode(mode: String) {
+        updateSettings { it.copy(nowPlayingStageMode = mode) }
+    }
+
+    fun toggleLibraryCategory(category: String) {
+        viewModelScope.launch {
+            val current = runCatching {
+                Json.decodeFromString<List<String>>(settings.value.libraryVisibleCategoriesJson)
+            }.getOrDefault(emptyList())
+            val next = if (current.contains(category)) {
+                if (current.size <= 1) current else current - category
+            } else {
+                current + category
+            }
+            prefs.update { it.copy(libraryVisibleCategoriesJson = Json.encodeToString(next)) }
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: String, trackId: String) {
+        viewModelScope.launch {
+            val existing = db.playlistDao().getPlaylistRefsOnce().filter { it.playlistId == playlistId }
+            if (existing.none { it.trackId == trackId }) {
+                db.playlistDao().upsertPlaylistTracks(
+                    listOf(PlaylistTrackCrossRef(playlistId, trackId, existing.size))
+                )
+            }
+            val plName = playlists.value.firstOrNull { it.id == playlistId }?.name ?: "Playlist"
+            showToast("Added to $plName")
+        }
+    }
+
+    fun addBookmark(trackId: String, posMs: Long, note: String) {
+        viewModelScope.launch {
+            db.bookmarkDao().upsertBookmark(
+                BookmarkEntity(
+                    id = "bm_${UUID.randomUUID().toString().take(8)}",
+                    trackId = trackId,
+                    positionMs = posMs,
+                    note = note.ifBlank { "Bookmark at ${LrcParser.formatTimestamp(posMs)}" }
+                )
+            )
+            showToast("Saved bookmark")
+        }
+    }
+
+    fun saveLyrics(trackId: String, lrcText: String, offsetMs: Long, isEnhanced: Boolean = lrcText.contains("<")) {
+        viewModelScope.launch {
+            val existing = db.lyricsDao().getLyricsForTrack(trackId)
+            db.lyricsDao().upsertLyrics(
+                LyricsEntity(
+                    trackId = trackId,
+                    lrcText = lrcText,
+                    isEnhanced = isEnhanced,
+                    offsetMs = offsetMs,
+                    translationText = existing?.translationText ?: ""
+                )
+            )
+            showToast("Lyrics saved")
+        }
+    }
+
+    fun nudgeLyricsOffset(trackId: String, deltaMs: Long) {
+        viewModelScope.launch {
+            val existing = db.lyricsDao().getLyricsForTrack(trackId) ?: return@launch
+            db.lyricsDao().upsertLyrics(existing.copy(offsetMs = existing.offsetMs + deltaMs))
+        }
+    }
+
+    fun setLyricsOffsetMs(trackId: String, offsetMs: Long) {
+        viewModelScope.launch {
+            val existing = db.lyricsDao().getLyricsForTrack(trackId) ?: return@launch
+            db.lyricsDao().upsertLyrics(existing.copy(offsetMs = offsetMs.coerceIn(-5000L, 5000L)))
+        }
+    }
+
+    fun triggerCartoonTransition(label: String) {
+        if (!settings.value.cartoonTransitionsEnabled || settings.value.reducedMotion) return
+        val cast = WeirdCartoonCast.byId(settings.value.cartoonCharacterId)
+        _cartoonTransition.value = CartoonTransitionEvent(
+            id = System.nanoTime(),
+            label = label,
+            cast = cast
+        )
+    }
+
+    fun completeWalkthrough() {
+        viewModelScope.launch {
+            prefs.update { it.copy(walkthroughCompleted = true) }
+            triggerCartoonTransition("WELCOME TO BOUNZE")
+        }
+    }
+
+    fun resetWalkthrough() {
+        viewModelScope.launch {
+            prefs.update { it.copy(walkthroughCompleted = false) }
+        }
+    }
+
+    fun moveLibraryCategory(category: String, delta: Int) {
+        viewModelScope.launch {
+            val current = runCatching {
+                Json.decodeFromString<List<String>>(settings.value.libraryVisibleCategoriesJson)
+            }.getOrDefault(emptyList()).toMutableList()
+            val idx = current.indexOf(category)
+            val target = (idx + delta).coerceIn(0, current.lastIndex)
+            if (idx >= 0 && idx != target) {
+                val item = current.removeAt(idx)
+                current.add(target, item)
+                prefs.update { it.copy(libraryVisibleCategoriesJson = Json.encodeToString(current)) }
+            }
+        }
+    }
+
+    fun ensureOnlineLyricsForTrack(track: TrackEntity) {
+        if (!settings.value.autoFetchOnlineLyrics) return
+        viewModelScope.launch {
+            val existing = db.lyricsDao().getLyricsForTrack(track.id)
+            if (existing != null && existing.lrcText.isNotBlank()) return@launch
+            val preferred = LyricsProvider.byId(settings.value.preferredLyricsProviderId)
+            fetchOnlineLyricsForTrack(track = track, provider = preferred, silent = true)
+        }
+    }
+
+    fun fetchOnlineLyricsForTrack(
+        track: TrackEntity,
+        provider: LyricsProvider = LyricsProvider.byId(settings.value.preferredLyricsProviderId),
+        customTitle: String? = null,
+        customArtist: String? = null,
+        silent: Boolean = false
+    ) {
+        lyricsFetchJob?.cancel()
+        lyricsFetchJob = viewModelScope.launch {
+            val queryTitle = customTitle?.takeIf { it.isNotBlank() } ?: track.title
+            val queryArtist = customArtist?.takeIf { it.isNotBlank() } ?: track.artist
+            _lyricsFetchStatus.value = LyricsFetchStatus(
+                isLoading = true,
+                activeProvider = provider,
+                message = "Searching ${provider.label}..."
+            )
+            val result = OnlineLyricsRepository.fetchLyrics(
+                title = queryTitle,
+                artist = queryArtist,
+                album = track.album,
+                durationMs = track.durationMs,
+                preferredProvider = provider,
+                onTryingProvider = { trying ->
+                    _lyricsFetchStatus.value = LyricsFetchStatus(
+                        isLoading = true,
+                        activeProvider = trying,
+                        message = "Trying ${trying.label}..."
+                    )
+                }
+            )
+            if (result != null && result.lrcText.isNotBlank()) {
+                val existing = db.lyricsDao().getLyricsForTrack(track.id)
+                var finalTranslation = result.translationText
+                if (finalTranslation.isBlank() &&
+                    settings.value.lyricsShowTranslation &&
+                    LyricsTranslator.looksNonEnglish(result.lrcText)
+                ) {
+                    finalTranslation = LyricsTranslator.translateLrc(
+                        lrcText = result.lrcText,
+                        targetLangCode = settings.value.lyricsTranslationTargetLang
+                    )
+                }
+                if (settings.value.lyricsShowPronunciation && LyricsTranslator.hasNonLatinScript(result.lrcText)) {
+                    val pron = LyricsTranslator.romanizeLrc(result.lrcText)
+                    if (pron.isNotBlank()) persistPronunciation(track.id, pron)
+                }
+                db.lyricsDao().upsertLyrics(
+                    LyricsEntity(
+                        trackId = track.id,
+                        lrcText = result.lrcText,
+                        isEnhanced = result.isWordSynced,
+                        offsetMs = existing?.offsetMs ?: 0L,
+                        translationText = finalTranslation
+                    )
+                )
+                _lyricsFetchStatus.value = LyricsFetchStatus(
+                    isLoading = false,
+                    lastProviderUsed = result.provider,
+                    message = "Loaded from ${result.provider.label}" +
+                        (if (result.isWordSynced) " · Word-Sync" else if (result.isSynced) " · Synced" else " · Plain") +
+                        (if (finalTranslation.isNotBlank()) " · Translated" else "")
+                )
+                if (!silent) showToast("Lyrics loaded from ${result.provider.label}")
+                pushWidgets()
+            } else {
+                _lyricsFetchStatus.value = LyricsFetchStatus(
+                    isLoading = false,
+                    lastProviderUsed = null,
+                    message = "No lyrics found on ${provider.label} — try another provider or manual query"
+                )
+                if (!silent) showToast("No lyrics matched on ${provider.label}")
+            }
+        }
+    }
+
+    fun createPlaylist(name: String, trackIds: List<String>, isSmart: Boolean = false, rulesJson: String = "") {
+        viewModelScope.launch {
+            val pid = "pl_${UUID.randomUUID().toString().take(8)}"
+            db.playlistDao().upsertPlaylist(
+                PlaylistEntity(
+                    id = pid,
+                    name = name.ifBlank { "Untitled Mix" },
+                    isSmart = isSmart,
+                    smartRulesJson = rulesJson
+                )
+            )
+            db.playlistDao().upsertPlaylistTracks(
+                trackIds.mapIndexed { idx, tid -> PlaylistTrackCrossRef(pid, tid, idx) }
+            )
+            showToast("Created playlist: $name")
+        }
+    }
+
+    fun saveQueueAsPlaylist(name: String) {
+        createPlaylist(name, _playback.value.queue.map { it.id })
+    }
+
+    fun moveShelfItem(item: ShelfItemEntity, targetShelfId: String) {
+        viewModelScope.launch {
+            db.shelfDao().upsertShelfItem(item.copy(shelfId = targetShelfId))
+            showToast("Moved ${item.title}")
+        }
+    }
+
+    fun autoSortShelfItems(mode: String) {
+        viewModelScope.launch {
+            val items = shelfItems.value
+            val sorted = when (mode) {
+                "artist" -> items.sortedBy { it.artist.lowercase() }
+                "year" -> items.sortedByDescending { it.year }
+                "color" -> items.sortedBy { it.seedHex }
+                else -> items.sortedBy { it.title.lowercase() }
+            }
+            db.shelfDao().upsertShelfItems(sorted.mapIndexed { idx, it -> it.copy(sortOrder = idx) })
+            showToast("Shelves sorted by $mode")
+        }
+    }
+
+    fun unlockOrToggleDecor(decor: ShelfDecorEntity) {
+        viewModelScope.launch {
+            db.shelfDao().upsertDecorItem(decor.copy(isUnlocked = !decor.isUnlocked))
+            showToast(if (!decor.isUnlocked) "Added ${decor.label} to shelf" else "Removed ${decor.label} from shelf")
+        }
+    }
+
+    fun updateVisualizer(transform: (VisualizerConfig) -> VisualizerConfig) {
+        _visualizerConfig.value = transform(_visualizerConfig.value)
+    }
+
+    fun saveVisualizerFavorite(name: String) {
+        val c = _visualizerConfig.value
+        viewModelScope.launch {
+            db.customizationDao().upsertVisualizerPreset(
+                VisualizerPresetEntity(
+                    id = "vis_${UUID.randomUUID().toString().take(8)}",
+                    name = name.ifBlank { "Saved Visual" },
+                    geometryId = c.geometryId,
+                    motionId = c.motionId,
+                    paletteId = c.paletteId,
+                    reactivityId = c.reactivityId,
+                    density = c.density,
+                    glow = c.glowSoftness,
+                    speed = c.speed,
+                    symmetry = c.symmetry,
+                    trail = c.trailLength,
+                    gain = c.reactivityGain
+                )
+            )
+            showToast("Saved visualizer preset")
+        }
+    }
+
+    fun selectCompanionBuddy(buddyId: String) {
+        viewModelScope.launch {
+            val cur = companionState.value
+            db.companionDao().upsertCompanion(cur.copy(selectedBuddy = buddyId))
+            pushWidgets()
+        }
+    }
+
+    fun setCompanionPlacement(mode: String) {
+        viewModelScope.launch {
+            val cur = companionState.value
+            db.companionDao().upsertCompanion(cur.copy(placementMode = mode))
+        }
+    }
+
+    fun toggleIdleChatter() {
+        viewModelScope.launch {
+            val cur = companionState.value
+            db.companionDao().upsertCompanion(cur.copy(idleChatterEnabled = !cur.idleChatterEnabled))
+        }
+    }
+
+    fun onPetCompanion() {
+        companionManager.onPet()
+        viewModelScope.launch {
+            val cur = companionState.value
+            db.companionDao().upsertCompanion(cur.copy(totalPets = cur.totalPets + 1))
+        }
+    }
+
+    fun buyOrEquipWardrobe(itemId: String, cost: Int, name: String) {
+        val cur = companionState.value
+        val unlocked = parseUnlockedSet(cur.unlockedItemsJson)
+        val equipped = parseUnlockedSet(cur.equippedAccessoriesJson).toMutableSet()
+        if (!unlocked.contains(itemId)) {
+            spendCoins(cost, "Bought wardrobe: $name") {
+                viewModelScope.launch {
+                    val latest = db.companionDao().getCompanionOnce() ?: cur
+                    val nextUnlocked = unlocked + itemId
+                    equipped.add(itemId)
+                    db.companionDao().upsertCompanion(
+                        latest.copy(
+                            unlockedItemsJson = Json.encodeToString(nextUnlocked.toList()),
+                            equippedAccessoriesJson = Json.encodeToString(equipped.toList())
+                        )
+                    )
+                }
+            }
+        } else {
+            if (equipped.contains(itemId)) equipped.remove(itemId) else equipped.add(itemId)
+            viewModelScope.launch {
+                db.companionDao().upsertCompanion(
+                    cur.copy(equippedAccessoriesJson = Json.encodeToString(equipped.toList()))
+                )
+            }
+        }
+    }
+
+    fun recordArcadeResult(gameId: String, trackId: String?, score: Int, accuracy: Float, grade: String, coinsWon: Int = 0) {
+        viewModelScope.launch {
+            db.arcadeAndStatsDao().insertArcadeScore(
+                ArcadeScoreEntity(
+                    id = "arc_${UUID.randomUUID().toString().take(8)}",
+                    gameId = gameId,
+                    trackId = trackId,
+                    score = score,
+                    accuracy = accuracy,
+                    grade = grade
+                )
+            )
+            showToast("Saved $gameId high score: $score ($grade)")
+        }
+    }
+
+    fun claimDailyQuestCoins(amount: Int = 15) {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        if (settings.value.dailyQuestClaimedDay == today) {
+            showToast("Today's Daily Quest already completed!")
+            return
+        }
+        viewModelScope.launch {
+            prefs.update { it.copy(dailyQuestClaimedDay = today) }
+            showToast("Daily Listening Streak logged!")
+        }
+    }
+
+    private suspend fun onRealPlaybackChunk(track: TrackEntity?) {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        if (track != null) {
+            db.arcadeAndStatsDao().insertListeningEvent(
+                ListeningEventEntity(
+                    id = "evt_${UUID.randomUUID().toString().take(8)}",
+                    trackId = track.id,
+                    durationMs = 10_000L,
+                    dayKey = today,
+                    codec = track.codec
+                )
+            )
+        }
+    }
+
+    suspend fun awardCoins(amount: Int, reason: String) {
+        // Everything in RetroMuse is free and unlocked; no coin economy.
+    }
+
+    fun spendCoins(cost: Int, reason: String, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            onSuccess()
+        }
+    }
+
+    fun startSleepTimer(minutes: Int) {
+        sleepJob?.cancel()
+        if (minutes <= 0) {
+            _playback.value = _playback.value.copy(sleepRemainingSec = 0)
+            return
+        }
+        sleepJob = viewModelScope.launch {
+            var rem = minutes * 60
+            val origVol = _playback.value.volume
+            while (rem > 0) {
+                _playback.value = _playback.value.copy(sleepRemainingSec = rem)
+                if (rem <= 10) {
+                    mediaController?.volume = origVol * (rem / 10f)
+                }
+                delay(1000L)
+                rem--
+            }
+            mediaController?.pause()
+            mediaController?.volume = origVol
+            _playback.value = _playback.value.copy(sleepRemainingSec = 0)
+            showToast("Sleep timer paused playback gently")
+        }
+    }
+
+    fun togglePomodoro() {
+        if (_playback.value.pomodoroRunning) {
+            pomodoroJob?.cancel()
+            _playback.value = _playback.value.copy(pomodoroRunning = false)
+            viewModelScope.launch { pushWidgets() }
+        } else {
+            _playback.value = _playback.value.copy(pomodoroRunning = true)
+            pomodoroJob?.cancel()
+            pomodoroJob = viewModelScope.launch {
+                while (_playback.value.pomodoroRemainingSec > 0) {
+                    delay(1000L)
+                    _playback.value = _playback.value.copy(
+                        pomodoroRemainingSec = (_playback.value.pomodoroRemainingSec - 1).coerceAtLeast(0)
+                    )
+                    if (_playback.value.pomodoroRemainingSec % 15 == 0) pushWidgets()
+                }
+                _playback.value = _playback.value.copy(
+                    pomodoroRunning = false,
+                    pomodoroRemainingSec = settings.value.pomodoroMinutes * 60,
+                    pomodoroSessionsCompleted = _playback.value.pomodoroSessionsCompleted + 1
+                )
+                showToast("Study focus session complete!")
+                pushWidgets()
+            }
+        }
+    }
+
+    fun resetPomodoro(minutes: Int = settings.value.pomodoroMinutes) {
+        pomodoroJob?.cancel()
+        viewModelScope.launch { prefs.update { it.copy(pomodoroMinutes = minutes) } }
+        _playback.value = _playback.value.copy(
+            pomodoroRunning = false,
+            pomodoroRemainingSec = minutes * 60
+        )
+        viewModelScope.launch { pushWidgets() }
+    }
+
+    fun exportWavTrim(destUri: Uri, startMs: Long, endMs: Long) {
+        val track = _playback.value.currentTrack ?: return
+        viewModelScope.launch {
+            val res = WavTrimmerExporter.exportTrimmedWav(context, Uri.parse(track.uriString), destUri, startMs, endMs)
+            showToast(res.getOrElse { it.message ?: "Export failed" })
+        }
+    }
+
+    fun exportLyricCard(destUri: Uri, lines: List<String>) {
+        val track = _playback.value.currentTrack ?: return
+        val palette = activePalette.value
+        val grid = settings.value.gridPaperEnabled
+        viewModelScope.launch {
+            val bmp = withContext(Dispatchers.Default) {
+                LyricCardExporter.renderLyricCardBitmap(lines, track.title, track.artist, palette, grid)
+            }
+            val res = LyricCardExporter.exportPng(context, destUri, bmp)
+            showToast(res.getOrElse { it.message ?: "Export failed" })
+        }
+    }
+
+    fun importTtBluescreensFont(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val dir = File(context.filesDir, "fonts").apply { mkdirs() }
+                val dest = File(dir, "tt_bluescreens.ttf")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    dest.outputStream().use { input.copyTo(it) }
+                } ?: error("Cannot read font file")
+                com.example.ui.theme.OrngFonts.invalidateImportedFontCache()
+            }.onSuccess {
+                showToast("Installed TT Bluescreens local font!")
+            }.onFailure {
+                showToast("Font import failed: ${it.message}")
+            }
+        }
+    }
+
+    fun exportBackupJson(uri: Uri) {
+        viewModelScope.launch {
+            val res = backupManager.exportJsonToUri(uri, settings.value)
+            showToast(res.getOrElse { it.message ?: "Backup failed" })
+        }
+    }
+
+    fun exportBackupZip(uri: Uri) {
+        viewModelScope.launch {
+            val res = backupManager.exportZipToUri(uri, settings.value)
+            showToast(res.getOrElse { it.message ?: "ZIP backup failed" })
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            val res = backupManager.importFromUri(uri)
+            showToast(res.getOrElse { it.message ?: "Restore failed" })
+        }
+    }
+
+    fun wipeProfile() {
+        viewModelScope.launch {
+            backupManager.wipeAllData()
+            showToast("Profile wiped & reset to default pastel")
+        }
+    }
+
+    fun showToast(text: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+        _toast.value = ToastMessage(text = text, actionLabel = actionLabel, onAction = onAction)
+    }
+
+    fun dismissToast() {
+        _toast.value = null
+    }
+
+    fun saveWidgetLayout(layout: WidgetLayoutEntity) {
+        viewModelScope.launch {
+            db.customizationDao().upsertWidgetLayout(layout)
+            pushWidgets()
+            showToast("Saved widget preset: ${layout.name}")
+        }
+    }
+
+    suspend fun pushWidgets() {
+        val pb = _playback.value
+        val t = pb.currentTrack
+        val lyricsObj = allLyrics.value.firstOrNull { it.trackId == t?.id }
+        val parsed: ParsedLyrics? = lyricsObj?.let { LrcParser.parse(it.lrcText, it.translationText) }
+        val activeIdx = if (parsed != null) LrcParser.activeLineIndex(parsed, pb.positionMs, lyricsObj.offsetMs) else -1
+        val curLine = parsed?.lines?.getOrNull(activeIdx)?.text ?: t?.linerNotes ?: "Tap to view synced lyrics"
+        val nextLine = parsed?.lines?.getOrNull(activeIdx + 1)?.text ?: ""
+        val min = pb.pomodoroRemainingSec / 60
+        val sec = pb.pomodoroRemainingSec % 60
+        val buddy = CompanionCatalog.buddyById(companionState.value.selectedBuddy).name
+
+        WidgetSyncManager.pushAllUpdates(
+            context = context,
+            title = t?.title ?: "No track loaded",
+            artist = t?.artist ?: "Import music to start",
+            isPlaying = pb.isPlaying,
+            techBadge = t?.technicalBadge ?: "Offline · Hi-Res Ready",
+            lyricCurrent = curLine,
+            lyricNext = nextLine,
+            buddyName = buddy,
+            coins = companionState.value.coins,
+            timerText = String.format("%02d:%02d", min, sec),
+            timerRunning = pb.pomodoroRunning,
+            shelfAlbums = tracks.value.map { it.album }.distinct().take(4),
+            themeId = settings.value.activeThemeId
+        )
+    }
+
+    override fun onCleared() {
+        runCatching { context.unregisterReceiver(widgetCommandReceiver) }
+        ambientEngine.stop()
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        super.onCleared()
+    }
+
+    private fun parseUnlockedSet(json: String): Set<String> = runCatching {
+        Json.decodeFromString<List<String>>(json).toSet()
+    }.getOrDefault(emptySet())
+
+    private fun CustomThemeEntity.toPalette(): OrngThemePalette = OrngThemePalette(
+        id = id,
+        name = name,
+        subtitle = "Custom theme",
+        isDark = isDark,
+        bg = AlbumArtPastelExtractor.hexToColor(bgHex, OrngThemes.LavenderMilk.bg),
+        surface = AlbumArtPastelExtractor.hexToColor(surfaceHex, OrngThemes.LavenderMilk.surface),
+        surface2 = AlbumArtPastelExtractor.hexToColor(surface2Hex, OrngThemes.LavenderMilk.surface2),
+        ink = AlbumArtPastelExtractor.hexToColor(inkHex, OrngThemes.LavenderMilk.ink),
+        inkMuted = AlbumArtPastelExtractor.hexToColor(inkHex, OrngThemes.LavenderMilk.ink).copy(alpha = 0.65f),
+        accent = AlbumArtPastelExtractor.hexToColor(accentHex, OrngThemes.LavenderMilk.accent),
+        accent2 = AlbumArtPastelExtractor.hexToColor(accent2Hex, OrngThemes.LavenderMilk.accent2),
+        onAccent = if (isDark) androidx.compose.ui.graphics.Color(0xFF1A1626) else androidx.compose.ui.graphics.Color.White,
+        cornerRadiusDp = cornerRadiusDp,
+        borderStyle = runCatching { BorderStyle.valueOf(borderStyle) }.getOrDefault(BorderStyle.SOFT_ELEVATED),
+        overlay = runCatching { DecorativeOverlay.valueOf(overlay) }.getOrDefault(DecorativeOverlay.NONE)
+    )
+}

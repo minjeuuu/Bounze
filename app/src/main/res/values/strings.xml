@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Bounze</string>
+    <string name="widget_now_playing_desc">Cream Pill Neo-Brutal audio player controls</string>
+    <string name="widget_companion_timer_desc">Aesthetic Study Focus Timer &amp; quick toggle</string>
+    <string name="widget_bookshelf_desc">Mini Bookshelf quick-play album rack</string>
+    <string name="widget_lyrics_desc">Live synced lyrics display</string>
+    <string name="widget_ipod_classic_desc">Classic Click-Wheel Tall 2x4 portable player</string>
+    <string name="widget_ipod_medium_desc">Click-Wheel Horizontal 4x2 deck</string>
+    <string name="widget_vinyl_record_desc">Turntable Vinyl record player 4x2 widget</string>
+    <string name="widget_compact_vinyl_desc">Compact Square Vinyl 2x2 quick-play disc</string>
+    <string name="widget_y2k_window_desc">Y2K Desktop Pop-Up Window player</string>
+    <string name="widget_tech_telemetry_desc">Sector Tech Brutal Hi-Res audio HUD</string>
+    <string name="widget_candy_bento_desc">Acid Lime &amp; Lavender Neo-Brutal Bento deck</string>
+</resources>

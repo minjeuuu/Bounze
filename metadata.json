@@ -1,0 +1,6 @@
+{
+  "name": "Bounze",
+  "description": "Neo-Brutalist Hi-Res offline & online music studio with Poweramp-inspired 10-band EQ preset manager, paper & grid backdrops, CD/Photo Book/3D Vinyl shelf views, synced multi-provider lyrics, live global web radio, and Glance homescreen widgets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1284 @@
+package com.example.orng.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.example.ui.theme.LocalOrngTokens
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+// --- Pure helpers (unit-testable) ---
+
+data class BlockShape(
+    val id: String,
+    val cells: List<Pair<Int, Int>>,
+    val colorIdx: Int
+)
+
+val blockBlastCatalog: List<BlockShape> = listOf(
+    BlockShape("dot", listOf(0 to 0), 0),
+    BlockShape("domino_h", listOf(0 to 0, 0 to 1), 1),
+    BlockShape("domino_v", listOf(0 to 0, 1 to 0), 2),
+    BlockShape("tri_h", listOf(0 to 0, 0 to 1, 0 to 2), 3),
+    BlockShape("tri_v", listOf(0 to 0, 1 to 0, 2 to 0), 4),
+    BlockShape("sq_2x2", listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1), 5),
+    BlockShape("l_small", listOf(0 to 0, 1 to 0, 1 to 1), 0),
+    BlockShape("j_small", listOf(0 to 1, 1 to 0, 1 to 1), 1),
+    BlockShape("t_4", listOf(0 to 0, 0 to 1, 0 to 2, 1 to 1), 2),
+    BlockShape("line_4h", listOf(0 to 0, 0 to 1, 0 to 2, 0 to 3), 3),
+    BlockShape("line_4v", listOf(0 to 0, 1 to 0, 2 to 0, 3 to 0), 4),
+    BlockShape("sq_3x3", listOf(
+        0 to 0, 0 to 1, 0 to 2,
+        1 to 0, 1 to 1, 1 to 2,
+        2 to 0, 2 to 1, 2 to 2
+    ), 5)
+)
+
+fun canPlaceBlockBlast(
+    board: List<List<Int>>,
+    shape: BlockShape,
+    anchorR: Int,
+    anchorC: Int
+): Boolean {
+    val rows = board.size
+    val cols = board.firstOrNull()?.size ?: 0
+    return shape.cells.all { (dr, dc) ->
+        val r = anchorR + dr
+        val c = anchorC + dc
+        r in 0 until rows && c in 0 until cols && board[r][c] == 0
+    }
+}
+
+fun applyBlockBlastPlacement(
+    board: List<List<Int>>,
+    shape: BlockShape,
+    anchorR: Int,
+    anchorC: Int
+): Pair<List<List<Int>>, Int> {
+    if (!canPlaceBlockBlast(board, shape, anchorR, anchorC)) return board to 0
+    val rows = board.size
+    val cols = board.firstOrNull()?.size ?: 0
+    val mutable = board.map { it.toMutableList() }.toMutableList()
+    shape.cells.forEach { (dr, dc) ->
+        mutable[anchorR + dr][anchorC + dc] = shape.colorIdx + 1
+    }
+    val fullRows = (0 until rows).filter { r -> (0 until cols).all { c -> mutable[r][c] != 0 } }
+    val fullCols = (0 until cols).filter { c -> (0 until rows).all { r -> mutable[r][c] != 0 } }
+    fullRows.forEach { r ->
+        for (c in 0 until cols) mutable[r][c] = 0
+    }
+    fullCols.forEach { c ->
+        for (r in 0 until rows) mutable[r][c] = 0
+    }
+    return mutable.map { it.toList() } to (fullRows.size + fullCols.size)
+}
+
+fun anyBlockBlastMovePossible(board: List<List<Int>>, tray: List<BlockShape?>): Boolean {
+    val rows = board.size
+    val cols = board.firstOrNull()?.size ?: 0
+    return tray.filterNotNull().any { shape ->
+        (0 until rows).any { r ->
+            (0 until cols).any { c -> canPlaceBlockBlast(board, shape, r, c) }
+        }
+    }
+}
+
+fun rotateTetrisCells(cells: List<Pair<Int, Int>>): List<Pair<Int, Int>> {
+    if (cells.isEmpty()) return cells
+    val rotated = cells.map { (r, c) -> c to -r }
+    val minR = rotated.minOf { it.first }
+    val minC = rotated.minOf { it.second }
+    return rotated.map { (r, c) -> (r - minR) to (c - minC) }
+}
+
+fun canPlaceTetrisPiece(
+    board: List<List<Int>>,
+    cells: List<Pair<Int, Int>>,
+    row: Int,
+    col: Int
+): Boolean {
+    val rows = board.size
+    val cols = board.firstOrNull()?.size ?: 0
+    return cells.all { (dr, dc) ->
+        val r = row + dr
+        val c = col + dc
+        r in 0 until rows && c in 0 until cols && board[r][c] == 0
+    }
+}
+
+fun clearTetrisFullRows(board: List<List<Int>>): Pair<List<List<Int>>, Int> {
+    val cols = board.firstOrNull()?.size ?: 10
+    val remaining = board.filter { row -> row.any { it == 0 } }
+    val cleared = board.size - remaining.size
+    if (cleared == 0) return board to 0
+    val emptyRows = List(cleared) { List(cols) { 0 } }
+    return (emptyRows + remaining) to cleared
+}
+
+// --- 6. AUTHENTIC DRAG-AND-DROP BLOCK BLAST 8x8 ---
+
+@Composable
+fun BlockBlastGame(
+    onFinish: (score: Int, accuracy: Float, grade: String, coins: Int) -> Unit,
+    onExit: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val density = LocalDensity.current
+    val fingerLiftPx = with(density) { 84.dp.toPx() }
+
+    val jewelColors = remember {
+        listOf(
+            Color(0xFF00E5FF), // Electric Cyan
+            Color(0xFFFF4D9E), // Bubblegum Pink
+            Color(0xFFCCFF00), // Acid Lime
+            Color(0xFFFFD84D), // Sunny Yellow
+            Color(0xFFB388FF), // Hyper Violet
+            Color(0xFFFF7A3D)  // Candy Tangerine
+        )
+    }
+
+    var board by remember { mutableStateOf(List(8) { List(8) { 0 } }) }
+    var tray by remember { mutableStateOf(List<BlockShape?>(3) { blockBlastCatalog.random() }) }
+    var selectedSlot by remember { mutableIntStateOf(0) }
+    var score by remember { mutableIntStateOf(0) }
+    var bestCombo by remember { mutableIntStateOf(0) }
+    var combo by remember { mutableIntStateOf(0) }
+    var clearedLinesTotal by remember { mutableIntStateOf(0) }
+    var blastBanner by remember { mutableStateOf<String?>(null) }
+    var statusText by remember { mutableStateOf("Drag any block onto the 8×8 board — clear full rows & columns!") }
+    var gameOver by remember { mutableStateOf(false) }
+
+    // Real drag-and-drop geometry in root coordinates
+    var containerBounds by remember { mutableStateOf(Rect.Zero) }
+    var boardBounds by remember { mutableStateOf(Rect.Zero) }
+    var slotBounds by remember { mutableStateOf(List(3) { Rect.Zero }) }
+    var draggingSlot by remember { mutableIntStateOf(-1) }
+    var dragFingerRoot by remember { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(blastBanner) {
+        if (blastBanner != null) {
+            delay(1100L)
+            blastBanner = null
+        }
+    }
+
+    fun computeHoverAnchor(slotIdx: Int, fingerRoot: Offset): Pair<Int, Int>? {
+        val shape = tray.getOrNull(slotIdx) ?: return null
+        if (boardBounds.width <= 1f || boardBounds.height <= 1f) return null
+        val cellW = boardBounds.width / 8f
+        val cellH = boardBounds.height / 8f
+        val maxR = (shape.cells.maxOfOrNull { it.first } ?: 0) + 1
+        val maxC = (shape.cells.maxOfOrNull { it.second } ?: 0) + 1
+        val pieceCenterRoot = Offset(fingerRoot.x, fingerRoot.y - fingerLiftPx)
+        val topLeftX = pieceCenterRoot.x - (maxC * cellW) / 2f
+        val topLeftY = pieceCenterRoot.y - (maxR * cellH) / 2f
+        val c = ((topLeftX - boardBounds.left) / cellW).roundToInt()
+        val r = ((topLeftY - boardBounds.top) / cellH).roundToInt()
+        return if (canPlaceBlockBlast(board, shape, r, c)) r to c else null
+    }
+
+    fun placeShapeAt(slotIdx: Int, anchorR: Int, anchorC: Int) {
+        val shape = tray.getOrNull(slotIdx) ?: return
+        if (!canPlaceBlockBlast(board, shape, anchorR, anchorC)) {
+            statusText = "No space there — try another open pocket!"
+            return
+        }
+        val (nextBoard, cleared) = applyBlockBlastPlacement(board, shape, anchorR, anchorC)
+        board = nextBoard
+        combo = if (cleared > 0) combo + 1 else 0
+        if (combo > bestCombo) bestCombo = combo
+        clearedLinesTotal += cleared
+        val pts = shape.cells.size * 10 + (cleared * cleared * 100) + (combo * 40)
+        score += pts
+        if (cleared > 0) {
+            blastBanner = when {
+                cleared >= 3 -> "BOUNZE BLAST x$cleared!"
+                cleared == 2 -> "DOUBLE BLAST! +$pts"
+                combo >= 2 -> "COMBO ${combo}x! +$pts"
+                else -> "LINE CLEAR! +$pts"
+            }
+            statusText = "Cleared $cleared line(s)! Combo ${combo}x (+$pts pts)"
+        } else {
+            statusText = "Snapped! +${shape.cells.size * 10} pts"
+        }
+
+        val nextTray = tray.toMutableList()
+        nextTray[slotIdx] = null
+        if (nextTray.all { it == null }) {
+            tray = List(3) { blockBlastCatalog.random() }
+            selectedSlot = 0
+        } else {
+            tray = nextTray
+            selectedSlot = nextTray.indexOfFirst { it != null }.coerceAtLeast(0)
+        }
+        if (!anyBlockBlastMovePossible(board, tray)) {
+            gameOver = true
+            val grade = when {
+                score >= 1400 -> "S"
+                score >= 800 -> "A"
+                score >= 350 -> "B"
+                else -> "C"
+            }
+            onFinish(score, (clearedLinesTotal / 10f).coerceIn(0.4f, 1f), grade, 0)
+        }
+    }
+
+    fun resetGame() {
+        board = List(8) { List(8) { 0 } }
+        tray = List(3) { blockBlastCatalog.random() }
+        selectedSlot = 0
+        draggingSlot = -1
+        score = 0
+        combo = 0
+        bestCombo = 0
+        clearedLinesTotal = 0
+        blastBanner = null
+        statusText = "Drag any block onto the 8×8 board — clear full rows & columns!"
+        gameOver = false
+    }
+
+    val hoverAnchor = if (draggingSlot in 0..2) computeHoverAnchor(draggingSlot, dragFingerRoot) else null
+    val draggingShape = if (draggingSlot in 0..2) tray.getOrNull(draggingSlot) else null
+
+    // Preview which full rows/cols WILL explode if dropped at hoverAnchor!
+    val previewBlastRows = remember(board, draggingShape, hoverAnchor) {
+        if (draggingShape == null || hoverAnchor == null) emptySet()
+        else {
+            val ghostCells = draggingShape.cells.map { (dr, dc) -> (hoverAnchor.first + dr) to (hoverAnchor.second + dc) }.toSet()
+            (0 until 8).filter { r ->
+                (0 until 8).all { c -> board[r][c] != 0 || (r to c) in ghostCells }
+            }.toSet()
+        }
+    }
+    val previewBlastCols = remember(board, draggingShape, hoverAnchor) {
+        if (draggingShape == null || hoverAnchor == null) emptySet()
+        else {
+            val ghostCells = draggingShape.cells.map { (dr, dc) -> (hoverAnchor.first + dr) to (hoverAnchor.second + dc) }.toSet()
+            (0 until 8).filter { c ->
+                (0 until 8).all { r -> board[r][c] != 0 || (r to c) in ghostCells }
+            }.toSet()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { containerBounds = it.boundsInRoot() }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "BLOCK BLAST 8×8",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black
+                    ),
+                    color = tokens.palette.ink
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = ::resetGame) { Text("Reset") }
+                    OutlinedButton(onClick = onExit) { Text("Exit") }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OrngPillBadge(text = "PTS $score", useMono = true, bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111))
+                OrngPillBadge(text = "LINES $clearedLinesTotal", useMono = true, bgColor = Color(0xFF00E5FF), contentColor = Color(0xFF111111))
+                if (combo > 0) {
+                    OrngPillBadge(text = "COMBO ${combo}x", useMono = true, bgColor = Color(0xFFFF4D9E), contentColor = Color(0xFF111111))
+                }
+            }
+
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = tokens.palette.ink
+            )
+
+            if (gameOver) {
+                OrngCard(containerColor = Color(0xFFFFD84D)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "NO MOVES LEFT!",
+                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF111111)
+                        )
+                        Text(
+                            "SCORE: $score · LINES: $clearedLinesTotal · BEST COMBO: ${bestCombo}x",
+                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
+                            color = Color(0xFF111111)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = ::resetGame) { Text("Play Again") }
+                            OutlinedButton(onClick = onExit) { Text("Back to Arcade") }
+                        }
+                    }
+                }
+            } else {
+                // 8x8 Neo-Brutalist Block Blast Board with Hard Offset Shadow
+                Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .offset(x = 4.dp, y = 4.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF111111))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF1A1C2C))
+                            .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                            .padding(7.dp)
+                            .testTag("block_blast_grid")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onGloballyPositioned { boardBounds = it.boundsInRoot() },
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            val ghostSet = remember(draggingShape, hoverAnchor) {
+                                if (draggingShape != null && hoverAnchor != null) {
+                                    draggingShape.cells.map { (dr, dc) -> (hoverAnchor.first + dr) to (hoverAnchor.second + dc) }.toSet()
+                                } else emptySet()
+                            }
+                            for (r in 0 until 8) {
+                                Row(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    for (c in 0 until 8) {
+                                        val cellVal = board[r][c]
+                                        val isGhost = (r to c) in ghostSet
+                                        val willBlast = r in previewBlastRows || c in previewBlastCols
+                                        val ghostCol = draggingShape?.let { jewelColors[it.colorIdx % jewelColors.size] } ?: Color(0xFFCCFF00)
+                                        val fill = when {
+                                            willBlast && (cellVal > 0 || isGhost) -> Color(0xFFFFF59D)
+                                            isGhost -> ghostCol.copy(alpha = 0.65f)
+                                            cellVal > 0 -> jewelColors[(cellVal - 1) % jewelColors.size]
+                                            (r + c) % 2 == 0 -> Color(0xFF262A40)
+                                            else -> Color(0xFF202438)
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxSize()
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(fill)
+                                                .border(
+                                                    width = if (cellVal > 0 || isGhost || willBlast) 1.8.dp else 1.dp,
+                                                    color = when {
+                                                        willBlast -> Color(0xFFFFD84D)
+                                                        isGhost -> Color.White
+                                                        cellVal > 0 -> Color(0xFF111111)
+                                                        else -> Color(0xFF343A59)
+                                                    },
+                                                    shape = RoundedCornerShape(6.dp)
+                                                )
+                                                .clickable {
+                                                    // Tap fallback if user prefers tapping instead of dragging
+                                                    placeShapeAt(selectedSlot, r, c)
+                                                }
+                                        ) {
+                                            if (cellVal > 0 || isGhost) {
+                                                // Glossy jewel highlight bevel
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(5.dp)
+                                                        .background(Color.White.copy(alpha = 0.34f))
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Bouncy Combo / Blast Floating Banner
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = blastBanner != null,
+                            enter = scaleIn(spring(dampingRatio = 0.45f)) + fadeIn(),
+                            exit = scaleOut() + fadeOut(),
+                            modifier = Modifier.align(Alignment.Center)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFCCFF00))
+                                    .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = blastBanner.orEmpty(),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = Color(0xFF111111)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 3-Piece Press-and-Drag Polyomino Tray
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    tray.forEachIndexed { idx, shape ->
+                        val isSel = selectedSlot == idx && shape != null
+                        val isDraggingThis = draggingSlot == idx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(94.dp)
+                                .onGloballyPositioned { coords ->
+                                    val updated = slotBounds.toMutableList()
+                                    updated[idx] = coords.boundsInRoot()
+                                    slotBounds = updated
+                                }
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    when {
+                                        isDraggingThis -> tokens.palette.surface2.copy(alpha = 0.5f)
+                                        isSel -> Color(0xFFFFF3B0)
+                                        else -> tokens.palette.surface
+                                    }
+                                )
+                                .border(
+                                    width = if (isSel) 2.6.dp else 2.dp,
+                                    color = Color(0xFF111111),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .pointerInput(shape, idx) {
+                                    if (shape == null) return@pointerInput
+                                    detectDragGestures(
+                                        onDragStart = { localOffset ->
+                                            selectedSlot = idx
+                                            draggingSlot = idx
+                                            val slotOrigin = slotBounds.getOrNull(idx)?.topLeft ?: Offset.Zero
+                                            dragFingerRoot = slotOrigin + localOffset
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            dragFingerRoot += dragAmount
+                                        },
+                                        onDragEnd = {
+                                            val anchor = computeHoverAnchor(idx, dragFingerRoot)
+                                            draggingSlot = -1
+                                            if (anchor != null) {
+                                                placeShapeAt(idx, anchor.first, anchor.second)
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            draggingSlot = -1
+                                        }
+                                    )
+                                }
+                                .clickable(enabled = shape != null) { selectedSlot = idx }
+                                .padding(8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (shape == null) {
+                                Text(
+                                    "PLACED",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                    color = tokens.palette.inkMuted
+                                )
+                            } else if (!isDraggingThis) {
+                                val maxR = (shape.cells.maxOfOrNull { it.first } ?: 0) + 1
+                                val maxC = (shape.cells.maxOfOrNull { it.second } ?: 0) + 1
+                                val pieceColor = jewelColors[shape.colorIdx % jewelColors.size]
+                                Canvas(modifier = Modifier.size(64.dp)) {
+                                    val dim = maxOf(maxR, maxC, 2)
+                                    val cellPx = size.minDimension / dim
+                                    val offX = (size.width - maxC * cellPx) / 2f
+                                    val offY = (size.height - maxR * cellPx) / 2f
+                                    shape.cells.forEach { (dr, dc) ->
+                                        val x = offX + dc * cellPx
+                                        val y = offY + dr * cellPx
+                                        drawRoundRect(
+                                            color = pieceColor,
+                                            topLeft = Offset(x + 2f, y + 2f),
+                                            size = Size(cellPx - 4f, cellPx - 4f),
+                                            cornerRadius = CornerRadius(6f, 6f)
+                                        )
+                                        drawRoundRect(
+                                            color = Color.White.copy(alpha = 0.35f),
+                                            topLeft = Offset(x + 4f, y + 3.5f),
+                                            size = Size((cellPx - 8f).coerceAtLeast(2f), 4f),
+                                            cornerRadius = CornerRadius(3f, 3f)
+                                        )
+                                        drawRoundRect(
+                                            color = Color(0xFF111111),
+                                            topLeft = Offset(x + 2f, y + 2f),
+                                            size = Size(cellPx - 4f, cellPx - 4f),
+                                            cornerRadius = CornerRadius(6f, 6f),
+                                            style = Stroke(2.2f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floating Full-Scale Dragged Polyomino Overlay (lifted above thumb!)
+        if (draggingShape != null && boardBounds.width > 1f) {
+            val cellPx = boardBounds.width / 8f
+            val maxR = (draggingShape.cells.maxOfOrNull { it.first } ?: 0) + 1
+            val maxC = (draggingShape.cells.maxOfOrNull { it.second } ?: 0) + 1
+            val pieceColor = jewelColors[draggingShape.colorIdx % jewelColors.size]
+            val localCenter = dragFingerRoot - containerBounds.topLeft - Offset(0f, fingerLiftPx)
+            Canvas(
+                modifier = Modifier
+                    .matchParentSize()
+                    .zIndex(20f)
+            ) {
+                val startX = localCenter.x - (maxC * cellPx) / 2f
+                val startY = localCenter.y - (maxR * cellPx) / 2f
+                draggingShape.cells.forEach { (dr, dc) ->
+                    val x = startX + dc * cellPx
+                    val y = startY + dr * cellPx
+                    // Drop shadow
+                    drawRoundRect(
+                        color = Color(0x88000000),
+                        topLeft = Offset(x + 5f, y + 6f),
+                        size = Size(cellPx - 4f, cellPx - 4f),
+                        cornerRadius = CornerRadius(8f, 8f)
+                    )
+                    drawRoundRect(
+                        color = pieceColor,
+                        topLeft = Offset(x + 2f, y + 2f),
+                        size = Size(cellPx - 4f, cellPx - 4f),
+                        cornerRadius = CornerRadius(8f, 8f)
+                    )
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.42f),
+                        topLeft = Offset(x + 5f, y + 4f),
+                        size = Size((cellPx - 10f).coerceAtLeast(2f), 5.5f),
+                        cornerRadius = CornerRadius(4f, 4f)
+                    )
+                    drawRoundRect(
+                        color = Color(0xFF111111),
+                        topLeft = Offset(x + 2f, y + 2f),
+                        size = Size(cellPx - 4f, cellPx - 4f),
+                        cornerRadius = CornerRadius(8f, 8f),
+                        style = Stroke(2.6f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+// --- 7. PASTEL TETRIS (10x18) ---
+
+private data class TetrisPiece(val cells: List<Pair<Int, Int>>, val colorIdx: Int)
+
+private val tetrisTetrominoes = listOf(
+    TetrisPiece(listOf(0 to 0, 0 to 1, 0 to 2, 0 to 3), 0), // I
+    TetrisPiece(listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1), 1), // O
+    TetrisPiece(listOf(0 to 0, 0 to 1, 0 to 2, 1 to 1), 2), // T
+    TetrisPiece(listOf(0 to 1, 0 to 2, 1 to 0, 1 to 1), 3), // S
+    TetrisPiece(listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2), 4), // Z
+    TetrisPiece(listOf(0 to 0, 1 to 0, 1 to 1, 1 to 2), 5), // J
+    TetrisPiece(listOf(0 to 2, 1 to 0, 1 to 1, 1 to 2), 0)  // L
+)
+
+@Composable
+fun PastelTetrisGame(
+    onFinish: (score: Int, accuracy: Float, grade: String, coins: Int) -> Unit,
+    onExit: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val blockColors = remember(tokens.folderPastels, tokens.palette.accent, tokens.palette.accent2) {
+        listOf(
+            tokens.palette.accent,
+            tokens.palette.accent2,
+            tokens.folderPastels.getOrElse(0) { Color(0xFFDCF874) },
+            tokens.folderPastels.getOrElse(1) { Color(0xFFCBB2FF) },
+            tokens.folderPastels.getOrElse(2) { Color(0xFFFFBC8A) },
+            tokens.folderPastels.getOrElse(3) { Color(0xFFC5F2DA) }
+        )
+    }
+
+    var board by remember { mutableStateOf(List(18) { List(10) { 0 } }) }
+    var currentPiece by remember { mutableStateOf(tetrisTetrominoes.random()) }
+    var nextPiece by remember { mutableStateOf(tetrisTetrominoes.random()) }
+    var pieceRow by remember { mutableIntStateOf(0) }
+    var pieceCol by remember { mutableIntStateOf(3) }
+    var score by remember { mutableIntStateOf(0) }
+    var lines by remember { mutableIntStateOf(0) }
+    var paused by remember { mutableStateOf(false) }
+    var gameOver by remember { mutableStateOf(false) }
+    val level = (lines / 5) + 1
+
+    fun spawnNext(nextBoard: List<List<Int>>) {
+        val candidate = nextPiece
+        nextPiece = tetrisTetrominoes.random()
+        currentPiece = candidate
+        pieceRow = 0
+        pieceCol = 3
+        if (!canPlaceTetrisPiece(nextBoard, candidate.cells, 0, 3)) {
+            gameOver = true
+            val grade = when {
+                score >= 1200 -> "S"
+                score >= 600 -> "A"
+                score >= 250 -> "B"
+                else -> "C"
+            }
+            onFinish(score, (lines / 12f).coerceIn(0.4f, 1f), grade, (score / 30).coerceIn(5, 25))
+        }
+    }
+
+    fun lockCurrentPiece() {
+        val mutable = board.map { it.toMutableList() }.toMutableList()
+        currentPiece.cells.forEach { (dr, dc) ->
+            val r = pieceRow + dr
+            val c = pieceCol + dc
+            if (r in 0 until 18 && c in 0 until 10) {
+                mutable[r][c] = currentPiece.colorIdx + 1
+            }
+        }
+        val (clearedBoard, cleared) = clearTetrisFullRows(mutable.map { it.toList() })
+        board = clearedBoard
+        if (cleared > 0) {
+            lines += cleared
+            score += when (cleared) {
+                1 -> 100 * level
+                2 -> 260 * level
+                3 -> 520 * level
+                else -> 900 * level
+            }
+        } else {
+            score += 12
+        }
+        spawnNext(clearedBoard)
+    }
+
+    fun stepDown() {
+        if (gameOver || paused) return
+        if (canPlaceTetrisPiece(board, currentPiece.cells, pieceRow + 1, pieceCol)) {
+            pieceRow++
+        } else {
+            lockCurrentPiece()
+        }
+    }
+
+    fun hardDrop() {
+        if (gameOver || paused) return
+        var dropDist = 0
+        while (canPlaceTetrisPiece(board, currentPiece.cells, pieceRow + 1, pieceCol)) {
+            pieceRow++
+            dropDist++
+        }
+        score += dropDist * 2
+        lockCurrentPiece()
+    }
+
+    fun rotateWithWallKick() {
+        if (gameOver || paused) return
+        val rotated = rotateTetrisCells(currentPiece.cells)
+        val kicks = listOf(0, -1, 1, -2, 2)
+        for (dx in kicks) {
+            if (canPlaceTetrisPiece(board, rotated, pieceRow, pieceCol + dx)) {
+                currentPiece = currentPiece.copy(cells = rotated)
+                pieceCol += dx
+                return
+            }
+        }
+    }
+
+    fun resetGame() {
+        board = List(18) { List(10) { 0 } }
+        currentPiece = tetrisTetrominoes.random()
+        nextPiece = tetrisTetrominoes.random()
+        pieceRow = 0
+        pieceCol = 3
+        score = 0
+        lines = 0
+        paused = false
+        gameOver = false
+    }
+
+    LaunchedEffect(paused, gameOver, level) {
+        while (!paused && !gameOver) {
+            val tickMs = (560L - (level - 1) * 65L).coerceAtLeast(140L)
+            delay(tickMs)
+            stepDown()
+        }
+    }
+
+    var ghostRow = pieceRow
+    while (canPlaceTetrisPiece(board, currentPiece.cells, ghostRow + 1, pieceCol)) {
+        ghostRow++
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "PASTEL TETRIS",
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.pixelDisplayFont, fontWeight = FontWeight.Bold),
+                color = tokens.palette.ink
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { paused = !paused }) { Text(if (paused) "Resume" else "Pause") }
+                OutlinedButton(onClick = onExit) { Text("Exit") }
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OrngPillBadge(text = "PTS $score", useMono = true, bgColor = tokens.palette.cardHighlight)
+                OrngPillBadge(text = "L$level · ${lines}LN", useMono = true)
+            }
+            // Next piece mini card
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tokens.palette.surface2)
+                    .border(1.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("NEXT", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.arcadeFont, fontSize = 7.sp), color = tokens.palette.inkMuted)
+                Canvas(modifier = Modifier.size(26.dp)) {
+                    val cPx = size.minDimension / 4f
+                    val col = blockColors[nextPiece.colorIdx % blockColors.size]
+                    nextPiece.cells.forEach { (dr, dc) ->
+                        drawRoundRect(
+                            color = col,
+                            topLeft = Offset(dc * cPx, dr * cPx),
+                            size = Size(cPx - 1.5f, cPx - 1.5f),
+                            cornerRadius = CornerRadius(2f, 2f)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (gameOver) {
+            OrngCard(containerColor = tokens.palette.cardHighlight) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("STACK OVERFLOW!", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.arcadeFont, fontSize = 13.sp))
+                    Text("SCORE: $score · LINES: $lines", style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.retroLcdFont, fontSize = 19.sp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = ::resetGame) { Text("Play Again") }
+                        OutlinedButton(onClick = onExit) { Text("Back to Arcade") }
+                    }
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .width(220.dp)
+                        .height(340.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(tokens.palette.surface2)
+                        .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
+                ) {
+                    val cellW = size.width / 10f
+                    val cellH = size.height / 18f
+
+                    // Subtle grid
+                    for (r in 1 until 18) {
+                        drawLine(tokens.palette.borderColor.copy(alpha = 0.2f), Offset(0f, r * cellH), Offset(size.width, r * cellH), 1f)
+                    }
+                    for (c in 1 until 10) {
+                        drawLine(tokens.palette.borderColor.copy(alpha = 0.2f), Offset(c * cellW, 0f), Offset(c * cellW, size.height), 1f)
+                    }
+
+                    // Placed cells
+                    for (r in 0 until 18) {
+                        for (c in 0 until 10) {
+                            val v = board[r][c]
+                            if (v > 0) {
+                                val col = blockColors[(v - 1) % blockColors.size]
+                                drawRoundRect(
+                                    color = col,
+                                    topLeft = Offset(c * cellW + 1.5f, r * cellH + 1.5f),
+                                    size = Size(cellW - 3f, cellH - 3f),
+                                    cornerRadius = CornerRadius(5f, 5f)
+                                )
+                                drawRoundRect(
+                                    color = tokens.palette.ink.copy(alpha = 0.7f),
+                                    topLeft = Offset(c * cellW + 1.5f, r * cellH + 1.5f),
+                                    size = Size(cellW - 3f, cellH - 3f),
+                                    cornerRadius = CornerRadius(5f, 5f),
+                                    style = Stroke(1.4f)
+                                )
+                            }
+                        }
+                    }
+
+                    // Ghost landing silhouette
+                    val activeColor = blockColors[currentPiece.colorIdx % blockColors.size]
+                    currentPiece.cells.forEach { (dr, dc) ->
+                        val r = ghostRow + dr
+                        val c = pieceCol + dc
+                        if (r in 0 until 18 && c in 0 until 10) {
+                            drawRoundRect(
+                                color = activeColor.copy(alpha = 0.32f),
+                                topLeft = Offset(c * cellW + 2f, r * cellH + 2f),
+                                size = Size(cellW - 4f, cellH - 4f),
+                                cornerRadius = CornerRadius(5f, 5f),
+                                style = Stroke(1.8f)
+                            )
+                        }
+                    }
+
+                    // Active falling piece
+                    currentPiece.cells.forEach { (dr, dc) ->
+                        val r = pieceRow + dr
+                        val c = pieceCol + dc
+                        if (r in 0 until 18 && c in 0 until 10) {
+                            drawRoundRect(
+                                color = activeColor,
+                                topLeft = Offset(c * cellW + 1.5f, r * cellH + 1.5f),
+                                size = Size(cellW - 3f, cellH - 3f),
+                                cornerRadius = CornerRadius(5f, 5f)
+                            )
+                            drawRoundRect(
+                                color = tokens.palette.ink,
+                                topLeft = Offset(c * cellW + 1.5f, r * cellH + 1.5f),
+                                size = Size(cellW - 3f, cellH - 3f),
+                                cornerRadius = CornerRadius(5f, 5f),
+                                style = Stroke(1.8f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Arcade D-pad controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Button(
+                    onClick = {
+                        if (!paused && canPlaceTetrisPiece(board, currentPiece.cells, pieceRow, pieceCol - 1)) {
+                            pieceCol--
+                        }
+                    },
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.weight(1f).height(50.dp)
+                ) { Text("◀") }
+                Button(
+                    onClick = ::rotateWithWallKick,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.weight(1f).height(50.dp)
+                ) { Text("↻") }
+                Button(
+                    onClick = ::stepDown,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.weight(1f).height(50.dp)
+                ) { Text("▼") }
+                Button(
+                    onClick = ::hardDrop,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.weight(1f).height(50.dp)
+                ) { Text("SLAM", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.arcadeFont, fontSize = 8.sp)) }
+                Button(
+                    onClick = {
+                        if (!paused && canPlaceTetrisPiece(board, currentPiece.cells, pieceRow, pieceCol + 1)) {
+                            pieceCol++
+                        }
+                    },
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.weight(1f).height(50.dp)
+                ) { Text("▶") }
+            }
+        }
+    }
+}
+
+// --- 8. BEAT BRICK BREAKER ---
+
+@Composable
+fun BeatBrickBreakerGame(
+    bpm: Int,
+    onFinish: (score: Int, accuracy: Float, grade: String, coins: Int) -> Unit,
+    onExit: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val brickColors = remember(tokens.folderPastels, tokens.palette.accent, tokens.palette.accent2) {
+        listOf(
+            tokens.palette.accent,
+            tokens.palette.accent2,
+            tokens.folderPastels.getOrElse(0) { Color(0xFFDCF874) },
+            tokens.folderPastels.getOrElse(1) { Color(0xFFCBB2FF) },
+            tokens.folderPastels.getOrElse(2) { Color(0xFFFFBC8A) }
+        )
+    }
+
+    data class BrickCell(val row: Int, val col: Int, var hp: Int, val colorIdx: Int)
+    data class BallState(var x: Float, var y: Float, var vx: Float, var vy: Float)
+    data class DropPower(var x: Float, var y: Float, val kind: String) // WIDE, MULTI, SHIELD
+
+    val rows = 5
+    val cols = 7
+
+    val bricks = remember {
+        mutableStateListOf<BrickCell>().apply {
+            for (r in 0 until rows) {
+                for (c in 0 until cols) {
+                    add(BrickCell(r, c, hp = if (r == 0) 2 else 1, colorIdx = (r + c) % 5))
+                }
+            }
+        }
+    }
+    val balls = remember {
+        mutableStateListOf(BallState(0.5f, 0.72f, 0.0085f, -0.0115f))
+    }
+    val powerups = remember { mutableStateListOf<DropPower>() }
+
+    var paddleX by remember { mutableFloatStateOf(0.5f) }
+    var wideTicks by remember { mutableIntStateOf(0) }
+    var shieldActive by remember { mutableStateOf(false) }
+    var score by remember { mutableIntStateOf(0) }
+    var combo by remember { mutableIntStateOf(0) }
+    var lives by remember { mutableIntStateOf(3) }
+    var ended by remember { mutableStateOf(false) }
+    var won by remember { mutableStateOf(false) }
+
+    val speedScale = (bpm / 110f).coerceIn(0.85f, 1.3f)
+
+    fun resetBrickGame() {
+        bricks.clear()
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                bricks.add(BrickCell(r, c, hp = if (r == 0) 2 else 1, colorIdx = (r + c) % 5))
+            }
+        }
+        balls.clear()
+        balls.add(BallState(0.5f, 0.72f, 0.0085f, -0.0115f))
+        powerups.clear()
+        paddleX = 0.5f
+        wideTicks = 0
+        shieldActive = false
+        score = 0
+        combo = 0
+        lives = 3
+        ended = false
+        won = false
+    }
+
+    LaunchedEffect(ended, bpm) {
+        while (!ended) {
+            delay(16L)
+            if (wideTicks > 0) wideTicks--
+
+            val paddleHalfW = if (wideTicks > 0) 0.17f else 0.115f
+            val paddleY = 0.89f
+
+            // Powerups fall
+            val pIt = powerups.listIterator()
+            while (pIt.hasNext()) {
+                val p = pIt.next()
+                p.y += 0.009f
+                if (p.y in (paddleY - 0.04f)..(paddleY + 0.05f) && abs(p.x - paddleX) <= paddleHalfW + 0.03f) {
+                    when (p.kind) {
+                        "WIDE" -> wideTicks = 420
+                        "SHIELD" -> shieldActive = true
+                        else -> if (balls.size < 4 && balls.isNotEmpty()) {
+                            val b0 = balls.first()
+                            balls.add(BallState(b0.x, b0.y, -b0.vx, b0.vy))
+                        }
+                    }
+                    score += 45
+                    pIt.remove()
+                } else if (p.y > 1.04f) {
+                    pIt.remove()
+                }
+            }
+
+            // Update balls
+            val toRemoveBalls = mutableListOf<BallState>()
+            for (idx in balls.indices) {
+                val b = balls[idx]
+                b.x += b.vx * speedScale
+                b.y += b.vy * speedScale
+
+                if (b.x <= 0.025f) {
+                    b.x = 0.025f; b.vx = abs(b.vx)
+                } else if (b.x >= 0.975f) {
+                    b.x = 0.975f; b.vx = -abs(b.vx)
+                }
+                if (b.y <= 0.03f) {
+                    b.y = 0.03f; b.vy = abs(b.vy)
+                }
+
+                // Paddle bounce
+                if (b.vy > 0f && b.y in (paddleY - 0.03f)..(paddleY + 0.035f) && abs(b.x - paddleX) <= paddleHalfW + 0.02f) {
+                    val rel = ((b.x - paddleX) / paddleHalfW).coerceIn(-1f, 1f)
+                    b.vx = rel * 0.012f
+                    b.vy = -abs(b.vy).coerceAtLeast(0.010f)
+                    b.y = paddleY - 0.032f
+                    combo = 0
+                } else if (b.y >= 0.985f) {
+                    if (shieldActive) {
+                        shieldActive = false
+                        b.vy = -abs(b.vy)
+                        b.y = 0.95f
+                    } else {
+                        toRemoveBalls.add(b)
+                    }
+                }
+
+                // Brick collision
+                val brickW = 1f / cols
+                val brickH = 0.068f
+                val topOffset = 0.08f
+                val hitIdx = bricks.indexOfFirst { br ->
+                    val bx0 = br.col * brickW + 0.008f
+                    val bx1 = (br.col + 1) * brickW - 0.008f
+                    val by0 = topOffset + br.row * brickH + 0.006f
+                    val by1 = topOffset + (br.row + 1) * brickH - 0.006f
+                    b.x in bx0..bx1 && b.y in by0..by1
+                }
+                if (hitIdx >= 0) {
+                    val br = bricks[hitIdx]
+                    br.hp -= 1
+                    b.vy = -b.vy
+                    combo++
+                    score += 35 + combo * 8
+                    if (br.hp <= 0) {
+                        val spawnX = (br.col + 0.5f) * brickW
+                        val spawnY = topOffset + (br.row + 0.5f) * brickH
+                        bricks.removeAt(hitIdx)
+                        if (Random.nextFloat() < 0.22f) {
+                            val kind = listOf("WIDE", "MULTI", "SHIELD").random()
+                            powerups.add(DropPower(spawnX, spawnY, kind))
+                        }
+                    } else {
+                        bricks[hitIdx] = br
+                    }
+                }
+            }
+
+            if (toRemoveBalls.isNotEmpty()) {
+                balls.removeAll(toRemoveBalls)
+                if (balls.isEmpty()) {
+                    lives--
+                    if (lives > 0) {
+                        balls.add(BallState(paddleX, 0.75f, 0.0085f, -0.0115f))
+                    } else {
+                        ended = true
+                        won = false
+                        onFinish(score, 0.7f, if (score >= 700) "A" else "B", (score / 45).coerceIn(4, 25))
+                    }
+                }
+            }
+
+            if (bricks.isEmpty() && !ended) {
+                ended = true
+                won = true
+                val bonus = score + lives * 150
+                score = bonus
+                onFinish(bonus, 1f, "S", (bonus / 40).coerceIn(10, 25))
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "BEAT BRICK BREAKER",
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.pixelDisplayFont, fontWeight = FontWeight.Bold),
+                color = tokens.palette.ink
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = ::resetBrickGame) { Text("Reset") }
+                OutlinedButton(onClick = onExit) { Text("Exit") }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OrngPillBadge(text = "PTS $score", useMono = true, bgColor = tokens.palette.cardHighlight)
+            OrngPillBadge(text = "LIVES $lives", useMono = true)
+            if (shieldActive) OrngPillBadge(text = "SHIELD", useMono = true, bgColor = tokens.palette.success.copy(alpha = 0.35f))
+            if (wideTicks > 0) OrngPillBadge(text = "WIDE", useMono = true, bgColor = tokens.palette.accent2.copy(alpha = 0.6f))
+        }
+
+        if (ended) {
+            OrngCard(containerColor = tokens.palette.cardHighlight) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (won) "ALL BRICKS CLEARED!" else "GAME OVER!",
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.arcadeFont, fontSize = 13.sp)
+                    )
+                    Text("FINAL SCORE: $score", style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.retroLcdFont, fontSize = 20.sp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = ::resetBrickGame) { Text("Play Again") }
+                        OutlinedButton(onClick = onExit) { Text("Collect Coins") }
+                    }
+                }
+            }
+        } else {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(290.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(tokens.palette.surface2)
+                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, _ ->
+                            paddleX = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0.11f, 0.89f)
+                        }
+                    }
+            ) {
+                val brickW = size.width / cols
+                val brickH = size.height * 0.068f
+                val topOff = size.height * 0.08f
+
+                // Shield line
+                if (shieldActive) {
+                    drawLine(
+                        color = tokens.palette.success,
+                        start = Offset(0f, size.height * 0.965f),
+                        end = Offset(size.width, size.height * 0.965f),
+                        strokeWidth = 6f
+                    )
+                }
+
+                // Bricks
+                bricks.forEach { br ->
+                    val x = br.col * brickW + 4f
+                    val y = topOff + br.row * brickH + 3f
+                    val w = brickW - 8f
+                    val h = brickH - 6f
+                    val col = brickColors[br.colorIdx % brickColors.size]
+                    drawRoundRect(
+                        color = col,
+                        topLeft = Offset(x, y),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(8f, 8f)
+                    )
+                    drawRoundRect(
+                        color = tokens.palette.ink,
+                        topLeft = Offset(x, y),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(8f, 8f),
+                        style = Stroke(if (br.hp > 1) 3f else 1.5f)
+                    )
+                }
+
+                // Powerups
+                powerups.forEach { p ->
+                    val col = when (p.kind) {
+                        "WIDE" -> tokens.palette.accent2
+                        "SHIELD" -> tokens.palette.success
+                        else -> tokens.palette.accent
+                    }
+                    drawCircle(col, radius = 10f, center = Offset(p.x * size.width, p.y * size.height))
+                    drawCircle(tokens.palette.ink, radius = 10f, center = Offset(p.x * size.width, p.y * size.height), style = Stroke(2f))
+                }
+
+                // Balls
+                balls.forEach { b ->
+                    val cx = b.x * size.width
+                    val cy = b.y * size.height
+                    drawCircle(tokens.palette.accent.copy(alpha = 0.28f), radius = 14f, center = Offset(cx, cy))
+                    drawCircle(tokens.palette.ink, radius = 8.5f, center = Offset(cx, cy))
+                    drawCircle(Color.White, radius = 3.5f, center = Offset(cx - 2f, cy - 2f))
+                }
+
+                // Paddle
+                val pHalfW = (if (wideTicks > 0) 0.17f else 0.115f) * size.width
+                val px = paddleX * size.width
+                val py = size.height * 0.89f
+                drawRoundRect(
+                    color = tokens.palette.cardHighlight,
+                    topLeft = Offset(px - pHalfW, py - 9f),
+                    size = Size(pHalfW * 2f, 18f),
+                    cornerRadius = CornerRadius(12f, 12f)
+                )
+                drawRoundRect(
+                    color = tokens.palette.ink,
+                    topLeft = Offset(px - pHalfW, py - 9f),
+                    size = Size(pHalfW * 2f, 18f),
+                    cornerRadius = CornerRadius(12f, 12f),
+                    style = Stroke(2.4f)
+                )
+            }
+            Text("Drag paddle left/right · Catch power-ups & smash pastel bricks!", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+        }
+    }
+}

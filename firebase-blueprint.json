@@ -1,0 +1,56 @@
+{
+  "entities": {
+    "SavedYouTubeTrack": {
+      "title": "SavedYouTubeTrack",
+      "description": "A YouTube Music track or ad-free music video bookmarked to a signed-in user's Bounze cloud profile.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning user."
+        },
+        "videoId": {
+          "type": "string",
+          "description": "YouTube video identifier."
+        },
+        "title": {
+          "type": "string",
+          "description": "Track or music video title."
+        },
+        "artist": {
+          "type": "string",
+          "description": "Artist or channel display name."
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "description": "Cover artwork URL."
+        },
+        "durationSec": {
+          "type": "integer",
+          "description": "Track duration in seconds."
+        },
+        "videoFlag": {
+          "type": "boolean",
+          "description": "True if the saved item is a music video."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "videoId", "title", "artist", "durationSec", "videoFlag", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/youtube_saved/{itemId}": {
+      "schema": { "$ref": "#/entities/SavedYouTubeTrack" },
+      "description": "Per-user cloud-synced YouTube Music saved songs and music videos."
+    }
+  }
+}
