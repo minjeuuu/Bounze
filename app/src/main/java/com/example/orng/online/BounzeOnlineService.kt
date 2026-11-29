@@ -28,10 +28,26 @@ data class OnlineRadioStation(
 )
 
 /**
- * Lightweight, zero-dependency online enrichment & global radio client running on Dispatchers.IO.
- * Gracefully returns empty results when offline without blocking the UI thread.
+ * Online metadata enrichment & global live radio client running on Dispatchers.IO.
+ * Combines Radio Browser live stations with curated Radio Garden / SomaFM / global streams
+ * and gracefully falls back when offline or rate-limited.
  */
 object BounzeOnlineService {
+
+    private val curatedGlobalStations: List<OnlineRadioStation> = listOf(
+        OnlineRadioStation("rg_somafm_groovesalad", "SomaFM · Groove Salad (Radio Garden)", "https://ice1.somafm.com/groovesalad-128-mp3", "lofi", "US", 128, null),
+        OnlineRadioStation("rg_somafm_dronezone", "SomaFM · Drone Zone (Radio Garden)", "https://ice1.somafm.com/dronezone-128-mp3", "ambient", "US", 128, null),
+        OnlineRadioStation("rg_somafm_defcon", "SomaFM · DEF CON Radio (Radio Garden)", "https://ice1.somafm.com/defcon-128-mp3", "synthwave", "US", 128, null),
+        OnlineRadioStation("rg_somafm_fluid", "SomaFM · Fluid Chill (Radio Garden)", "https://ice1.somafm.com/fluid-128-mp3", "lofi", "US", 128, null),
+        OnlineRadioStation("rg_somafm_sonicuniverse", "SomaFM · Sonic Universe (Radio Garden)", "https://ice1.somafm.com/sonicuniverse-128-mp3", "jazz", "US", 128, null),
+        OnlineRadioStation("rg_somafm_bootliquor", "SomaFM · Boot Liquor (Radio Garden)", "https://ice1.somafm.com/bootliquor-128-mp3", "rock", "US", 128, null),
+        OnlineRadioStation("rg_somafm_secretagent", "SomaFM · Secret Agent (Radio Garden)", "https://ice1.somafm.com/secretagent-128-mp3", "jazz", "US", 128, null),
+        OnlineRadioStation("rg_somafm_subpop", "SomaFM · Underground 80s (Radio Garden)", "https://ice1.somafm.com/u80s-128-mp3", "electronic", "US", 128, null),
+        OnlineRadioStation("rg_kexp_seattle", "KEXP 90.3 FM Seattle (Radio Garden)", "https://kexp-mp3-128.streamguys1.com/kexp128.mp3", "rock", "US", 128, null),
+        OnlineRadioStation("rg_nts_1", "NTS Radio · Channel 1 London (Radio Garden)", "https://stream-relay-geo.ntslive.net/stream", "electronic", "GB", 128, null),
+        OnlineRadioStation("rg_nts_2", "NTS Radio · Channel 2 London (Radio Garden)", "https://stream-relay-geo.ntslive.net/stream2", "hiphop", "GB", 128, null),
+        OnlineRadioStation("rg_dublab_la", "Dublab · Los Angeles (Radio Garden)", "https://dublab.out.airtime.pro/dublab_a", "electronic", "US", 128, null)
+    )
 
     suspend fun searchOnlineArtworkAndTags(
         title: String,
@@ -83,18 +99,32 @@ object BounzeOnlineService {
         tag: String = "lofi",
         query: String = ""
     ): List<OnlineRadioStation> = withContext(Dispatchers.IO) {
+        val cleanTag = tag.trim().lowercase()
+        val cleanQuery = query.trim().lowercase()
+
+        val matchingCurated = curatedGlobalStations.filter { st ->
+            when {
+                cleanQuery.isNotBlank() ->
+                    st.name.lowercase().contains(cleanQuery) ||
+                        st.genre.lowercase().contains(cleanQuery) ||
+                        st.country.lowercase().contains(cleanQuery)
+                cleanTag == "radio-garden" || cleanTag == "radiogarden" || cleanTag == "global" || cleanTag == "all" -> true
+                else -> st.genre.equals(cleanTag, ignoreCase = true) || st.name.lowercase().contains(cleanTag)
+            }
+        }
+
         val hosts = listOf(
             "https://de1.api.radio-browser.info",
             "https://nl1.api.radio-browser.info",
             "https://at1.api.radio-browser.info"
         )
         for (host in hosts) {
-            val result = runCatching {
+            val remote = runCatching {
                 val url = if (query.isNotBlank()) {
                     val q = URLEncoder.encode(query.trim(), "UTF-8")
                     "$host/json/stations/search?name=$q&limit=18&hidebroken=true&order=clickcount&reverse=true"
                 } else {
-                    val t = URLEncoder.encode(tag.trim().lowercase(), "UTF-8")
+                    val t = URLEncoder.encode(cleanTag, "UTF-8")
                     "$host/json/stations/bytag/$t?limit=18&hidebroken=true&order=clickcount&reverse=true"
                 }
                 val body = httpGet(url) ?: return@runCatching emptyList()
@@ -110,7 +140,7 @@ object BounzeOnlineService {
                                 id = o.optString("stationuuid").ifBlank { "rad_$i" },
                                 name = name,
                                 streamUrl = resolved,
-                                genre = o.optString("tags").split(',').firstOrNull()?.trim().orEmpty().ifBlank { tag },
+                                genre = o.optString("tags").split(',').firstOrNull()?.trim().orEmpty().ifBlank { cleanTag },
                                 country = o.optString("countrycode").trim().ifBlank { "INTL" },
                                 bitrateKbps = o.optInt("bitrate", 128).coerceAtLeast(64),
                                 faviconUrl = o.optString("favicon").trim().takeIf { it.startsWith("http") }
@@ -119,9 +149,13 @@ object BounzeOnlineService {
                     }
                 }
             }.getOrDefault(emptyList())
-            if (result.isNotEmpty()) return@withContext result
+
+            if (remote.isNotEmpty()) {
+                return@withContext (matchingCurated + remote).distinctBy { it.streamUrl }
+            }
         }
-        emptyList()
+
+        matchingCurated.ifEmpty { curatedGlobalStations }
     }
 
     private fun httpGet(endpoint: String): String? {
@@ -140,10 +174,6 @@ object BounzeOnlineService {
         }
     }
 
-    /**
-     * Fetches real music recording credits (ISRC, Composer, Producer, Record Label / Distributor,
-     * Album Artist, Disc #, Release Date, Copyright) via MusicBrainz & iTunes APIs.
-     */
     suspend fun fetchExtendedTrackCredits(
         title: String,
         artist: String
@@ -159,7 +189,6 @@ object BounzeOnlineService {
         var releaseDate = ""
         var copyright = ""
 
-        // 1. iTunes Search for copyright, disc number, release date, album artist
         runCatching {
             val term = URLEncoder.encode("$cleanArtist $cleanTitle".trim(), "UTF-8")
             val body = httpGet("https://itunes.apple.com/search?term=$term&media=music&entity=song&limit=1")
@@ -187,7 +216,6 @@ object BounzeOnlineService {
             }
         }
 
-        // 2. MusicBrainz Recording Lookup for ISRC, Label, Composer, Producer
         runCatching {
             val mbQuery = URLEncoder.encode("recording:\"$cleanTitle\" AND artist:\"$cleanArtist\"", "UTF-8")
             val body = httpGet("https://musicbrainz.org/ws/2/recording/?query=$mbQuery&fmt=json&limit=1")
@@ -241,9 +269,6 @@ object BounzeOnlineService {
         )
     }
 
-    /**
-     * Fetches a crisp, real artist biography summary from Wikipedia REST API.
-     */
     suspend fun fetchArtistBio(artist: String): ArtistBioInfo? = withContext(Dispatchers.IO) {
         val clean = artist.split("·", "•", ",", "&", "feat.", "ft.").firstOrNull()?.trim().orEmpty()
         if (clean.isBlank() || clean.equals("Unknown Artist", ignoreCase = true) || clean.equals("YouTube Music", ignoreCase = true)) {
