@@ -61,11 +61,9 @@ import com.example.orng.data.encodeFloatList
 import com.example.orng.data.parseFloatList
 import androidx.credentials.CredentialManager
 import com.example.orng.auth.GoogleAccountSnapshot
-import com.example.orng.auth.GoogleAuthManager
 import com.example.orng.auth.SavedYouTubeTrackDoc
 import kotlinx.coroutines.flow.map
 import com.example.orng.auth.YouTubeCloudRepository
-import com.example.orng.auth.toAccountSnapshot
 import com.example.orng.lyrics.LrcParser
 import com.example.orng.lyrics.LyricCardExporter
 import com.example.orng.lyrics.LyricsFetchStatus
@@ -78,8 +76,6 @@ import com.example.orng.online.OfflineDownloadItem
 import com.example.orng.online.OfflineMediaDownloader
 import com.example.orng.online.YouTubeMusicService
 import com.example.orng.online.YtMusicItem
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import com.example.orng.lyrics.ParsedLyrics
 import com.example.orng.visualizer.VisualizerConfig
 import com.example.orng.widgets.WidgetCommandBus
@@ -147,12 +143,18 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
 
+    private val deletedBlocklistFile = File(context.filesDir, "deleted_tracks_blocklist.json")
+    private val _deletedTrackKeys = MutableStateFlow(loadDeletedTrackKeys())
+
     val settings: StateFlow<OrngSettingsState> = prefs.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, OrngSettingsState())
 
-    val tracks: StateFlow<List<TrackEntity>> = db.trackDao().observeAllTracks()
-        .map { list -> list.filter { it.isLocalFile } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val tracks: StateFlow<List<TrackEntity>> = combine(
+        db.trackDao().observeAllTracks(),
+        _deletedTrackKeys
+    ) { list, deleted ->
+        list.filter { it.isLocalFile && !deleted.contains(it.id) && !deleted.contains(it.uriString) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val allLyrics: StateFlow<List<LyricsEntity>> = db.lyricsDao().observeAllLyrics()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -227,24 +229,21 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private val _cartoonTransition = MutableStateFlow<CartoonTransitionEvent?>(null)
     val cartoonTransition: StateFlow<CartoonTransitionEvent?> = _cartoonTransition.asStateFlow()
 
-    // Google Sign-In (Credential Manager + Firebase Auth) & Firestore Cloud Sync
+    // Account-free mode: all YouTube streaming & offline downloads work directly with zero login errors
     private val credentialManager: CredentialManager by lazy { CredentialManager.create(context) }
     val youtubeCloudRepo by lazy { YouTubeCloudRepository(context) }
-    private val _googleAccount = MutableStateFlow(
-        runCatching { Firebase.auth.currentUser?.toAccountSnapshot() }.getOrNull() ?: GoogleAccountSnapshot()
-    )
+    private val _googleAccount = MutableStateFlow(GoogleAccountSnapshot())
     val googleAccount: StateFlow<GoogleAccountSnapshot> = _googleAccount.asStateFlow()
     private val _cloudSavedYouTube = MutableStateFlow<List<SavedYouTubeTrackDoc>>(emptyList())
     val cloudSavedYouTube: StateFlow<List<SavedYouTubeTrackDoc>> = _cloudSavedYouTube.asStateFlow()
-    private var cloudSyncJob: Job? = null
 
     // Offline Media Downloader (Online Music + Ad-Free Music Videos -> 100% Offline)
     val offlineDownloads: StateFlow<List<OfflineDownloadItem>> = OfflineMediaDownloader.downloads
-    val activeDownloadTasks: StateFlow<Map<String, DownloadTaskProgress>> = OfflineMediaDownloader.activeTasks
+    val activeDownloadTasks: StateFlow> = OfflineMediaDownloader.activeTasks
 
     // Sing-Along Phonetic Pronunciation (Romanization) cache stored safely in filesDir/lyrics_pron
-    private val _pronunciationByTrack = MutableStateFlow<Map<String, String>>(emptyMap())
-    val pronunciationByTrack: StateFlow<Map<String, String>> = _pronunciationByTrack.asStateFlow()
+    private val _pronunciationByTrack = MutableStateFlow>(emptyMap())
+    val pronunciationByTrack: StateFlow> = _pronunciationByTrack.asStateFlow()
 
     // Emitted if ExoPlayer fails on a YouTube direct stream URL so UI instantly fails over to embedded ad-free player
     private val _youtubeFallbackEvent = MutableStateFlow<Pair<Long, String>?>(null)
@@ -253,18 +252,44 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private var lyricsFetchJob: Job? = null
 
     private val _extractedArtTheme = MutableStateFlow<OrngThemePalette?>(null)
+    private val _forceDarkOverride = MutableStateFlow<Boolean?>(null)
+
     val activePalette: StateFlow<OrngThemePalette> = combine(
         settings,
         customThemes,
-        _extractedArtTheme
-    ) { s, customs, artTheme ->
+        _extractedArtTheme,
+        _forceDarkOverride
+    ) { s, customs, artTheme, forceDark ->
         val customMatch = customs.firstOrNull { it.id == s.activeThemeId }
         val base = if (customMatch != null) {
             customMatch.toPalette()
         } else {
             OrngThemes.byId(s.activeThemeId)
         }
-        if (s.albumArtTintEnabled && artTheme != null) artTheme else base
+        val tinted = if (s.albumArtTintEnabled && artTheme != null && artTheme.isDark == base.isDark) artTheme else base
+        when {
+            forceDark == true && !tinted.isDark -> tinted.copy(
+                isDark = true,
+                bg = androidx.compose.ui.graphics.Color(0xFF0E0F14),
+                surface = androidx.compose.ui.graphics.Color(0xFF181922),
+                surface2 = androidx.compose.ui.graphics.Color(0xFF232532),
+                ink = androidx.compose.ui.graphics.Color(0xFFF6F7FB),
+                inkMuted = androidx.compose.ui.graphics.Color(0xFFA7ACBE),
+                accent = androidx.compose.ui.graphics.Color(0xFFCCFF00),
+                accent2 = androidx.compose.ui.graphics.Color(0xFFC7B8FF),
+                onAccent = androidx.compose.ui.graphics.Color(0xFF111111)
+            )
+            forceDark == false && tinted.isDark -> tinted.copy(
+                isDark = false,
+                bg = androidx.compose.ui.graphics.Color(0xFFFAF8F0),
+                surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+                surface2 = androidx.compose.ui.graphics.Color(0xFFF1EFE6),
+                ink = androidx.compose.ui.graphics.Color(0xFF141218),
+                inkMuted = androidx.compose.ui.graphics.Color(0xFF5A5666),
+                onAccent = androidx.compose.ui.graphics.Color(0xFF111111)
+            )
+            else -> tinted
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, OrngThemes.AcidLimeBrutal)
 
     private var sleepJob: Job? = null
@@ -300,7 +325,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             DemoLibraryGenerator.ensureInitialized(db, context)
-            // Purge any previously leaked online radio / YouTube stream rows so Local Library stays 100% real local files
             runCatching {
                 db.trackDao().getAllTracksOnce()
                     .filter { !it.isLocalFile }
@@ -311,22 +335,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             connectMediaController()
             if (settings.value.autoScanOnLaunch) {
                 runAutoDiscovery(showFeedback = false)
-            }
-        }
-
-        // Observe Google Sign-In state and attach/detach Firestore cloud saved YouTube listener safely
-        viewModelScope.launch {
-            googleAccount.collect { acc ->
-                cloudSyncJob?.cancel()
-                if (acc.isSignedIn && acc.uid.isNotBlank()) {
-                    cloudSyncJob = viewModelScope.launch {
-                        youtubeCloudRepo.observeSavedTracks(acc.uid).collect { docs ->
-                            _cloudSavedYouTube.value = docs
-                        }
-                    }
-                } else {
-                    _cloudSavedYouTube.value = emptyList()
-                }
             }
         }
 
@@ -363,7 +371,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Sync queue with tracks (starts completely empty until files/folders are imported)
+        // Sync queue with tracks
         viewModelScope.launch {
             tracks.collect { list ->
                 val cur = _playback.value
@@ -401,7 +409,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // 120ms position & coin ticker
+        // 180ms position & listening event ticker
         viewModelScope.launch {
             while (true) {
                 delay(180L)
@@ -412,7 +420,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     val playing = mc.isPlaying
                     val cur = _playback.value
 
-                    // A-B Loop enforcement
                     val a = cur.abLoopStartMs
                     val b = cur.abLoopEndMs
                     if (playing && a != null && b != null && b > a + 500L && pos >= b) {
@@ -427,7 +434,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
                     if (playing && !cur.isMuted && cur.volume > 0.05f) {
                         playbackSecondAccum++
-                        if (playbackSecondAccum >= 55) { // ~10s real playback
+                        if (playbackSecondAccum >= 55) {
                             playbackSecondAccum = 0
                             onRealPlaybackChunk(cur.currentTrack)
                         }
@@ -440,6 +447,17 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+        }
+    }
+
+    private fun loadDeletedTrackKeys(): Set<String> = runCatching {
+        if (!deletedBlocklistFile.exists()) return emptySet()
+        Json.decodeFromString<List<String>>(deletedBlocklistFile.readText()).toSet()
+    }.getOrDefault(emptySet())
+
+    private fun persistDeletedTrackKeys(keys: Set<String>) {
+        runCatching {
+            deletedBlocklistFile.writeText(Json.encodeToString(keys.toList()))
         }
     }
 
@@ -1108,7 +1126,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 artUri = item.thumbnailUrl,
                 folderLabel = "YouTube Stream"
             )
-            // Immediately display & open player so playback feels instantaneous with zero lag!
             _playback.value = _playback.value.copy(
                 currentTrack = provisionalTrack,
                 queue = listOf(provisionalTrack),
@@ -1127,13 +1144,13 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             onReadyOpenPlayer(false)
 
             val effectiveItem = if (initialVideoId == null) {
-                kotlinx.coroutines.withTimeoutOrNull(2800L) {
+                kotlinx.coroutines.withTimeoutOrNull(4500L) {
                     YouTubeMusicService.findVideoIdForTrack(item.title, item.artist)
                 } ?: item
             } else {
                 item
             }
-            val resolved = kotlinx.coroutines.withTimeoutOrNull(2600L) {
+            val resolved = kotlinx.coroutines.withTimeoutOrNull(8000L) {
                 YouTubeMusicService.resolveStreams(effectiveItem.videoId)
             }
             val audioUrl = resolved?.audioStreamUrl ?: resolved?.videoStreamUrl
@@ -1155,7 +1172,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             if (audioUrl != null) {
                 playTrack(ytTrack, listOf(ytTrack))
             } else {
-                // Direct stream blocked/timed out — seamlessly switch to embedded Ad-Free YouTube player so audio plays immediately!
                 _playback.value = _playback.value.copy(
                     currentTrack = ytTrack,
                     queue = listOf(ytTrack),
@@ -1205,72 +1221,45 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun signInWithGoogle(activityContext: Context) {
-        GoogleAuthManager.onGoogleSignInClicked(
-            context = activityContext,
-            credentialManager = credentialManager,
-            onAuthSuccess = { acc ->
-                _googleAccount.value = acc
-                showToast("Signed in as ${acc.displayName.ifBlank { acc.email }}")
-            },
-            onAuthError = { msg ->
-                showToast(msg.ifBlank { "Google Sign-In failed — Guest Mode stays active" })
-            },
-            onAuthCancelled = {
-                showToast("Google Sign-In cancelled — Guest Mode stays active")
-            },
-            scope = viewModelScope
-        )
+        showToast("No account needed — all YouTube & offline features are unlocked!")
     }
 
     fun attemptAutoGoogleSignIn(activityContext: Context) {
-        GoogleAuthManager.attemptAutoSignIn(
-            context = activityContext,
-            credentialManager = credentialManager,
-            onAuthSuccess = { acc -> _googleAccount.value = acc },
-            onUnauthenticated = { _googleAccount.value = GoogleAccountSnapshot() },
-            scope = viewModelScope
-        )
+        _googleAccount.value = GoogleAccountSnapshot()
     }
 
     fun signOutGoogle() {
-        GoogleAuthManager.signOut(
-            credentialManager = credentialManager,
-            scope = viewModelScope,
-            onSignOutComplete = {
-                _googleAccount.value = GoogleAccountSnapshot()
-                _cloudSavedYouTube.value = emptyList()
-                showToast("Signed out — switched to Guest Mode")
-            }
-        )
+        _googleAccount.value = GoogleAccountSnapshot()
+        _cloudSavedYouTube.value = emptyList()
     }
 
     fun saveYouTubeItemToLibrary(item: YtMusicItem) {
-        viewModelScope.launch {
-            val acc = googleAccount.value
-            if (acc.isSignedIn && acc.uid.isNotBlank()) {
-                youtubeCloudRepo.saveTrack(item)
-                showToast("Saved '${item.title}' to YouTube Cloud")
-            } else {
-                showToast("Sign in with Google to cloud-save, or tap OFFLINE M4A to download to Library")
-            }
-        }
+        downloadYouTubeMedia(item, downloadVideo = false)
     }
 
     private var lastLightThemeId: String = "neobrutal_paper"
     private var lastDarkThemeId: String = "midnight_brutal"
 
     fun toggleQuickDarkMode() {
+        val currentlyDark = activePalette.value.isDark
         val currentId = settings.value.activeThemeId
-        val currentTheme = com.example.ui.theme.OrngThemes.byId(currentId)
-        val nextId = if (currentTheme.isDark) {
+        if (currentlyDark) {
             lastDarkThemeId = currentId
-            lastLightThemeId
+            val lightCandidate = OrngThemes.byId(lastLightThemeId)
+            _forceDarkOverride.value = if (!lightCandidate.isDark) null else false
+            selectTheme(lastLightThemeId)
+            showToast("Switched to Light Mode")
         } else {
             lastLightThemeId = currentId
-            lastDarkThemeId
+            val darkCandidate = OrngThemes.byId(lastDarkThemeId)
+            if (darkCandidate.isDark) {
+                _forceDarkOverride.value = null
+                selectTheme(darkCandidate.id)
+            } else {
+                _forceDarkOverride.value = true
+            }
+            showToast("Switched to Dark Mode")
         }
-        selectTheme(nextId)
-        showToast(if (currentTheme.isDark) "Switched to Light Mode" else "Switched to Dark Mode")
     }
 
     fun cleanDuplicateAndBrokenTracks() {
@@ -1293,12 +1282,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeCloudSavedYouTube(videoId: String) {
-        val acc = googleAccount.value
-        if (!acc.isSignedIn || acc.uid.isBlank()) return
-        viewModelScope.launch {
-            youtubeCloudRepo.removeTrack(videoId)
-            showToast("Removed from Cloud Saved")
-        }
+        _cloudSavedYouTube.value = _cloudSavedYouTube.value.filterNot { it.videoId == videoId }
     }
 
     fun downloadYouTubeMedia(item: YtMusicItem, downloadVideo: Boolean) {
@@ -1507,6 +1491,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         val theme = OrngThemes.byId(themeId)
         val wantGrid = theme.overlay == DecorativeOverlay.GRID_PAPER
         val wantStickers = false
+        _extractedArtTheme.value = null
         updateSettings {
             it.copy(
                 activeThemeId = themeId,
@@ -1546,6 +1531,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     overlay = overlay.name
                 )
             )
+            _forceDarkOverride.value = null
             prefs.update { it.copy(activeThemeId = id) }
             showToast("Saved custom theme: $name")
         }
@@ -1554,13 +1540,12 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateArtTintForTrack(track: TrackEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             val bmp = loadTrackBitmap(track)
+            val base = activePalette.value
             if (bmp != null) {
-                val base = OrngThemes.byId(settings.value.activeThemeId)
                 _extractedArtTheme.value = AlbumArtPastelExtractor.extractPastelTheme(bmp, base)
             } else {
                 val seed = AlbumArtPastelExtractor.hexToColor(track.artSeedColorHex, OrngThemes.LavenderMilk.accent2)
                 val acc = AlbumArtPastelExtractor.hexToColor(track.artAccentColorHex, OrngThemes.LavenderMilk.accent)
-                val base = OrngThemes.byId(settings.value.activeThemeId)
                 _extractedArtTheme.value = base.copy(accent = acc, accent2 = seed)
             }
         }
@@ -1708,6 +1693,20 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteTrack(track: TrackEntity) {
         viewModelScope.launch {
+            val updatedBlocklist = _deletedTrackKeys.value + track.id + track.uriString
+            _deletedTrackKeys.value = updatedBlocklist
+            withContext(Dispatchers.IO) {
+                persistDeletedTrackKeys(updatedBlocklist)
+                runCatching {
+                    val uri = Uri.parse(track.uriString)
+                    if (uri.scheme == "file" && uri.path != null) {
+                        val f = File(uri.path!!)
+                        if (f.exists() && f.canonicalPath.startsWith(context.filesDir.canonicalPath)) {
+                            f.delete()
+                        }
+                    }
+                }
+            }
             db.trackDao().deleteTrack(track.id)
             val curQ = _playback.value.queue.filterNot { it.id == track.id }
             if (curQ.isEmpty()) {
@@ -1734,7 +1733,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 val nextIdx = curQ.indexOfFirst { it.id == _playback.value.currentTrack?.id }.coerceAtLeast(0)
                 _playback.value = _playback.value.copy(queue = curQ, queueIndex = nextIdx)
             }
-            showToast("Removed ${track.title} from library")
+            showToast("Deleted ${track.title} from library")
         }
     }
 
@@ -2246,6 +2245,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     fun wipeProfile() {
         viewModelScope.launch {
+            _deletedTrackKeys.value = emptySet()
+            withContext(Dispatchers.IO) { runCatching { deletedBlocklistFile.delete() } }
             backupManager.wipeAllData()
             showToast("Profile wiped & reset to default pastel")
         }
