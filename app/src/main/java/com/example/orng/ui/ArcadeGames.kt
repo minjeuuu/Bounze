@@ -280,7 +280,7 @@ fun RhythmTapGame(
                         onClick = {
                             if (paused) return@Button
                             laneFlashes[lane] = 1f
-                            val hit = notes.firstOrNull { !n -> !n.judged && n.lane == lane && abs(n.targetMs - simMs) <= 260L }
+                            val hit = notes.firstOrNull { note -> !note.judged && note.lane == lane && abs(note.targetMs - simMs) <= 260L }
                             if (hit != null) {
                                 hit.judged = true
                                 totalJudged++
@@ -414,7 +414,7 @@ fun GuessTheTrackGame(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("${opt.title} — ${opt.artist}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${opt.title} —${opt.artist}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -487,7 +487,7 @@ fun LyricFillBlankGame(
                     .take(3)
                 (distractors + answer).shuffled()
             }
-            OrngPillBadge(text = "Question ${qIdx + 1}/${questions.size} · $songTitle")
+            OrngPillBadge(text = "Question ${qIdx + 1}/${questions.size} ·$songTitle")
             OrngCard {
                 Text(promptLine, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium, color = tokens.palette.ink)
             }
@@ -682,7 +682,7 @@ fun AlbumMemoryMatchGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    var gridPreset by remember { mutableStateOf("3x4") } // 3x4, 4x4, 5x6
+    var gridPreset by remember { mutableStateOf("3x4") }
     val pairCount = when (gridPreset) {
         "4x4" -> 8
         "5x6" -> 15
