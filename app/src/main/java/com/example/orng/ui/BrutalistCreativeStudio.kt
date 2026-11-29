@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
@@ -101,20 +100,9 @@ private data class RisoInkProfile(
     val inkTag: String,
     val primaryInk: Color,
     val secondaryInk: Color,
-    val pattern: String // DOTS, LINES, GRID, XEROX, CLEAN
+    val pattern: String
 )
 
-/**
- * Full Neo-Brutalist Creative & Social Export Studio (8 Aesthetic Labs):
- * 1) Receipt / Concert Ticket / Boarding Pass / VHS Label (PNG share export)
- * 2) Japanese Vinyl OBI Strip & Sleeve Studio (PNG export)
- * 3) Swiss Editorial Poster Studio (PNG export)
- * 4) Polaroid Zine Card Studio (PNG export)
- * 5) Sticker-Bombing Studio (20+ stamps, drag/pinch/rotate, undo)
- * 6) Risograph Print Lab (14-profile 2-column visual ink swatch grid + grain/offset sliders)
- * 7) Mixtape Side A / Side B Builder (C-45/C-60/C-90 + shell colors + liner notes)
- * 8) CD Jewel Case & Booklet Flip Studio
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrutalistCreativeStudioScreen(
@@ -128,7 +116,7 @@ fun BrutalistCreativeStudioScreen(
 ) {
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
-    var activeTool by remember(initialTool) { mutableStateOf(initialTool) }
+    var activeTool: String by remember(initialTool) { mutableStateOf(initialTool) }
 
     BackHandler(enabled = true) { onDismiss() }
 
@@ -136,7 +124,7 @@ fun BrutalistCreativeStudioScreen(
         val counts = listeningEvents.groupingBy { it.trackId }.eachCount()
         tracks.sortedByDescending { counts[it.id] ?: it.playCount }.take(10)
     }
-    val heroTrack = currentTrack ?: topTracks.firstOrNull()
+    val heroTrack: TrackEntity? = currentTrack ?: topTracks.firstOrNull()
 
     val studioTabs = remember {
         listOf(
@@ -162,7 +150,6 @@ fun BrutalistCreativeStudioScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Top Framed Header
             Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 OrngCard(containerColor = tokens.palette.surface) {
                     Row(
@@ -199,7 +186,6 @@ fun BrutalistCreativeStudioScreen(
                 }
             }
 
-            // 2x4 Grid Mode Switcher (Zero horizontal scroll, instant 1-tap switching!)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -315,8 +301,8 @@ private fun ReceiptAndTicketGeneratorTab(
     onExportPng: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    var printMode by remember { mutableStateOf("RECEIPT") } // RECEIPT, TICKET, BOARDING, VHS
-    var paperTintIdx by remember { mutableIntStateOf(0) }
+    var printMode: String by remember { mutableStateOf("RECEIPT") }
+    var paperTintIdx: Int by remember { mutableIntStateOf(0) }
     val paperTints = remember {
         listOf(
             "THERMAL" to Color(0xFFFFFDF5),
@@ -325,11 +311,11 @@ private fun ReceiptAndTicketGeneratorTab(
             "KRAFT" to Color(0xFFF0DFC8)
         )
     }
-    val paperBg = paperTints[paperTintIdx].second
+    val paperBg: Color = paperTints[paperTintIdx].second
     val dateStr = remember { SimpleDateFormat("MMM dd, yyyy · HH:mm", Locale.US).format(Date()) }
     val totalMs = topTracks.sumOf { it.durationMs.coerceAtLeast(180_000L) }
     val totalMin = (totalMs / 60_000L).coerceAtLeast(1L)
-    val headliner = topTracks.firstOrNull()
+    val headliner: TrackEntity? = topTracks.firstOrNull()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -552,7 +538,6 @@ private fun ReceiptAndTicketGeneratorTab(
                 }
 
                 "BOARDING" -> {
-                    // AUDIO BOARDING PASS
                     Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
                         Box(modifier = Modifier.matchParentSize().offset(x = 5.dp, y = 5.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF111111)))
                         Column(
@@ -601,7 +586,6 @@ private fun ReceiptAndTicketGeneratorTab(
                 }
 
                 else -> {
-                    // RETRO VHS RENTAL SPINE LABEL
                     Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
                         Box(modifier = Modifier.matchParentSize().offset(x = 5.dp, y = 5.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF111111)))
                         Column(
@@ -670,9 +654,6 @@ private fun ReceiptAndTicketGeneratorTab(
     }
 }
 
-/**
- * JAPANESE VINYL OBI STRIP & SLEEVE STUDIO
- */
 @Composable
 private fun VinylObiStudioTab(
     tracks: List<TrackEntity>,
@@ -680,8 +661,8 @@ private fun VinylObiStudioTab(
     onExportPng: (TrackEntity?, String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    var selectedTrack by remember(initialTrack) { mutableStateOf(initialTrack) }
-    var obiColorIdx by remember { mutableIntStateOf(0) }
+    var selectedTrack: TrackEntity? by remember(initialTrack) { mutableStateOf(initialTrack) }
+    var obiColorIdx: Int by remember { mutableIntStateOf(0) }
     val obiThemes = remember {
         listOf(
             Triple("TOKYO RED", Color(0xFFFF3B5C), "#FF3B5C"),
@@ -692,8 +673,9 @@ private fun VinylObiStudioTab(
             Triple("OBSIDIAN", Color(0xFF16161C), "#16161C")
         )
     }
-    val (_, obiBg, obiHex) = obiThemes[obiColorIdx]
-    val obiInk = if (obiColorIdx == 5 || obiColorIdx == 2) Color.White else Color(0xFF111111)
+    val obiBg: Color = obiThemes[obiColorIdx].second
+    val obiHex: String = obiThemes[obiColorIdx].third
+    val obiInk: Color = if (obiColorIdx == 5 || obiColorIdx == 2) Color.White else Color(0xFF111111)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -701,9 +683,7 @@ private fun VinylObiStudioTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            // Vinyl Sleeve + Peeking Black LP + Vertical OBI Strip
             Box(modifier = Modifier.fillMaxWidth().aspectRatio(1.12f).padding(end = 6.dp, bottom = 6.dp), contentAlignment = Alignment.CenterStart) {
-                // Peeking Vinyl Record on the Right
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -722,7 +702,6 @@ private fun VinylObiStudioTab(
                     Box(modifier = Modifier.size(64.dp).clip(CircleShape).background(obiBg).border(2.dp, Color.White, CircleShape))
                 }
 
-                // Square Sleeve with OBI Band
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
@@ -732,7 +711,6 @@ private fun VinylObiStudioTab(
                         .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
                 ) {
                     GenerativeAlbumCover(track = selectedTrack, size = 300.dp, cornerRadius = 10.dp, modifier = Modifier.fillMaxSize())
-                    // Left Japanese-style OBI Strip
                     Column(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
@@ -770,7 +748,7 @@ private fun VinylObiStudioTab(
                         row.forEachIndexed { cIdx, (name, col, _) ->
                             val idx = rIdx * 3 + cIdx
                             val active = idx == obiColorIdx
-                            val txtInk = if (idx == 5 || idx == 2) Color.White else Color(0xFF111111)
+                            val txtInk: Color = if (idx == 5 || idx == 2) Color.White else Color(0xFF111111)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -809,9 +787,7 @@ private fun VinylObiStudioTab(
     }
 }
 
-/**
- * SWISS EDITORIAL ZINE POSTER STUDIO
- */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SwissPosterStudioTab(
     topTracks: List<TrackEntity>,
@@ -819,7 +795,7 @@ private fun SwissPosterStudioTab(
     onExportPng: (TrackEntity?, String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    var paletteIdx by remember { mutableIntStateOf(0) }
+    var paletteIdx: Int by remember { mutableIntStateOf(0) }
     val palettes = remember {
         listOf(
             Triple("SWISS RED", Color(0xFFFF3B30), "#FF3B30"),
@@ -829,8 +805,9 @@ private fun SwissPosterStudioTab(
             Triple("NOIR", Color(0xFF141418), "#141418")
         )
     }
-    val (_, bgCol, hex) = palettes[paletteIdx]
-    val fgCol = if (paletteIdx == 0 || paletteIdx == 2 || paletteIdx == 4) Color.White else Color(0xFF111111)
+    val bgCol: Color = palettes[paletteIdx].second
+    val hex: String = palettes[paletteIdx].third
+    val fgCol: Color = if (paletteIdx == 0 || paletteIdx == 2 || paletteIdx == 4) Color.White else Color(0xFF111111)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -889,7 +866,7 @@ private fun SwissPosterStudioTab(
         item {
             FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 palettes.forEachIndexed { idx, (name, col, _) ->
-                    val txt = if (idx == 0 || idx == 2 || idx == 4) Color.White else Color(0xFF111111)
+                    val txt: Color = if (idx == 0 || idx == 2 || idx == 4) Color.White else Color(0xFF111111)
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -920,9 +897,7 @@ private fun SwissPosterStudioTab(
     }
 }
 
-/**
- * POLAROID ZINE CARD STUDIO
- */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PolaroidZineStudioTab(
     tracks: List<TrackEntity>,
@@ -930,9 +905,9 @@ private fun PolaroidZineStudioTab(
     onExportPng: (TrackEntity?, String, String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    var selectedTrack by remember(initialTrack) { mutableStateOf(initialTrack) }
-    var caption by remember(initialTrack) { mutableStateOf(initialTrack?.title ?: "Late night repeat.") }
-    var frameIdx by remember { mutableIntStateOf(0) }
+    var selectedTrack: TrackEntity? by remember(initialTrack) { mutableStateOf(initialTrack) }
+    var caption: String by remember(initialTrack) { mutableStateOf(initialTrack?.title ?: "Late night repeat.") }
+    var frameIdx: Int by remember { mutableIntStateOf(0) }
     val frames = remember {
         listOf(
             Triple("CREAM FILM", Color(0xFFFFFDF5), "#FFFDF5"),
@@ -942,8 +917,9 @@ private fun PolaroidZineStudioTab(
             Triple("SUNSHINE", Color(0xFFFFEE99), "#FFEE99")
         )
     }
-    val (_, frameBg, frameHex) = frames[frameIdx]
-    val frameInk = if (frameIdx == 1) Color.White else Color(0xFF111111)
+    val frameBg: Color = frames[frameIdx].second
+    val frameHex: String = frames[frameIdx].third
+    val frameInk: Color = if (frameIdx == 1) Color.White else Color(0xFF111111)
     val today = remember { SimpleDateFormat("dd.MM.yy", Locale.US).format(Date()) }
 
     LazyColumn(
@@ -987,7 +963,6 @@ private fun PolaroidZineStudioTab(
                             }
                         }
                     }
-                    // Angled Washi Tape on Top
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -1064,9 +1039,6 @@ private fun PolaroidZineStudioTab(
     }
 }
 
-/**
- * EXPANDED STICKER-BOMBING STUDIO (20+ Stamps + Undo + Cover Picker)
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StickerBombStudioTab(
@@ -1075,14 +1047,14 @@ private fun StickerBombStudioTab(
     onShowToast: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    var selectedTrack by remember(sampleTrack) { mutableStateOf(sampleTrack) }
+    var selectedTrack: TrackEntity? by remember(sampleTrack) { mutableStateOf(sampleTrack) }
     val placed = remember {
         mutableStateListOf(
             PlacedSticker(1L, "HEAVY ROTATION", Color(0xFFCCFF00), 0.14f, 0.12f, -9f),
             PlacedSticker(2L, "LOSSLESS ONLY", Color(0xFFFF9DE2), 0.48f, 0.72f, 6f)
         )
     }
-    var customStamp by remember { mutableStateOf("") }
+    var customStamp: String by remember { mutableStateOf("") }
 
     val catalog = remember {
         listOf(
@@ -1285,13 +1257,6 @@ private fun StickerBombStudioTab(
     }
 }
 
-/**
- * UX-FRIENDLY RISOGRAPH PRINT LAB
- * - NO left/right horizontal scrolling chooser!
- * - Visual 2-column Ink Swatch Grid (14 profiles) showing exact dual-ink color circles
- * - Live Halftone Grain & Ink Misregistration Offset sliders
- * - 4-column Cover Grid Picker
- */
 @Composable
 private fun RisographFilterStudioTab(
     tracks: List<TrackEntity>,
@@ -1299,12 +1264,12 @@ private fun RisographFilterStudioTab(
     onShowToast: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    var selectedTrack by remember(initialTrack) { mutableStateOf(initialTrack) }
-    var activeProfileId by remember { mutableStateOf("FLUORO_PINK_COBALT") }
-    var grainIntensity by remember { mutableFloatStateOf(0.55f) }
-    var misregOffsetDp by remember { mutableFloatStateOf(6f) }
+    var selectedTrack: TrackEntity? by remember(initialTrack) { mutableStateOf(initialTrack) }
+    var activeProfileId: String by remember { mutableStateOf("FLUORO_PINK_COBALT") }
+    var grainIntensity: Float by remember { mutableFloatStateOf(0.55f) }
+    var misregOffsetDp: Float by remember { mutableFloatStateOf(6f) }
 
-    val profiles = remember {
+    val profiles: List<RisoInkProfile> = remember {
         listOf(
             RisoInkProfile("ORIGINAL", "Original Print", "RAW", Color(0xFFFFFFFF), Color(0xFF111111), "CLEAN"),
             RisoInkProfile("FLUORO_PINK_COBALT", "Fluoro Pink + Cobalt", "2-TONE", Color(0xFFFF2E93), Color(0xFF2B3BFF), "DOTS"),
@@ -1322,7 +1287,7 @@ private fun RisographFilterStudioTab(
             RisoInkProfile("ULTRAVIOLET", "Ultraviolet + Lime", "NEON", Color(0xFF9333EA), Color(0xFFCCFF00), "LINES")
         )
     }
-    val active = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
+    val active: RisoInkProfile = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1406,7 +1371,6 @@ private fun RisographFilterStudioTab(
             }
         }
 
-        // Tactile Grain & Misregistration Sliders
         item {
             OrngCard(containerColor = tokens.palette.surface) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1433,7 +1397,6 @@ private fun RisographFilterStudioTab(
             }
         }
 
-        // 2-Column Visual Riso Ink Swatch Grid (Zero Left/Right Horizontal Scrolling!)
         item {
             Text(
                 text = "RISOGRAPH INK SWATCHES (${profiles.size})",
@@ -1464,7 +1427,6 @@ private fun RisographFilterStudioTab(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    // Overlapping Dual-Ink Swatch Circles
                                     Box(modifier = Modifier.width(34.dp).height(22.dp)) {
                                         Box(
                                             modifier = Modifier
@@ -1526,9 +1488,6 @@ private fun RisographFilterStudioTab(
     }
 }
 
-/**
- * CD JEWEL CASE & LINER NOTES FLIP STUDIO
- */
 @Composable
 private fun CdBookletStudioTab(
     tracks: List<TrackEntity>,
@@ -1536,8 +1495,8 @@ private fun CdBookletStudioTab(
     onExportPng: (TrackEntity?) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    var selectedTrack by remember(initialTrack) { mutableStateOf(initialTrack) }
-    var showBackCover by remember { mutableStateOf(false) }
+    var selectedTrack: TrackEntity? by remember(initialTrack) { mutableStateOf(initialTrack) }
+    var showBackCover: Boolean by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1545,7 +1504,6 @@ private fun CdBookletStudioTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            // Acrylic Jewel Case Frame with Left Plastic Spine Hinge
             Box(modifier = Modifier.fillMaxWidth().aspectRatio(1.06f).padding(end = 5.dp, bottom = 5.dp)) {
                 Box(modifier = Modifier.matchParentSize().offset(x = 5.dp, y = 5.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF111111)))
                 Row(
@@ -1555,7 +1513,6 @@ private fun CdBookletStudioTab(
                         .background(tokens.palette.surface)
                         .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
                 ) {
-                    // Left Acrylic Spine with Ribbed Grip
                     Column(
                         modifier = Modifier
                             .width(28.dp)
@@ -1570,7 +1527,6 @@ private fun CdBookletStudioTab(
                         }
                     }
 
-                    // Front Cover OR Back Tracklist
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -1654,10 +1610,10 @@ private fun MixtapeSideABBuilderTab(
     onSaveMixtape: (String, List<String>) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    var tapeName by remember { mutableStateOf("NIGHT DRIVE VOL. 1") }
-    var linerNotes by remember { mutableStateOf("Recorded on CrO2 tape · Side A for dusk, Side B for 2AM.") }
-    var tapeLengthMin by remember { mutableIntStateOf(45) } // 45, 60, 90
-    var shellIdx by remember { mutableIntStateOf(0) }
+    var tapeName: String by remember { mutableStateOf("NIGHT DRIVE VOL. 1") }
+    var linerNotes: String by remember { mutableStateOf("Recorded on CrO2 tape · Side A for dusk, Side B for 2AM.") }
+    var tapeLengthMin: Int by remember { mutableIntStateOf(45) }
+    var shellIdx: Int by remember { mutableIntStateOf(0) }
     val shells = remember {
         listOf(
             "CREAM" to Color(0xFFFFF8E8),
@@ -1756,7 +1712,8 @@ private fun MixtapeSideABBuilderTab(
             Triple("SIDE A", sideA, durA to Color(0xFFCCFF00)),
             Triple("SIDE B", sideB, durB to Color(0xFFFF9DE2))
         ).forEach { (sideLabel, sideList, pair) ->
-            val (dur, badgeCol) = pair
+            val dur: Long = pair.first
+            val badgeCol: Color = pair.second
             val overLimit = dur > sideLimitMs
             item {
                 OrngCard(containerColor = tokens.palette.surface) {
@@ -1848,9 +1805,6 @@ private fun MixtapeSideABBuilderTab(
     }
 }
 
-/**
- * Clean 4-Column Track Cover Grid Picker (replaces horizontal LazyRow scrolling)
- */
 @Composable
 private fun TrackGridPicker(
     tracks: List<TrackEntity>,
