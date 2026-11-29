@@ -71,16 +71,18 @@ fun RhythmTapGame(
     val tokens = LocalOrngTokens.current
     val onsets = remember(track?.id) {
         val raw = runCatching { Json.decodeFromString<List<Long>>(track?.beatOnsetsJson ?: "[]") }.getOrDefault(emptyList())
-        if (raw.isNotEmpty()) raw else List(24) { (it + 1) * 700L }
+        if (raw.isNotEmpty()) raw else List(28) { (it + 1) * 650L }
     }
 
     data class BeatNote(val id: Int, val targetMs: Long, val lane: Int, var judged: Boolean = false)
 
-    val notes = remember(track?.id) {
-        onsets.take(28).mapIndexed { idx, ms -> BeatNote(idx, ms, (idx * 3 + (track?.bpm ?: 90)) % 4) }.toMutableList()
-    }
+    fun buildNotes(): MutableList<BeatNote> =
+        onsets.take(28).mapIndexed { idx, ms -> BeatNote(idx, ms, (idx * 3 + (track?.bpm ?: 92)) % 4) }.toMutableList()
+
+    val notes = remember(track?.id) { buildNotes() }
     var score by remember { mutableIntStateOf(0) }
     var combo by remember { mutableIntStateOf(0) }
+    var bestCombo by remember { mutableIntStateOf(0) }
     var hits by remember { mutableIntStateOf(0) }
     var totalJudged by remember { mutableIntStateOf(0) }
     var feedback by remember { mutableStateOf("Tap lanes when notes cross the glow line!") }
@@ -90,7 +92,22 @@ fun RhythmTapGame(
     var simMs by remember { mutableStateOf(0L) }
     val laneFlashes = remember { mutableStateListOf(0f, 0f, 0f, 0f) }
 
-    LaunchedEffect(running, paused) {
+    fun resetChart() {
+        notes.clear()
+        notes.addAll(buildNotes())
+        score = 0
+        combo = 0
+        bestCombo = 0
+        hits = 0
+        totalJudged = 0
+        feedback = "Tap lanes when notes cross the glow line!"
+        simMs = 0L
+        paused = false
+        finished = false
+        for (i in 0..3) laneFlashes[i] = 0f
+    }
+
+    LaunchedEffect(running, paused, finished) {
         while (running && !paused && !finished) {
             delay(16L)
             for (i in 0..3) {
@@ -121,17 +138,29 @@ fun RhythmTapGame(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "RHYTHM TAP · ${track?.title ?: "Demo"}",
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.pixelDisplayFont, fontWeight = FontWeight.Bold),
-                color = tokens.palette.ink,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
                 modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GenerativeAlbumCover(track = track, size = 34.dp, cornerRadius = 8.dp)
+                Text(
+                    text = "RHYTHM TAP · ${track?.title ?: "Demo"}",
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.pixelDisplayFont, fontWeight = FontWeight.Bold),
+                    color = tokens.palette.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { paused = !paused }) { Text(if (paused) "Resume" else "Pause") }
+                if (running && !finished) {
+                    OutlinedButton(onClick = { paused = !paused }) { Text(if (paused) "Resume" else "Pause") }
+                }
                 OutlinedButton(onClick = onExit) { Text("Exit") }
             }
         }
@@ -167,10 +196,10 @@ fun RhythmTapGame(
         }
 
         if (!running) {
-            Text("Latency Calibration: ${latencyMs}ms", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.retroLcdFont, fontSize = 15.sp))
+            Text("Latency Calibration: ${latencyMs}ms", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.retroLcdFont, fontSize = 15.sp), color = tokens.palette.ink)
             Slider(value = latencyMs.toFloat(), onValueChange = { onLatencyChange(it.toInt()) }, valueRange = -150f..150f)
             Button(onClick = {
-                simMs = 0L
+                resetChart()
                 onSeekStart()
                 if (!isPlaying) onTogglePlay()
                 running = true
@@ -178,11 +207,20 @@ fun RhythmTapGame(
                 Text("START CHART ▶", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.arcadeFont, fontSize = 10.sp))
             }
         } else if (finished) {
+            val accPct = if (totalJudged > 0) ((hits.toFloat() / totalJudged) * 100).toInt() else 100
             OrngCard(containerColor = tokens.palette.cardHighlight) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("STAGE CLEAR!", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.arcadeFont, fontSize = 14.sp), color = tokens.palette.ink)
-                    Text("FINAL SCORE: $score · HITS: $hits/${notes.size}", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = tokens.retroLcdFont, fontSize = 18.sp), color = tokens.palette.ink)
-                    Button(onClick = onExit) { Text("Save Score & Exit") }
+                    Text("STAGE CLEAR!", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.arcadeFont, fontSize = 14.sp), color = Color(0xFF111111))
+                    Text("FINAL SCORE: $score · HITS: $hits/${notes.size} · ACC: $accPct% · MAX COMBO: ${bestCombo}x", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = tokens.retroLcdFont, fontSize = 17.sp), color = Color(0xFF111111))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            resetChart()
+                            onSeekStart()
+                            if (!isPlaying) onTogglePlay()
+                            running = true
+                        }) { Text("Play Again") }
+                        OutlinedButton(onClick = onExit) { Text("Save Score & Exit") }
+                    }
                 }
             }
         } else {
@@ -240,8 +278,9 @@ fun RhythmTapGame(
                 listOf("D", "F", "J", "K").forEachIndexed { lane, keyLabel ->
                     Button(
                         onClick = {
+                            if (paused) return@Button
                             laneFlashes[lane] = 1f
-                            val hit = notes.firstOrNull { !it.judged && it.lane == lane && abs(it.targetMs - simMs) <= 260L }
+                            val hit = notes.firstOrNull { !n -> !n.judged && n.lane == lane && abs(n.targetMs - simMs) <= 260L }
                             if (hit != null) {
                                 hit.judged = true
                                 totalJudged++
@@ -249,10 +288,12 @@ fun RhythmTapGame(
                                 val diff = abs(hit.targetMs - simMs)
                                 if (diff <= 110L) {
                                     combo++
+                                    if (combo > bestCombo) bestCombo = combo
                                     score += 150 + combo * 10
                                     feedback = "PERFECT!"
                                 } else {
                                     combo++
+                                    if (combo > bestCombo) bestCombo = combo
                                     score += 80 + combo * 5
                                     feedback = "GOOD!"
                                 }
@@ -336,8 +377,16 @@ fun GuessTheTrackGame(
             color = tokens.palette.accent
         )
 
-        if (currentTarget == null) {
-            Button(onClick = { round = 1; nextRound() }, modifier = Modifier.fillMaxWidth()) {
+        if (tracks.isEmpty()) {
+            OrngCard {
+                Text(
+                    "Import local tracks in Library first to play Guess the Track!",
+                    modifier = Modifier.padding(14.dp),
+                    color = tokens.palette.inkMuted
+                )
+            }
+        } else if (currentTarget == null) {
+            Button(onClick = { round = 1; score = 0; correctCount = 0; nextRound() }, modifier = Modifier.fillMaxWidth()) {
                 Text("PLAY SNIPPET ▶", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.arcadeFont, fontSize = 10.sp))
             }
         } else {
@@ -381,7 +430,7 @@ fun LyricFillBlankGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    val questions = remember(lyrics) {
+    val questions = remember(lyrics, tracks) {
         lyrics.flatMap { le ->
             val parsed = LrcParser.parse(le.lrcText)
             val tName = tracks.firstOrNull { it.id == le.trackId }?.title ?: "Track"
@@ -411,7 +460,7 @@ fun LyricFillBlankGame(
         if (questions.isEmpty()) {
             OrngCard {
                 Text(
-                    "Add lyrics to at least one track in LRC Studio to play Lyric Fill-in-the-Blank!",
+                    "Add synced lyrics to at least one track to play Lyric Fill-in-the-Blank!",
                     modifier = Modifier.padding(16.dp),
                     color = tokens.palette.inkMuted
                 )
@@ -419,11 +468,14 @@ fun LyricFillBlankGame(
             return@Column
         }
         if (qIdx >= questions.size) {
-            OrngCard {
+            OrngCard(containerColor = tokens.palette.cardHighlight) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("All Done! Score: $score", style = MaterialTheme.typography.titleLarge)
-                    Text("Correct: $correct / ${questions.size}")
-                    Button(onClick = onExit) { Text("Back to Arcade") }
+                    Text("All Done! Score: $score", style = MaterialTheme.typography.titleLarge, color = Color(0xFF111111))
+                    Text("Correct: $correct / ${questions.size}", color = Color(0xFF111111))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { qIdx = 0; score = 0; correct = 0; typed = "" }) { Text("Play Again") }
+                        OutlinedButton(onClick = onExit) { Text("Back to Arcade") }
+                    }
                 }
             }
         } else {
@@ -437,7 +489,7 @@ fun LyricFillBlankGame(
             }
             OrngPillBadge(text = "Question ${qIdx + 1}/${questions.size} · $songTitle")
             OrngCard {
-                Text(promptLine, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+                Text(promptLine, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium, color = tokens.palette.ink)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -493,10 +545,20 @@ fun BeatCatcherGame(
     var shieldActive by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
     var ended by remember { mutableStateOf(false) }
-
     var catchFlash by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(ended) {
+    fun restartCatcher() {
+        drops.clear()
+        playerX = 0.5f
+        score = 0
+        lives = 3
+        shieldActive = false
+        tick = 0
+        catchFlash = 0f
+        ended = false
+    }
+
+    LaunchedEffect(ended, bpm) {
         var nextId = 1
         val spawnEvery = ((60_000f / bpm.coerceIn(60, 160)) / 32f).toInt().coerceIn(10, 28)
         while (!ended) {
@@ -559,9 +621,12 @@ fun BeatCatcherGame(
         if (ended) {
             OrngCard(containerColor = tokens.palette.cardHighlight) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("RUN COMPLETE!", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.arcadeFont, fontSize = 13.sp))
-                    Text("SCORE: $score", style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.retroLcdFont, fontSize = 20.sp))
-                    Button(onClick = onExit) { Text("Save Score & Exit") }
+                    Text("RUN COMPLETE!", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.arcadeFont, fontSize = 13.sp), color = Color(0xFF111111))
+                    Text("SCORE: $score", style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.retroLcdFont, fontSize = 20.sp), color = Color(0xFF111111))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = ::restartCatcher) { Text("Play Again") }
+                        OutlinedButton(onClick = onExit) { Text("Save Score & Exit") }
+                    }
                 }
             }
         } else {
@@ -629,19 +694,28 @@ fun AlbumMemoryMatchGame(
         else -> 3
     }
 
-    data class MemoryCard(val uid: Int, val label: String, val colorHex: String, var revealed: Boolean = false, var matched: Boolean = false)
+    data class MemoryCard(
+        val uid: Int,
+        val label: String,
+        val colorHex: String,
+        val sampleTrack: TrackEntity? = null,
+        var revealed: Boolean = false,
+        var matched: Boolean = false
+    )
 
-    var cards by remember(gridPreset, tracks.size) {
+    fun buildDeck(): List<MemoryCard> {
         val base = List(pairCount) { idx ->
-            val t = tracks.getOrNull(idx % tracks.size.coerceAtLeast(1))
+            val t = if (tracks.isNotEmpty()) tracks[idx % tracks.size] else null
             val label = t?.album?.take(8) ?: "Vol.${idx + 1}"
             val hex = t?.artSeedColorHex ?: "#D7C5F9"
-            label to hex
+            Triple(label, hex, t)
         }
-        val doubled = (base + base).shuffled().mapIndexed { uid, (lbl, hex) -> MemoryCard(uid, lbl, hex) }
-        mutableStateOf(doubled)
+        return (base + base).shuffled().mapIndexed { uid, (lbl, hex, trk) ->
+            MemoryCard(uid = uid, label = lbl, colorHex = hex, sampleTrack = trk)
+        }
     }
 
+    var cards by remember(gridPreset, tracks.size) { mutableStateOf(buildDeck()) }
     var firstIdx by remember { mutableStateOf<Int?>(null) }
     var secondIdx by remember { mutableStateOf<Int?>(null) }
     var moves by remember { mutableIntStateOf(0) }
@@ -678,14 +752,30 @@ fun AlbumMemoryMatchGame(
                 style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.pixelDisplayFont, fontWeight = FontWeight.Bold),
                 color = tokens.palette.ink
             )
-            OutlinedButton(onClick = onExit) { Text("Exit") }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { cards = buildDeck(); firstIdx = null; secondIdx = null; moves = 0; solved = false }) { Text("Reset") }
+                OutlinedButton(onClick = onExit) { Text("Exit") }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf("3x4", "4x4", "5x6").forEach { sizeKey ->
-                FilterChip(selected = gridPreset == sizeKey, onClick = { gridPreset = sizeKey; moves = 0; solved = false }, label = { Text(sizeKey) })
+                FilterChip(
+                    selected = gridPreset == sizeKey,
+                    onClick = { gridPreset = sizeKey; firstIdx = null; secondIdx = null; moves = 0; solved = false },
+                    label = { Text(sizeKey) }
+                )
             }
             Spacer(Modifier.weight(1f))
             OrngPillBadge(text = "MOVES $moves", useMono = true, bgColor = tokens.palette.cardHighlight)
+        }
+
+        if (solved) {
+            OrngCard(containerColor = tokens.palette.cardHighlight) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("BOARD CLEARED IN $moves MOVES!", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                    Button(onClick = { cards = buildDeck(); firstIdx = null; secondIdx = null; moves = 0; solved = false }) { Text("Play Again") }
+                }
+            }
         }
 
         val rows = cards.chunked(cols)
@@ -716,13 +806,30 @@ fun AlbumMemoryMatchGame(
                             .padding(4.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = if (isUp) card.label else "?",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                            color = Color(0xFF231E2E),
-                            textAlign = TextAlign.Center,
-                            maxLines = 2
-                        )
+                        if (isUp && card.sampleTrack != null) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                GenerativeAlbumCover(track = card.sampleTrack, size = 34.dp, cornerRadius = 6.dp)
+                                Text(
+                                    text = card.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                    color = Color(0xFF231E2E),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = if (isUp) card.label else "?",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                color = if (isUp) Color(0xFF231E2E) else tokens.palette.ink,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
+                        }
                     }
                 }
             }
