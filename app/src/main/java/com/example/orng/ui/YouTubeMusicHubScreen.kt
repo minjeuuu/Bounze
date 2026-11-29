@@ -143,15 +143,15 @@ fun YouTubeMusicHubScreen(
 
     val curatedMixes = remember {
         listOf(
-            Triple("Midnight Drive", "00:00", "midnight synthwave chill drive music audio", Color(0xFFC7B8FF)),
-            Triple("Rainy Window", "COZY", "rainy day acoustic piano lofi music audio", Color(0xFF7CD4FF)),
-            Triple("Neon Arcade", "8-BIT", "retro arcade synth chiptune electronic music", Color(0xFFCCFF00)),
-            Triple("Sunlit Café", "MORNING", "bossa nova cafe acoustic chill music audio", Color(0xFFFFD84D)),
-            Triple("Vinyl Session", "33 RPM", "soul funk groove vinyl session music audio", Color(0xFFFF9F68)),
-            Triple("Hyperpop Rush", "GLITCH", "hyperpop glitch pop energetic audio mix", Color(0xFFFF9DE2)),
-            Triple("Dreamy Shoegaze", "HAZE", "dream pop shoegaze reverb songs audio", Color(0xFFE0E7FF)),
-            Triple("Instrumental Focus", "FLOW", "instrumental ambient study focus beats audio", Color(0xFF4BE3B0)),
-            Triple("Hype Workout", "MAX", "workout gym bass boost hype music audio", Color(0xFFFF6B57))
+            Quad("Midnight Drive", "00:00", "midnight synthwave chill drive music audio", Color(0xFFC7B8FF)),
+            Quad("Rainy Window", "COZY", "rainy day acoustic piano lofi music audio", Color(0xFF7CD4FF)),
+            Quad("Neon Arcade", "8-BIT", "retro arcade synth chiptune electronic music", Color(0xFFCCFF00)),
+            Quad("Sunlit Café", "MORNING", "bossa nova cafe acoustic chill music audio", Color(0xFFFFD84D)),
+            Quad("Vinyl Session", "33 RPM", "soul funk groove vinyl session music audio", Color(0xFFFF9F68)),
+            Quad("Hyperpop Rush", "GLITCH", "hyperpop glitch pop energetic audio mix", Color(0xFFFF9DE2)),
+            Quad("Dreamy Shoegaze", "HAZE", "dream pop shoegaze reverb songs audio", Color(0xFFE0E7FF)),
+            Quad("Instrumental Focus", "FLOW", "instrumental ambient study focus beats audio", Color(0xFF4BE3B0)),
+            Quad("Hype Workout", "MAX", "workout gym bass boost hype music audio", Color(0xFFFF6B57))
         )
     }
 
@@ -418,7 +418,10 @@ fun YouTubeMusicHubScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                row.forEach { (title, tag, _, col) ->
+                                row.forEach { pack ->
+                                    val title = pack.first
+                                    val tag = pack.second
+                                    val col = pack.fourth
                                     val selected = selectedChart == title
                                     Row(
                                         modifier = Modifier
@@ -471,7 +474,10 @@ fun YouTubeMusicHubScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                row.forEach { (title, badge, _, col) ->
+                                row.forEach { mix ->
+                                    val title = mix.first
+                                    val badge = mix.second
+                                    val col = mix.fourth
                                     val selected = selectedCurated == title
                                     Column(
                                         modifier = Modifier
@@ -710,7 +716,7 @@ fun YouTubeMusicHubScreen(
                     ),
                     onPlayAudio = { onPlayAudio(ytItem) },
                     onWatchVideo = { onWatchVideo(ytItem) },
-                    onSave = {}
+                    onSave = { onSaveToLibrary(ytItem) }
                 )
             }
         }
