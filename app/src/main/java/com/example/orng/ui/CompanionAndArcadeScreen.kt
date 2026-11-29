@@ -22,10 +22,14 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CatchingPokemon
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Grid4x4
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -108,13 +112,18 @@ fun CompanionAndArcadeScreen(
             CartridgeMeta("memory_match", "COVER MATCH", "Album memory puzzle", Icons.Rounded.GridView, "PUZZLE"),
             CartridgeMeta("block_blast", "BLOCK BLAST", "8×8 polyomino clear", Icons.Rounded.Apps, "PUZZLE"),
             CartridgeMeta("pastel_tetris", "TETRIS DECK", "10×18 falling blocks", Icons.Rounded.Extension, "RETRO"),
-            CartridgeMeta("brick_breaker", "BRICK BREAKER", "BPM paddle & drops", Icons.Rounded.Casino, "ACTION")
+            CartridgeMeta("brick_breaker", "BRICK BREAKER", "BPM paddle & drops", Icons.Rounded.Casino, "ACTION"),
+            CartridgeMeta("simon_beats", "SIMON BEATS", "4-pad BPM memory", Icons.Rounded.Memory, "RHYTHM"),
+            CartridgeMeta("beat_2048", "BEAT 2048", "4×4 neon tile merger", Icons.Rounded.Grid4x4, "PUZZLE"),
+            CartridgeMeta("synth_snake", "SYNTH SNAKE", "14×14 retro arcade", Icons.Rounded.Timeline, "RETRO"),
+            CartridgeMeta("tempo_tapper", "TEMPO TAPPER", "Precision BPM reflex", Icons.Rounded.Speed, "RHYTHM")
         )
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        userScrollEnabled = activeGame == null,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 168.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -133,7 +142,7 @@ fun CompanionAndArcadeScreen(
                         color = tokens.palette.ink
                     )
                     Text(
-                        text = "8 free built-in retro music games · synced to your library",
+                        text = "12 free built-in retro music games · synced to your library",
                         style = MaterialTheme.typography.labelSmall,
                         color = tokens.palette.inkMuted
                     )
@@ -152,7 +161,7 @@ fun CompanionAndArcadeScreen(
                     FilterChip(
                         selected = section == "ARCADE",
                         onClick = { section = "ARCADE" },
-                        label = { Text("All 8 Games") }
+                        label = { Text("All 12 Games") }
                     )
                     FilterChip(
                         selected = section == "SCORES",
@@ -218,6 +227,24 @@ fun CompanionAndArcadeScreen(
                                 onFinish = { s, acc, g, _ -> onRecordArcadeScore("Beat Brick Breaker", currentTrack?.id, s, acc, g, 0) },
                                 onExit = { activeGame = null }
                             )
+                            "simon_beats" -> SimonBeatsGame(
+                                bpm = currentTrack?.bpm ?: 108,
+                                onFinish = { s, acc, g, _ -> onRecordArcadeScore("Simon Beats", currentTrack?.id, s, acc, g, 0) },
+                                onExit = { activeGame = null }
+                            )
+                            "beat_2048" -> Beat2048Game(
+                                onFinish = { s, acc, g, _ -> onRecordArcadeScore("Beat 2048", null, s, acc, g, 0) },
+                                onExit = { activeGame = null }
+                            )
+                            "synth_snake" -> SynthSnakeGame(
+                                onFinish = { s, acc, g, _ -> onRecordArcadeScore("Synth Snake", null, s, acc, g, 0) },
+                                onExit = { activeGame = null }
+                            )
+                            "tempo_tapper" -> TempoTapperGame(
+                                targetBpm = currentTrack?.bpm ?: 110,
+                                onFinish = { s, acc, g, _ -> onRecordArcadeScore("Tempo Tapper", currentTrack?.id, s, acc, g, 0) },
+                                onExit = { activeGame = null }
+                            )
                         }
                     }
                 }
@@ -239,9 +266,7 @@ fun CompanionAndArcadeScreen(
                             containerColor = pastelBg,
                             windowTitle = if (tokens.isRetroWindow) game.tag else null,
                             onClick = { activeGame = game.id },
-                            modifier = Modifier
-                                .weight(1f)
-                                .bouncyClick { activeGame = game.id }
+                            modifier = Modifier.weight(1f)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -325,7 +350,7 @@ fun CompanionAndArcadeScreen(
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("No high scores yet", style = MaterialTheme.typography.titleMedium, color = tokens.palette.ink)
                             Text(
-                                "Play any of the 8 built-in games to record your personal bests here.",
+                                "Play any of the 12 built-in games to record your personal bests here.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = tokens.palette.inkMuted
                             )
