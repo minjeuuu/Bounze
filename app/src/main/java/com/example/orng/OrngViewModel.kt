@@ -50,6 +50,10 @@ import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.PlaylistEntity
 import com.example.orng.data.PlaylistTrackCrossRef
 import com.example.orng.data.RepeatModeState
+import com.example.orng.data.ShelfDecorEntity
+import com.example.orng.data.ShelfEntity
+import com.example.orng.data.ShelfItemEntity
+import com.example.orng.data.ShuffleModeState
 import com.example.orng.data.TrackEntity
 import com.example.orng.data.VisualizerPresetEntity
 import com.example.orng.data.WidgetLayoutEntity
@@ -156,13 +160,13 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     val playlistRefs: StateFlow<List<PlaylistTrackCrossRef>> = db.playlistDao().observePlaylistTrackRefs()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val shelves = db.shelfDao().observeShelves()
+    val shelves: StateFlow<List<ShelfEntity>> = db.shelfDao().observeShelves()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val shelfItems = db.shelfDao().observeShelfItems()
+    val shelfItems: StateFlow<List<ShelfItemEntity>> = db.shelfDao().observeShelfItems()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val shelfDecor = db.shelfDao().observeShelfDecor()
+    val shelfDecor: StateFlow<List<ShelfDecorEntity>> = db.shelfDao().observeShelfDecor()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val companionState: StateFlow<CompanionEntity> = db.companionDao().observeCompanion()
@@ -1913,7 +1917,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         createPlaylist(name, _playback.value.queue.map { it.id })
     }
 
-    fun moveShelfItem(item: com.example.orng.data.ShelfItemEntity, targetShelfId: String) {
+    fun moveShelfItem(item: ShelfItemEntity, targetShelfId: String) {
         viewModelScope.launch {
             db.shelfDao().upsertShelfItem(item.copy(shelfId = targetShelfId))
             showToast("Moved ${item.title}")
@@ -1934,7 +1938,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun unlockOrToggleDecor(decor: com.example.orng.data.ShelfDecorEntity) {
+    fun unlockOrToggleDecor(decor: ShelfDecorEntity) {
         viewModelScope.launch {
             db.shelfDao().upsertDecorItem(decor.copy(isUnlocked = !decor.isUnlocked))
             showToast(if (!decor.isUnlocked) "Added ${decor.label} to shelf" else "Removed ${decor.label} from shelf")
