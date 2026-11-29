@@ -2,8 +2,6 @@ package com.example
 
 import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
@@ -54,7 +52,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -186,10 +183,11 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 val windowSizeClass = calculateWindowSizeClass(this)
+                val pulse by volumePulseTrigger
                 RetroMuseRootApp(
                     vm = vm,
                     widthSizeClass = windowSizeClass.widthSizeClass,
-                    volumePulse = volumePulseTrigger.value
+                    volumePulse = pulse
                 )
             }
         }
@@ -1327,7 +1325,6 @@ private fun RetroMuseRootApp(
                     )
                 }
 
-                // Centered Hardware Volume Visual (replaces system volume pop-up while inside Bounze)
                 AnimatedVisibility(
                     visible = showCenteredVolumeHud,
                     enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(120)),
