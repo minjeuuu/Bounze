@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
@@ -217,6 +218,7 @@ fun LibraryAndShelvesScreen(
     onAddToQueue: (TrackEntity) -> Unit,
     onToggleFavorite: (TrackEntity) -> Unit,
     onEditTags: (TrackEntity) -> Unit,
+    onDeleteTrack: (TrackEntity) -> Unit = {},
     onPickFiles: () -> Unit,
     onPickFolder: () -> Unit,
     onScanDevice: () -> Unit,
@@ -257,8 +259,7 @@ fun LibraryAndShelvesScreen(
     var rootShowcaseMode by remember { mutableStateOf("CATEGORIES") } // CATEGORIES, SHELVES, CD_COVERS, PHOTO_BOOK, VINYL_DECK
     var activeIndexTab by remember { mutableStateOf("01") } // 01..06 Filing-Cabinet Index Tabs
     var showRawSpecs by remember { mutableStateOf(true) }
-    var editingBentoGrid by remember { mutableStateOf(false) }
-    var bentoOrder by remember { mutableStateOf(listOf("HERO_DECK", "UTILITY_ROW", "CREATIVE_LAB")) }
+    val bentoOrder = remember { listOf("HERO_DECK", "UTILITY_ROW", "CREATIVE_LAB") }
     var selectedGroupKey by remember { mutableStateOf<String?>(null) }
     var inlineSearchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -496,50 +497,14 @@ fun LibraryAndShelvesScreen(
                         }
                     }
 
-                    // 2. Rearrangeable Modular Bento-Brutalist Home Dashboard
+                    // 2. Bento-Brutalist Home Dashboard
                     item {
                         val activeDaysCount = remember(listeningEvents) {
                             listeningEvents.map { it.dayKey }.distinct().size.coerceAtLeast(1)
                         }
                         val displayTrack = currentTrack ?: tracks.firstOrNull()
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "MODULAR BENTO DECK",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Black,
-                                        letterSpacing = 1.sp
-                                    ),
-                                    color = tokens.palette.inkMuted
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    NeoBrutalOptionPill(
-                                        label = if (showRawSpecs) "SPECS: ON" else "SPECS: OFF",
-                                        selected = showRawSpecs,
-                                        selectedColor = Color(0xFF7CD4FF),
-                                        onClick = { showRawSpecs = !showRawSpecs }
-                                    )
-                                    NeoBrutalOptionPill(
-                                        label = "JUMP",
-                                        selected = false,
-                                        leadingIcon = Icons.Rounded.Bolt,
-                                        onClick = onOpenCommandPalette
-                                    )
-                                    NeoBrutalOptionPill(
-                                        label = if (editingBentoGrid) "DONE" else "EDIT GRID",
-                                        selected = editingBentoGrid,
-                                        selectedColor = Color(0xFFFFD84D),
-                                        onClick = { editingBentoGrid = !editingBentoGrid }
-                                    )
-                                }
-                            }
-
-                            bentoOrder.forEachIndexed { bIdx, blockId ->
+                            bentoOrder.forEach { blockId ->
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     when (blockId) {
                                         "HERO_DECK" -> {
@@ -738,49 +703,6 @@ fun LibraryAndShelvesScreen(
                                                         NeoBrutalOptionPill(label = "RISO FILTER", selected = true, selectedColor = Color(0xFF7CD4FF), onClick = { onOpenCreativeStudio("RISO") })
                                                         NeoBrutalOptionPill(label = "MIXTAPE A/B", selected = true, selectedColor = Color(0xFFFF9DE2), onClick = { onOpenCreativeStudio("MIXTAPE") })
                                                     }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // Reorder arrows when EDIT GRID is active
-                                    if (editingBentoGrid) {
-                                        Row(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(6.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            if (bIdx > 0) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(28.dp)
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(Color(0xFF111111))
-                                                        .clickable {
-                                                            val m = bentoOrder.toMutableList()
-                                                            val tmp = m[bIdx - 1]; m[bIdx - 1] = m[bIdx]; m[bIdx] = tmp
-                                                            bentoOrder = m
-                                                        },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move Up", tint = Color(0xFFCCFF00), modifier = Modifier.size(16.dp))
-                                                }
-                                            }
-                                            if (bIdx < bentoOrder.lastIndex) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(28.dp)
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(Color(0xFF111111))
-                                                        .clickable {
-                                                            val m = bentoOrder.toMutableList()
-                                                            val tmp = m[bIdx + 1]; m[bIdx + 1] = m[bIdx]; m[bIdx] = tmp
-                                                            bentoOrder = m
-                                                        },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move Down", tint = Color(0xFFCCFF00), modifier = Modifier.size(16.dp))
                                                 }
                                             }
                                         }
@@ -1148,7 +1070,7 @@ fun LibraryAndShelvesScreen(
                                     Text(
                                         "${selectedTrackIds.size} selected",
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-                                        color = tokens.palette.ink,
+                                        color = Color(0xFF111111),
                                         modifier = Modifier.weight(1f)
                                     )
                                     OrngPillBadge(
@@ -1276,7 +1198,8 @@ fun LibraryAndShelvesScreen(
                                 onPlayNext = onPlayNext,
                                 onAddToQueue = onAddToQueue,
                                 onToggleFavorite = onToggleFavorite,
-                                onEditTags = onEditTags
+                                onEditTags = onEditTags,
+                                onDeleteTrack = onDeleteTrack
                             )
                         }
 
@@ -1302,7 +1225,8 @@ fun LibraryAndShelvesScreen(
                                 onPlayNext = onPlayNext,
                                 onAddToQueue = onAddToQueue,
                                 onToggleFavorite = onToggleFavorite,
-                                onEditTags = onEditTags
+                                onEditTags = onEditTags,
+                                onDeleteTrack = onDeleteTrack
                             )
                         }
 
@@ -1325,7 +1249,8 @@ fun LibraryAndShelvesScreen(
                                 onPlayNext = onPlayNext,
                                 onAddToQueue = onAddToQueue,
                                 onToggleFavorite = onToggleFavorite,
-                                onEditTags = onEditTags
+                                onEditTags = onEditTags,
+                                onDeleteTrack = onDeleteTrack
                             )
                         }
 
@@ -1350,7 +1275,8 @@ fun LibraryAndShelvesScreen(
                                 onPlayNext = onPlayNext,
                                 onAddToQueue = onAddToQueue,
                                 onToggleFavorite = onToggleFavorite,
-                                onEditTags = onEditTags
+                                onEditTags = onEditTags,
+                                onDeleteTrack = onDeleteTrack
                             )
                         }
 
@@ -1375,7 +1301,8 @@ fun LibraryAndShelvesScreen(
                                 onPlayNext = onPlayNext,
                                 onAddToQueue = onAddToQueue,
                                 onToggleFavorite = onToggleFavorite,
-                                onEditTags = onEditTags
+                                onEditTags = onEditTags,
+                                onDeleteTrack = onDeleteTrack
                             )
                         }
 
@@ -1432,7 +1359,8 @@ fun LibraryAndShelvesScreen(
                                             onToggleFavorite(track)
                                             onTriggerSlapStamp(if (track.isFavorite) "UNLIKED" else "LIKED!", Color(0xFFFF9DE2))
                                         },
-                                        onEditTags = { onEditTags(track) }
+                                        onEditTags = { onEditTags(track) },
+                                        onDeleteTrack = { onDeleteTrack(track) }
                                     )
                                 }
                             }
@@ -1688,6 +1616,17 @@ fun LibraryAndShelvesScreen(
                                     Switch(
                                         checked = showTrackCounters,
                                         onCheckedChange = onToggleTrackCounters
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Show Technical Specs", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                                    Switch(
+                                        checked = showRawSpecs,
+                                        onCheckedChange = { showRawSpecs = it }
                                     )
                                 }
                             }
@@ -2394,7 +2333,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.PastelGroupOrDrilldow
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
     onToggleFavorite: (TrackEntity) -> Unit,
-    onEditTags: (TrackEntity) -> Unit
+    onEditTags: (TrackEntity) -> Unit,
+    onDeleteTrack: (TrackEntity) -> Unit = {}
 ) {
     val activeTracks = if (selectedKey != null) grouped[selectedKey] else null
     if (selectedKey != null && activeTracks != null) {
@@ -2421,7 +2361,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.PastelGroupOrDrilldow
                 onPlayNext = { onPlayNext(track) },
                 onAddToQueue = { onAddToQueue(track) },
                 onToggleFavorite = { onToggleFavorite(track) },
-                onEditTags = { onEditTags(track) }
+                onEditTags = { onEditTags(track) },
+                onDeleteTrack = { onDeleteTrack(track) }
             )
         }
     } else if (grouped.isEmpty()) {
@@ -2606,10 +2547,12 @@ internal fun TrackRowCard(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onEditTags: () -> Unit
+    onEditTags: () -> Unit,
+    onDeleteTrack: () -> Unit = {}
 ) {
     val tokens = LocalOrngTokens.current
     var menuOpen by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     @OptIn(ExperimentalFoundationApi::class)
     OrngCard(
@@ -2636,12 +2579,12 @@ internal fun TrackRowCard(
                     text = track.title,
                     query = query,
                     highlightColor = tokens.palette.accent,
-                    baseColor = tokens.palette.ink
+                    baseColor = if (isCurrent) Color(0xFF111111) else tokens.palette.ink
                 )
                 Text(
                     text = "${track.artist} · ${track.album}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = tokens.palette.inkMuted,
+                    color = if (isCurrent) Color(0xFF282433) else tokens.palette.inkMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2665,7 +2608,7 @@ internal fun TrackRowCard(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = tokens.palette.inkMuted,
+                        color = if (isCurrent) Color(0xFF282433) else tokens.palette.inkMuted,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -2678,19 +2621,19 @@ internal fun TrackRowCard(
                 Icon(
                     imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "Favorite",
-                    tint = if (track.isFavorite) tokens.palette.accent else tokens.palette.inkMuted
+                    tint = if (track.isFavorite) tokens.palette.accent else (if (isCurrent) Color(0xFF111111) else tokens.palette.inkMuted)
                 )
             }
             IconButton(
                 onClick = { menuOpen = true },
                 modifier = Modifier.minimumInteractiveComponentSize()
             ) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "Track options", tint = tokens.palette.inkMuted)
+                Icon(Icons.Rounded.MoreVert, contentDescription = "Track options", tint = if (isCurrent) Color(0xFF111111) else tokens.palette.inkMuted)
             }
         }
     }
 
-    // Docked Neo-Brutalist Track Options Bottom Sheet (replaces tiny floating DropdownMenu!)
+    // Docked Neo-Brutalist Track Options Bottom Sheet
     if (menuOpen) {
         @OptIn(ExperimentalMaterial3Api::class)
         val trackSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -2764,7 +2707,11 @@ internal fun TrackRowCard(
                             if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             Color(0xFFFF9DE2)
                         ) to { menuOpen = false; onToggleFavorite() },
-                        Triple("Edit Tags, Credits & Cover Art", Icons.Rounded.FolderOpen, Color(0xFFFFD84D)) to { menuOpen = false; onEditTags() }
+                        Triple("Edit Tags, Credits & Cover Art", Icons.Rounded.FolderOpen, Color(0xFFFFD84D)) to { menuOpen = false; onEditTags() },
+                        Triple("Delete Track from Library", Icons.Rounded.Delete, Color(0xFFFF6B6B)) to {
+                            menuOpen = false
+                            confirmDelete = true
+                        }
                     ).forEach { (spec, action) ->
                         val (label, icon, badgeBg) = spec
                         BrutalMechanicalButton(
@@ -2803,6 +2750,23 @@ internal fun TrackRowCard(
                 }
             }
         }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete Track?") },
+            text = { Text("Remove \"${track.title}\" by ${track.artist} from your Bounze library?") },
+            confirmButton = {
+                Button(onClick = {
+                    confirmDelete = false
+                    onDeleteTrack()
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -3022,7 +2986,7 @@ private fun PhotoBookShowcaseSpread(
             val isActive = albumTracks.any { it.id == currentTrackId }
             val pageTint = tokens.folderPastels[pageIdx % tokens.folderPastels.size]
             NeoBrutal3DCard(
-                faceColor = Color(0xFFFFFBF2),
+                faceColor = tokens.palette.surface,
                 extrudeColor = if (isActive) tokens.palette.accent else pageTint,
                 modifier = Modifier.bouncyClick { onPlayAlbum(albumTracks) }
             ) {
@@ -3038,8 +3002,8 @@ private fun PhotoBookShowcaseSpread(
                         modifier = Modifier
                             .weight(0.45f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color.White)
-                            .border(2.dp, Color(0xFF141218), RoundedCornerShape(8.dp))
+                            .background(tokens.palette.surface2)
+                            .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(8.dp))
                             .padding(6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -3057,7 +3021,7 @@ private fun PhotoBookShowcaseSpread(
                                 fontWeight = FontWeight.Black,
                                 fontSize = 9.sp
                             ),
-                            color = Color(0xFF141218)
+                            color = tokens.palette.ink
                         )
                     }
                     // Center Book Binding Fold Line
@@ -3065,7 +3029,7 @@ private fun PhotoBookShowcaseSpread(
                         modifier = Modifier
                             .width(2.dp)
                             .height(142.dp)
-                            .background(Color(0xFF141218).copy(alpha = 0.25f))
+                            .background(tokens.palette.borderColor.copy(alpha = 0.35f))
                     )
                     // Right Book Page: Tracklist & Editorial Notes
                     Column(
@@ -3084,14 +3048,14 @@ private fun PhotoBookShowcaseSpread(
                                 fontFamily = tokens.displayFont,
                                 fontWeight = FontWeight.Black
                             ),
-                            color = Color(0xFF141218),
+                            color = tokens.palette.ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = lead.artist,
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                            color = Color(0xFF4A4554),
+                            color = tokens.palette.inkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -3105,7 +3069,7 @@ private fun PhotoBookShowcaseSpread(
                                 Text(
                                     text = "${tIdx + 1}. ${tr.title}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF141218),
+                                    color = tokens.palette.ink,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -3115,7 +3079,7 @@ private fun PhotoBookShowcaseSpread(
                             Text(
                                 text = "+ ${albumTracks.size - 4} more tracks...",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                                color = Color(0xFF6B6575)
+                                color = tokens.palette.inkMuted
                             )
                         }
                     }
@@ -3293,4 +3257,3 @@ private fun VinylFlipDeck3D(
         }
     }
 }
-
