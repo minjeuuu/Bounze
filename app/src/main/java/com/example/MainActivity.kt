@@ -222,10 +222,6 @@ private fun RetroMuseRootApp(
     val youtubeFallbackEvent by vm.youtubeFallbackEvent.collectAsStateWithLifecycle()
     val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
 
-    LaunchedEffect(Unit) {
-        // vm.attemptAutoGoogleSignIn(context)
-    }
-
     val currentTrackId = playback.currentTrack?.id ?: ""
     val currentBookmarks by remember(currentTrackId) {
         vm.db.bookmarkDao().observeBookmarksForTrack(currentTrackId)
@@ -759,7 +755,7 @@ private fun RetroMuseRootApp(
                                             onPickFiles = {
                                                 openFilesLauncher.launch(arrayOf("audio/*", "*/*"))
                                             },
-                                            onSignInGoogle = { vm.signInWithGoogle(context) },
+                                            onSignInGoogle = { vm.signInWithGoogle() },
                                             onPlayYouTubeAudio = { yt ->
                                                 playClickFeedback()
                                                 vm.playYouTubeMusicItem(yt, openVideo = false) { videoMode ->
@@ -871,7 +867,7 @@ private fun RetroMuseRootApp(
                                             cloudSavedYouTube = cloudSavedYouTube,
                                             offlineDownloads = offlineDownloads,
                                             activeDownloadTasks = activeDownloadTasks,
-                                            onSignInGoogle = { vm.signInWithGoogle(context) },
+                                            onSignInGoogle = { vm.signInWithGoogle() },
                                             onSignOutGoogle = { vm.signOutGoogle() },
                                             onDownloadYouTubeMedia = { yt, isVid -> vm.downloadYouTubeMedia(yt, isVid) },
                                             onPlayOfflineDownload = { dl ->
