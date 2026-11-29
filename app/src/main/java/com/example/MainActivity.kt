@@ -146,13 +146,31 @@ class MainActivity : ComponentActivity() {
     private val viewModel: OrngViewModel by viewModels()
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent {
+override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge()
+    setContent {
+        val vmResult = remember { runCatching { viewModel } }
+        val vm = vmResult.getOrNull()
+        if (vm == null) {
+            val err = vmResult.exceptionOrNull()?.stackTraceToString() ?: "Unknown error"
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .statusBarsPadding()
+                    .padding(16.dp)
+            ) {
+                Text(
+                    text = "STARTUP CRASH:\n\n$err",
+                    color = Color.White,
+                    fontSize = 11.sp
+                )
+            }
+        } else {
             val windowSizeClass = calculateWindowSizeClass(this)
             RetroMuseRootApp(
-                vm = viewModel,
+                vm = vm,
                 widthSizeClass = windowSizeClass.widthSizeClass
             )
         }
@@ -203,8 +221,8 @@ private fun RetroMuseRootApp(
     val youtubeFallbackEvent by vm.youtubeFallbackEvent.collectAsStateWithLifecycle()
     val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
 
-    LaunchedEffect(Unit) {
-        vm.attemptAutoGoogleSignIn(context)
+        LaunchedEffect(Unit) {
+        // vm.attemptAutoGoogleSignIn(context)
     }
 
     val currentTrackId = playback.currentTrack?.id ?: ""
