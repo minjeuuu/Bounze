@@ -50,33 +50,24 @@ import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.PlaylistEntity
 import com.example.orng.data.PlaylistTrackCrossRef
 import com.example.orng.data.RepeatModeState
-import com.example.orng.data.ShelfDecorEntity
-import com.example.orng.data.ShelfEntity
-import com.example.orng.data.ShelfItemEntity
-import com.example.orng.data.ShuffleModeState
 import com.example.orng.data.TrackEntity
 import com.example.orng.data.VisualizerPresetEntity
 import com.example.orng.data.WidgetLayoutEntity
 import com.example.orng.data.encodeFloatList
 import com.example.orng.data.parseFloatList
-import androidx.credentials.CredentialManager
-import com.example.orng.auth.GoogleAccountSnapshot
-import com.example.orng.auth.SavedYouTubeTrackDoc
-import kotlinx.coroutines.flow.map
-import com.example.orng.auth.YouTubeCloudRepository
 import com.example.orng.lyrics.LrcParser
 import com.example.orng.lyrics.LyricCardExporter
 import com.example.orng.lyrics.LyricsFetchStatus
 import com.example.orng.lyrics.LyricsProvider
 import com.example.orng.lyrics.LyricsTranslator
 import com.example.orng.lyrics.OnlineLyricsRepository
+import com.example.orng.lyrics.ParsedLyrics
 import com.example.orng.online.BounzeOnlineService
 import com.example.orng.online.DownloadTaskProgress
 import com.example.orng.online.OfflineDownloadItem
 import com.example.orng.online.OfflineMediaDownloader
 import com.example.orng.online.YouTubeMusicService
 import com.example.orng.online.YtMusicItem
-import com.example.orng.lyrics.ParsedLyrics
 import com.example.orng.visualizer.VisualizerConfig
 import com.example.orng.widgets.WidgetCommandBus
 import com.example.orng.widgets.WidgetSyncManager
@@ -165,13 +156,13 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     val playlistRefs: StateFlow<List<PlaylistTrackCrossRef>> = db.playlistDao().observePlaylistTrackRefs()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val shelves: StateFlow<List<ShelfEntity>> = db.shelfDao().observeShelves()
+    val shelves = db.shelfDao().observeShelves()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val shelfItems: StateFlow<List<ShelfItemEntity>> = db.shelfDao().observeShelfItems()
+    val shelfItems = db.shelfDao().observeShelfItems()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val shelfDecor: StateFlow<List<ShelfDecorEntity>> = db.shelfDao().observeShelfDecor()
+    val shelfDecor = db.shelfDao().observeShelfDecor()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val companionState: StateFlow<CompanionEntity> = db.companionDao().observeCompanion()
@@ -229,23 +220,12 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private val _cartoonTransition = MutableStateFlow<CartoonTransitionEvent?>(null)
     val cartoonTransition: StateFlow<CartoonTransitionEvent?> = _cartoonTransition.asStateFlow()
 
-    // Account-free mode: all YouTube streaming & offline downloads work directly with zero login errors
-    private val credentialManager: CredentialManager by lazy { CredentialManager.create(context) }
-    val youtubeCloudRepo by lazy { YouTubeCloudRepository(context) }
-    private val _googleAccount = MutableStateFlow(GoogleAccountSnapshot())
-    val googleAccount: StateFlow<GoogleAccountSnapshot> = _googleAccount.asStateFlow()
-    private val _cloudSavedYouTube = MutableStateFlow<List<SavedYouTubeTrackDoc>>(emptyList())
-    val cloudSavedYouTube: StateFlow<List<SavedYouTubeTrackDoc>> = _cloudSavedYouTube.asStateFlow()
-
-    // Offline Media Downloader (Online Music + Ad-Free Music Videos -> 100% Offline)
     val offlineDownloads: StateFlow<List<OfflineDownloadItem>> = OfflineMediaDownloader.downloads
     val activeDownloadTasks: StateFlow> = OfflineMediaDownloader.activeTasks
 
-    // Sing-Along Phonetic Pronunciation (Romanization) cache stored safely in filesDir/lyrics_pron
     private val _pronunciationByTrack = MutableStateFlow>(emptyMap())
     val pronunciationByTrack: StateFlow> = _pronunciationByTrack.asStateFlow()
 
-    // Emitted if ExoPlayer fails on a YouTube direct stream URL so UI instantly fails over to embedded ad-free player
     private val _youtubeFallbackEvent = MutableStateFlow<Pair<Long, String>?>(null)
     val youtubeFallbackEvent: StateFlow<Pair<Long, String>?> = _youtubeFallbackEvent.asStateFlow()
 
@@ -254,19 +234,20 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private val _extractedArtTheme = MutableStateFlow<OrngThemePalette?>(null)
     private val _forceDarkOverride = MutableStateFlow<Boolean?>(null)
 
-    val activePalette: StateFlow<OrngThemePalette> = combine(
+    private val _baseAndArtPalette: StateFlow<OrngThemePalette> = combine(
         settings,
         customThemes,
-        _extractedArtTheme,
-        _forceDarkOverride
-    ) { s, customs, artTheme, forceDark ->
+        _extractedArtTheme
+    ) { s, customs, artTheme ->
         val customMatch = customs.firstOrNull { it.id == s.activeThemeId }
-        val base = if (customMatch != null) {
-            customMatch.toPalette()
-        } else {
-            OrngThemes.byId(s.activeThemeId)
-        }
-        val tinted = if (s.albumArtTintEnabled && artTheme != null && artTheme.isDark == base.isDark) artTheme else base
+        val base = customMatch?.toPalette() ?: OrngThemes.byId(s.activeThemeId)
+        if (s.albumArtTintEnabled && artTheme != null && artTheme.isDark == base.isDark) artTheme else base
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, OrngThemes.AcidLimeBrutal)
+
+    val activePalette: StateFlow<OrngThemePalette> = combine(
+        _baseAndArtPalette,
+        _forceDarkOverride
+    ) { tinted, forceDark ->
         when {
             forceDark == true && !tinted.isDark -> tinted.copy(
                 isDark = true,
@@ -338,7 +319,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Keep companion reactive state synced with playback, audio energy, lyrics, and focus timer
         viewModelScope.launch {
             combine(playback, telemetry, settings, _isLyricsMode) { pb, tel, st, lyricsActive ->
                 Triple(pb, tel, st) to lyricsActive
@@ -355,7 +335,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Keep ambient sound engine synced with settings
         viewModelScope.launch {
             settings.collect { s ->
                 ambientEngine.updateLevels(
@@ -371,7 +350,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Sync queue with tracks
         viewModelScope.launch {
             tracks.collect { list ->
                 val cur = _playback.value
@@ -409,7 +387,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // 180ms position & listening event ticker
         viewModelScope.launch {
             while (true) {
                 delay(180L)
@@ -1220,23 +1197,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         return picked
     }
 
-    fun signInWithGoogle(activityContext: Context) {
-        showToast("No account needed — all YouTube & offline features are unlocked!")
-    }
-
-    fun attemptAutoGoogleSignIn(activityContext: Context) {
-        _googleAccount.value = GoogleAccountSnapshot()
-    }
-
-    fun signOutGoogle() {
-        _googleAccount.value = GoogleAccountSnapshot()
-        _cloudSavedYouTube.value = emptyList()
-    }
-
-    fun saveYouTubeItemToLibrary(item: YtMusicItem) {
-        downloadYouTubeMedia(item, downloadVideo = false)
-    }
-
     private var lastLightThemeId: String = "neobrutal_paper"
     private var lastDarkThemeId: String = "midnight_brutal"
 
@@ -1279,10 +1239,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
             showToast(if (removed > 0) "Cleaned $removed duplicate or broken entries" else "Library is spotless — 0 duplicates found")
         }
-    }
-
-    fun removeCloudSavedYouTube(videoId: String) {
-        _cloudSavedYouTube.value = _cloudSavedYouTube.value.filterNot { it.videoId == videoId }
     }
 
     fun downloadYouTubeMedia(item: YtMusicItem, downloadVideo: Boolean) {
@@ -1957,7 +1913,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         createPlaylist(name, _playback.value.queue.map { it.id })
     }
 
-    fun moveShelfItem(item: ShelfItemEntity, targetShelfId: String) {
+    fun moveShelfItem(item: com.example.orng.data.ShelfItemEntity, targetShelfId: String) {
         viewModelScope.launch {
             db.shelfDao().upsertShelfItem(item.copy(shelfId = targetShelfId))
             showToast("Moved ${item.title}")
@@ -1978,7 +1934,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun unlockOrToggleDecor(decor: ShelfDecorEntity) {
+    fun unlockOrToggleDecor(decor: com.example.orng.data.ShelfDecorEntity) {
         viewModelScope.launch {
             db.shelfDao().upsertDecorItem(decor.copy(isUnlocked = !decor.isUnlocked))
             showToast(if (!decor.isUnlocked) "Added ${decor.label} to shelf" else "Removed ${decor.label} from shelf")
@@ -2114,7 +2070,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun awardCoins(amount: Int, reason: String) {
-        // Everything in RetroMuse is free and unlocked; no coin economy.
+        // Unlocked mode; no coin economy.
     }
 
     fun spendCoins(cost: Int, reason: String, onSuccess: () -> Unit) {
