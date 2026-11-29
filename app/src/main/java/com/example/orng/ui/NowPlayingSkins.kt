@@ -61,6 +61,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,6 +79,7 @@ import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.LocalOrngTokens
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -220,6 +222,7 @@ fun NowPlayingSkinDeck(
                 track = track,
                 isPlaying = isPlaying,
                 positionMs = positionMs,
+                durationMs = durationMs,
                 telemetry = telemetry,
                 onTogglePlay = onTogglePlay,
                 onNext = onNext,
@@ -295,18 +298,18 @@ private fun BrutalFramedCoverSkin(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(9.dp)
+                                .size(10.dp)
                                 .clip(CircleShape)
                                 .background(if (isPlaying) Color(0xFFCCFF00) else Color(0xFFFF6B57))
                                 .border(1.4.dp, Color(0xFF111111), CircleShape)
                         )
                         Text(
-                            text = if (isPlaying) "LIVE DECK" else "STANDBY",
+                            text = if (isPlaying) "LIVE DECK · HI-RES" else "STANDBY",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black,
@@ -329,7 +332,7 @@ private fun BrutalFramedCoverSkin(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    val artSize = minOf(maxWidth - 8.dp, 232.dp)
+                    val artSize = minOf(maxWidth - 8.dp, 224.dp)
                     Box(
                         modifier = Modifier
                             .size(artSize)
@@ -356,6 +359,32 @@ private fun BrutalFramedCoverSkin(
                         }
                     }
                 }
+
+                // Loudness-reactive mini-EQ strip (completely frozen when paused)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(16.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFF141418))
+                        .border(1.6.dp, tokens.palette.ink, RoundedCornerShape(6.dp))
+                ) {
+                    val bars = 18
+                    val bw = size.width / bars
+                    val colors = listOf(Color(0xFFCCFF00), Color(0xFFFFD84D), Color(0xFFFF9DE2), Color(0xFF7CD4FF))
+                    for (i in 0 until bars) {
+                        val level = if (isPlaying) {
+                            val band = when (i % 3) {
+                                0 -> telemetry.bassEnergy
+                                1 -> telemetry.midEnergy
+                                else -> telemetry.trebleEnergy
+                            }
+                            (0.2f + band * 0.8f).coerceIn(0.15f, 1f)
+                        } else 0.14f
+                        val h = size.height * level
+                        drawRect(colors[i % colors.size], Offset(i * bw + 2f, size.height - h), Size(bw - 4f, h))
+                    }
+                }
             }
         }
     }
@@ -379,9 +408,7 @@ private fun StationeryCardSkin(
     val creamBody = Color(0xFFFAF9EC)
     val deepPlum = Color(0xFF2B133D)
     val bubblePink = Color(0xFFEC72B6)
-    val frac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
 
-    // Authentic Y2K Desktop Pop-Up Window Audio Player
     Box(modifier = Modifier.fillMaxWidth().padding(end = 6.dp, bottom = 6.dp)) {
         Box(
             modifier = Modifier
@@ -556,7 +583,6 @@ private fun NeobrutalCreamSkin(
     val lilacFrame = Color(0xFFCBB6FF)
     val ink = if (tokens.palette.isDark) tokens.palette.ink else Color(0xFF141218)
     val hardOutline = Color(0xFF111111)
-    val frac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
 
     Box(
         modifier = Modifier
@@ -716,7 +742,7 @@ private fun CoverflowVinylSkin(
                     val item = safeQueue.getOrNull(idx)
                     if (item != null) {
                         val isCenter = rel == 0
-                        val targetScale = if (isCenter) 1.0f else if (kotlin.math.abs(rel) == 1) 0.78f else 0.62f
+                        val targetScale = if (isCenter) 1.0f else if (abs(rel) == 1) 0.78f else 0.62f
                         val scale by animateFloatAsState(
                             targetValue = targetScale,
                             animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy),
@@ -817,12 +843,13 @@ private fun IpodClassicSkin(
     onSelectTrack: (TrackEntity) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    var menuMode by remember { mutableStateOf("NOW_PLAYING") } // NOW_PLAYING, COVER_FLOW, VOLUME
+    var menuMode by remember { mutableStateOf("NOW_PLAYING") }
     var coverIndex by remember { mutableIntStateOf(0) }
     var lastAngle by remember { mutableFloatStateOf(0f) }
     val shellBg = if (tokens.palette.isDark) Color(0xFF1E222B) else Color(0xFFF3EFE3)
     val hardOutline = Color(0xFF111111)
     val progressFrac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+    val trackIdx = (queue.indexOfFirst { it.id == track?.id }.coerceAtLeast(0) + 1)
 
     Box(modifier = Modifier.fillMaxWidth().padding(end = 6.dp, bottom = 6.dp)) {
         Box(
@@ -841,7 +868,6 @@ private fun IpodClassicSkin(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // High-Contrast Backlit LCD Screen inside thick bezel
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -864,7 +890,7 @@ private fun IpodClassicSkin(
                         text = when (menuMode) {
                             "COVER_FLOW" -> "COVER FLOW"
                             "VOLUME" -> "VOLUME WHEEL"
-                            else -> "BOUNZE POD"
+                            else -> "BOUNZE POD · $trackIdx/${queue.size.coerceAtLeast(1)}"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
@@ -875,17 +901,29 @@ private fun IpodClassicSkin(
                         maxLines = 1,
                         softWrap = false
                     )
-                    Text(
-                        text = if (isPlaying) "PLAYING" else "PAUSED",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 10.sp
-                        ),
-                        color = Color.White,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (isPlaying) "PLAY" else "PAUSE",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 9.sp
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        // Retro Battery Indicator
+                        Box(
+                            modifier = Modifier
+                                .width(20.dp)
+                                .height(10.dp)
+                                .border(1.4.dp, Color.White, RoundedCornerShape(2.dp))
+                                .padding(1.5.dp)
+                        ) {
+                            Box(Modifier.fillMaxWidth(0.8f).fillMaxHeight().background(Color(0xFFCCFF00)))
+                        }
+                    }
                 }
 
                 when (menuMode) {
@@ -1016,7 +1054,6 @@ private fun IpodClassicSkin(
                 }
             }
 
-            // Neo-Brutalist Raised Click Wheel
             Box(modifier = Modifier.size(194.dp).padding(end = 4.dp, bottom = 4.dp)) {
                 Box(
                     modifier = Modifier
@@ -1158,7 +1195,6 @@ private fun VinylTurntableSkin(
 
     OrngCard(containerColor = tokens.palette.surface) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Top Plinth Hardware Bar: Strobe LED + RPM Presets
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1207,7 +1243,6 @@ private fun VinylTurntableSkin(
                 }
             }
 
-            // Plinth Stage: Uncropped Square Vinyl Sleeve + Peeking Spinning Record with Center Cover Art + Tonearm
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1223,7 +1258,6 @@ private fun VinylTurntableSkin(
                 val sleeveSize = discSize * 0.94f
                 val activeSpin = if (isPlaying && !reducedMotion) spin else 0f
 
-                // Right-side Spinning Vinyl Disc with real track album cover center label
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -1235,7 +1269,17 @@ private fun VinylTurntableSkin(
                         val r = size.minDimension * 0.49f
                         val c = Offset(size.width * 0.5f, size.height * 0.5f)
                         rotate(activeSpin, pivot = c) {
-                            drawCircle(Color(0xFF141317), radius = r, center = c)
+                            // Strobe dot platter rim
+                            drawCircle(Color(0xFF2B2D38), radius = r, center = c)
+                            for (d in 0 until 24) {
+                                val a = (d * 15f) * (PI / 180f).toFloat()
+                                drawCircle(
+                                    Color(0xFFCCFF00).copy(alpha = if (isPlaying) 0.85f else 0.35f),
+                                    radius = 2.4f,
+                                    center = Offset(c.x + cos(a) * (r * 0.97f), c.y + sin(a) * (r * 0.97f))
+                                )
+                            }
+                            drawCircle(Color(0xFF141317), radius = r * 0.93f, center = c)
                             drawCircle(
                                 brush = Brush.sweepGradient(
                                     listOf(
@@ -1247,13 +1291,13 @@ private fun VinylTurntableSkin(
                                     ),
                                     center = c
                                 ),
-                                radius = r * 0.96f,
+                                radius = r * 0.92f,
                                 center = c
                             )
                             for (g in 1..7) {
-                                drawCircle(Color.White.copy(alpha = 0.12f), radius = r * (0.42f + g * 0.072f), center = c, style = Stroke(1.3f))
+                                drawCircle(Color.White.copy(alpha = 0.12f), radius = r * (0.40f + g * 0.07f), center = c, style = Stroke(1.3f))
                             }
-                            drawCircle(seed, radius = r * 0.39f, center = c)
+                            drawCircle(seed, radius = r * 0.38f, center = c)
                         }
                     }
                     Box(
@@ -1278,15 +1322,17 @@ private fun VinylTurntableSkin(
                                 .border(1.8.dp, Color(0xFF141317), CircleShape)
                         )
                     }
-                    // Articulated metallic tonearm
+                    // Articulated metallic tonearm with counterweight
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val r = size.minDimension * 0.48f
-                        val pivot = Offset(size.width * 0.94f, size.height * 0.12f)
-                        drawCircle(Color(0xFF111111), radius = 15f, center = pivot)
+                        val pivot = Offset(size.width * 0.94f, size.height * 0.14f)
+                        drawCircle(Color(0xFF111111), radius = 16f, center = pivot)
                         drawCircle(Color(0xFFCCFF00), radius = 7f, center = pivot)
                         rotate(tonearmAngle, pivot = pivot) {
+                            val counterTop = Offset(pivot.x + r * 0.04f, pivot.y - r * 0.14f)
                             val elbow = Offset(pivot.x - r * 0.10f, pivot.y + r * 0.56f)
-                            val tip = Offset(pivot.x - r * 0.34f, pivot.y + r * 0.92f)
+                            val tip = Offset(pivot.x - r * 0.34f, pivot.y + r * 0.90f)
+                            drawLine(Color(0xFFD6C28F), counterTop, pivot, strokeWidth = 10f, cap = StrokeCap.Round)
                             drawLine(Color(0xFFF3EFE3), pivot, elbow, strokeWidth = 6.5f, cap = StrokeCap.Round)
                             drawLine(Color(0xFFF3EFE3), elbow, tip, strokeWidth = 5f, cap = StrokeCap.Round)
                             drawRoundRect(
@@ -1299,7 +1345,6 @@ private fun VinylTurntableSkin(
                     }
                 }
 
-                // Left-side Crisp Square Album Sleeve with Hard Neo-Brutalist Shadow
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
@@ -1329,7 +1374,6 @@ private fun VinylTurntableSkin(
                 }
             }
 
-            // Hardware Pitch / Speed Fader replacing generic Material Slider
             BrutalMillimeterFader(
                 label = "PITCH / TEMPO FADER",
                 valueText = String.format(Locale.US, "%.2fx", playbackSpeed),
@@ -1356,6 +1400,7 @@ private fun CassetteDeckSkin(
 ) {
     val tokens = LocalOrngTokens.current
     val frac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+    val tapeCounter = String.format(Locale.US, "%03d", ((positionMs / 1000L) % 1000L).toInt())
     val inf = rememberInfiniteTransition(label = "cassette_spin")
     val reelAngle by inf.animateFloat(
         initialValue = 0f,
@@ -1370,7 +1415,7 @@ private fun CassetteDeckSkin(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(186.dp)
+                    .height(190.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(
                         Brush.linearGradient(
@@ -1408,7 +1453,7 @@ private fun CassetteDeckSkin(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${track?.artist ?: "Bounze"} · ${(frac * 100).toInt()}% WOUND",
+                                text = "${track?.artist ?: "Bounze"} · DOLBY NR · ${(frac * 100).toInt()}%",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
                                 color = Color(0xFF474352),
                                 maxLines = 1,
@@ -1418,18 +1463,17 @@ private fun CassetteDeckSkin(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(5.dp))
-                                .background(Color(0xFFCCFF00))
-                                .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(5.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .background(Color(0xFF111111))
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                "CrO2",
+                                tapeCounter,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black,
-                                    fontSize = 9.sp
+                                    fontSize = 10.sp
                                 ),
-                                color = Color(0xFF111111),
+                                color = Color(0xFFCCFF00),
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -1501,7 +1545,7 @@ private fun CassetteDeckSkin(
                     ) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFB5BAC6)).border(1.dp, Color(0xFF111111), CircleShape))
                         Text(
-                            "TRANSPARENT SHELL · ${formatDurationMs(positionMs)} / ${formatDurationMs(durationMs)}",
+                            "CrO2 SHELL · ${formatDurationMs(positionMs)} / ${formatDurationMs(durationMs)}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
                             color = Color.White.copy(alpha = 0.90f),
                             maxLines = 1,
@@ -1513,9 +1557,9 @@ private fun CassetteDeckSkin(
             }
 
             AnalogVuNeedleMeter(
-                leftLevel = telemetry.leftVu,
-                rightLevel = telemetry.rightVu,
-                isClipping = telemetry.isClipping,
+                leftLevel = if (isPlaying) telemetry.leftVu else 0f,
+                rightLevel = if (isPlaying) telemetry.rightVu else 0f,
+                isClipping = isPlaying && telemetry.isClipping,
                 isPlaying = isPlaying
             )
 
@@ -1553,6 +1597,11 @@ private fun CassetteDeckSkin(
     }
 }
 
+/**
+ * CD DISCMAN WITH REAL 3D HINGED ACRYLIC LID
+ * Tap "OPEN LID" / "CLOSE LID" to swing the transparent hinged cover up in 3D,
+ * exposing the spinning disc and optical laser sled underneath.
+ */
 @Composable
 private fun CdDiscmanSkin(
     track: TrackEntity?,
@@ -1571,6 +1620,11 @@ private fun CdDiscmanSkin(
         label = "cd_deg"
     )
     val activeDeg = if (isPlaying && !reducedMotion) deg else 0f
+    val lidRotationX by animateFloatAsState(
+        targetValue = if (lidOpen) -112f else 0f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessLow),
+        label = "cd_lid_hinge"
+    )
     val laserPulse by animateFloatAsState(
         targetValue = if (isPlaying) 0.5f + telemetry.beatPulse * 0.5f else 0.15f,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
@@ -1600,7 +1654,7 @@ private fun CdDiscmanSkin(
                             .border(1.4.dp, Color(0xFF111111), CircleShape)
                     )
                     OrngPillBadge(
-                        text = "CD-DA · ESP 45S",
+                        text = if (lidOpen) "LID OPEN · BAY" else "CD-DA · ESP 45S",
                         bgColor = Color(0xFFC7B8FF),
                         contentColor = Color(0xFF111111),
                         useMono = true
@@ -1625,31 +1679,51 @@ private fun CdDiscmanSkin(
                 }
             }
 
-            // Discman Chassis Bay with Hard Shadow + Spinning Printed Album Cover CD
+            // Discman Chassis Bay + Spinning Disc + 3D Hinged Acrylic Lid
             Box(
                 modifier = Modifier
-                    .size(226.dp)
+                    .size(234.dp)
                     .padding(end = 5.dp, bottom = 5.dp),
                 contentAlignment = Alignment.Center
             ) {
+                // Hard Neo-Brutalist offset shadow
                 Box(
                     modifier = Modifier
                         .matchParentSize()
                         .offset(x = 5.dp, y = 5.dp)
                         .background(Color(0xFF111111), CircleShape)
                 )
+
+                // Discman Interior Bay
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(CircleShape)
-                        .background(if (tokens.palette.isDark) Color(0xFF20242E) else Color(0xFFE7E2D4))
-                        .border(2.8.dp, Color(0xFF111111), CircleShape)
+                        .background(if (tokens.palette.isDark) Color(0xFF1A1D26) else Color(0xFFDCD7C9))
+                        .border(3.dp, Color(0xFF111111), CircleShape)
                         .bouncyClick { onTogglePlay() },
                     contentAlignment = Alignment.Center
                 ) {
+                    // Optical Laser Pickup Sled Rail underneath the disc
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawLine(
+                            color = Color(0xFF555A68),
+                            start = Offset(size.width * 0.5f, size.height * 0.5f),
+                            end = Offset(size.width * 0.86f, size.height * 0.72f),
+                            strokeWidth = 6f,
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(
+                            color = if (isPlaying) Color(0xFFFF2E55).copy(alpha = laserPulse) else Color(0xFF444444),
+                            radius = 6f,
+                            center = Offset(size.width * 0.70f, size.height * 0.62f)
+                        )
+                    }
+
+                    // Spinning Printed Album Cover CD
                     Box(
                         modifier = Modifier
-                            .size(198.dp)
+                            .size(196.dp)
                             .graphicsLayer { rotationZ = activeDeg }
                             .clip(CircleShape)
                             .border(2.2.dp, Color(0xFF111111), CircleShape),
@@ -1657,7 +1731,7 @@ private fun CdDiscmanSkin(
                     ) {
                         GenerativeAlbumCover(
                             track = track,
-                            size = 198.dp,
+                            size = 196.dp,
                             cornerRadius = 120.dp,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -1677,26 +1751,79 @@ private fun CdDiscmanSkin(
                             drawCircle(Color.White.copy(alpha = 0.45f), radius = size.minDimension * 0.24f, style = Stroke(2.2f))
                             drawCircle(Color(0xDDFFFFFF), radius = size.minDimension * 0.16f)
                             drawCircle(Color(0xFF111111), radius = size.minDimension * 0.16f, style = Stroke(2.2f))
-                            drawCircle(if (tokens.palette.isDark) Color(0xFF20242E) else Color(0xFFE7E2D4), radius = size.minDimension * 0.085f)
+                            drawCircle(if (tokens.palette.isDark) Color(0xFF1A1D26) else Color(0xFFDCD7C9), radius = size.minDimension * 0.085f)
                             drawCircle(Color(0xFF111111), radius = size.minDimension * 0.085f, style = Stroke(2.2f))
                         }
                     }
-                    if (!lidOpen) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = 0.24f),
-                                            Color.Transparent,
-                                            Color.White.copy(alpha = 0.10f)
-                                        )
-                                    )
+                }
+
+                // 3D HINGED CLEAR ACRYLIC LID (Anchored at Top Hinge)
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                            rotationX = lidRotationX
+                            cameraDistance = 14f * density
+                            alpha = if (lidRotationX < -92f) 0.18f else 1f
+                        }
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.36f),
+                                    Color(0x227CD4FF),
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.22f)
                                 )
+                            )
+                        )
+                        .border(4.dp, Color(0xFF111111), CircleShape)
+                ) {
+                    // Inner frosted lid bezel ring + glossy reflection streak
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.55f),
+                            radius = size.minDimension * 0.43f,
+                            style = Stroke(width = 10f)
+                        )
+                        drawCircle(
+                            color = Color(0xFF111111),
+                            radius = size.minDimension * 0.40f,
+                            style = Stroke(width = 2.5f)
+                        )
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.45f),
+                            start = Offset(size.width * 0.20f, size.height * 0.28f),
+                            end = Offset(size.width * 0.46f, size.height * 0.16f),
+                            strokeWidth = 10f,
+                            cap = StrokeCap.Round
                         )
                     }
+                    // Bottom lid latch tab
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 4.dp)
+                            .width(42.dp)
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xFFFFD84D))
+                            .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(4.dp))
+                    )
                 }
+
+                // Fixed Metallic Top Hinge Bracket
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .offset(y = (-4).dp)
+                        .width(56.dp)
+                        .height(12.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(0xFF2B2D38))
+                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(5.dp))
+                )
             }
         }
     }
@@ -1707,6 +1834,7 @@ private fun MiniDiscSkin(
     track: TrackEntity?,
     isPlaying: Boolean,
     positionMs: Long,
+    durationMs: Long,
     telemetry: AudioTelemetry,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
@@ -1727,6 +1855,7 @@ private fun MiniDiscSkin(
         label = "md_shutter_slide"
     )
     val activeDeg = if (isPlaying) discDeg else 0f
+    val progressFrac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
 
     OrngCard(containerColor = tokens.palette.surface) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1821,7 +1950,7 @@ private fun MiniDiscSkin(
                                 .background(Color(0xFF10191C))
                                 .border(2.dp, Color(0xFF8BE5C9), RoundedCornerShape(9.dp))
                                 .padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 "HI-MD · ${track?.codec ?: "ATRAC"}",
@@ -1844,6 +1973,15 @@ private fun MiniDiscSkin(
                                 maxLines = 1,
                                 softWrap = false
                             )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(Color(0xFF20343A))
+                            ) {
+                                Box(Modifier.fillMaxWidth(progressFrac).fillMaxHeight().background(Color(0xFFCCFF00)))
+                            }
                         }
 
                         BrutalMechanicalButton(
@@ -1914,9 +2052,11 @@ private fun BookSpreadSkin(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "book_flip"
     )
-    val ink = Color(0xFF111111)
+    val pageBg = if (tokens.palette.isDark) tokens.palette.surface2 else Color(0xFFF6EFE0)
+    val cardBg = if (tokens.palette.isDark) tokens.palette.surface else Color(0xFFFDF8EE)
+    val ink = tokens.palette.ink
 
-    OrngCard(containerColor = Color(0xFFFDF8EE)) {
+    OrngCard(containerColor = cardBg) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1941,7 +2081,7 @@ private fun BookSpreadSkin(
                     Text(
                         if (pageTurned) "COVER SPREAD" else "TURN PAGE",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 10.sp),
-                        color = ink,
+                        color = Color(0xFF111111),
                         maxLines = 1,
                         softWrap = false
                     )
@@ -1959,8 +2099,8 @@ private fun BookSpreadSkin(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .background(Color(0xFFF6EFE0), RoundedCornerShape(10.dp))
-                        .border(2.2.dp, ink, RoundedCornerShape(10.dp))
+                        .background(pageBg, RoundedCornerShape(10.dp))
+                        .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
                         .padding(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1969,7 +2109,7 @@ private fun BookSpreadSkin(
                         modifier = Modifier
                             .size(106.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .border(2.dp, ink, RoundedCornerShape(8.dp))
+                            .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(8.dp))
                     ) {
                         GenerativeAlbumCover(track, size = 106.dp, cornerRadius = 8.dp)
                     }
@@ -1981,7 +2121,7 @@ private fun BookSpreadSkin(
                             ).joinToString(" · ").ifBlank { "Collector photobook insert." }
                         } ?: "",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFF3E3830),
+                        color = tokens.palette.inkMuted,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center
@@ -1990,13 +2130,13 @@ private fun BookSpreadSkin(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .background(Color(0xFFF6EFE0), RoundedCornerShape(10.dp))
-                        .border(2.2.dp, ink, RoundedCornerShape(10.dp))
+                        .background(pageBg, RoundedCornerShape(10.dp))
+                        .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     if (pageTurned && activeLyricLine.isNotBlank()) {
-                        OrngPillBadge(text = "LYRIC NOTE", bgColor = Color(0xFFFF9DE2), contentColor = ink, useMono = true)
+                        OrngPillBadge(text = "LYRIC NOTE", bgColor = Color(0xFFFF9DE2), contentColor = Color(0xFF111111), useMono = true)
                         Text(
                             activeLyricLine,
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
@@ -2005,14 +2145,14 @@ private fun BookSpreadSkin(
                             overflow = TextOverflow.Ellipsis
                         )
                     } else {
-                        OrngPillBadge(text = "TRACKLIST", bgColor = Color(0xFFCCFF00), contentColor = ink, useMono = true)
+                        OrngPillBadge(text = "TRACKLIST", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
                         queue.take(5).forEachIndexed { idx, item ->
                             Text(
                                 text = "${idx + 1}. ${item.title}",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (item.id == track?.id) FontWeight.Black else FontWeight.SemiBold
                                 ),
-                                color = if (item.id == track?.id) Color(0xFFD9381E) else ink,
+                                color = if (item.id == track?.id) Color(0xFFFF6B57) else ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.clickable { onSelectTrack(item) }
