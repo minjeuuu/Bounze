@@ -2,6 +2,7 @@ package com.example.orng.widgets
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -11,6 +12,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.action.Action
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
@@ -148,22 +150,24 @@ object WidgetSyncManager {
             runCatching {
                 val ids = manager.getGlanceIds(clazz)
                 for (id in ids) {
-                    updateAppWidgetState(context, id) { prefs ->
-                        prefs[WidgetKeys.TRACK_TITLE] = title
-                        prefs[WidgetKeys.TRACK_ARTIST] = artist
-                        prefs[WidgetKeys.IS_PLAYING] = isPlaying
-                        prefs[WidgetKeys.TECH_BADGE] = techBadge
-                        prefs[WidgetKeys.LYRIC_CURRENT] = lyricCurrent
-                        prefs[WidgetKeys.LYRIC_NEXT] = lyricNext
-                        prefs[WidgetKeys.TIMER_TEXT] = timerText
-                        prefs[WidgetKeys.TIMER_RUNNING] = timerRunning
-                        prefs[WidgetKeys.SHELF_ALBUMS] = shelfAlbums.take(4).joinToString("||")
-                        prefs[WidgetKeys.THEME_BG] = bgArgb
-                        prefs[WidgetKeys.THEME_SURFACE] = surfArgb
-                        prefs[WidgetKeys.THEME_INK] = inkArgb
-                        prefs[WidgetKeys.THEME_ACCENT] = accArgb
-                        prefs[WidgetKeys.THEME_ACCENT2] = acc2Argb
-                        prefs[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, id) { prefs ->
+                        val mutable = prefs.toMutablePreferences()
+                        mutable[WidgetKeys.TRACK_TITLE] = title
+                        mutable[WidgetKeys.TRACK_ARTIST] = artist
+                        mutable[WidgetKeys.IS_PLAYING] = isPlaying
+                        mutable[WidgetKeys.TECH_BADGE] = techBadge
+                        mutable[WidgetKeys.LYRIC_CURRENT] = lyricCurrent
+                        mutable[WidgetKeys.LYRIC_NEXT] = lyricNext
+                        mutable[WidgetKeys.TIMER_TEXT] = timerText
+                        mutable[WidgetKeys.TIMER_RUNNING] = timerRunning
+                        mutable[WidgetKeys.SHELF_ALBUMS] = shelfAlbums.take(4).joinToString("||")
+                        mutable[WidgetKeys.THEME_BG] = bgArgb
+                        mutable[WidgetKeys.THEME_SURFACE] = surfArgb
+                        mutable[WidgetKeys.THEME_INK] = inkArgb
+                        mutable[WidgetKeys.THEME_ACCENT] = accArgb
+                        mutable[WidgetKeys.THEME_ACCENT2] = acc2Argb
+                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                        mutable
                     }
                     widget.update(context, id)
                 }
@@ -226,8 +230,10 @@ class WidgetControlActionCallback : ActionCallback {
         context.sendBroadcast(intent)
 
         if (cmd == "TOGGLE_PLAY") {
-            updateAppWidgetState(context, glanceId) { prefs ->
-                prefs[WidgetKeys.IS_PLAYING] = !(prefs[WidgetKeys.IS_PLAYING] ?: false)
+            updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                val mutable = prefs.toMutablePreferences()
+                mutable[WidgetKeys.IS_PLAYING] = !(prefs[WidgetKeys.IS_PLAYING] ?: false)
+                mutable
             }
             listOf(
                 NowPlayingGlanceWidget(),
@@ -240,8 +246,10 @@ class WidgetControlActionCallback : ActionCallback {
                 CandyBentoGlanceWidget()
             ).forEach { w -> runCatching { w.updateAll(context) } }
         } else if (cmd == "TOGGLE_TIMER") {
-            updateAppWidgetState(context, glanceId) { prefs ->
-                prefs[WidgetKeys.TIMER_RUNNING] = !(prefs[WidgetKeys.TIMER_RUNNING] ?: false)
+            updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                val mutable = prefs.toMutablePreferences()
+                mutable[WidgetKeys.TIMER_RUNNING] = !(prefs[WidgetKeys.TIMER_RUNNING] ?: false)
+                mutable
             }
             runCatching { CompanionTimerGlanceWidget().updateAll(context) }
         }
@@ -275,7 +283,7 @@ private fun BrutalShadowFrame(
     outerCorner: Int = 22,
     innerCorner: Int = 18,
     paddingDp: Int = 6,
-    onClick: (() -> Unit)? = null,
+    onClick: Action? = null,
     content: @Composable () -> Unit
 ) {
     val rootMod = GlanceModifier
@@ -332,7 +340,6 @@ private fun SignalMeterStrip(
     }
 }
 
-// 1. Cream Pill Neo-Brutal Audio Player (4x2)
 class NowPlayingGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -416,7 +423,6 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
     }
 }
 
-// 2. Classic Click-Wheel Tall (2x4)
 class IpodClassicGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -539,7 +545,6 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
     }
 }
 
-// 3. Click-Wheel Horizontal Deck (4x2)
 class IpodMediumGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -625,7 +630,6 @@ class IpodMediumGlanceWidget : GlanceAppWidget() {
     }
 }
 
-// 4. Turntable Vinyl Player (4x2)
 class VinylRecordGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -710,7 +714,6 @@ class VinylRecordGlanceWidget : GlanceAppWidget() {
     }
 }
 
-// 5. Compact Square Vinyl (2x2)
 class CompactVinylGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -760,7 +763,6 @@ class CompactVinylGlanceWidget : GlanceAppWidget() {
     }
 }
 
-// 6. Y2K Desktop Pop-Up Window Player (4x2)
 class Y2kWindowGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -841,7 +843,6 @@ class Y2kWindowGlanceWidget : GlanceAppWidget() {
     }
 }
 
-// 7. Sector Tech Brutal HUD (4x2)
 class TechTelemetryGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -921,7 +922,6 @@ class TechTelemetryGlanceWidget : GlanceAppWidget() {
     }
 }
 
-// 8. Acid Lime & Lavender Neo-Brutal Bento (4x2)
 class CandyBentoGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -1002,7 +1002,6 @@ class CandyBentoGlanceWidget : GlanceAppWidget() {
     }
 }
 
-// 9. Aesthetic Study Focus Timer (4x2)
 class CompanionTimerGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -1073,7 +1072,6 @@ class CompanionTimerGlanceWidget : GlanceAppWidget() {
     }
 }
 
-// 10. Album Shelf Quick-Play (4x2)
 class MiniBookshelfGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -1127,7 +1125,6 @@ class MiniBookshelfGlanceWidget : GlanceAppWidget() {
     }
 }
 
-// 11. Live Synced Lyrics Card (4x2)
 class LyricsGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
