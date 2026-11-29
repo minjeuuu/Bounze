@@ -1,4 +1,4 @@
-package com.example.orng
+package com.example
 
 import android.Manifest
 import android.content.Intent
@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.orng.OrngViewModel
 import com.example.orng.data.TrackEntity
 import com.example.orng.lyrics.LrcParser
 import com.example.orng.ui.AudioSignalInfoDialog
