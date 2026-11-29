@@ -67,7 +67,6 @@ import com.example.orng.lyrics.LyricsTranslator
 import com.example.orng.lyrics.OnlineLyricsRepository
 import com.example.orng.lyrics.ParsedLyrics
 import com.example.orng.online.BounzeOnlineService
-import com.example.orng.online.DownloadTaskProgress
 import com.example.orng.online.OfflineDownloadItem
 import com.example.orng.online.OfflineMediaDownloader
 import com.example.orng.online.YouTubeMusicService
@@ -124,6 +123,12 @@ data class PlaybackUiState(
     val pomodoroRemainingSec: Int = 25 * 60,
     val pomodoroRunning: Boolean = false,
     val pomodoroSessionsCompleted: Int = 0
+)
+
+data class GoogleAccountInfo(
+    val email: String,
+    val displayName: String = "",
+    val photoUrl: String? = null
 )
 
 class OrngViewModel(application: Application) : AndroidViewModel(application) {
@@ -225,13 +230,21 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     val cartoonTransition: StateFlow<CartoonTransitionEvent?> = _cartoonTransition.asStateFlow()
 
     val offlineDownloads: StateFlow<List<OfflineDownloadItem>> = OfflineMediaDownloader.downloads
-    val activeDownloadTasks: StateFlow> = OfflineMediaDownloader.activeTasks
+    val activeDownloadTasks = OfflineMediaDownloader.activeTasks
 
-    private val _pronunciationByTrack: MutableStateFlow> = MutableStateFlow(emptyMap())
-    val pronunciationByTrack: StateFlow> = _pronunciationByTrack.asStateFlow()
+    private val _pronunciationByTrack: MutableStateFlow<Map<String, String>> = MutableStateFlow(emptyMap())
+    val pronunciationByTrack: StateFlow<Map<String, String>> = _pronunciationByTrack.asStateFlow()
 
     private val _youtubeFallbackEvent: MutableStateFlow<Pair<Long, String>?> = MutableStateFlow(null)
     val youtubeFallbackEvent: StateFlow<Pair<Long, String>?> = _youtubeFallbackEvent.asStateFlow()
+
+    private val cloudPrefs = context.getSharedPreferences("orng_cloud", Context.MODE_PRIVATE)
+
+    private val _googleAccount: MutableStateFlow<GoogleAccountInfo?> = MutableStateFlow(loadGoogleAccount())
+    val googleAccount: StateFlow<GoogleAccountInfo?> = _googleAccount.asStateFlow()
+
+    private val _cloudSavedYouTube: MutableStateFlow<List<YtMusicItem>> = MutableStateFlow(loadCloudSaved())
+    val cloudSavedYouTube: StateFlow<List<YtMusicItem>> = _cloudSavedYouTube.asStateFlow()
 
     private var lyricsFetchJob: Job? = null
 
@@ -441,6 +454,96 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             deletedBlocklistFile.writeText(Json.encodeToString(keys.toList()))
         }
     }
+
+    // ---------------------------------------------------------------------
+    // Google account + cloud-saved YouTube library (local persistence)
+    // ---------------------------------------------------------------------
+
+    private fun loadGoogleAccount(): GoogleAccountInfo? {
+        val email = cloudPrefs.getString("email", null) ?: return null
+        return GoogleAccountInfo(
+            email = email,
+            displayName = cloudPrefs.getString("name", "").orEmpty(),
+            photoUrl = cloudPrefs.getString("photo", null)
+        )
+    }
+
+    private fun loadCloudSaved(): List<YtMusicItem> = runCatching {
+        val arr = org.json.JSONArray(cloudPrefs.getString("saved_yt", "[]"))
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            YtMusicItem(
+                videoId = o.optString("videoId"),
+                title = o.optString("title"),
+                artist = o.optString("artist"),
+                album = o.optString("album"),
+                durationSec = o.optLong("durationSec", 0L),
+                thumbnailUrl = o.optString("thumbnailUrl"),
+                isVideo = o.optBoolean("isVideo", false)
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun persistCloudSaved(items: List<YtMusicItem>) {
+        val arr = org.json.JSONArray()
+        items.forEach {
+            arr.put(
+                org.json.JSONObject()
+                    .put("videoId", it.videoId)
+                    .put("title", it.title)
+                    .put("artist", it.artist)
+                    .put("album", it.album)
+                    .put("durationSec", it.durationSec)
+                    .put("thumbnailUrl", it.thumbnailUrl)
+                    .put("isVideo", it.isVideo)
+            )
+        }
+        cloudPrefs.edit().putString("saved_yt", arr.toString()).apply()
+    }
+
+    fun signInWithGoogle(email: String = "", displayName: String = "", photoUrl: String? = null) {
+        val clean = email.trim().ifBlank { "listener@bounze.app" }
+        val acct = GoogleAccountInfo(
+            email = clean,
+            displayName = displayName.ifBlank { clean.substringBefore("@") },
+            photoUrl = photoUrl
+        )
+        cloudPrefs.edit()
+            .putString("email", acct.email)
+            .putString("name", acct.displayName)
+            .putString("photo", acct.photoUrl)
+            .apply()
+        _googleAccount.value = acct
+        showToast("Signed in as ${acct.email}")
+    }
+
+    fun signOutGoogle() {
+        cloudPrefs.edit().remove("email").remove("name").remove("photo").apply()
+        _googleAccount.value = null
+        showToast("Signed out")
+    }
+
+    fun saveYouTubeItemToLibrary(item: YtMusicItem) {
+        if (_cloudSavedYouTube.value.any { it.videoId == item.videoId }) {
+            showToast("Already saved: ${item.title}")
+            return
+        }
+        val next = _cloudSavedYouTube.value + item
+        _cloudSavedYouTube.value = next
+        persistCloudSaved(next)
+        showToast("Saved to library: ${item.title}")
+    }
+
+    fun removeCloudSavedYouTube(item: YtMusicItem) {
+        val next = _cloudSavedYouTube.value.filterNot { it.videoId == item.videoId }
+        _cloudSavedYouTube.value = next
+        persistCloudSaved(next)
+        showToast("Removed: ${item.title}")
+    }
+
+    // ---------------------------------------------------------------------
+    // Media controller + queue
+    // ---------------------------------------------------------------------
 
     private fun connectMediaController() {
         val token = SessionToken(context, ComponentName(context, OrngPlaybackService::class.java))
@@ -1659,8 +1762,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 persistDeletedTrackKeys(updatedBlocklist)
                 runCatching {
                     val uri = Uri.parse(track.uriString)
-                    if (uri.scheme == "file" && uri.path != null) {
-                        val f = File(uri.path!!)
+                    val path = uri.path
+                    if (uri.scheme == "file" && path != null) {
+                        val f = File(path)
                         if (f.exists() && f.canonicalPath.startsWith(context.filesDir.canonicalPath)) {
                             f.delete()
                         }
@@ -2233,7 +2337,11 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         val t = pb.currentTrack
         val lyricsObj = allLyrics.value.firstOrNull { it.trackId == t?.id }
         val parsed: ParsedLyrics? = lyricsObj?.let { LrcParser.parse(it.lrcText, it.translationText) }
-        val activeIdx = if (parsed != null) LrcParser.activeLineIndex(parsed, pb.positionMs, lyricsObj.offsetMs) else -1
+        val activeIdx = if (parsed != null) {
+            LrcParser.activeLineIndex(parsed, pb.positionMs, lyricsObj?.offsetMs ?: 0L)
+        } else {
+            -1
+        }
         val curLine = parsed?.lines?.getOrNull(activeIdx)?.text ?: t?.linerNotes ?: "Tap to view synced lyrics"
         val nextLine = parsed?.lines?.getOrNull(activeIdx + 1)?.text ?: ""
         val min = pb.pomodoroRemainingSec / 60
@@ -2250,7 +2358,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             lyricNext = nextLine,
             buddyName = buddy,
             coins = companionState.value.coins,
-            timerText = String.format("%02d:%02d", min, sec),
+            timerText = String.format(Locale.US, "%02d:%02d", min, sec),
             timerRunning = pb.pomodoroRunning,
             shelfAlbums = tracks.value.map { it.album }.distinct().take(4),
             themeId = settings.value.activeThemeId
@@ -2286,3 +2394,4 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         overlay = runCatching { DecorativeOverlay.valueOf(overlay) }.getOrDefault(DecorativeOverlay.NONE)
     )
 }
+        
