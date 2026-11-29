@@ -126,12 +126,6 @@ data class PlaybackUiState(
     val pomodoroSessionsCompleted: Int = 0
 )
 
-data class GoogleAccountInfo(
-    val email: String,
-    val displayName: String = "",
-    val photoUrl: String? = null
-)
-
 class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     private val context = application.applicationContext
@@ -238,14 +232,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _youtubeFallbackEvent: MutableStateFlow<Pair<Long, String>?> = MutableStateFlow(null)
     val youtubeFallbackEvent: StateFlow<Pair<Long, String>?> = _youtubeFallbackEvent.asStateFlow()
-
-    private val cloudPrefs = context.getSharedPreferences("orng_cloud", Context.MODE_PRIVATE)
-
-    private val _googleAccount: MutableStateFlow<GoogleAccountInfo?> = MutableStateFlow(loadGoogleAccount())
-    val googleAccount: StateFlow<GoogleAccountInfo?> = _googleAccount.asStateFlow()
-
-    private val _cloudSavedYouTube: MutableStateFlow<List<YtMusicItem>> = MutableStateFlow(loadCloudSaved())
-    val cloudSavedYouTube: StateFlow<List<YtMusicItem>> = _cloudSavedYouTube.asStateFlow()
 
     private var lyricsFetchJob: Job? = null
 
@@ -454,88 +440,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         runCatching {
             deletedBlocklistFile.writeText(Json.encodeToString(keys.toList()))
         }
-    }
-
-    private fun loadGoogleAccount(): GoogleAccountInfo? {
-        val email = cloudPrefs.getString("email", null) ?: return null
-        return GoogleAccountInfo(
-            email = email,
-            displayName = cloudPrefs.getString("name", "").orEmpty(),
-            photoUrl = cloudPrefs.getString("photo", null)
-        )
-    }
-
-    private fun loadCloudSaved(): List<YtMusicItem> = runCatching {
-        val arr = org.json.JSONArray(cloudPrefs.getString("saved_yt", "[]"))
-        List(arr.length()) { i ->
-            val o = arr.getJSONObject(i)
-            YtMusicItem(
-                videoId = o.optString("videoId"),
-                title = o.optString("title"),
-                artist = o.optString("artist"),
-                album = o.optString("album"),
-                durationSec = o.optLong("durationSec", 0L),
-                thumbnailUrl = o.optString("thumbnailUrl"),
-                isVideo = o.optBoolean("isVideo", false)
-            )
-        }
-    }.getOrDefault(emptyList())
-
-    private fun persistCloudSaved(items: List<YtMusicItem>) {
-        val arr = org.json.JSONArray()
-        items.forEach {
-            arr.put(
-                org.json.JSONObject()
-                    .put("videoId", it.videoId)
-                    .put("title", it.title)
-                    .put("artist", it.artist)
-                    .put("album", it.album)
-                    .put("durationSec", it.durationSec)
-                    .put("thumbnailUrl", it.thumbnailUrl)
-                    .put("isVideo", it.isVideo)
-            )
-        }
-        cloudPrefs.edit().putString("saved_yt", arr.toString()).apply()
-    }
-
-    fun signInWithGoogle(email: String = "", displayName: String = "", photoUrl: String? = null) {
-        val clean = email.trim().ifBlank { "listener@bounze.app" }
-        val acct = GoogleAccountInfo(
-            email = clean,
-            displayName = displayName.ifBlank { clean.substringBefore("@") },
-            photoUrl = photoUrl
-        )
-        cloudPrefs.edit()
-            .putString("email", acct.email)
-            .putString("name", acct.displayName)
-            .putString("photo", acct.photoUrl)
-            .apply()
-        _googleAccount.value = acct
-        showToast("Signed in as ${acct.email}")
-    }
-
-    fun signOutGoogle() {
-        cloudPrefs.edit().remove("email").remove("name").remove("photo").apply()
-        _googleAccount.value = null
-        showToast("Signed out")
-    }
-
-    fun saveYouTubeItemToLibrary(item: YtMusicItem) {
-        if (_cloudSavedYouTube.value.any { it.videoId == item.videoId }) {
-            showToast("Already saved: ${item.title}")
-            return
-        }
-        val next = _cloudSavedYouTube.value + item
-        _cloudSavedYouTube.value = next
-        persistCloudSaved(next)
-        showToast("Saved to library: ${item.title}")
-    }
-
-    fun removeCloudSavedYouTube(item: YtMusicItem) {
-        val next = _cloudSavedYouTube.value.filterNot { it.videoId == item.videoId }
-        _cloudSavedYouTube.value = next
-        persistCloudSaved(next)
-        showToast("Removed: ${item.title}")
     }
 
     private fun connectMediaController() {
