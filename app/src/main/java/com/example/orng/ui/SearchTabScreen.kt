@@ -15,11 +15,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,7 +25,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
@@ -43,7 +40,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -164,8 +160,9 @@ fun SearchTabScreen(
     val lyricsByTrack = remember(lyrics) { lyrics.associateBy { it.trackId } }
     val q = query.trim().lowercase()
 
+    // Local matches are ONLY populated when the user actually searches (q.isNotEmpty())
     val matchingSongs = remember(tracks, q, lyricsByTrack) {
-        if (q.isEmpty()) tracks
+        if (q.isEmpty()) emptyList()
         else tracks.filter { t ->
             t.title.lowercase().contains(q) ||
                 t.artist.lowercase().contains(q) ||
@@ -177,39 +174,39 @@ fun SearchTabScreen(
     }
 
     val matchingAlbums = remember(tracks, q) {
-        tracks.groupBy { it.album }.entries
-            .filter { (alb, _) -> q.isEmpty() || alb.lowercase().contains(q) }
+        if (q.isEmpty()) emptyList()
+        else tracks.groupBy { it.album }.entries
+            .filter { (alb, _) -> alb.lowercase().contains(q) }
             .take(12)
     }
     val matchingArtists = remember(tracks, q) {
-        tracks.groupBy { it.artist }.entries
-            .filter { (art, _) -> q.isEmpty() || art.lowercase().contains(q) }
+        if (q.isEmpty()) emptyList()
+        else tracks.groupBy { it.artist }.entries
+            .filter { (art, _) -> art.lowercase().contains(q) }
             .take(12)
     }
     val matchingFolders = remember(tracks, q) {
-        tracks.groupBy { it.folderLabel }.entries
-            .filter { (fld, _) -> q.isEmpty() || fld.lowercase().contains(q) }
+        if (q.isEmpty()) emptyList()
+        else tracks.groupBy { it.folderLabel }.entries
+            .filter { (fld, _) -> fld.lowercase().contains(q) }
             .take(12)
     }
     val matchingPlaylists = remember(playlists, q) {
-        playlists.filter { q.isEmpty() || it.name.lowercase().contains(q) }
+        if (q.isEmpty()) emptyList()
+        else playlists.filter { it.name.lowercase().contains(q) }
     }
     val matchingLyricTracks = remember(tracks, lyricsByTrack, q) {
-        tracks.mapNotNull { t ->
+        if (q.isEmpty()) emptyList()
+        else tracks.mapNotNull { t ->
             val lrc = lyricsByTrack[t.id]?.lrcText ?: return@mapNotNull null
             if (lrc.isBlank()) return@mapNotNull null
             val snippet = lrc.lines()
                 .map { it.replace(Regex("\\[[^\\]]*]"), "").replace(Regex("<[^>]*>"), "").trim() }
-                .firstOrNull { line -> line.isNotBlank() && (q.isEmpty() || line.lowercase().contains(q)) }
-            if (snippet != null || (q.isNotEmpty() && t.title.lowercase().contains(q))) t to (snippet ?: "Synced lyrics ready") else null
+                .firstOrNull { line -> line.isNotBlank() && line.lowercase().contains(q) }
+            if (snippet != null || t.title.lowercase().contains(q)) t to (snippet ?: "Synced lyrics ready") else null
         }
     }
 
-    val accountBadge = if (googleAccount.isSignedIn) {
-        googleAccount.displayName.ifBlank { googleAccount.email }
-    } else {
-        "Guest · Tap to Sign in"
-    }
     val downloadedAudioIds = remember(offlineDownloads) {
         offlineDownloads.filter { !it.isVideo }.map { it.videoId }.toSet()
     }
@@ -225,57 +222,30 @@ fun SearchTabScreen(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Neo-Brutalist SEARCH Header with Real Google Sign-In Square
+        // Clean Neo-Brutalist SEARCH Header (Zero Sign-In clutter)
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "YouTube Music · $accountBadge",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = tokens.palette.inkMuted
-                    )
-                    Text(
-                        text = "SEARCH",
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontFamily = tokens.displayFont,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 2.sp
-                        ),
-                        color = tokens.palette.ink
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (googleAccount.isSignedIn) Color(0xFFC7B8FF) else tokens.palette.cardHighlight)
-                        .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
-                        .bouncyClick { onSignInGoogle() }
-                        .testTag("search_google_signin_btn"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (googleAccount.isSignedIn) {
-                            googleAccount.displayName.firstOrNull()?.uppercase() ?: "G"
-                        } else "G",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = tokens.displayFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = Color(0xFF141218)
-                    )
-                }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "LOCAL LIBRARY · YOUTUBE MUSIC",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = tokens.palette.inkMuted
+                )
+                Text(
+                    text = "SEARCH",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.sp
+                    ),
+                    color = tokens.palette.ink
+                )
             }
         }
 
-        // Single-Framed Clean Search Bar (No Nested Double Border or Broken Shadow)
+        // Single-Framed Clean Search Bar
         item {
             OrngCard(containerColor = tokens.palette.surface) {
                 Row(
@@ -342,7 +312,7 @@ fun SearchTabScreen(
             }
         }
 
-        // Neo-Brutalist Scope Pills (Zero horizontal swipe, clean FlowRow)
+        // Neo-Brutalist Scope Pills
         item {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -360,65 +330,97 @@ fun SearchTabScreen(
             }
         }
 
-        // FROM YOUR SEARCHES (when search input is empty)
-        if (q.isEmpty() && recentSearches.isNotEmpty()) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "FROM YOUR SEARCHES",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp
-                        ),
-                        color = tokens.palette.inkMuted
-                    )
-                    Text(
-                        text = "Clear all",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = tokens.palette.accent,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .bouncyClick { onSaveRecentSearches("[]") }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-            items(recentSearches, key = { "rec_$it" }) { term ->
-                OrngCard(onClick = {
-                    query = term
-                    runOnlineSearch(term, activeScope == SearchScope.VIDEOS)
-                }) {
+        // EMPTY QUERY STATE: Show Recent Searches or a clean search prompt (never dump local songs automatically)
+        if (q.isEmpty()) {
+            if (recentSearches.isNotEmpty()) {
+                item {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(tokens.palette.cardHighlight)
-                                .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(8.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.History, contentDescription = null, tint = Color(0xFF141218), modifier = Modifier.size(18.dp))
-                        }
                         Text(
-                            text = term,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = tokens.palette.ink,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "RECENT SEARCHES",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 1.sp
+                            ),
+                            color = tokens.palette.inkMuted
                         )
-                        Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.inkMuted, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "Clear all",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = tokens.palette.accent,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .bouncyClick { onSaveRecentSearches("[]") }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                items(recentSearches, key = { "rec_$it" }) { term ->
+                    OrngCard(onClick = {
+                        query = term
+                        runOnlineSearch(term, activeScope == SearchScope.VIDEOS)
+                    }) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(tokens.palette.cardHighlight)
+                                    .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(8.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.History, contentDescription = null, tint = Color(0xFF141218), modifier = Modifier.size(18.dp))
+                            }
+                            Text(
+                                text = term,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = tokens.palette.ink,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.inkMuted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            } else {
+                item {
+                    OrngCard(containerColor = tokens.palette.surface) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "READY TO SEARCH",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = tokens.palette.ink
+                            )
+                            Text(
+                                text = "Type a song, artist, album, lyric line, or paste a YouTube link above to search both your local library and YouTube Music.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = tokens.palette.inkMuted
+                            )
+                            if (tracks.isEmpty()) {
+                                Button(onClick = onPickFiles) {
+                                    Text("Import Local Audio Files")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -500,77 +502,54 @@ fun SearchTabScreen(
             }
         }
 
-        // LOCAL LIBRARY RESULTS
-        if (tracks.isEmpty() && q.isEmpty()) {
-            item {
-                OrngCard(windowTitle = "LOCAL + ONLINE SEARCH", onClick = onPickFiles) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Search Online Anytime or Import Local Audio",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                            color = tokens.palette.ink
-                        )
-                        Text(
-                            text = "Type any song, artist, or music video above to search YouTube Music, or import local tracks & folders.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.palette.inkMuted
-                        )
-                        Button(onClick = onPickFiles) {
-                            Text("Import Local Audio Files")
-                        }
-                    }
-                }
-            }
-        } else if (tracks.isNotEmpty() && activeScope != SearchScope.YOUTUBE && activeScope != SearchScope.VIDEOS) {
-            item {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+        // LOCAL LIBRARY RESULTS (Only shown when q.isNotEmpty())
+        if (q.isNotEmpty() && activeScope != SearchScope.YOUTUBE && activeScope != SearchScope.VIDEOS) {
+            if (matchingSongs.isNotEmpty()) {
+                item {
                     Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(tokens.palette.accent)
-                            .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
-                            .bouncyClick {
-                                matchingSongs.firstOrNull()?.let { onPlayTrack(it, matchingSongs) }
-                            }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play matches", tint = tokens.palette.onAccent, modifier = Modifier.size(16.dp))
-                        Text(
-                            text = "Play (${matchingSongs.size})",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-                            color = tokens.palette.onAccent
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(tokens.palette.cardHighlight)
-                            .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
-                            .bouncyClick {
-                                matchingSongs.shuffled().let { list ->
-                                    list.firstOrNull()?.let { onPlayTrack(it, list) }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(tokens.palette.accent)
+                                .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                                .bouncyClick {
+                                    matchingSongs.firstOrNull()?.let { onPlayTrack(it, matchingSongs) }
                                 }
-                            }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle matches", tint = Color(0xFF141218), modifier = Modifier.size(16.dp))
-                        Text(
-                            text = "Shuffle",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-                            color = Color(0xFF141218)
-                        )
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Play matches", tint = tokens.palette.onAccent, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "Play (${matchingSongs.size})",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                                color = tokens.palette.onAccent
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(tokens.palette.cardHighlight)
+                                .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                                .bouncyClick {
+                                    matchingSongs.shuffled().let { list ->
+                                        list.firstOrNull()?.let { onPlayTrack(it, list) }
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle matches", tint = Color(0xFF141218), modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "Shuffle",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                                color = Color(0xFF141218)
+                            )
+                        }
                     }
                 }
             }
