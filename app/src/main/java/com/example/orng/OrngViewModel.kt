@@ -129,17 +129,17 @@ data class PlaybackUiState(
 class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     private val context = application.applicationContext
-    val db = OrngDatabase.getInstance(context)
-    val prefs = OrngPreferences(context)
-    val importer = AudioImporter(context, db)
-    val backupManager = BackupManager(context, db, prefs)
-    private val ambientEngine = AmbientAudioEngine()
+    val db: OrngDatabase = OrngDatabase.getInstance(context)
+    val prefs: OrngPreferences = OrngPreferences(context)
+    val importer: AudioImporter = AudioImporter(context, db)
+    val backupManager: BackupManager = BackupManager(context, db, prefs)
+    private val ambientEngine: AmbientAudioEngine = AmbientAudioEngine()
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
 
-    private val deletedBlocklistFile = File(context.filesDir, "deleted_tracks_blocklist.json")
-    private val _deletedTrackKeys = MutableStateFlow(loadDeletedTrackKeys())
+    private val deletedBlocklistFile: File = File(context.filesDir, "deleted_tracks_blocklist.json")
+    private val _deletedTrackKeys: MutableStateFlow<Set<String>> = MutableStateFlow(loadDeletedTrackKeys())
 
     val settings: StateFlow<OrngSettingsState> = prefs.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, OrngSettingsState())
@@ -196,47 +196,47 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     val telemetry: StateFlow<AudioTelemetry> = AudioAnalysisBus.telemetry
 
-    val companionManager = CompanionStateManager()
+    val companionManager: CompanionStateManager = CompanionStateManager()
     val companionUiState: StateFlow<CompanionUiSnapshot> = companionManager.snapshot
-    private val _isLyricsMode = MutableStateFlow(false)
+    private val _isLyricsMode: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
-    private val _playback = MutableStateFlow(PlaybackUiState())
+    private val _playback: MutableStateFlow<PlaybackUiState> = MutableStateFlow(PlaybackUiState())
     val playback: StateFlow<PlaybackUiState> = _playback.asStateFlow()
 
-    private val _visualizerConfig = MutableStateFlow(VisualizerConfig())
+    private val _visualizerConfig: MutableStateFlow<VisualizerConfig> = MutableStateFlow(VisualizerConfig())
     val visualizerConfig: StateFlow<VisualizerConfig> = _visualizerConfig.asStateFlow()
 
-    private val _importProgress = MutableStateFlow<ImportProgress?>(null)
+    private val _importProgress: MutableStateFlow<ImportProgress?> = MutableStateFlow(null)
     val importProgress: StateFlow<ImportProgress?> = _importProgress.asStateFlow()
 
-    private val _toast = MutableStateFlow<ToastMessage?>(null)
+    private val _toast: MutableStateFlow<ToastMessage?> = MutableStateFlow(null)
     val toast: StateFlow<ToastMessage?> = _toast.asStateFlow()
 
-    private val _autoScanStatus = MutableStateFlow("Ready")
+    private val _autoScanStatus: MutableStateFlow<String> = MutableStateFlow("Ready")
     val autoScanStatus: StateFlow<String> = _autoScanStatus.asStateFlow()
 
-    private val _hasAudioPermission = MutableStateFlow(checkAudioPermission())
+    private val _hasAudioPermission: MutableStateFlow<Boolean> = MutableStateFlow(checkAudioPermission())
     val hasAudioPermission: StateFlow<Boolean> = _hasAudioPermission.asStateFlow()
 
-    private val _lyricsFetchStatus = MutableStateFlow(LyricsFetchStatus())
+    private val _lyricsFetchStatus: MutableStateFlow<LyricsFetchStatus> = MutableStateFlow(LyricsFetchStatus())
     val lyricsFetchStatus: StateFlow<LyricsFetchStatus> = _lyricsFetchStatus.asStateFlow()
 
-    private val _cartoonTransition = MutableStateFlow<CartoonTransitionEvent?>(null)
+    private val _cartoonTransition: MutableStateFlow<CartoonTransitionEvent?> = MutableStateFlow(null)
     val cartoonTransition: StateFlow<CartoonTransitionEvent?> = _cartoonTransition.asStateFlow()
 
     val offlineDownloads: StateFlow<List<OfflineDownloadItem>> = OfflineMediaDownloader.downloads
     val activeDownloadTasks: StateFlow> = OfflineMediaDownloader.activeTasks
 
-    private val _pronunciationByTrack = MutableStateFlow>(emptyMap())
+    private val _pronunciationByTrack: MutableStateFlow> = MutableStateFlow(emptyMap())
     val pronunciationByTrack: StateFlow> = _pronunciationByTrack.asStateFlow()
 
-    private val _youtubeFallbackEvent = MutableStateFlow<Pair<Long, String>?>(null)
+    private val _youtubeFallbackEvent: MutableStateFlow<Pair<Long, String>?> = MutableStateFlow(null)
     val youtubeFallbackEvent: StateFlow<Pair<Long, String>?> = _youtubeFallbackEvent.asStateFlow()
 
     private var lyricsFetchJob: Job? = null
 
-    private val _extractedArtTheme = MutableStateFlow<OrngThemePalette?>(null)
-    private val _forceDarkOverride = MutableStateFlow<Boolean?>(null)
+    private val _extractedArtTheme: MutableStateFlow<OrngThemePalette?> = MutableStateFlow(null)
+    private val _forceDarkOverride: MutableStateFlow<Boolean?> = MutableStateFlow(null)
 
     private val _baseAndArtPalette: StateFlow<OrngThemePalette> = combine(
         settings,
