@@ -20,17 +20,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
@@ -38,11 +37,9 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Widgets
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,10 +60,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.orng.PlaybackUiState
 import com.example.orng.audio.AudioTelemetry
-import com.example.orng.companion.AutoPlayCartoonTheater
+import com.example.orng.auth.GoogleAccountSnapshot
+import com.example.orng.auth.SavedYouTubeTrackDoc
 import com.example.orng.companion.CompanionUiSnapshot
-import com.example.orng.companion.WeirdCartoonCast
-import com.example.orng.companion.WeirdCharacterBadge
 import com.example.orng.data.ArcadeScoreEntity
 import com.example.orng.data.CoinLedgerEntity
 import com.example.orng.data.CompanionEntity
@@ -77,20 +73,16 @@ import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.TrackEntity
 import com.example.orng.data.WidgetLayoutEntity
 import com.example.orng.online.BounzeOnlineService
+import com.example.orng.online.DownloadTaskProgress
+import com.example.orng.online.OfflineDownloadItem
 import com.example.orng.online.OnlineRadioStation
+import com.example.orng.online.YtMusicItem
 import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.BorderStyle
 import com.example.ui.theme.DecorativeOverlay
 import com.example.ui.theme.LocalOrngTokens
 import com.example.ui.theme.OrngThemes
 import kotlinx.coroutines.launch
-
-import androidx.compose.material.icons.rounded.OndemandVideo
-import com.example.orng.auth.GoogleAccountSnapshot
-import com.example.orng.auth.SavedYouTubeTrackDoc
-import com.example.orng.online.DownloadTaskProgress
-import com.example.orng.online.OfflineDownloadItem
-import com.example.orng.online.YtMusicItem
 
 enum class ExploreDestination(val title: String) {
     YOUTUBE_MUSIC("YouTube Music"),
@@ -183,7 +175,7 @@ fun ExploreStudioHub(
     val currentDest = activeDestination
     if (currentDest != null) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Solid Neo-Brutalist Top Chrome Bar (eliminates transparent cropped scrolling gap!)
+            // Solid Neo-Brutalist Top Chrome Bar
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -240,12 +232,12 @@ fun ExploreStudioHub(
                 )
 
                 ExploreDestination.YOUTUBE_MUSIC -> YouTubeMusicHubScreen(
-                    googleAccount = googleAccount,
-                    cloudSaved = cloudSavedYouTube,
+                    googleAccount = GoogleAccountSnapshot(),
+                    cloudSaved = emptyList(),
                     offlineDownloads = offlineDownloads,
                     activeDownloads = activeDownloadTasks,
-                    onSignInGoogle = onSignInGoogle,
-                    onSignOutGoogle = onSignOutGoogle,
+                    onSignInGoogle = {},
+                    onSignOutGoogle = {},
                     onPlayAudio = onPlayYouTubeAudio,
                     onWatchVideo = onWatchYouTubeVideo,
                     onSaveToLibrary = onSaveYouTubeTrack,
@@ -317,7 +309,7 @@ fun ExploreStudioHub(
     }
 
     val tiles = listOf(
-        StudioTile(ExploreDestination.YOUTUBE_MUSIC, "YouTube Music", "Ad-free songs & videos · Guest/Account", "NO ADS", Icons.Rounded.OndemandVideo, "tile_ytmusic"),
+        StudioTile(ExploreDestination.YOUTUBE_MUSIC, "YouTube Music", "Ad-free audio & HD videos · Instant stream", "NO ADS", Icons.Rounded.OndemandVideo, "tile_ytmusic"),
         StudioTile(ExploreDestination.ANALYTICS, "Listening Analytics", "D3.js yearly & monthly trend charts", "D3.JS", Icons.Rounded.AutoGraph, "tile_analytics"),
         StudioTile(ExploreDestination.THEMES, "Themes & Squares", paletteName, "${OrngThemes.allBuiltIn.size} FREE", Icons.Rounded.Palette, "tile_themes"),
         StudioTile(ExploreDestination.WIDGETS, "Home Widgets", "iPod, Vinyl, Y2K & Bento", "11 WIDGETS", Icons.Rounded.Widgets, "tile_widgets"),
@@ -334,61 +326,6 @@ fun ExploreStudioHub(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            OrngCard(
-                containerColor = Color(0xFFCCFF00),
-                onClick = { onOpenCreativeStudio("RECEIPT") },
-                modifier = Modifier.testTag("menu_creative_studio_banner")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "CREATIVE & EXPORT LAB",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = Color(0xFF111111)
-                        )
-                        Text(
-                            text = "Thermal Receipts · Sticker Bomb · Riso Filters · Mixtape A/B",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                            color = Color(0xFF23202A)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF111111))
-                            .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "OPEN",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = Color(0xFFCCFF00),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = null,
-                            tint = Color(0xFFCCFF00),
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                }
-            }
-        }
-        item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -404,7 +341,7 @@ fun ExploreStudioHub(
                         color = tokens.palette.ink
                     )
                     Text(
-                        "${OrngThemes.allBuiltIn.size} themes · 11 home widgets · offline + online audio",
+                        "${tracks.size} local · ${offlineDownloads.size} offline · ${OrngThemes.allBuiltIn.size} themes",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                         color = tokens.palette.inkMuted
                     )
@@ -442,6 +379,62 @@ fun ExploreStudioHub(
         }
 
         item {
+            OrngCard(
+                containerColor = Color(0xFFCCFF00),
+                onClick = { onOpenCreativeStudio("RECEIPT") },
+                modifier = Modifier.testTag("menu_creative_studio_banner")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "CREATIVE & EXPORT LAB (8 STUDIOS)",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFF111111)
+                        )
+                        Text(
+                            text = "Receipts · Vinyl OBI · Posters · Polaroids · Riso · Mixtape A/B",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                            color = Color(0xFF23202A)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF111111))
+                            .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "OPEN",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFFCCFF00),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            tint = Color(0xFFCCFF00),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
             NeoBrutalTickerBar(
                 items = listOf(
                     "BOUNZE HI-RES",
@@ -453,7 +446,7 @@ fun ExploreStudioHub(
             )
         }
 
-        // 3D Extruded Neo-Brutalist Quick-Controls Deck (Zero Horizontal Scroll)
+        // 3D Extruded Neo-Brutalist Quick-Controls Deck
         item {
             NeoBrutal3DCard(
                 faceColor = tokens.palette.surface,
