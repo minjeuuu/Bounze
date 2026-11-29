@@ -1,12 +1,16 @@
 package com.example.orng.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,26 +25,25 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.CalendarToday
@@ -50,8 +53,8 @@ import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -61,6 +64,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NewReleases
@@ -76,32 +80,28 @@ import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.ViewColumn
 import androidx.compose.material.icons.rounded.ViewModule
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -109,13 +109,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -185,6 +190,46 @@ private val powerampCategoryMeta = listOf(
     PowerampCatMeta(LibraryFilterTab.SHELVES, Icons.Rounded.Bookmarks, Color(0xFFF6A5C0)),
     PowerampCatMeta(LibraryFilterTab.FAVORITES, Icons.Rounded.Favorite, Color(0xFFFF4D8D))
 )
+
+/**
+ * Sorts tracks inside an album strictly by:
+ * 1. Disc number (default 1)
+ * 2. Track number (metadata field if present, else leading digits in title or filename)
+ * 3. Title fallback
+ */
+private fun sortAlbumTracks(tracks: List<TrackEntity>): List<TrackEntity> {
+    val leadingDigitsRegex = Regex("^\\s*(?:\\d{1,2}[-.])?(\\d{1,3})[\\s._\\-)]")
+    fun extractTrackNumber(t: TrackEntity): Int {
+        val metaNum = runCatching {
+            val f = t.javaClass.getDeclaredField("trackNumber")
+            f.isAccessible = true
+            val v = f.get(t)
+            when (v) {
+                is Int -> v.takeIf { it > 0 }
+                is String -> v.substringBefore('/').filter { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 }
+                else -> null
+            }
+        }.getOrNull()
+        if (metaNum != null) return metaNum
+
+        val fromTitle = leadingDigitsRegex.find(t.title)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (fromTitle != null && fromTitle in 1..999) return fromTitle
+
+        val decodedFile = runCatching { Uri.decode(t.uriString).substringAfterLast('/') }.getOrDefault("")
+        val fromFile = leadingDigitsRegex.find(decodedFile)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (fromFile != null && fromFile in 1..999) return fromFile
+
+        return Int.MAX_VALUE
+    }
+
+    return tracks.sortedWith(
+        compareBy<TrackEntity>(
+            { it.discNumber.substringBefore('/').filter { ch -> ch.isDigit() }.toIntOrNull() ?: 1 },
+            { extractTrackNumber(it) },
+            { it.title.lowercase() }
+        )
+    )
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -257,9 +302,8 @@ fun LibraryAndShelvesScreen(
 
     var activeCategory by remember { mutableStateOf<LibraryFilterTab?>(null) }
     var rootShowcaseMode by remember { mutableStateOf("CATEGORIES") } // CATEGORIES, SHELVES, CD_COVERS, PHOTO_BOOK, VINYL_DECK
-    var activeIndexTab by remember { mutableStateOf("01") } // 01..06 Filing-Cabinet Index Tabs
+    var activeIndexTab by remember { mutableStateOf("01") }
     var showRawSpecs by remember { mutableStateOf(true) }
-    val bentoOrder = remember { listOf("HERO_DECK", "UTILITY_ROW", "CREATIVE_LAB") }
     var selectedGroupKey by remember { mutableStateOf<String?>(null) }
     var inlineSearchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -268,6 +312,7 @@ fun LibraryAndShelvesScreen(
     var selectedTrackIds by remember { mutableStateOf(setOf<String>()) }
 
     var showListOptionsDialog by remember { mutableStateOf(false) }
+    var showStudioToolsSheet by remember { mutableStateOf(false) }
     var showSweeperDialog by remember { mutableStateOf(false) }
     var inspectedItem by remember { mutableStateOf<ShelfItemEntity?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
@@ -286,7 +331,10 @@ fun LibraryAndShelvesScreen(
                 inlineSearchOpen = false
                 query = ""
             }
-            else -> rootShowcaseMode = "CATEGORIES"
+            else -> {
+                rootShowcaseMode = "CATEGORIES"
+                activeIndexTab = "01"
+            }
         }
     }
 
@@ -334,14 +382,14 @@ fun LibraryAndShelvesScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (activeCategory == null) {
-            // POWERAMP ROOT LIBRARY SCREEN
+            // REDESIGNED CLEAN ROOT LIBRARY SCREEN
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .brutalElasticOverscroll(),
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
                     Row(
@@ -359,7 +407,7 @@ fun LibraryAndShelvesScreen(
                                 color = tokens.palette.ink
                             )
                             Text(
-                                text = "${tracks.size} tracks · $autoScanStatus",
+                                text = "${tracks.size} tracks · ${tracks.count { it.isHiRes }} Hi-Res · $autoScanStatus",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                 color = tokens.palette.inkMuted,
                                 maxLines = 1,
@@ -367,11 +415,20 @@ fun LibraryAndShelvesScreen(
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OrngPillBadge(
-                                text = "${tracks.count { it.isHiRes }} Hi-Res",
-                                useMono = true,
-                                bgColor = tokens.palette.cardHighlight
-                            )
+                            // Compact Studio Button (houses Quick Mix + Creative & Export Studio cleanly)
+                            NeoBrutalCircleButton(
+                                onClick = { showStudioToolsSheet = true },
+                                bgColor = Color(0xFFC7B8FF),
+                                size = 40.dp,
+                                modifier = Modifier.testTag("lib_studio_sheet_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "Quick Mix & Creative Studio",
+                                    tint = Color(0xFF111111),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                             NeoBrutalCircleButton(
                                 onClick = onToggleDarkMode,
                                 bgColor = if (isDarkTheme) Color(0xFFFFD84D) else Color(0xFF18181D),
@@ -397,7 +454,6 @@ fun LibraryAndShelvesScreen(
                     }
                 }
 
-                // Empty State Hero — Structure-First Neo-Brutalist Crate Card (0 fake starter audio)
                 if (tracks.isEmpty()) {
                     item {
                         OrngCard(
@@ -425,17 +481,19 @@ fun LibraryAndShelvesScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Color(0xFF282433)
                                 )
-                                OrngPillBadge(
-                                    text = if (hasAudioPermission) "TAP TO SCAN DEVICE" else "GRANT AUDIO ACCESS & SCAN",
-                                    bgColor = tokens.palette.surface,
-                                    contentColor = tokens.palette.ink,
-                                    useMono = true
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = onPickFiles, modifier = Modifier.testTag("import_files_button")) {
+                                        Text("Import Files")
+                                    }
+                                    OutlinedButton(onClick = if (hasAudioPermission) onAutoRescan else onScanDevice) {
+                                        Text(if (hasAudioPermission) "Scan" else "Scan Device")
+                                    }
+                                }
                             }
                         }
                     }
                 } else {
-                    // 1. Physical Filing-Cabinet Index-Tab Dividers (01 // ALL .. 06 // SHELVES)
+                    // 1. Physical Filing-Cabinet Index-Tab Dividers
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             FlowRow(
@@ -447,7 +505,7 @@ fun LibraryAndShelvesScreen(
                                     Triple("01", "ALL", Color(0xFFCCFF00)),
                                     Triple("02", "ALBUMS", Color(0xFFFFD84D)),
                                     Triple("03", "FOLDERS", Color(0xFF4BE3B0)),
-                                    Triple("04", "LOSSLESS", Color(0xFF7CD4FF)),
+                                    Triple("04", "SONGS", Color(0xFF7CD4FF)),
                                     Triple("05", "VIDEOS", Color(0xFFFF9DE2)),
                                     Triple("06", "SHELVES", Color(0xFFC7B8FF))
                                 )
@@ -458,7 +516,7 @@ fun LibraryAndShelvesScreen(
                                             .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
                                             .background(if (active) tabColor else tokens.palette.surface)
                                             .border(
-                                                width = if (active) 2.4.dp else 1.8.dp,
+                                                width = if (active) 2.4.dp else 1.6.dp,
                                                 color = if (active) Color(0xFF111111) else tokens.palette.borderColor,
                                                 shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
                                             )
@@ -491,255 +549,116 @@ fun LibraryAndShelvesScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(2.4.dp)
+                                    .height(2.2.dp)
                                     .background(tokens.palette.borderColor)
                             )
                         }
                     }
 
-                    // 2. Bento-Brutalist Home Dashboard
+                    // 2. Clean, Focused Hero Deck Only (Quick Mix & Creative Studio moved to ✨ Studio Sheet)
                     item {
                         val activeDaysCount = remember(listeningEvents) {
                             listeningEvents.map { it.dayKey }.distinct().size.coerceAtLeast(1)
                         }
                         val displayTrack = currentTrack ?: tracks.firstOrNull()
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            bentoOrder.forEach { blockId ->
-                                Box(modifier = Modifier.fillMaxWidth()) {
-                                    when (blockId) {
-                                        "HERO_DECK" -> {
-                                            // 2x2 Last Played Vinyl Bento + Right-hand Stack (1x1 Dice + 1x1 Streak Stamp)
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                OrngCard(
-                                                    containerColor = Color(0xFFCCFF00),
-                                                    onClick = {
-                                                        if (currentTrack != null) onOpenNowPlaying()
-                                                        else displayTrack?.let { onPlayTrack(it, tracks) }
-                                                    },
-                                                    modifier = Modifier.weight(1.35f)
-                                                ) {
-                                                    Column(
-                                                        modifier = Modifier.padding(12.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                                            verticalAlignment = Alignment.CenterVertically
-                                                        ) {
-                                                            Text(
-                                                                text = if (isPlaying) "NOW SPINNING" else "LAST PLAYED VINYL",
-                                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                                    fontFamily = tokens.monoFont,
-                                                                    fontWeight = FontWeight.Black,
-                                                                    fontSize = 9.sp
-                                                                ),
-                                                                color = Color(0xFF111111)
-                                                            )
-                                                            Icon(Icons.Rounded.Album, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                                                        }
-                                                        Row(
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                                        ) {
-                                                            if (displayTrack != null) {
-                                                                GenerativeAlbumCover(track = displayTrack, size = 56.dp, cornerRadius = 10.dp)
-                                                            }
-                                                            Column(modifier = Modifier.weight(1f)) {
-                                                                Text(
-                                                                    text = displayTrack?.title ?: "Tap to Spin",
-                                                                    style = MaterialTheme.typography.titleSmall.copy(
-                                                                        fontFamily = tokens.displayFont,
-                                                                        fontWeight = FontWeight.Black
-                                                                    ),
-                                                                    color = Color(0xFF111111),
-                                                                    maxLines = 2,
-                                                                    overflow = TextOverflow.Ellipsis
-                                                                )
-                                                                Text(
-                                                                    text = displayTrack?.artist ?: "${tracks.size} tracks",
-                                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                                                                    color = Color(0xFF282630),
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-
-                                                Column(
-                                                    modifier = Modifier.weight(0.85f),
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    // 1x1 Dice Roll Bento Tile
-                                                    OrngCard(
-                                                        containerColor = Color(0xFFFFD84D),
-                                                        onClick = onDiceRoll,
-                                                        modifier = Modifier.fillMaxWidth().testTag("bento_dice_tile")
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
-                                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                                            verticalAlignment = Alignment.CenterVertically
-                                                        ) {
-                                                            Column {
-                                                                Text("DICE DROP", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
-                                                                Text("Random gem", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFF2B2834))
-                                                            }
-                                                            Icon(Icons.Rounded.Casino, contentDescription = "Roll Dice", tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
-                                                        }
-                                                    }
-                                                    // 1x1 Listening Streak Stamp Tile
-                                                    OrngCard(
-                                                        containerColor = Color(0xFFFF9DE2),
-                                                        onClick = onOpenAnalytics,
-                                                        modifier = Modifier.fillMaxWidth()
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
-                                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                                            verticalAlignment = Alignment.CenterVertically
-                                                        ) {
-                                                            Column {
-                                                                Text("${activeDaysCount}D STREAK", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
-                                                                Text("${tracks.size} in vault", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFF2B2834))
-                                                            }
-                                                            Icon(Icons.Rounded.TrendingUp, contentDescription = "Stats", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                                                        }
-                                                    }
-                                                }
-                                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OrngCard(
+                                containerColor = Color(0xFFCCFF00),
+                                onClick = {
+                                    if (currentTrack != null) onOpenNowPlaying()
+                                    else displayTrack?.let { onPlayTrack(it, tracks) }
+                                },
+                                modifier = Modifier.weight(1.38f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (isPlaying) "NOW SPINNING" else "LAST PLAYED VINYL",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 9.sp
+                                            ),
+                                            color = Color(0xFF111111)
+                                        )
+                                        Icon(Icons.Rounded.Album, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        if (displayTrack != null) {
+                                            GenerativeAlbumCover(track = displayTrack, size = 56.dp, cornerRadius = 10.dp)
                                         }
-
-                                        "UTILITY_ROW" -> {
-                                            // 2x1 Quick Queue / Auto-DJ / YT Music / Stats Bento Bar
-                                            OrngCard(containerColor = tokens.palette.surface) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = "QUICK MIX STUDIO",
-                                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                                fontFamily = tokens.displayFont,
-                                                                fontWeight = FontWeight.Black
-                                                            ),
-                                                            color = tokens.palette.ink,
-                                                            maxLines = 1
-                                                        )
-                                                        Text(
-                                                            text = "${tracks.size} local tracks · tap to spin",
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                                                            color = tokens.palette.inkMuted,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                    OrngPillBadge(
-                                                        text = "Auto-DJ",
-                                                        bgColor = tokens.palette.cardHighlight,
-                                                        contentColor = Color(0xFF141218),
-                                                        modifier = Modifier.bouncyClick {
-                                                            onSmartAutoDj()
-                                                            onTriggerSlapStamp("AUTO-DJ MIX!", Color(0xFFCCFF00))
-                                                        }
-                                                    )
-                                                    OrngPillBadge(
-                                                        text = "YT Music",
-                                                        bgColor = tokens.palette.accent,
-                                                        contentColor = tokens.palette.onAccent,
-                                                        modifier = Modifier.bouncyClick { onOpenYouTubeMusic() }
-                                                    )
-                                                    OrngPillBadge(
-                                                        text = "Stats",
-                                                        bgColor = tokens.palette.accent2,
-                                                        contentColor = Color(0xFF141218),
-                                                        modifier = Modifier.bouncyClick { onOpenAnalytics() }
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        else -> {
-                                            // Creative & Export Lab Bento Strip (Receipt, Sticker-Bomb, Riso, Mixtape A/B)
-                                            OrngCard(containerColor = Color(0xFFC7B8FF)) {
-                                                Column(
-                                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Text(
-                                                            text = "CREATIVE & EXPORT STUDIO",
-                                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                                fontFamily = tokens.displayFont,
-                                                                fontWeight = FontWeight.Black
-                                                            ),
-                                                            color = Color(0xFF111111)
-                                                        )
-                                                        Text(
-                                                            text = "PNG · PRINT · ZINE",
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
-                                                            color = Color(0xFF282534)
-                                                        )
-                                                    }
-                                                    FlowRow(
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                                    ) {
-                                                        NeoBrutalOptionPill(label = "RECEIPT PNG", selected = true, selectedColor = Color(0xFFFFD84D), onClick = { onOpenCreativeStudio("RECEIPT") })
-                                                        NeoBrutalOptionPill(label = "STICKER BOMB", selected = true, selectedColor = Color(0xFFCCFF00), onClick = { onOpenCreativeStudio("STICKERS") })
-                                                        NeoBrutalOptionPill(label = "RISO FILTER", selected = true, selectedColor = Color(0xFF7CD4FF), onClick = { onOpenCreativeStudio("RISO") })
-                                                        NeoBrutalOptionPill(label = "MIXTAPE A/B", selected = true, selectedColor = Color(0xFFFF9DE2), onClick = { onOpenCreativeStudio("MIXTAPE") })
-                                                    }
-                                                }
-                                            }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = displayTrack?.title ?: "Tap to Spin",
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontFamily = tokens.displayFont,
+                                                    fontWeight = FontWeight.Black
+                                                ),
+                                                color = Color(0xFF111111),
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = displayTrack?.artist ?: "${tracks.size} tracks",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                                color = Color(0xFF282630),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                 }
                             }
-                        }
-                    }
-                }
 
-                // Compact empty-state CTA only when library has 0 tracks (all import/sync/scan/sweep/display modes live in ⋮ menu!)
-                if (tracks.isEmpty()) {
-                    item {
-                        OrngCard(containerColor = tokens.palette.cardHighlight) {
                             Column(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                modifier = Modifier.weight(0.82f),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = "ADD YOUR MUSIC",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = tokens.displayFont,
-                                        fontWeight = FontWeight.Black
-                                    ),
-                                    color = Color(0xFF141218)
-                                )
-                                Text(
-                                    text = "Import local audio files, sync a folder, or open the ⋮ menu anytime to scan and switch display modes.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF23202A)
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = onPickFiles, modifier = Modifier.testTag("import_files_button")) {
-                                        Text("Import Files")
+                                OrngCard(
+                                    containerColor = Color(0xFFFFD84D),
+                                    onClick = onDiceRoll,
+                                    modifier = Modifier.fillMaxWidth().testTag("bento_dice_tile")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text("DICE DROP", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                            Text("Random gem", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFF2B2834))
+                                        }
+                                        Icon(Icons.Rounded.Casino, contentDescription = "Roll Dice", tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
                                     }
-                                    OutlinedButton(onClick = if (hasAudioPermission) onAutoRescan else onScanDevice) {
-                                        Text(if (hasAudioPermission) "Scan" else "Scan Device")
+                                }
+                                OrngCard(
+                                    containerColor = Color(0xFFFF9DE2),
+                                    onClick = onOpenAnalytics,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text("${activeDaysCount}D STREAK", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                            Text("${tracks.size} in vault", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFF2B2834))
+                                        }
+                                        Icon(Icons.Rounded.TrendingUp, contentDescription = "Stats", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -784,6 +703,7 @@ fun LibraryAndShelvesScreen(
                             ShelfDisplayCard(
                                 shelf = shelf,
                                 items = itemsOnShelf,
+                                allTracks = tracks,
                                 decor = decorOnShelf,
                                 shelfStyleId = shelfStyleId,
                                 spineView = spineViewEnabled,
@@ -799,7 +719,8 @@ fun LibraryAndShelvesScreen(
                                 tracks = tracks,
                                 currentTrackId = currentTrackId,
                                 onPlayAlbum = { albumTracks ->
-                                    albumTracks.firstOrNull()?.let { onPlayTrack(it, albumTracks) }
+                                    val ordered = sortAlbumTracks(albumTracks)
+                                    ordered.firstOrNull()?.let { onPlayTrack(it, ordered) }
                                 }
                             )
                         }
@@ -811,7 +732,8 @@ fun LibraryAndShelvesScreen(
                                 tracks = tracks,
                                 currentTrackId = currentTrackId,
                                 onPlayAlbum = { albumTracks ->
-                                    albumTracks.firstOrNull()?.let { onPlayTrack(it, albumTracks) }
+                                    val ordered = sortAlbumTracks(albumTracks)
+                                    ordered.firstOrNull()?.let { onPlayTrack(it, ordered) }
                                 }
                             )
                         }
@@ -823,14 +745,14 @@ fun LibraryAndShelvesScreen(
                                 tracks = tracks,
                                 currentTrackId = currentTrackId,
                                 onPlayAlbum = { albumTracks ->
-                                    albumTracks.firstOrNull()?.let { onPlayTrack(it, albumTracks) }
+                                    val ordered = sortAlbumTracks(albumTracks)
+                                    ordered.firstOrNull()?.let { onPlayTrack(it, ordered) }
                                 }
                             )
                         }
                     }
 
                     else -> {
-                        // Root Categories List
                         items(visibleCats, key = { it.tab.name }) { meta ->
                             val count = when (meta.tab) {
                                 LibraryFilterTab.ALL_SONGS -> tracks.size
@@ -883,11 +805,11 @@ fun LibraryAndShelvesScreen(
                     LibraryFilterTab.LOW_RATED -> filteredTracks.filter { it.rating in 1..2 }
                     LibraryFilterTab.BOOKMARKS -> filteredTracks.filter { it.moodTags.isNotBlank() || it.isFavorite }
                     LibraryFilterTab.FOLDERS, LibraryFilterTab.FOLDERS_HIERARCHY ->
-                        if (selectedGroupKey != null) filteredTracks.filter { it.folderLabel == selectedGroupKey } else filteredTracks
+                        if (selectedGroupKey != null) sortAlbumTracks(filteredTracks.filter { it.folderLabel == selectedGroupKey }) else filteredTracks
                     LibraryFilterTab.ALBUMS ->
-                        if (selectedGroupKey != null) filteredTracks.filter { it.album == selectedGroupKey } else filteredTracks
+                        if (selectedGroupKey != null) sortAlbumTracks(filteredTracks.filter { it.album == selectedGroupKey }) else filteredTracks
                     LibraryFilterTab.ARTISTS, LibraryFilterTab.ALBUM_ARTISTS, LibraryFilterTab.ALBUMS_BY_ARTIST, LibraryFilterTab.COMPOSERS ->
-                        if (selectedGroupKey != null) filteredTracks.filter { it.artist == selectedGroupKey } else filteredTracks
+                        if (selectedGroupKey != null) sortAlbumTracks(filteredTracks.filter { it.artist == selectedGroupKey }) else filteredTracks
                     LibraryFilterTab.GENRES ->
                         if (selectedGroupKey != null) filteredTracks.filter { it.genre == selectedGroupKey } else filteredTracks
                     LibraryFilterTab.YEARS ->
@@ -896,30 +818,42 @@ fun LibraryAndShelvesScreen(
                 }
             }
 
-            // Compute fast-scroll A-Z index targets
-            val fastScrollEntries = remember(cat, selectedGroupKey, currentTrackListForActions) {
-                if (cat == LibraryFilterTab.SHELVES || cat == LibraryFilterTab.PLAYLISTS) emptyMap()
+            // Show A-Z fast scroller only for alphabetically sorted flat lists (not inside track-numbered albums, shelves, or playlists)
+            val showFastScroller = remember(cat, selectedGroupKey, currentTrackListForActions) {
+                val isTrackNumberedAlbum = cat == LibraryFilterTab.ALBUMS && selectedGroupKey != null
+                !isTrackNumberedAlbum &&
+                    cat != LibraryFilterTab.SHELVES &&
+                    cat != LibraryFilterTab.PLAYLISTS &&
+                    currentTrackListForActions.size >= 8
+            }
+
+            val fastScrollEntries = remember(showFastScroller, currentTrackListForActions) {
+                if (!showFastScroller) emptyMap()
                 else {
                     val map = mutableMapOf<Char, Int>()
                     currentTrackListForActions.forEachIndexed { idx, track ->
                         val ch = track.title.trim().firstOrNull()?.uppercaseChar() ?: '#'
                         val key = if (ch in 'A'..'Z') ch else '#'
-                        if (!map.containsKey(key)) map[key] = idx + 2
+                        if (!map.containsKey(key)) map[key] = idx + 1
                     }
                     map
                 }
             }
 
-            Row(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    contentPadding = PaddingValues(start = 14.dp, end = if (fastScrollEntries.isNotEmpty()) 6.dp else 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
+                        .fillMaxSize()
+                        .brutalElasticOverscroll(),
+                    contentPadding = PaddingValues(
+                        start = 14.dp,
+                        end = if (fastScrollEntries.size > 1) 34.dp else 14.dp,
+                        top = statusBarTop + 10.dp,
+                        bottom = 160.dp
+                    ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Poweramp Category Sub-Header
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
@@ -942,12 +876,20 @@ fun LibraryAndShelvesScreen(
                                         .testTag("lib_up_button")
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    OrngPillBadge(
-                                        text = if (sortDescending) "Z-A" else "A-Z",
-                                        useMono = true,
-                                        bgColor = tokens.palette.cardHighlight,
-                                        modifier = Modifier.bouncyClick { sortDescending = !sortDescending }
-                                    )
+                                    if (!(cat == LibraryFilterTab.ALBUMS && selectedGroupKey != null)) {
+                                        OrngPillBadge(
+                                            text = if (sortDescending) "Z-A" else "A-Z",
+                                            useMono = true,
+                                            bgColor = tokens.palette.cardHighlight,
+                                            modifier = Modifier.bouncyClick { sortDescending = !sortDescending }
+                                        )
+                                    } else {
+                                        OrngPillBadge(
+                                            text = "TRACK #",
+                                            useMono = true,
+                                            bgColor = tokens.palette.cardHighlight
+                                        )
+                                    }
                                     OrngPillBadge(
                                         text = "Options",
                                         bgColor = tokens.palette.surface2,
@@ -990,7 +932,6 @@ fun LibraryAndShelvesScreen(
                                 }
                             }
 
-                            // 4-Pill Action Bar: Shuffle | Play | Search | Select (FlowRow, zero horizontal swipe)
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1094,7 +1035,6 @@ fun LibraryAndShelvesScreen(
                         }
                     }
 
-                    // Body based on selected category
                     when (cat) {
                         LibraryFilterTab.SHELVES -> {
                             item {
@@ -1112,6 +1052,7 @@ fun LibraryAndShelvesScreen(
                                 ShelfDisplayCard(
                                     shelf = shelf,
                                     items = itemsOnShelf,
+                                    allTracks = tracks,
                                     decor = decorOnShelf,
                                     shelfStyleId = shelfStyleId,
                                     spineView = spineViewEnabled,
@@ -1180,7 +1121,10 @@ fun LibraryAndShelvesScreen(
                         }
 
                         LibraryFilterTab.ALBUMS -> {
-                            val grouped = filteredTracks.groupBy { it.album }
+                            // Strictly sort tracks inside each album by disc + track number!
+                            val grouped = filteredTracks
+                                .groupBy { it.album }
+                                .mapValues { (_, list) -> sortAlbumTracks(list) }
                             PastelGroupOrDrilldown(
                                 grouped = grouped,
                                 selectedKey = selectedGroupKey,
@@ -1188,6 +1132,7 @@ fun LibraryAndShelvesScreen(
                                 query = query,
                                 currentTrackId = currentTrackId,
                                 lyricsByTrack = lyricsByTrack,
+                                showTrackNumbers = true,
                                 selectMode = selectMode,
                                 selectedIds = selectedTrackIds,
                                 onToggleSelect = { id ->
@@ -1207,7 +1152,9 @@ fun LibraryAndShelvesScreen(
                         LibraryFilterTab.ALBUM_ARTISTS,
                         LibraryFilterTab.ALBUMS_BY_ARTIST,
                         LibraryFilterTab.COMPOSERS -> {
-                            val grouped = filteredTracks.groupBy { it.artist }
+                            val grouped = filteredTracks
+                                .groupBy { it.artist }
+                                .mapValues { (_, list) -> sortAlbumTracks(list) }
                             PastelGroupOrDrilldown(
                                 grouped = grouped,
                                 selectedKey = selectedGroupKey,
@@ -1281,7 +1228,9 @@ fun LibraryAndShelvesScreen(
                         }
 
                         LibraryFilterTab.FOLDERS, LibraryFilterTab.FOLDERS_HIERARCHY -> {
-                            val grouped = filteredTracks.groupBy { it.folderLabel }
+                            val grouped = filteredTracks
+                                .groupBy { it.folderLabel }
+                                .mapValues { (_, list) -> sortAlbumTracks(list) }
                             PastelGroupOrDrilldown(
                                 grouped = grouped,
                                 selectedKey = selectedGroupKey,
@@ -1368,21 +1317,193 @@ fun LibraryAndShelvesScreen(
                     }
                 }
 
-                // Right-edge Poweramp A-Z Fast Scroller
+                // Centered Right-Edge A-Z Fast Scroller (properly inset below header & above bottom dock)
                 if (fastScrollEntries.size > 1) {
                     FastAlphabetScroller(
                         letters = ('A'..'Z').toList() + '#',
                         availableMap = fastScrollEntries,
                         onJump = { targetIdx ->
-                            scope.launch { listState.animateScrollToItem(targetIdx) }
-                        }
+                            scope.launch { listState.scrollToItem(targetIdx) }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(
+                                top = statusBarTop + 156.dp,
+                                bottom = 156.dp,
+                                end = 4.dp
+                            )
                     )
                 }
             }
         }
     }
 
-    // Docked, Full-Width Neo-Brutalist Library Options Bottom Sheet (never floating or cropped!)
+    // Dedicated Studio Tools Sheet (Quick Mix Studio + Creative & Export Studio live here cleanly!)
+    if (showStudioToolsSheet) {
+        @OptIn(ExperimentalMaterial3Api::class)
+        val studioSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        @OptIn(ExperimentalMaterial3Api::class)
+        ModalBottomSheet(
+            onDismissRequest = { showStudioToolsSheet = false },
+            sheetState = studioSheetState,
+            containerColor = tokens.palette.bg,
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+            dragHandle = null
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 2.6.dp,
+                        color = tokens.palette.borderColor,
+                        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+                    )
+                    .navigationBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFC7B8FF))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "QUICK MIX & CREATIVE STUDIO",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.6.sp
+                            ),
+                            color = Color(0xFF111111)
+                        )
+                        Text(
+                            "Auto-DJ · YouTube Stream · PNG · Print · Mixtape",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                            color = Color(0xFF282534)
+                        )
+                    }
+                    NeoBrutalCircleButton(
+                        onClick = { showStudioToolsSheet = false },
+                        bgColor = Color(0xFF111111),
+                        size = 36.dp
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close studio", tint = Color(0xFFCCFF00), modifier = Modifier.size(18.dp))
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.2.dp)
+                        .background(tokens.palette.borderColor)
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OrngCard(containerColor = tokens.palette.surface) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "QUICK MIX STUDIO",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.ink
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                NeoBrutalOptionPill(
+                                    label = "AUTO-DJ MIX",
+                                    selected = true,
+                                    selectedColor = Color(0xFFCCFF00),
+                                    onClick = {
+                                        showStudioToolsSheet = false
+                                        onSmartAutoDj()
+                                        onTriggerSlapStamp("AUTO-DJ MIX!", Color(0xFFCCFF00))
+                                    }
+                                )
+                                NeoBrutalOptionPill(
+                                    label = "YT MUSIC",
+                                    selected = true,
+                                    selectedColor = Color(0xFFFF9DE2),
+                                    onClick = {
+                                        showStudioToolsSheet = false
+                                        onOpenYouTubeMusic()
+                                    }
+                                )
+                                NeoBrutalOptionPill(
+                                    label = "STATS & EQ",
+                                    selected = true,
+                                    selectedColor = Color(0xFF7CD4FF),
+                                    onClick = {
+                                        showStudioToolsSheet = false
+                                        onOpenAnalytics()
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    OrngCard(containerColor = tokens.palette.surface) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "CREATIVE & EXPORT STUDIO",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.ink
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                NeoBrutalOptionPill(
+                                    label = "RECEIPT PNG",
+                                    selected = true,
+                                    selectedColor = Color(0xFFFFD84D),
+                                    onClick = {
+                                        showStudioToolsSheet = false
+                                        onOpenCreativeStudio("RECEIPT")
+                                    }
+                                )
+                                NeoBrutalOptionPill(
+                                    label = "STICKER BOMB",
+                                    selected = true,
+                                    selectedColor = Color(0xFFCCFF00),
+                                    onClick = {
+                                        showStudioToolsSheet = false
+                                        onOpenCreativeStudio("STICKERS")
+                                    }
+                                )
+                                NeoBrutalOptionPill(
+                                    label = "RISO FILTER",
+                                    selected = true,
+                                    selectedColor = Color(0xFF7CD4FF),
+                                    onClick = {
+                                        showStudioToolsSheet = false
+                                        onOpenCreativeStudio("RISO")
+                                    }
+                                )
+                                NeoBrutalOptionPill(
+                                    label = "MIXTAPE A/B",
+                                    selected = true,
+                                    selectedColor = Color(0xFFFF9DE2),
+                                    onClick = {
+                                        showStudioToolsSheet = false
+                                        onOpenCreativeStudio("MIXTAPE")
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Docked, Full-Width Neo-Brutalist Library Options Bottom Sheet
     if (showListOptionsDialog) {
         @OptIn(ExperimentalMaterial3Api::class)
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1404,7 +1525,6 @@ fun LibraryAndShelvesScreen(
                     )
                     .navigationBarsPadding()
             ) {
-                // Solid Brutalist Header Strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1453,7 +1573,6 @@ fun LibraryAndShelvesScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // 1. Library Tools
                     item {
                         OrngCard {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1511,7 +1630,6 @@ fun LibraryAndShelvesScreen(
                         }
                     }
 
-                    // 2. Display Showcase Mode
                     item {
                         OrngCard {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1536,7 +1654,11 @@ fun LibraryAndShelvesScreen(
                                             label = lbl,
                                             selected = rootShowcaseMode == id,
                                             selectedColor = tokens.palette.cardHighlight,
-                                            onClick = { rootShowcaseMode = id },
+                                            onClick = {
+                                                rootShowcaseMode = id
+                                                if (id == "SHELVES") activeIndexTab = "06"
+                                                else if (id == "CATEGORIES") activeIndexTab = "01"
+                                            },
                                             modifier = Modifier.testTag("lib_mode_$id")
                                         )
                                     }
@@ -1545,7 +1667,6 @@ fun LibraryAndShelvesScreen(
                         }
                     }
 
-                    // 3. Density & Sort Order
                     item {
                         OrngCard {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1633,7 +1754,6 @@ fun LibraryAndShelvesScreen(
                         }
                     }
 
-                    // 4. Categories Toggle & Reorder
                     item {
                         Text(
                             "CATEGORIES (TOGGLE & REORDER)",
@@ -1853,7 +1973,7 @@ fun LibraryAndShelvesScreen(
     }
 
     inspectedItem?.let { item ->
-        val albumTracks = tracks.filter { it.album == item.title }
+        val albumTracks = sortAlbumTracks(tracks.filter { it.album == item.title })
         ShelfInspectionModal(
             item = item,
             albumTracks = albumTracks,
@@ -2037,34 +2157,82 @@ private fun PowerampActionPill(
 private fun FastAlphabetScroller(
     letters: List<Char>,
     availableMap: Map<Char, Int>,
-    onJump: (Int) -> Unit
+    onJump: (Int) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
-    Column(
-        modifier = Modifier
-            .padding(end = 4.dp, top = 8.dp, bottom = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(tokens.palette.surface.copy(alpha = 0.88f))
-            .border(1.2.dp, tokens.palette.ink.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 3.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly
-    ) {
-        letters.forEach { ch ->
-            val target = availableMap[ch]
-            Text(
-                text = ch.toString(),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = tokens.monoFont,
-                    fontSize = 9.sp,
-                    fontWeight = if (target != null) FontWeight.Black else FontWeight.Normal
-                ),
-                color = if (target != null) tokens.palette.accent else tokens.palette.inkMuted.copy(alpha = 0.35f),
+    var activeLetter by remember { mutableStateOf<Char?>(null) }
+    var railHeightPx by remember { mutableIntStateOf(1) }
+
+    Box(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AnimatedVisibility(visible = activeLetter != null, enter = fadeIn(), exit = fadeOut()) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFCCFF00))
+                        .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = activeLetter?.toString().orEmpty(),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = Color(0xFF111111)
+                    )
+                }
+            }
+
+            Column(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(enabled = target != null) { target?.let(onJump) }
-                    .padding(horizontal = 3.dp, vertical = 1.dp)
-            )
+                    .width(22.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(tokens.palette.surface.copy(alpha = 0.90f))
+                    .border(1.3.dp, tokens.palette.ink.copy(alpha = 0.45f), RoundedCornerShape(99.dp))
+                    .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
+                    .pointerInput(letters, availableMap) {
+                        detectVerticalDragGestures(
+                            onDragEnd = { activeLetter = null },
+                            onDragCancel = { activeLetter = null },
+                            onVerticalDrag = { change, _ ->
+                                val frac = (change.position.y / railHeightPx.toFloat()).coerceIn(0f, 0.999f)
+                                val idx = (frac * letters.size).toInt().coerceIn(0, letters.lastIndex)
+                                val ch = letters[idx]
+                                activeLetter = ch
+                                availableMap[ch]?.let(onJump)
+                            }
+                        )
+                    }
+                    .padding(horizontal = 2.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceEvenly
+            ) {
+                letters.forEach { ch ->
+                    val target = availableMap[ch]
+                    val selected = activeLetter == ch
+                    Text(
+                        text = ch.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontSize = 8.5.sp,
+                            lineHeight = 9.sp,
+                            fontWeight = if (target != null || selected) FontWeight.Black else FontWeight.Normal
+                        ),
+                        color = when {
+                            selected -> tokens.palette.accent
+                            target != null -> tokens.palette.ink
+                            else -> tokens.palette.inkMuted.copy(alpha = 0.30f)
+                        },
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(enabled = target != null) { target?.let(onJump) }
+                            .padding(vertical = 0.5.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -2125,11 +2293,18 @@ private fun ShelfControlsBar(
     }
 }
 
+/**
+ * Redesigned Aesthetic Shelves Card:
+ * - Pulls real album cover artwork from matching tracks (with peeking vinyl disc)
+ * - Realistic 3D gradient shelf ledges with cast shadows & tactile borders
+ * - Clean, book/record-shop spine view with varied heights
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ShelfDisplayCard(
     shelf: ShelfEntity,
     items: List<ShelfItemEntity>,
+    allTracks: List<TrackEntity>,
     decor: List<ShelfDecorEntity>,
     shelfStyleId: String,
     spineView: Boolean,
@@ -2137,101 +2312,220 @@ private fun ShelfDisplayCard(
     onUnlockDecor: (ShelfDecorEntity) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    val shelfLedgeColor = when (shelfStyleId) {
-        ShelfStyle.BRUTAL_GRID.id -> tokens.palette.cardHighlight
-        ShelfStyle.PASTEL_WOOD.id -> Color(0xFFE7D3BE)
-        ShelfStyle.FROSTED_GLASS.id -> Color(0xFFDCEBF8).copy(alpha = 0.72f)
-        ShelfStyle.ACRYLIC_CD.id -> Color(0xFFEAE6F7)
-        ShelfStyle.VINYL_CRATE.id -> Color(0xFFDABFA5)
-        else -> Color(0xFFF0DFD1)
+    val (ledgeTop, ledgeBottom, cabinetBg) = when (shelfStyleId) {
+        ShelfStyle.BRUTAL_GRID.id -> Triple(Color(0xFFCCFF00), Color(0xFF9AC700), tokens.palette.surface)
+        ShelfStyle.PASTEL_WOOD.id -> Triple(Color(0xFFEBD4BD), Color(0xFFC29B74), Color(0xFFFFFAF2))
+        ShelfStyle.FROSTED_GLASS.id -> Triple(Color(0xFFE0F2FE), Color(0xFF93C5FD), Color(0xFFF5FAFF))
+        ShelfStyle.ACRYLIC_CD.id -> Triple(Color(0xFFEDE9FE), Color(0xFFC4B5FD), Color(0xFFFAF8FF))
+        ShelfStyle.VINYL_CRATE.id -> Triple(Color(0xFFD8A87C), Color(0xFF8C5B32), Color(0xFFFBF4EC))
+        else -> Triple(Color(0xFFF1E0D0), Color(0xFFC8A98E), tokens.palette.surface)
     }
 
-    OrngCard {
+    val tracksByAlbum = remember(allTracks) {
+        allTracks.groupBy { it.album }
+    }
+
+    OrngCard(containerColor = if (tokens.palette.isDark) tokens.palette.surface else cabinetBg) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(shelf.title, style = MaterialTheme.typography.titleMedium, color = tokens.palette.ink)
-                OrngPillBadge(text = "${items.size} items · ${shelf.category}")
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = shelf.title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = tokens.palette.ink
+                    )
+                    Text(
+                        text = "${items.size} editions · ${shelf.category}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                        color = tokens.palette.inkMuted
+                    )
+                }
+                OrngPillBadge(
+                    text = if (spineView) "SPINE" else "SLEEVE",
+                    useMono = true,
+                    bgColor = tokens.palette.surface2
+                )
             }
 
             if (items.isEmpty()) {
-                Text(
-                    "No albums on this shelf yet — import music to auto-shelve albums here.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.palette.inkMuted
-                )
-            } else {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(if (spineView) 6.dp else 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(tokens.palette.surface2.copy(alpha = 0.6f))
+                        .padding(vertical = 20.dp, horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    items.forEach { item ->
+                    Text(
+                        "No albums on this shelf yet — import music to auto-shelve albums here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.palette.inkMuted,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else if (spineView) {
+                // Record-Shop Spine Row sitting directly on the shelf ledge
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    items.take(8).forEach { item ->
                         val seed = AlbumArtPastelExtractor.hexToColor(item.seedHex, tokens.palette.accent2)
                         val accent = AlbumArtPastelExtractor.hexToColor(item.accentHex, tokens.palette.accent)
-                        if (spineView) {
-                            val h = (118 + (abs(item.title.hashCode()) % 28)).dp
-                            val w = (28 + (abs(item.artist.hashCode()) % 12)).dp
+                        val h = (122 + (abs(item.title.hashCode()) % 24)).dp
+                        val w = (30 + (abs(item.artist.hashCode()) % 8)).dp
+                        Box(
+                            modifier = Modifier
+                                .width(w)
+                                .height(h)
+                                .shadow(3.dp, RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                                .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                                .background(seed)
+                                .border(1.8.dp, Color(0xFF141218), RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                                .bouncyClick { onInspectItem(item) },
+                            contentAlignment = Alignment.Center
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .width(w)
-                                    .height(h)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(seed)
-                                    .border(1.5.dp, tokens.palette.ink, RoundedCornerShape(6.dp))
-                                    .clickable { onInspectItem(item) }
-                                    .padding(4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = item.title.take(10),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                    color = Color(0xFF231F2C),
-                                    modifier = Modifier.graphicsLayer { rotationZ = -90f },
-                                    maxLines = 1
-                                )
-                            }
-                        } else {
-                            Column(
-                                modifier = Modifier
-                                    .width(96.dp)
-                                    .clickable { onInspectItem(item) },
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box(
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .background(accent)
+                            )
+                            Text(
+                                text = item.title.take(12),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFF141218),
+                                modifier = Modifier.graphicsLayer { rotationZ = -90f },
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Aesthetic 3-Column Vinyl Sleeve Tiers with Peeking Records & Cast Shadows
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items.chunked(3).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            rowItems.forEach { item ->
+                                val seed = AlbumArtPastelExtractor.hexToColor(item.seedHex, tokens.palette.accent2)
+                                val matchingTracks = tracksByAlbum[item.title].orEmpty()
+                                Column(
                                     modifier = Modifier
-                                        .size(88.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(seed)
-                                        .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(12.dp)),
-                                    contentAlignment = Alignment.Center
+                                        .weight(1f)
+                                        .bouncyClick { onInspectItem(item) },
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
-                                        drawCircle(accent.copy(alpha = 0.28f), radius = size.minDimension * 0.34f)
-                                        drawCircle(Color.White.copy(alpha = 0.7f), radius = size.minDimension * 0.12f)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(92.dp)
+                                            .padding(top = 6.dp, end = 6.dp)
+                                    ) {
+                                        // Peeking 33 RPM Black Vinyl Disc
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .align(Alignment.TopEnd)
+                                                .offset(x = 6.dp, y = (-6).dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF16161B))
+                                                .border(1.5.dp, Color(0xFF3E3E4A), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(11.dp)
+                                                    .clip(CircleShape)
+                                                    .background(seed)
+                                            )
+                                        }
+                                        // Real Album Cover Sleeve
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .shadow(5.dp, RoundedCornerShape(10.dp))
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(seed)
+                                                .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (matchingTracks.isNotEmpty()) {
+                                                AlbumMultiCoverArtwork(
+                                                    albumTracks = matchingTracks,
+                                                    size = 86.dp,
+                                                    cornerRadius = 8.dp,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Icon(
+                                                    Icons.Rounded.Album,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF141218),
+                                                    modifier = Modifier.size(30.dp)
+                                                )
+                                            }
+                                        }
                                     }
-                                    Icon(Icons.Rounded.Book, contentDescription = null, tint = accent, modifier = Modifier.size(28.dp))
+                                    Spacer(Modifier.height(5.dp))
+                                    Text(
+                                        text = item.title,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                        color = tokens.palette.ink
+                                    )
+                                    Text(
+                                        text = item.artist,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = tokens.palette.inkMuted
+                                    )
                                 }
-                                Spacer(Modifier.height(4.dp))
-                                Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, color = tokens.palette.ink)
-                                Text(item.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                            }
+                            repeat(3 - rowItems.size) {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(14.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(shelfLedgeColor)
-                    .border(1.5.dp, tokens.palette.ink, RoundedCornerShape(6.dp))
-            )
+            // Realistic 3D Shelf Ledge with Depth Gradient & Under-Shadow
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(15.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Brush.verticalGradient(listOf(ledgeTop, ledgeBottom)))
+                        .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(6.dp))
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp))
+                        .background(Color.Black.copy(alpha = if (tokens.palette.isDark) 0.45f else 0.14f))
+                )
+            }
 
             if (decor.isNotEmpty()) {
                 FlowRow(
@@ -2324,6 +2618,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.PastelGroupOrDrilldow
     currentTrackId: String?,
     lyricsByTrack: Map<String, LyricsEntity>,
     isFolderMode: Boolean = false,
+    showTrackNumbers: Boolean = false,
     selectMode: Boolean = false,
     selectedIds: Set<String> = emptySet(),
     onToggleSelect: (String) -> Unit = {},
@@ -2347,7 +2642,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.PastelGroupOrDrilldow
                 }
             }
         }
-        items(activeTracks, key = { it.id }) { track ->
+        itemsIndexed(activeTracks, key = { _, t -> t.id }) { idx, track ->
             val hasLrc = lyricsByTrack[track.id]?.lrcText?.isNotBlank() == true
             TrackRowCard(
                 track = track,
@@ -2356,6 +2651,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.PastelGroupOrDrilldow
                 hasSyncedLyrics = hasLrc,
                 selectMode = selectMode,
                 isSelected = selectedIds.contains(track.id),
+                trackNumberLabel = if (showTrackNumbers) (idx + 1).toString().padStart(2, '0') else null,
                 onToggleSelect = { onToggleSelect(track.id) },
                 onPlay = { onPlayTrack(track, activeTracks) },
                 onPlayNext = { onPlayNext(track) },
@@ -2542,6 +2838,7 @@ internal fun TrackRowCard(
     selectMode: Boolean = false,
     isSelected: Boolean = false,
     showRawSpecs: Boolean = true,
+    trackNumberLabel: String? = null,
     onToggleSelect: () -> Unit = {},
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
@@ -2571,6 +2868,19 @@ internal fun TrackRowCard(
             if (selectMode) {
                 Checkbox(checked = isSelected, onCheckedChange = { onToggleSelect() })
                 Spacer(Modifier.width(4.dp))
+            }
+            if (trackNumberLabel != null) {
+                Text(
+                    text = trackNumberLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black
+                    ),
+                    color = if (isCurrent) Color(0xFF111111) else tokens.palette.inkMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(26.dp)
+                )
+                Spacer(Modifier.width(6.dp))
             }
             GenerativeAlbumCover(track = track, size = 50.dp, cornerRadius = 12.dp)
             Spacer(Modifier.width(10.dp))
@@ -2633,7 +2943,6 @@ internal fun TrackRowCard(
         }
     }
 
-    // Docked Neo-Brutalist Track Options Bottom Sheet
     if (menuOpen) {
         @OptIn(ExperimentalMaterial3Api::class)
         val trackSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -2809,10 +3118,6 @@ private fun HighlightedText(
     Text(text = annotated, style = MaterialTheme.typography.titleMedium, color = baseColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-/**
- * CD Cover Jewel Case Showcase — 2-column acrylic CD cases with tactile left spine hinge,
- * peeking metallic CD rim, and instant 1-tap playback.
- */
 @Composable
 private fun CdCoverShowcaseGrid(
     tracks: List<TrackEntity>,
@@ -2821,7 +3126,9 @@ private fun CdCoverShowcaseGrid(
 ) {
     val tokens = LocalOrngTokens.current
     val albumGroups = remember(tracks) {
-        tracks.groupBy { it.album.ifBlank { "Singles" } }.entries.toList()
+        tracks.groupBy { it.album.ifBlank { "Singles" } }
+            .mapValues { (_, list) -> sortAlbumTracks(list) }
+            .entries.toList()
     }
     if (albumGroups.isEmpty()) {
         OrngCard {
@@ -2847,7 +3154,6 @@ private fun CdCoverShowcaseGrid(
                             .padding(end = 4.dp, bottom = 4.dp)
                             .bouncyClick { onPlayAlbum(albumTracks) }
                     ) {
-                        // Hard Neo-Brutalist offset shadow
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
@@ -2861,14 +3167,12 @@ private fun CdCoverShowcaseGrid(
                                 .background(tokens.palette.surface)
                                 .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
                         ) {
-                            // Clear Acrylic Jewel Case Frame with left hinge bar
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(136.dp)
                                     .background(pastel)
                             ) {
-                                // Left transparent plastic spine ridges
                                 Column(
                                     modifier = Modifier
                                         .width(18.dp)
@@ -2887,7 +3191,6 @@ private fun CdCoverShowcaseGrid(
                                         )
                                     }
                                 }
-                                // Album Artwork + Peeking Silver CD Edge
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
@@ -2901,7 +3204,6 @@ private fun CdCoverShowcaseGrid(
                                         cornerRadius = 6.dp,
                                         modifier = Modifier.fillMaxSize()
                                     )
-                                    // Crisp Codec Stamp
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
@@ -2956,9 +3258,6 @@ private fun CdCoverShowcaseGrid(
     }
 }
 
-/**
- * Editorial Photo Book Spread — 2-page Neo-Brutalist zine & polaroid album booklet view.
- */
 @Composable
 private fun PhotoBookShowcaseSpread(
     tracks: List<TrackEntity>,
@@ -2967,7 +3266,9 @@ private fun PhotoBookShowcaseSpread(
 ) {
     val tokens = LocalOrngTokens.current
     val albumGroups = remember(tracks) {
-        tracks.groupBy { it.album.ifBlank { "Singles" } }.entries.toList()
+        tracks.groupBy { it.album.ifBlank { "Singles" } }
+            .mapValues { (_, list) -> sortAlbumTracks(list) }
+            .entries.toList()
     }
     if (albumGroups.isEmpty()) {
         OrngCard {
@@ -2997,7 +3298,6 @@ private fun PhotoBookShowcaseSpread(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    // Left Book Page: Taped Polaroid Frame
                     Column(
                         modifier = Modifier
                             .weight(0.45f)
@@ -3024,14 +3324,12 @@ private fun PhotoBookShowcaseSpread(
                             color = tokens.palette.ink
                         )
                     }
-                    // Center Book Binding Fold Line
                     Box(
                         modifier = Modifier
                             .width(2.dp)
                             .height(142.dp)
                             .background(tokens.palette.borderColor.copy(alpha = 0.35f))
                     )
-                    // Right Book Page: Tracklist & Editorial Notes
                     Column(
                         modifier = Modifier.weight(0.55f),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -3089,10 +3387,6 @@ private fun PhotoBookShowcaseSpread(
     }
 }
 
-/**
- * 3D Vinyl Flip Deck — vertical stacked perspective album sleeves directly inspired by the
- * stacked vinyl showcase photo. Tap any tilted sleeve to bring it into focus or tap again to spin!
- */
 @Composable
 private fun VinylFlipDeck3D(
     tracks: List<TrackEntity>,
@@ -3101,7 +3395,9 @@ private fun VinylFlipDeck3D(
 ) {
     val tokens = LocalOrngTokens.current
     val albumGroups = remember(tracks) {
-        tracks.groupBy { it.album.ifBlank { "Singles" } }.entries.toList()
+        tracks.groupBy { it.album.ifBlank { "Singles" } }
+            .mapValues { (_, list) -> sortAlbumTracks(list) }
+            .entries.toList()
     }
     if (albumGroups.isEmpty()) {
         OrngCard {
@@ -3114,7 +3410,7 @@ private fun VinylFlipDeck3D(
         }
         return
     }
-    var focusedIdx by remember(albumGroups.size) { mutableStateOf(0) }
+    var focusedIdx by remember(albumGroups.size) { mutableIntStateOf(0) }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -3160,9 +3456,7 @@ private fun VinylFlipDeck3D(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Vinyl Sleeve + Peeking Black 33 RPM Record
                         Box(modifier = Modifier.size(144.dp), contentAlignment = Alignment.CenterStart) {
-                            // Peeking Vinyl Record
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.CenterEnd)
