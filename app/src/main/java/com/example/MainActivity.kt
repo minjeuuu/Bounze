@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.SoundEffectConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -25,6 +26,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -51,11 +54,15 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.VolumeMute
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -90,6 +97,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -121,6 +129,7 @@ import com.example.ui.theme.FontPairing
 import com.example.ui.theme.LocalOrngTokens
 import com.example.ui.theme.OrngTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -134,6 +143,24 @@ private data class NavDest(val label: String, val icon: ImageVector, val testTag
 
 class MainActivity : ComponentActivity() {
     private val viewModel: OrngViewModel by viewModels()
+    private val volumePulseTrigger = mutableStateOf<Pair<Long, Boolean>?>(null)
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val isUp = keyCode == KeyEvent.KEYCODE_VOLUME_UP
+            val curPb = viewModel.playback.value
+            val step = (1f / viewModel.settings.value.volumeSteps.coerceAtLeast(15)).coerceAtLeast(0.02f)
+            val baseVol = if (curPb.isMuted) 0f else curPb.volume
+            val nextVol = if (isUp) (baseVol + step).coerceIn(0f, 1f) else (baseVol - step).coerceIn(0f, 1f)
+            if (curPb.isMuted && nextVol > 0f) {
+                viewModel.toggleMute()
+            }
+            viewModel.setVolume(nextVol)
+            volumePulseTrigger.value = System.nanoTime() to isUp
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -161,7 +188,8 @@ class MainActivity : ComponentActivity() {
                 val windowSizeClass = calculateWindowSizeClass(this)
                 RetroMuseRootApp(
                     vm = vm,
-                    widthSizeClass = windowSizeClass.widthSizeClass
+                    widthSizeClass = windowSizeClass.widthSizeClass,
+                    volumePulse = volumePulseTrigger.value
                 )
             }
         }
@@ -171,7 +199,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun RetroMuseRootApp(
     vm: OrngViewModel,
-    widthSizeClass: WindowWidthSizeClass
+    widthSizeClass: WindowWidthSizeClass,
+    volumePulse: Pair<Long, Boolean>? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -256,6 +285,15 @@ private fun RetroMuseRootApp(
     var slapStampEvent by remember { mutableStateOf<SlapStampEvent?>(null) }
     var editingTrack by remember { mutableStateOf<TrackEntity?>(null) }
     var isNavBarVisible by remember { mutableStateOf(true) }
+
+    var showCenteredVolumeHud by remember { mutableStateOf(false) }
+    LaunchedEffect(volumePulse?.first) {
+        if (volumePulse != null) {
+            showCenteredVolumeHud = true
+            delay(1450L)
+            showCenteredVolumeHud = false
+        }
+    }
 
     LaunchedEffect(youtubeFallbackEvent?.first) {
         if (youtubeFallbackEvent != null) {
@@ -1289,6 +1327,19 @@ private fun RetroMuseRootApp(
                     )
                 }
 
+                // Centered Hardware Volume Visual (replaces system volume pop-up while inside Bounze)
+                AnimatedVisibility(
+                    visible = showCenteredVolumeHud,
+                    enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(120)),
+                    exit = scaleOut(tween(140)) + fadeOut(tween(140)),
+                    modifier = Modifier.align(Alignment.Center)
+                ) {
+                    CenteredVolumeHud(
+                        volume = if (playback.isMuted) 0f else playback.volume,
+                        isMuted = playback.isMuted
+                    )
+                }
+
                 BrutalSlapStampOverlay(
                     event = slapStampEvent,
                     onFinished = { slapStampEvent = null },
@@ -1338,6 +1389,100 @@ private fun RetroMuseRootApp(
                     }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun CenteredVolumeHud(
+    volume: Float,
+    isMuted: Boolean
+) {
+    val tokens = LocalOrngTokens.current
+    val pct = ((if (isMuted) 0f else volume).coerceIn(0f, 1f) * 100).toInt()
+    val segments = 16
+    val activeSegs = ((pct / 100f) * segments).toInt().coerceIn(0, segments)
+    val cardShape = RoundedCornerShape(22.dp)
+
+    Box(modifier = Modifier.padding(end = 5.dp, bottom = 5.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 5.dp, y = 5.dp)
+                .clip(cardShape)
+                .background(Color(0xFF111111))
+        )
+        Column(
+            modifier = Modifier
+                .widthIn(min = 210.dp, max = 260.dp)
+                .clip(cardShape)
+                .background(Color(0xFF15161D))
+                .border(2.8.dp, Color(0xFFCCFF00), cardShape)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isMuted || pct == 0) Color(0xFFFF6B6B) else Color(0xFFCCFF00))
+                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isMuted || pct == 0) Icons.Rounded.VolumeMute else Icons.Rounded.VolumeUp,
+                        contentDescription = "Volume",
+                        tint = Color(0xFF111111),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Text(
+                    text = if (isMuted) "MUTED" else "$pct%",
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black
+                    ),
+                    color = Color.White
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().height(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (i in 0 until segments) {
+                    val lit = i < activeSegs
+                    val segColor = when {
+                        !lit -> Color(0xFF282A38)
+                        i >= 13 -> Color(0xFFFF4D8D)
+                        i >= 10 -> Color(0xFFFFD84D)
+                        else -> Color(0xFFCCFF00)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(segColor)
+                    )
+                }
+            }
+
+            Text(
+                text = "BOUNZE VOLUME",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.2.sp
+                ),
+                color = Color(0xFFCCFF00)
+            )
         }
     }
 }
