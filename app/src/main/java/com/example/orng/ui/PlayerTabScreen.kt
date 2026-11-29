@@ -1,10 +1,6 @@
 package com.example.orng.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -59,7 +55,6 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
@@ -110,15 +105,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -150,20 +138,15 @@ import com.example.orng.online.AdFreeYouTubeVideoStage
 import com.example.orng.online.ArtistBioInfo
 import com.example.orng.online.BounzeOnlineService
 import com.example.orng.visualizer.RetroD3VisualizerStage
-import com.example.orng.visualizer.VisualizerCanvas
 import com.example.orng.visualizer.VisualizerConfig
 import com.example.orng.visualizer.liquidGlassVisualizer
 import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.LocalOrngTokens
-import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -315,7 +298,6 @@ fun PlayerTabScreen(
 
     val isFullScreenPanel = mode == "LYRICS" || mode == "EQ" || mode == "INFO"
 
-    // Full Apple Music Deck when iOS Liquid Glass is active in DECK mode
     if (isBlurredGlassStage && mode == "DECK" && settings.nowPlayingStageMode == "SKIN" && activeSkin == NowPlayingSkin.APPLE_GLASS) {
         AppleMusicFullScreenDeck(
             track = track,
@@ -392,7 +374,7 @@ fun PlayerTabScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // 1. TOP BAR: Only Back/Collapse button + Header (Hidden completely in LYRICS mode!)
+                // 1. TOP BAR
                 if (mode != "LYRICS") {
                     Row(
                         modifier = Modifier
@@ -453,14 +435,22 @@ fun PlayerTabScreen(
                         "COVER" -> "BRUTAL COVER"
                         "ZINE_POSTER" -> "ZINE POSTER COLLAGE"
                         "DOT_MATRIX_SCOPE" -> "DOT-MATRIX SCOPE"
-                        "CARTOON" -> "NEO-BRUTAL ART STUDIO"
-                        "VISUALIZER" -> "CANVAS VISUALIZER"
+                        "CARTOON" -> "NEO-BRUTAL ART (24)"
+                        "VISUALIZER" -> "CANVAS FX (24)"
                         "RETRO_D3" -> "RETRO D3 VISUALIZER"
                         "RETRO_RADIO" -> "RETRO FM RADIO"
                         "REEL_TO_REEL" -> "REEL-TO-REEL DECK"
                         "BOOMBOX" -> "80S BOOMBOX"
                         "DRUM_MACHINE" -> "MPC DRUM PAD"
                         "CRT_TV" -> "CRT MONITOR"
+                        "HOLO_CARD" -> "HOLOGRAPHIC PHOTOCARD"
+                        "POLAROID" -> "POLAROID INSTANT FILM"
+                        "HANDHELD_DMG" -> "HANDHELD DOT-MATRIX"
+                        "VU_CONSOLE" -> "ANALOG VU CONSOLE"
+                        "CLEAR_WALKMAN" -> "CLEAR-SHELL WALKMAN"
+                        "SWISS_POSTER" -> "SWISS BRUTAL POSTER"
+                        "DUAL_DJ" -> "DUAL DJ DECK"
+                        "NEON_JUKEBOX" -> "NEON JUKEBOX"
                         else -> activeSkin.label.uppercase()
                     }
                     Row(
@@ -533,7 +523,6 @@ fun PlayerTabScreen(
                         }
 
                         "LYRICS" -> {
-                            // FULL-SCREEN LYRICS: Compact Now Playing banner on top + Full-Screen Lyrics (zero extra buttons!)
                             val lyricsListState = rememberLazyListState()
                             LaunchedEffect(activeLyricIdx) {
                                 if (activeLyricIdx >= 0 && activeLyricIdx < parsedLyrics.lines.size) {
@@ -547,7 +536,6 @@ fun PlayerTabScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                // Compact Now Playing Banner on Top (Tap to Play/Pause, Long-Press for Track Options)
                                 Box(modifier = Modifier.fillMaxWidth().padding(end = if (isBlurredGlassStage) 0.dp else 3.dp, bottom = if (isBlurredGlassStage) 0.dp else 3.dp)) {
                                     if (!isBlurredGlassStage) {
                                         Box(
@@ -605,7 +593,6 @@ fun PlayerTabScreen(
                                     }
                                 }
 
-                                // Full-Screen Synced Lyrics Area
                                 if (parsedLyrics.lines.isEmpty()) {
                                     Box(
                                         modifier = Modifier.fillMaxSize(),
@@ -643,7 +630,6 @@ fun PlayerTabScreen(
                                         }
                                     }
                                 } else if (isBlurredGlassStage) {
-                                    // APPLE MUSIC STYLE FULL-SCREEN LYRICS (for iOS Liquid Glass theme)
                                     LazyColumn(
                                         state = lyricsListState,
                                         modifier = Modifier.fillMaxSize(),
@@ -697,7 +683,6 @@ fun PlayerTabScreen(
                                         item { Spacer(Modifier.height(48.dp)) }
                                     }
                                 } else {
-                                    // NEO-BRUTALIST FULL-SCREEN SYNCED LYRICS CARDS
                                     LazyColumn(
                                         state = lyricsListState,
                                         modifier = Modifier.fillMaxSize(),
@@ -854,7 +839,6 @@ fun PlayerTabScreen(
                         }
 
                         "EQ" -> {
-                            // FULL-SCREEN SYNTH EFFECTS RACK
                             val isOriginalPreset = abs(settings.playbackSpeed - 1.0f) < 0.03f &&
                                 abs(settings.pitchShiftSemitones) < 0.2f &&
                                 settings.reverbWet < 0.04f
@@ -1056,7 +1040,6 @@ fun PlayerTabScreen(
                         }
 
                         "INFO" -> {
-                            // FULL-SCREEN TRACK SPEC & CREDITS
                             var artistBio by remember(track?.artist) { mutableStateOf<ArtistBioInfo?>(null) }
                             LaunchedEffect(track?.artist) {
                                 artistBio = track?.artist?.let { BounzeOnlineService.fetchArtistBio(it) }
@@ -1297,7 +1280,7 @@ fun PlayerTabScreen(
                         }
 
                         else -> {
-                            // DECK STAGE (Cover / Visualizers / Neo-Brutal Art Studio / Hardware Stages / Skins)
+                            // DECK STAGE (29 Stages: Cover / 24 Visualizers / 24 Art Boards / Hardware / Premium / Skins)
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1417,6 +1400,81 @@ fun PlayerTabScreen(
                                             telemetry = telemetry,
                                             isPlaying = playback.isPlaying,
                                             bpm = track.bpm.coerceIn(60, 200),
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+
+                                    settings.nowPlayingStageMode == "HOLO_CARD" -> {
+                                        HolographicPhotocardStage(
+                                            track = track,
+                                            telemetry = telemetry,
+                                            isPlaying = playback.isPlaying,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+
+                                    settings.nowPlayingStageMode == "POLAROID" -> {
+                                        PolaroidInstantFilmStage(
+                                            track = track,
+                                            telemetry = telemetry,
+                                            isPlaying = playback.isPlaying,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+
+                                    settings.nowPlayingStageMode == "HANDHELD_DMG" -> {
+                                        HandheldDotMatrixStage(
+                                            track = track,
+                                            telemetry = telemetry,
+                                            isPlaying = playback.isPlaying,
+                                            bpm = track.bpm.coerceIn(60, 200),
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+
+                                    settings.nowPlayingStageMode == "VU_CONSOLE" -> {
+                                        AnalogVuConsoleStage(
+                                            track = track,
+                                            telemetry = telemetry,
+                                            isPlaying = playback.isPlaying,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+
+                                    settings.nowPlayingStageMode == "CLEAR_WALKMAN" -> {
+                                        ClearShellWalkmanStage(
+                                            track = track,
+                                            telemetry = telemetry,
+                                            isPlaying = playback.isPlaying,
+                                            bpm = track.bpm.coerceIn(60, 200),
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+
+                                    settings.nowPlayingStageMode == "SWISS_POSTER" -> {
+                                        SwissBrutalPosterStage(
+                                            track = track,
+                                            telemetry = telemetry,
+                                            isPlaying = playback.isPlaying,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+
+                                    settings.nowPlayingStageMode == "DUAL_DJ" -> {
+                                        DualDjDeckStage(
+                                            track = track,
+                                            telemetry = telemetry,
+                                            isPlaying = playback.isPlaying,
+                                            bpm = track.bpm.coerceIn(60, 200),
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+
+                                    settings.nowPlayingStageMode == "NEON_JUKEBOX" -> {
+                                        NeonJukeboxStage(
+                                            track = track,
+                                            telemetry = telemetry,
+                                            isPlaying = playback.isPlaying,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }
@@ -1655,7 +1713,7 @@ fun PlayerTabScreen(
                     }
                 }
 
-                // 3. TRACK TITLE PILL CARD (Long-Press opens Track Options! Hidden in full-screen LYRICS, EQ, INFO modes)
+                // 3. TRACK TITLE PILL CARD
                 if (!isFullScreenPanel) {
                     Box(modifier = Modifier.fillMaxWidth().padding(end = if (isBlurredGlassStage) 0.dp else 3.dp, bottom = if (isBlurredGlassStage) 0.dp else 3.dp)) {
                         if (!isBlurredGlassStage) {
@@ -1749,7 +1807,7 @@ fun PlayerTabScreen(
                     }
                 }
 
-                // 3B. SMOOTH INFINITE HI-RES SPEC MARQUEE (Never clips or stutters)
+                // 3B. SMOOTH INFINITE HI-RES SPEC MARQUEE
                 if (track != null && mode == "DECK") {
                     val khzText = if (track.sampleRateHz % 1000 == 0) {
                         "${track.sampleRateHz / 1000}KHZ"
@@ -1798,7 +1856,7 @@ fun PlayerTabScreen(
                     }
                 }
 
-                // 4 & 5. SCRUBBER & TRANSPORT ROW (Hidden in Full-Screen LYRICS, EQ, INFO modes)
+                // 4 & 5. SCRUBBER & TRANSPORT ROW
                 if (!isFullScreenPanel) {
                     BrutalElasticScrubber(
                         positionMs = playback.positionMs,
@@ -1882,7 +1940,7 @@ fun PlayerTabScreen(
                     }
                 }
 
-                // 6. NOW PLAYING 5-ICON BOTTOM NAV BAR (Always visible across DECK, LYRICS, QUEUE, EQ, INFO)
+                // 6. NOW PLAYING 5-ICON BOTTOM NAV BAR
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1964,7 +2022,7 @@ fun PlayerTabScreen(
         }
     }
 
-    // TRACK ACTION SHEET (Opened via Long-Press on Track Card!)
+    // TRACK ACTION SHEET
     if (showTrackMenuSheet && track != null) {
         ModalBottomSheet(
             onDismissRequest = { showTrackMenuSheet = false },
@@ -2401,7 +2459,7 @@ fun PlayerTabScreen(
         }
     }
 
-    // EXPANDED 2-COLUMN NEO-BRUTALIST STAGE & VISUALIZER PICKER SHEET
+    // EXPANDED 2-COLUMN NEO-BRUTALIST STAGE & VISUALIZER PICKER SHEET (29 STAGES)
     if (showStageGridSheet) {
         data class StageGridItem(
             val id: String,
@@ -2414,10 +2472,18 @@ fun PlayerTabScreen(
         val allStages = remember {
             listOf(
                 StageGridItem("cover", "Brutal Cover", "SQUARE ART", "COVER", null, Color(0xFFCCFF00)),
-                StageGridItem("cartoon", "Neo-Brutal Art Studio", "12 BOARDS", "CARTOON", null, Color(0xFFFFE14D)),
-                StageGridItem("vis", "Canvas Visualizer", "12 BRUTAL FX", "VISUALIZER", null, Color(0xFFBEF264)),
+                StageGridItem("cartoon", "Neo-Brutal Art Studio", "24 BOARDS", "CARTOON", null, Color(0xFFFFE14D)),
+                StageGridItem("vis", "Canvas Visualizer", "24 BRUTAL FX", "VISUALIZER", null, Color(0xFFBEF264)),
+                StageGridItem("holo_card", "Holographic Photocard", "RAINBOW FOIL", "HOLO_CARD", null, Color(0xFFFF9DE2)),
+                StageGridItem("polaroid", "Polaroid Instant Film", "WASHI TAPE", "POLAROID", null, Color(0xFFFFD84D)),
+                StageGridItem("handheld_dmg", "Handheld Dot-Matrix", "8-BIT LCD", "HANDHELD_DMG", null, Color(0xFF9BBC0F)),
+                StageGridItem("vu_console", "Analog VU Console", "STUDIO NEEDLES", "VU_CONSOLE", null, Color(0xFFFF9F68)),
+                StageGridItem("clear_walkman", "Clear-Shell Walkman", "MEGA BASS", "CLEAR_WALKMAN", null, Color(0xFF7CD4FF)),
+                StageGridItem("swiss_poster", "Swiss Brutal Poster", "TYPE + DISC", "SWISS_POSTER", null, Color(0xFFCCFF00)),
+                StageGridItem("dual_dj", "Dual DJ Deck", "SYNC + FADER", "DUAL_DJ", null, Color(0xFFC7B8FF)),
+                StageGridItem("neon_jukebox", "Neon Jukebox", "45 RPM ARCH", "NEON_JUKEBOX", null, Color(0xFFFF4D8D)),
                 StageGridItem("retro_radio", "Retro FM Radio", "ANALOG DIAL", "RETRO_RADIO", null, Color(0xFFFF9F68)),
-                StageGridItem("reel", "Reel-to-Reel Deck", "DUAL TAPE", "REEL_TO_REEL", null, Color(0xFF7CD4FF)),
+                StageGridItem("reel", "Reel-to-Reel Deck", "DUAL TAPE + VU", "REEL_TO_REEL", null, Color(0xFF7CD4FF)),
                 StageGridItem("boombox", "80s Boombox", "BASS WOOFERS", "BOOMBOX", null, Color(0xFFFF85C8)),
                 StageGridItem("drum", "MPC Drum Pad", "16 LIVE PADS", "DRUM_MACHINE", null, Color(0xFFC7B8FF)),
                 StageGridItem("crt", "CRT Monitor", "PHOSPHOR WAVE", "CRT_TV", null, Color(0xFF4BE3B0)),
@@ -2463,7 +2529,7 @@ fun PlayerTabScreen(
                             color = tokens.palette.ink
                         )
                         Text(
-                            "21 Neo-Brutalist decks, visualizers & art stages",
+                            "29 Neo-Brutalist decks, visualizers & art stages",
                             style = MaterialTheme.typography.labelSmall,
                             color = tokens.palette.inkMuted
                         )
@@ -2672,840 +2738,6 @@ fun PlayerTabScreen(
                 onShowToast = onShowToast
             )
             Spacer(Modifier.height(16.dp))
-        }
-    }
-}
-
-/**
- * 12-BOARD NEO-BRUTALIST ART STUDIO
- * - Completely frozen when music is paused (!isPlaying)
- * - Movement speed & bounce scale strictly with live loudness + track BPM
- * - Manual switching only (never auto-switches)
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun NeoBrutalArtStudioStage(
-    selectedBoardIdx: Int,
-    onSelectBoard: (Int) -> Unit,
-    telemetry: AudioTelemetry,
-    isPlaying: Boolean,
-    bpm: Int,
-    trackTitle: String,
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalOrngTokens.current
-    val boards = remember {
-        listOf(
-            "Brutal Smiley", "Pop Starburst", "Acid Eye", "Zine Lightning",
-            "Bauhaus Totem", "Swiss Checkers", "Vinyl Sunburst", "Pixel Heart",
-            "Cyber Pyramid", "Kinetic Spiral", "Comic Boom", "Mono Robot"
-        )
-    }
-    val safeIdx = selectedBoardIdx.coerceIn(0, boards.lastIndex)
-    val loudness = if (isPlaying) ((telemetry.bassEnergy + telemetry.midEnergy + telemetry.trebleEnergy) / 3f).coerceIn(0f, 1f) else 0f
-    val bass = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
-    val treble = if (isPlaying) telemetry.trebleEnergy.coerceIn(0f, 1f) else 0f
-
-    var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPlaying, bpm) {
-        while (isPlaying) {
-            val beatsPerSec = bpm.coerceIn(60, 200) / 60f
-            val curLoud = ((telemetry.bassEnergy + telemetry.midEnergy + telemetry.trebleEnergy) / 3f).coerceIn(0.15f, 1f)
-            phase += 0.016f * beatsPerSec * (0.6f + curLoud * 1.4f) * (2f * PI.toFloat())
-            delay(16L)
-        }
-    }
-
-    val beatBounce = if (isPlaying) (1f + bass * 0.22f + abs(sin(phase * 0.5f)) * loudness * 0.12f) else 1f
-    val beatTilt = if (isPlaying) (sin(phase * 0.5f) * (6f + loudness * 14f)) else 0f
-
-    Box(modifier = modifier.padding(end = 5.dp, bottom = 5.dp)) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 5.dp, y = 5.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(tokens.palette.ink)
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(18.dp))
-                .background(tokens.palette.surface)
-                .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
-        ) {
-            // Top Window Strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFFFFD84D))
-                    .border(1.5.dp, Color(0xFF111111))
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "BOARD ${String.format(Locale.US, "%02d", safeIdx + 1)} · ${boards[safeIdx].uppercase()}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                    color = Color(0xFF111111),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF111111))
-                        .bouncyClick { onSelectBoard((safeIdx + 1) % boards.size) }
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
-                ) {
-                    Text("NEXT ART", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFFCCFF00))
-                }
-            }
-
-            // Live Audio-Reactive Canvas
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .background(if (safeIdx % 2 == 0) Color(0xFFFFFBF0) else Color(0xFF16161C))
-            ) {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val r = size.minDimension * 0.28f * beatBounce
-                val ink = Color(0xFF111111)
-                val stroke = Stroke(width = 6f, cap = StrokeCap.Round)
-
-                when (safeIdx) {
-                    0 -> {
-                        // Brutal Smiley + Loudness EQ bars
-                        val bars = 12
-                        val bw = size.width / (bars + 2)
-                        for (i in 0 until bars) {
-                            val h = if (isPlaying) {
-                                (size.height * 0.14f) + (abs(sin(phase + i * 0.6f)) * loudness * size.height * 0.25f)
-                            } else size.height * 0.12f
-                            drawRect(Color(0xFFFFD84D), Offset(bw * (i + 1), size.height - h), Size(bw * 0.82f, h))
-                            drawRect(ink, Offset(bw * (i + 1), size.height - h), Size(bw * 0.82f, h), style = Stroke(4f))
-                        }
-                        rotate(beatTilt, Offset(cx, cy - 16f)) {
-                            drawCircle(Color(0xFFFFD84D), r, Offset(cx, cy - 16f))
-                            drawCircle(ink, r, Offset(cx, cy - 16f), style = stroke)
-                            drawOval(ink, Offset(cx - r * 0.36f, cy - 16f - r * 0.34f), Size(r * 0.18f, r * 0.34f))
-                            drawOval(ink, Offset(cx + r * 0.18f, cy - 16f - r * 0.34f), Size(r * 0.18f, r * 0.34f))
-                            drawArc(ink, 20f, 140f, false, Offset(cx - r * 0.52f, cy - 16f - r * 0.36f), Size(r * 1.04f, r * 0.9f), style = stroke)
-                        }
-                    }
-                    1 -> {
-                        // Pop Starburst
-                        val rays = 16
-                        rotate(if (isPlaying) (phase * 18f) % 360f else 0f, Offset(cx, cy)) {
-                            val path = Path()
-                            for (i in 0 until rays * 2) {
-                                val ang = (i * PI / rays).toFloat()
-                                val rad = if (i % 2 == 0) r * 1.45f else r * 0.65f
-                                val px = cx + cos(ang) * rad
-                                val py = cy + sin(ang) * rad
-                                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-                            }
-                            path.close()
-                            drawPath(path, Color(0xFFFF9DE2))
-                            drawPath(path, Color(0xFFCCFF00), style = stroke)
-                        }
-                        drawCircle(Color(0xFFCCFF00), r * 0.45f, Offset(cx, cy))
-                        drawCircle(ink, r * 0.45f, Offset(cx, cy), style = stroke)
-                    }
-                    2 -> {
-                        // Acid All-Seeing Eye
-                        val eyeW = r * 2.1f
-                        val eyeH = r * (0.95f + bass * 0.45f)
-                        drawOval(Color(0xFFCCFF00), Offset(cx - eyeW / 2f, cy - eyeH / 2f), Size(eyeW, eyeH))
-                        drawOval(ink, Offset(cx - eyeW / 2f, cy - eyeH / 2f), Size(eyeW, eyeH), style = stroke)
-                        val lookX = if (isPlaying) sin(phase) * r * 0.25f else 0f
-                        drawCircle(Color(0xFF00E5FF), r * 0.48f, Offset(cx + lookX, cy))
-                        drawCircle(ink, r * 0.48f, Offset(cx + lookX, cy), style = stroke)
-                        drawCircle(ink, r * 0.22f * beatBounce, Offset(cx + lookX, cy))
-                    }
-                    3 -> {
-                        // Zine Lightning Bolt
-                        rotate(beatTilt, Offset(cx, cy)) {
-                            val bolt = Path().apply {
-                                moveTo(cx + r * 0.15f, cy - r * 1.25f)
-                                lineTo(cx - r * 0.65f, cy + r * 0.1f)
-                                lineTo(cx + r * 0.05f, cy + r * 0.1f)
-                                lineTo(cx - r * 0.2f, cy + r * 1.25f)
-                                lineTo(cx + r * 0.7f, cy - r * 0.15f)
-                                lineTo(cx, cy - r * 0.15f)
-                                close()
-                            }
-                            drawPath(bolt, Color(0xFFCCFF00))
-                            drawPath(bolt, Color(0xFFFF9DE2), style = stroke)
-                        }
-                    }
-                    4 -> {
-                        // Bauhaus Totem
-                        val shift = if (isPlaying) sin(phase) * 24f * loudness else 0f
-                        drawRect(Color(0xFF00E5FF), Offset(cx - r * 0.9f + shift, cy - r * 1.1f), Size(r * 1.8f, r * 0.65f))
-                        drawRect(ink, Offset(cx - r * 0.9f + shift, cy - r * 1.1f), Size(r * 1.8f, r * 0.65f), style = stroke)
-                        drawCircle(Color(0xFFFF6B6B), r * 0.55f, Offset(cx - shift, cy))
-                        drawCircle(ink, r * 0.55f, Offset(cx - shift, cy), style = stroke)
-                        drawRect(Color(0xFFFFD84D), Offset(cx - r * 0.7f + shift * 0.6f, cy + r * 0.55f), Size(r * 1.4f, r * 0.55f))
-                        drawRect(ink, Offset(cx - r * 0.7f + shift * 0.6f, cy + r * 0.55f), Size(r * 1.4f, r * 0.55f), style = stroke)
-                    }
-                    5 -> {
-                        // Swiss Checkers Pulse
-                        val cols = 6
-                        val rows = 4
-                        val cw = size.width / cols
-                        val ch = size.height / rows
-                        for (c in 0 until cols) {
-                            for (rr in 0 until rows) {
-                                val on = (c + rr) % 2 == 0
-                                val pulse = if (isPlaying) (0.75f + abs(sin(phase + (c + rr) * 0.5f)) * loudness * 0.25f) else 0.82f
-                                val col = if (on) Color(0xFFCCFF00) else Color(0xFFFF9DE2)
-                                drawRect(col, Offset(c * cw + cw * (1f - pulse) / 2f, rr * ch + ch * (1f - pulse) / 2f), Size(cw * pulse, ch * pulse))
-                            }
-                        }
-                    }
-                    6 -> {
-                        // Vinyl Sunburst
-                        val rings = 6
-                        for (i in rings downTo 1) {
-                            val rr = r * (i / 4f) * (1f + treble * 0.18f)
-                            val col = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF), Color(0xFF111111))[i % 6]
-                            drawCircle(col, rr, Offset(cx, cy))
-                            drawCircle(ink, rr, Offset(cx, cy), style = Stroke(4f))
-                        }
-                    }
-                    7 -> {
-                        // Pixel Heart
-                        val s = r * 0.26f
-                        val pts = listOf(
-                            -2 to -2, -1 to -2, 1 to -2, 2 to -2,
-                            -3 to -1, -2 to -1, -1 to -1, 0 to -1, 1 to -1, 2 to -1, 3 to -1,
-                            -3 to 0, -2 to 0, -1 to 0, 0 to 0, 1 to 0, 2 to 0, 3 to 0,
-                            -2 to 1, -1 to 1, 0 to 1, 1 to 1, 2 to 1,
-                            -1 to 2, 0 to 2, 1 to 2,
-                            0 to 3
-                        )
-                        pts.forEach { (gx, gy) ->
-                            drawRect(Color(0xFFFF4D8D), Offset(cx + gx * s - s / 2f, cy + gy * s - s / 2f), Size(s, s))
-                            drawRect(Color(0xFFCCFF00), Offset(cx + gx * s - s / 2f, cy + gy * s - s / 2f), Size(s, s), style = Stroke(2.5f))
-                        }
-                    }
-                    8 -> {
-                        // Cyber Pyramid
-                        for (i in 0..4) {
-                            val scale = 1.4f - i * 0.24f
-                            val yOff = if (isPlaying) sin(phase + i * 0.5f) * 10f * loudness else 0f
-                            val p = Path().apply {
-                                moveTo(cx, cy - r * scale + yOff)
-                                lineTo(cx - r * scale, cy + r * 0.9f + yOff)
-                                lineTo(cx + r * scale, cy + r * 0.9f + yOff)
-                                close()
-                            }
-                            drawPath(p, if (i % 2 == 0) Color(0xFF7CD4FF) else Color(0xFFFFD84D))
-                            drawPath(p, ink, style = Stroke(4.5f))
-                        }
-                    }
-                    9 -> {
-                        // Kinetic Spiral
-                        rotate(if (isPlaying) (phase * 28f) % 360f else 0f, Offset(cx, cy)) {
-                            val spiral = Path()
-                            for (i in 0..70) {
-                                val t = i * 0.32f
-                                val rad = i * (r / 42f)
-                                val px = cx + cos(t) * rad
-                                val py = cy + sin(t) * rad
-                                if (i == 0) spiral.moveTo(px, py) else spiral.lineTo(px, py)
-                            }
-                            drawPath(spiral, Color(0xFFCCFF00), style = Stroke(width = 8f + bass * 8f, cap = StrokeCap.Round))
-                        }
-                    }
-                    10 -> {
-                        // Comic Boom Halftone
-                        drawCircle(Color(0xFFFF6B6B), r * 1.25f, Offset(cx, cy))
-                        drawCircle(ink, r * 1.25f, Offset(cx, cy), style = stroke)
-                        drawCircle(Color(0xFFFFD84D), r * 0.85f, Offset(cx, cy))
-                        drawCircle(ink, r * 0.85f, Offset(cx, cy), style = stroke)
-                        drawCircle(Color(0xFFCCFF00), r * 0.42f, Offset(cx, cy))
-                        drawCircle(ink, r * 0.42f, Offset(cx, cy), style = stroke)
-                    }
-                    else -> {
-                        // Mono Robot Face
-                        rotate(beatTilt * 0.5f, Offset(cx, cy)) {
-                            drawRoundRect(Color(0xFFC7B8FF), Offset(cx - r, cy - r * 0.85f), Size(r * 2f, r * 1.7f), CornerRadius(20f, 20f))
-                            drawRoundRect(Color(0xFFCCFF00), Offset(cx - r, cy - r * 0.85f), Size(r * 2f, r * 1.7f), CornerRadius(20f, 20f), style = stroke)
-                            drawRect(Color(0xFF111111), Offset(cx - r * 0.6f, cy - r * 0.35f), Size(r * 0.42f, r * 0.42f))
-                            drawRect(Color(0xFF111111), Offset(cx + r * 0.18f, cy - r * 0.35f), Size(r * 0.42f, r * 0.42f))
-                            val mouthH = r * (0.15f + loudness * 0.32f)
-                            drawRect(Color(0xFFCCFF00), Offset(cx - r * 0.55f, cy + r * 0.25f), Size(r * 1.1f, mouthH))
-                            drawRect(ink, Offset(cx - r * 0.55f, cy + r * 0.25f), Size(r * 1.1f, mouthH), style = Stroke(4f))
-                        }
-                    }
-                }
-            }
-
-            // Manual Art Selector Strip
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(tokens.palette.surface)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "${if (isPlaying) "LIVE · $bpm BPM" else "PAUSED · FROZEN"} · $trackTitle",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                    color = tokens.palette.inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    boards.forEachIndexed { idx, name ->
-                        val active = idx == safeIdx
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) Color(0xFFCCFF00) else tokens.palette.surface2)
-                                .border(1.6.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
-                                .bouncyClick { onSelectBoard(idx) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = name,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
-                                color = if (active) Color(0xFF111111) else tokens.palette.ink
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 12 AESTHETIC NEO-BRUTALIST CANVAS VISUALIZERS
- * Strictly audio-reactive to loudness + BPM, completely frozen when paused.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun NeoBrutalCanvasVisualizerStage(
-    selectedStyleIdx: Int,
-    onSelectStyle: (Int) -> Unit,
-    telemetry: AudioTelemetry,
-    isPlaying: Boolean,
-    bpm: Int,
-    trackTitle: String,
-    onOpenTuner: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalOrngTokens.current
-    val styles = remember {
-        listOf(
-            "Swiss EQ", "Acid Scope", "Halftone", "Barcode",
-            "Iso Towers", "Starburst", "CRT Lines", "Orbit",
-            "Riso Dots", "Shockwave", "Glitch Grid", "Ribbon"
-        )
-    }
-    val safeIdx = selectedStyleIdx.coerceIn(0, styles.lastIndex)
-    val bass = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
-    val mid = if (isPlaying) telemetry.midEnergy.coerceIn(0f, 1f) else 0f
-    val treble = if (isPlaying) telemetry.trebleEnergy.coerceIn(0f, 1f) else 0f
-    val loudness = ((bass + mid + treble) / 3f).coerceIn(0f, 1f)
-
-    var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPlaying, bpm) {
-        while (isPlaying) {
-            val bps = bpm.coerceIn(60, 200) / 60f
-            phase += 0.016f * bps * 3.8f
-            delay(16L)
-        }
-    }
-
-    Box(modifier = modifier.padding(end = 5.dp, bottom = 5.dp)) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 5.dp, y = 5.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(tokens.palette.ink)
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF121216))
-                .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFFCCFF00))
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "VISUALIZER · ${styles[safeIdx].uppercase()}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                    color = Color(0xFF111111)
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF111111))
-                            .bouncyClick { onSelectStyle((safeIdx + 1) % styles.size) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text("NEXT FX", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFFCCFF00))
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.White)
-                            .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
-                            .bouncyClick { onOpenTuner() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text("TUNE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
-                    }
-                }
-            }
-
-            Canvas(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val palette = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF))
-
-                when (safeIdx) {
-                    0 -> {
-                        // Swiss EQ Blocks
-                        val cols = 14
-                        val cw = size.width / cols
-                        for (i in 0 until cols) {
-                            val energy = if (isPlaying) (0.15f + abs(sin(phase + i * 0.45f)) * (bass * 0.6f + treble * 0.4f + 0.15f)) else 0.12f
-                            val h = (size.height * 0.85f * energy).coerceIn(14f, size.height * 0.9f)
-                            drawRect(palette[i % palette.size], Offset(i * cw + 4f, size.height - h), Size(cw - 8f, h))
-                            drawRect(Color(0xFF111111), Offset(i * cw + 4f, size.height - h), Size(cw - 8f, h), style = Stroke(3f))
-                        }
-                    }
-                    1 -> {
-                        // Acid Oscilloscope
-                        val path = Path()
-                        val pts = 48
-                        for (i in 0..pts) {
-                            val x = (i.toFloat() / pts) * size.width
-                            val amp = if (isPlaying) size.height * (0.14f + loudness * 0.34f) else 6f
-                            val y = cy + sin(phase * 1.4f + i * 0.35f) * amp
-                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                        }
-                        drawPath(path, Color(0xFFCCFF00), style = Stroke(width = 8f, cap = StrokeCap.Round))
-                    }
-                    2 -> {
-                        // Halftone Pulse Matrix
-                        val cols = 9
-                        val rows = 6
-                        val dx = size.width / (cols + 1)
-                        val dy = size.height / (rows + 1)
-                        for (c in 1..cols) {
-                            for (r in 1..rows) {
-                                val rad = (minOf(dx, dy) * 0.22f) * (1f + (if (isPlaying) abs(sin(phase + c * 0.5f + r * 0.4f)) * loudness * 1.3f else 0f))
-                                drawCircle(palette[(c + r) % palette.size], rad, Offset(c * dx, r * dy))
-                            }
-                        }
-                    }
-                    3 -> {
-                        // Kinetic Barcode
-                        val bars = 26
-                        val step = size.width / bars
-                        for (i in 0 until bars) {
-                            val w = step * (0.25f + (if (isPlaying) abs(sin(phase + i * 0.8f)) * bass * 0.65f else 0.3f))
-                            drawRect(if (i % 3 == 0) Color(0xFFCCFF00) else Color.White, Offset(i * step, size.height * 0.14f), Size(w, size.height * 0.72f))
-                        }
-                    }
-                    4 -> {
-                        // Isometric Towers
-                        val count = 8
-                        val step = size.width / (count + 1)
-                        for (i in 0 until count) {
-                            val h = size.height * (0.18f + (if (isPlaying) abs(cos(phase + i * 0.6f)) * loudness * 0.65f else 0f))
-                            val x = (i + 0.5f) * step
-                            val y = size.height - h - 16f
-                            drawRect(palette[i % palette.size], Offset(x, y), Size(step * 0.7f, h))
-                            drawRect(Color(0xFF111111), Offset(x, y), Size(step * 0.7f, h), style = Stroke(4f))
-                        }
-                    }
-                    5 -> {
-                        // Radial Starburst
-                        val spokes = 24
-                        for (i in 0 until spokes) {
-                            val ang = (i * 2f * PI / spokes).toFloat() + (if (isPlaying) phase * 0.25f else 0f)
-                            val len = size.minDimension * (0.18f + (if (isPlaying) abs(sin(phase * 1.2f + i)) * loudness * 0.3f else 0f))
-                            drawLine(palette[i % palette.size], Offset(cx, cy), Offset(cx + cos(ang) * len, cy + sin(ang) * len), strokeWidth = 8f, cap = StrokeCap.Round)
-                        }
-                    }
-                    6 -> {
-                        // CRT Scanlines
-                        val lines = 16
-                        val dy = size.height / lines
-                        for (i in 0 until lines) {
-                            val y = i * dy + dy / 2f
-                            val w = size.width * (0.35f + (if (isPlaying) abs(sin(phase + i * 0.5f)) * loudness * 0.6f else 0.1f))
-                            drawLine(if (i % 2 == 0) Color(0xFF4BE3B0) else Color(0xFFCCFF00), Offset(cx - w / 2f, y), Offset(cx + w / 2f, y), strokeWidth = 6f)
-                        }
-                    }
-                    7 -> {
-                        // Bauhaus Orbit
-                        for (ring in 1..4) {
-                            val rr = size.minDimension * 0.1f * ring
-                            drawCircle(Color.White.copy(alpha = 0.25f), rr, Offset(cx, cy), style = Stroke(3f))
-                            val ang = if (isPlaying) phase * (0.4f * ring) else ring * 1.1f
-                            drawCircle(palette[ring % palette.size], 12f + bass * 14f, Offset(cx + cos(ang) * rr, cy + sin(ang) * rr))
-                        }
-                    }
-                    8 -> {
-                        // Risograph Concentric Dots
-                        for (i in 0 until 20) {
-                            val ang = i * 0.7f + (if (isPlaying) phase * 0.5f else 0f)
-                            val rad = (size.minDimension * 0.36f) * ((i + 1) / 20f)
-                            drawCircle(palette[i % palette.size], 8f + treble * 14f, Offset(cx + cos(ang) * rad, cy + sin(ang) * rad))
-                        }
-                    }
-                    9 -> {
-                        // Comic Shockwave
-                        for (i in 1..5) {
-                            val rr = size.minDimension * 0.09f * i * (1f + bass * 0.35f)
-                            drawCircle(palette[i % palette.size], rr, Offset(cx, cy), style = Stroke(width = 6f + bass * 4f))
-                        }
-                    }
-                    10 -> {
-                        // Glitch Blocks
-                        val cols = 6
-                        val rows = 4
-                        val cw = size.width / cols
-                        val ch = size.height / rows
-                        for (c in 0 until cols) {
-                            for (r in 0 until rows) {
-                                val shift = if (isPlaying) sin(phase * 1.8f + r * 2f) * bass * 22f else 0f
-                                if ((c + r) % 2 == 0) {
-                                    drawRect(palette[(c * 2 + r) % palette.size], Offset(c * cw + shift, r * ch + 4f), Size(cw - 8f, ch - 8f))
-                                }
-                            }
-                        }
-                    }
-                    else -> {
-                        // Dual Neon Ribbon
-                        for (layer in 0..1) {
-                            val path = Path()
-                            for (i in 0..36) {
-                                val x = (i / 36f) * size.width
-                                val y = cy + sin(phase + i * 0.4f + layer * 1.5f) * (size.height * (0.12f + loudness * 0.3f))
-                                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                            }
-                            drawPath(path, if (layer == 0) Color(0xFFFF9DE2) else Color(0xFF7CD4FF), style = Stroke(width = 10f, cap = StrokeCap.Round))
-                        }
-                    }
-                }
-            }
-
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(tokens.palette.surface)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                styles.forEachIndexed { idx, name ->
-                    val active = idx == safeIdx
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) Color(0xFFCCFF00) else tokens.palette.surface2)
-                            .border(1.6.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
-                            .bouncyClick { onSelectStyle(idx) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
-                            color = if (active) Color(0xFF111111) else tokens.palette.ink
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RetroRadioBrutalStage(
-    track: TrackEntity,
-    telemetry: AudioTelemetry,
-    isPlaying: Boolean,
-    bpm: Int,
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalOrngTokens.current
-    val bass = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
-    var dialPos by remember { mutableFloatStateOf(0.45f) }
-    LaunchedEffect(isPlaying, bpm) {
-        while (isPlaying) {
-            dialPos = 0.5f + sin(System.currentTimeMillis() / 900.0).toFloat() * 0.28f
-            delay(32L)
-        }
-    }
-    OrngCard(containerColor = Color(0xFFFF9F68), modifier = modifier) {
-        Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                OrngPillBadge(text = "FM 104.7 MHZ · STEREO", bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
-                OrngPillBadge(text = if (isPlaying) "ON AIR" else "STANDBY", bgColor = if (isPlaying) Color(0xFFCCFF00) else Color.White, contentColor = Color(0xFF111111), useMono = true)
-            }
-            // Frequency Dial Window
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(74.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF141418))
-                    .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
-            ) {
-                for (i in 1..22) {
-                    val x = (i / 23f) * size.width
-                    val h = if (i % 4 == 0) size.height * 0.45f else size.height * 0.25f
-                    drawLine(Color(0xFFFFFBF0), Offset(x, size.height - h - 8f), Offset(x, size.height - 8f), strokeWidth = 3f)
-                }
-                val nx = dialPos.coerceIn(0.08f, 0.92f) * size.width
-                drawLine(Color(0xFFFF4D4D), Offset(nx, 8f), Offset(nx, size.height - 8f), strokeWidth = 6f)
-            }
-            // Perforated Speaker Grille + Bass Cone
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF1C1C22))
-                    .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val cx = size.width / 2f
-                    val cy = size.height / 2f
-                    val r = size.minDimension * (0.32f + bass * 0.08f)
-                    drawCircle(Color(0xFF2B2B34), r, Offset(cx, cy))
-                    drawCircle(Color(0xFFCCFF00), r, Offset(cx, cy), style = Stroke(5f))
-                    drawCircle(Color(0xFF111111), r * 0.42f, Offset(cx, cy))
-                }
-                GenerativeAlbumCover(track = track, size = 72.dp, cornerRadius = 36.dp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReelToReelBrutalStage(
-    track: TrackEntity,
-    telemetry: AudioTelemetry,
-    isPlaying: Boolean,
-    bpm: Int,
-    modifier: Modifier = Modifier
-) {
-    var angle by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPlaying, bpm) {
-        while (isPlaying) {
-            angle = (angle + (bpm / 30f)) % 360f
-            delay(16L)
-        }
-    }
-    OrngCard(containerColor = Color(0xFFE7E5DC), modifier = modifier) {
-        Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                OrngPillBadge(text = "REEL-TO-REEL · 15 IPS", bgColor = Color(0xFF111111), contentColor = Color(0xFF7CD4FF), useMono = true)
-                OrngPillBadge(text = "${track.bpm} BPM", bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111), useMono = true)
-            }
-            Canvas(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                val r = size.minDimension * 0.34f
-                val leftC = Offset(size.width * 0.28f, size.height * 0.48f)
-                val rightC = Offset(size.width * 0.72f, size.height * 0.48f)
-                listOf(leftC, rightC).forEach { c ->
-                    rotate(angle, c) {
-                        drawCircle(Color(0xFF18181D), r, c)
-                        drawCircle(Color(0xFF7CD4FF), r * 0.85f, c, style = Stroke(6f))
-                        for (s in 0..2) {
-                            val a = (s * 120f) * (PI / 180f).toFloat()
-                            drawLine(Color(0xFFFFFBF0), c, Offset(c.x + cos(a) * r * 0.75f, c.y + sin(a) * r * 0.75f), strokeWidth = 10f, cap = StrokeCap.Round)
-                        }
-                        drawCircle(Color(0xFFFFD84D), r * 0.22f, c)
-                    }
-                }
-                drawLine(Color(0xFF111111), Offset(leftC.x, leftC.y + r), Offset(rightC.x, rightC.y + r), strokeWidth = 6f)
-            }
-            Text(
-                text = track.title.uppercase(),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                color = Color(0xFF111111),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun BoomboxBrutalStage(
-    track: TrackEntity,
-    telemetry: AudioTelemetry,
-    isPlaying: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val bass = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
-    OrngCard(containerColor = Color(0xFFFF85C8), modifier = modifier) {
-        Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                OrngPillBadge(text = "GHETTOBLASTER 1986", bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
-                OrngPillBadge(text = "BASS ${(bass * 100).toInt()}%", bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111), useMono = true)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                repeat(2) { idx ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF15151B))
-                            .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val r = size.minDimension * (0.34f + bass * 0.1f)
-                            drawCircle(Color(0xFF282833), r, center)
-                            drawCircle(if (idx == 0) Color(0xFFCCFF00) else Color(0xFF7CD4FF), r, center, style = Stroke(6f))
-                            drawCircle(Color(0xFF111111), r * 0.45f, center)
-                        }
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF111111))
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                GenerativeAlbumCover(track = track, size = 38.dp, cornerRadius = 6.dp)
-                Text(track.title, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black), color = Color(0xFFCCFF00), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-@Composable
-private fun DrumMachineBrutalStage(
-    track: TrackEntity,
-    telemetry: AudioTelemetry,
-    isPlaying: Boolean,
-    bpm: Int,
-    modifier: Modifier = Modifier
-) {
-    var step by remember { mutableIntStateOf(0) }
-    LaunchedEffect(isPlaying, bpm) {
-        while (isPlaying) {
-            step = (step + 1) % 16
-            delay((60_000L / (bpm.coerceIn(60, 200) * 4)).coerceIn(70L, 400L))
-        }
-    }
-    val padColors = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFFFFD84D))
-    OrngCard(containerColor = Color(0xFF1C1C24), modifier = modifier) {
-        Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                OrngPillBadge(text = "MPC-16 BRUTAL SAMPLER", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
-                OrngPillBadge(text = if (isPlaying) "STEP ${step + 1}/16" else "STOPPED", bgColor = Color(0xFFC7B8FF), contentColor = Color(0xFF111111), useMono = true)
-            }
-            Column(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (r in 0 until 4) {
-                    Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (c in 0 until 4) {
-                            val idx = r * 4 + c
-                            val lit = isPlaying && (idx == step || (telemetry.bassEnergy > 0.55f && idx == (step + 4) % 16))
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (lit) padColors[r] else Color(0xFF2C2C38))
-                                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "P${idx + 1}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                                    color = if (lit) Color(0xFF111111) else Color(0xFF9EA2B3)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CrtMonitorBrutalStage(
-    track: TrackEntity,
-    telemetry: AudioTelemetry,
-    isPlaying: Boolean,
-    bpm: Int,
-    modifier: Modifier = Modifier
-) {
-    val loudness = if (isPlaying) ((telemetry.bassEnergy + telemetry.midEnergy + telemetry.trebleEnergy) / 3f).coerceIn(0f, 1f) else 0f
-    var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPlaying, bpm) {
-        while (isPlaying) {
-            phase += 0.016f * (bpm / 60f) * 5f
-            delay(16L)
-        }
-    }
-    OrngCard(containerColor = Color(0xFFD9D6CC), modifier = modifier) {
-        Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                OrngPillBadge(text = "CRT-90 PHOSPHOR", bgColor = Color(0xFF111111), contentColor = Color(0xFF4BE3B0), useMono = true)
-                OrngPillBadge(text = "${track.codec.uppercase()} · ${track.bpm} BPM", bgColor = Color(0xFF4BE3B0), contentColor = Color(0xFF111111), useMono = true)
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF0A1F18))
-                    .border(4.dp, Color(0xFF111111), RoundedCornerShape(22.dp))
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    for (y in 0 until size.height.toInt() step 10) {
-                        drawLine(Color(0x224BE3B0), Offset(0f, y.toFloat()), Offset(size.width, y.toFloat()), strokeWidth = 2f)
-                    }
-                    val path = Path()
-                    val cy = size.height / 2f
-                    for (i in 0..44) {
-                        val x = (i / 44f) * size.width
-                        val y = cy + sin(phase + i * 0.42f) * (if (isPlaying) size.height * (0.1f + loudness * 0.32f) else 3f)
-                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                    }
-                    drawPath(path, Color(0xFF4BE3B0), style = Stroke(width = 6f, cap = StrokeCap.Round))
-                }
-            }
         }
     }
 }
