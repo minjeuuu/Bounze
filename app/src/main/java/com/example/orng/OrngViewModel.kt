@@ -67,6 +67,7 @@ import com.example.orng.lyrics.LyricsTranslator
 import com.example.orng.lyrics.OnlineLyricsRepository
 import com.example.orng.lyrics.ParsedLyrics
 import com.example.orng.online.BounzeOnlineService
+import com.example.orng.online.DownloadTaskProgress
 import com.example.orng.online.OfflineDownloadItem
 import com.example.orng.online.OfflineMediaDownloader
 import com.example.orng.online.YouTubeMusicService
@@ -230,10 +231,10 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     val cartoonTransition: StateFlow<CartoonTransitionEvent?> = _cartoonTransition.asStateFlow()
 
     val offlineDownloads: StateFlow<List<OfflineDownloadItem>> = OfflineMediaDownloader.downloads
-    val activeDownloadTasks = OfflineMediaDownloader.activeTasks
+    val activeDownloadTasks: StateFlow> = OfflineMediaDownloader.activeTasks
 
-    private val _pronunciationByTrack: MutableStateFlow<Map<String, String>> = MutableStateFlow(emptyMap())
-    val pronunciationByTrack: StateFlow<Map<String, String>> = _pronunciationByTrack.asStateFlow()
+    private val _pronunciationByTrack: MutableStateFlow> = MutableStateFlow(emptyMap())
+    val pronunciationByTrack: StateFlow> = _pronunciationByTrack.asStateFlow()
 
     private val _youtubeFallbackEvent: MutableStateFlow<Pair<Long, String>?> = MutableStateFlow(null)
     val youtubeFallbackEvent: StateFlow<Pair<Long, String>?> = _youtubeFallbackEvent.asStateFlow()
@@ -455,10 +456,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---------------------------------------------------------------------
-    // Google account + cloud-saved YouTube library (local persistence)
-    // ---------------------------------------------------------------------
-
     private fun loadGoogleAccount(): GoogleAccountInfo? {
         val email = cloudPrefs.getString("email", null) ?: return null
         return GoogleAccountInfo(
@@ -540,10 +537,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         persistCloudSaved(next)
         showToast("Removed: ${item.title}")
     }
-
-    // ---------------------------------------------------------------------
-    // Media controller + queue
-    // ---------------------------------------------------------------------
 
     private fun connectMediaController() {
         val token = SessionToken(context, ComponentName(context, OrngPlaybackService::class.java))
@@ -2394,4 +2387,3 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         overlay = runCatching { DecorativeOverlay.valueOf(overlay) }.getOrDefault(DecorativeOverlay.NONE)
     )
 }
-        
