@@ -11,4 +11,5 @@
     <string name="widget_y2k_window_desc">Y2K Desktop Pop-Up Window player</string>
     <string name="widget_tech_telemetry_desc">Sector Tech Brutal Hi-Res audio HUD</string>
     <string name="widget_candy_bento_desc">Acid Lime &amp; Lavender Neo-Brutal Bento deck</string>
+    <string name="default_web_client_id">placeholder_web_client_id</string>
 </resources>
