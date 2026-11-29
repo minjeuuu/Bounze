@@ -60,8 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.orng.PlaybackUiState
 import com.example.orng.audio.AudioTelemetry
-import com.example.orng.auth.GoogleAccountSnapshot
-import com.example.orng.auth.SavedYouTubeTrackDoc
 import com.example.orng.companion.CompanionUiSnapshot
 import com.example.orng.data.ArcadeScoreEntity
 import com.example.orng.data.CoinLedgerEntity
@@ -145,17 +143,11 @@ fun ExploreStudioHub(
     onPlayRadioStream: (title: String, streamUrl: String, genre: String) -> Unit = { _, _, _ -> },
     onPlayYouTubeAudio: (YtMusicItem) -> Unit = {},
     onWatchYouTubeVideo: (YtMusicItem) -> Unit = {},
-    onSaveYouTubeTrack: (YtMusicItem) -> Unit = {},
-    googleAccount: GoogleAccountSnapshot = GoogleAccountSnapshot(),
-    cloudSavedYouTube: List<SavedYouTubeTrackDoc> = emptyList(),
     offlineDownloads: List<OfflineDownloadItem> = emptyList(),
     activeDownloadTasks: Map<String, DownloadTaskProgress> = emptyMap(),
-    onSignInGoogle: () -> Unit = {},
-    onSignOutGoogle: () -> Unit = {},
     onDownloadYouTubeMedia: (YtMusicItem, Boolean) -> Unit = { _, _ -> },
     onPlayOfflineDownload: (OfflineDownloadItem) -> Unit = {},
     onDeleteOfflineDownload: (OfflineDownloadItem) -> Unit = {},
-    onRemoveCloudSavedYouTube: (String) -> Unit = {},
     onShowToast: (String) -> Unit,
     companionSnapshot: CompanionUiSnapshot = CompanionUiSnapshot(),
     dailyQuestClaimedToday: Boolean = false,
@@ -232,19 +224,13 @@ fun ExploreStudioHub(
                 )
 
                 ExploreDestination.YOUTUBE_MUSIC -> YouTubeMusicHubScreen(
-                    googleAccount = GoogleAccountSnapshot(),
-                    cloudSaved = emptyList(),
                     offlineDownloads = offlineDownloads,
                     activeDownloads = activeDownloadTasks,
-                    onSignInGoogle = {},
-                    onSignOutGoogle = {},
                     onPlayAudio = onPlayYouTubeAudio,
                     onWatchVideo = onWatchYouTubeVideo,
-                    onSaveToLibrary = onSaveYouTubeTrack,
                     onDownloadMedia = onDownloadYouTubeMedia,
                     onPlayOfflineDownload = onPlayOfflineDownload,
                     onDeleteOfflineDownload = onDeleteOfflineDownload,
-                    onRemoveCloudSaved = onRemoveCloudSavedYouTube,
                     onShowToast = onShowToast
                 )
 
