@@ -193,39 +193,26 @@ private val powerampCategoryMeta = listOf(
 
 /**
  * Sorts tracks inside an album strictly by:
- * 1. Disc number (default 1)
- * 2. Track number (metadata field if present, else leading digits in title or filename)
+ * 1. Disc number (parsed integer, default 1)
+ * 2. Track number (TrackEntity.trackNumber, with leading filename/title digit fallback)
  * 3. Title fallback
  */
 private fun sortAlbumTracks(tracks: List<TrackEntity>): List<TrackEntity> {
     val leadingDigitsRegex = Regex("^\\s*(?:\\d{1,2}[-.])?(\\d{1,3})[\\s._\\-)]")
-    fun extractTrackNumber(t: TrackEntity): Int {
-        val metaNum = runCatching {
-            val f = t.javaClass.getDeclaredField("trackNumber")
-            f.isAccessible = true
-            val v = f.get(t)
-            when (v) {
-                is Int -> v.takeIf { it > 0 }
-                is String -> v.substringBefore('/').filter { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 }
-                else -> null
-            }
-        }.getOrNull()
-        if (metaNum != null) return metaNum
-
+    fun resolveTrackOrder(t: TrackEntity): Int {
+        if (t.trackNumber > 0) return t.trackNumber
         val fromTitle = leadingDigitsRegex.find(t.title)?.groupValues?.getOrNull(1)?.toIntOrNull()
         if (fromTitle != null && fromTitle in 1..999) return fromTitle
-
         val decodedFile = runCatching { Uri.decode(t.uriString).substringAfterLast('/') }.getOrDefault("")
         val fromFile = leadingDigitsRegex.find(decodedFile)?.groupValues?.getOrNull(1)?.toIntOrNull()
         if (fromFile != null && fromFile in 1..999) return fromFile
-
         return Int.MAX_VALUE
     }
 
     return tracks.sortedWith(
         compareBy<TrackEntity>(
             { it.discNumber.substringBefore('/').filter { ch -> ch.isDigit() }.toIntOrNull() ?: 1 },
-            { extractTrackNumber(it) },
+            { resolveTrackOrder(it) },
             { it.title.lowercase() }
         )
     )
@@ -1121,7 +1108,6 @@ fun LibraryAndShelvesScreen(
                         }
 
                         LibraryFilterTab.ALBUMS -> {
-                            // Strictly sort tracks inside each album by disc + track number!
                             val grouped = filteredTracks
                                 .groupBy { it.album }
                                 .mapValues { (_, list) -> sortAlbumTracks(list) }
@@ -2293,12 +2279,6 @@ private fun ShelfControlsBar(
     }
 }
 
-/**
- * Redesigned Aesthetic Shelves Card:
- * - Pulls real album cover artwork from matching tracks (with peeking vinyl disc)
- * - Realistic 3D gradient shelf ledges with cast shadows & tactile borders
- * - Clean, book/record-shop spine view with varied heights
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ShelfDisplayCard(
@@ -2371,7 +2351,6 @@ private fun ShelfDisplayCard(
                     )
                 }
             } else if (spineView) {
-                // Record-Shop Spine Row sitting directly on the shelf ledge
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -2415,7 +2394,6 @@ private fun ShelfDisplayCard(
                     }
                 }
             } else {
-                // Aesthetic 3-Column Vinyl Sleeve Tiers with Peeking Records & Cast Shadows
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items.chunked(3).forEach { rowItems ->
                         Row(
@@ -2437,7 +2415,6 @@ private fun ShelfDisplayCard(
                                             .size(92.dp)
                                             .padding(top = 6.dp, end = 6.dp)
                                     ) {
-                                        // Peeking 33 RPM Black Vinyl Disc
                                         Box(
                                             modifier = Modifier
                                                 .size(34.dp)
@@ -2455,7 +2432,6 @@ private fun ShelfDisplayCard(
                                                     .background(seed)
                                             )
                                         }
-                                        // Real Album Cover Sleeve
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
@@ -2507,7 +2483,6 @@ private fun ShelfDisplayCard(
                 }
             }
 
-            // Realistic 3D Shelf Ledge with Depth Gradient & Under-Shadow
             Column(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
