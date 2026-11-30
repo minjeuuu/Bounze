@@ -28,6 +28,7 @@ data class DspConfig(
     val balanceLr: Float = 0f,
     val monoDownmix: Boolean = false,
     val karaokeStrength: Float = 0f,
+    val karaokeMode: String = "Full", // Full, Guide, Acapella
     val reverbPreset: String = "Off",
     val reverbWet: Float = 0f,
     val loudnessGainDb: Float = 0f
@@ -53,7 +54,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
     private val z1R = FloatArray(10)
     private val z2R = FloatArray(10)
 
-    // Clean Mid-channel Band-Split for Karaoke (preserves Side instrumentals 100% untouched)
+    // Mid-channel Band-Split for Karaoke
     // Low-pass @ 210 Hz (keeps center kick drum & bass guitar punchy)
     private var lpB0 = 0f; private var lpB1 = 0f; private var lpB2 = 0f
     private var lpA1 = 0f; private var lpA2 = 0f
@@ -63,6 +64,11 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
     private var hpB0 = 0f; private var hpB1 = 0f; private var hpB2 = 0f
     private var hpA1 = 0f; private var hpA2 = 0f
     private var hpZ1 = 0f; private var hpZ2 = 0f
+
+    // Adaptive center-correlation & click-free smoothing state
+    private var smoothedKaraoke = 0f
+    private var envMidSq = 1e-6f
+    private var envSideSq = 1e-6f
 
     // Schroeder comb delay buffers
     private val combDelays = intArrayOf(1557, 1617, 1491, 1422)
@@ -108,6 +114,8 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         z2R.fill(0f)
         lpZ1 = 0f; lpZ2 = 0f
         hpZ1 = 0f; hpZ2 = 0f
+        envMidSq = 1e-6f
+        envSideSq = 1e-6f
         combBufL.forEach { it.fill(0f) }
         combBufR.forEach { it.fill(0f) }
         combIdx.fill(0)
@@ -120,6 +128,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun onReset() {
+        smoothedKaraoke = 0f
         onFlush()
     }
 
@@ -127,7 +136,6 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         val sr = sampleRate
         val q = 0.7071f
 
-        // 210 Hz Butterworth Low-Pass: keeps center kick & bass intact
         val lpFreq = 210f.coerceAtMost(sr * 0.45f)
         val w0Lp = (2.0 * PI * lpFreq / sr).toFloat()
         val cosLp = cos(w0Lp)
@@ -139,7 +147,6 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         lpA1 = (-2f * cosLp) / a0Lp
         lpA2 = (1f - alphaLp) / a0Lp
 
-        // 5200 Hz Butterworth High-Pass: keeps center hi-hats, cymbals & percussion air
         val hpFreq = 5200f.coerceAtMost(sr * 0.45f)
         val w0Hp = (2.0 * PI * hpFreq / sr).toFloat()
         val cosHp = cos(w0Hp)
@@ -193,9 +200,12 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         val bypassAll = cfg.eqBypassAB
         val preampGain = if (bypassAll) 1f else 10.0.pow((cfg.preampDb + cfg.loudnessGainDb) / 20.0).toFloat()
         val widthGain = 0.5f + cfg.stereoWidth.coerceIn(0f, 1.5f)
-        val karaoke = cfg.karaokeStrength.coerceIn(0f, 1f)
+        val targetKaraoke = if (bypassAll || channelCount != 2) 0f else cfg.karaokeStrength.coerceIn(0f, 1f)
+        val modeUpper = cfg.karaokeMode.trim().uppercase(java.util.Locale.US)
+        val smoothStep = 0.0035f
+        val envAlpha = 0.015f
 
-        val reverbKey = cfg.reverbPreset.trim().uppercase()
+        val reverbKey = cfg.reverbPreset.trim().uppercase(java.util.Locale.US)
         val reverbFeedback = when (reverbKey) {
             "SMALL ROOM", "SMALL_ROOM" -> 0.54f
             "CONCERT HALL", "LARGE_HALL", "HALL" -> 0.74f
@@ -220,8 +230,10 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             var l = rawL * preampGain
             var r = rawR * preampGain
 
+            smoothedKaraoke += (targetKaraoke - smoothedKaraoke) * smoothStep
+            val k = smoothedKaraoke.coerceIn(0f, 1f)
+
             if (!bypassAll) {
-                // 10-band biquad EQ
                 for (band in 0 until 10) {
                     if (b0[band] != 1f || b1[band] != 0f) {
                         val outL = b0[band] * l + z1L[band]
@@ -236,12 +248,13 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
                     }
                 }
 
-                // Clean Mid/Side Karaoke: cancels center vocals (210 Hz – 5.2 kHz)
-                // while preserving 100% of stereo Side instrumentals, center bass & center cymbals
                 val rawMid = (l + r) * 0.5f
                 val rawSide = (l - r) * 0.5f
 
-                val processedMid = if (karaoke > 0.01f && channelCount == 2) {
+                val processedMid: Float
+                val processedSide: Float
+
+                if (k > 0.004f && channelCount == 2) {
                     val midLow = lpB0 * rawMid + lpZ1
                     lpZ1 = lpB1 * rawMid - lpA1 * midLow + lpZ2
                     lpZ2 = lpB2 * rawMid - lpA2 * midLow
@@ -251,25 +264,45 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
                     hpZ2 = hpB2 * rawMid - hpA2 * midHigh
 
                     val midVocalCore = rawMid - midLow - midHigh
-                    val vocalKeep = (1f - karaoke).coerceIn(0f, 1f)
-                    val lowBoost = 1f + karaoke * 0.14f
-                    val highKeep = 1f - karaoke * 0.20f
-                    midLow * lowBoost + midVocalCore * vocalKeep + midHigh * highKeep
+
+                    envMidSq += (midVocalCore * midVocalCore - envMidSq) * envAlpha
+                    envSideSq += (rawSide * rawSide - envSideSq) * envAlpha
+                    val centerDominance = (envMidSq / (envMidSq + envSideSq + 1e-7f)).coerceIn(0.45f, 1f)
+
+                    when (modeUpper) {
+                        "ACAPELLA" -> {
+                            val sideKeep = (1f - k * 0.90f).coerceIn(0.06f, 1f)
+                            val midBoost = 1f + k * 0.28f
+                            processedMid = midLow * (1f - k * 0.65f) + midVocalCore * midBoost + midHigh * (1f - k * 0.35f)
+                            processedSide = rawSide * sideKeep
+                        }
+                        "GUIDE" -> {
+                            val vocalKeep = (1f - k * 0.62f * centerDominance).coerceIn(0.32f, 1f)
+                            processedMid = midLow * (1f + k * 0.12f) + midVocalCore * vocalKeep + midHigh * (1f - k * 0.12f)
+                            processedSide = rawSide * widthGain * (1f + k * 0.14f)
+                        }
+                        else -> {
+                            // Full Karaoke: adaptive suppression of center lead vocal band
+                            val vocalKeep = (1f - k * 0.96f * centerDominance).coerceIn(0.02f, 1f)
+                            val lowBoost = 1f + k * 0.16f
+                            val highKeep = 1f - k * 0.24f
+                            processedMid = midLow * lowBoost + midVocalCore * vocalKeep + midHigh * highKeep
+                            processedSide = rawSide * widthGain * (1f + k * 0.28f)
+                        }
+                    }
                 } else {
-                    rawMid
+                    processedMid = rawMid
+                    processedSide = rawSide * widthGain
                 }
 
-                // Keep stereo Side instruments completely untouched and slightly compensate loudness
-                val side = rawSide * widthGain * (1f + karaoke * 0.25f)
-                l = processedMid + side
-                r = processedMid - side
+                l = processedMid + processedSide
+                r = processedMid - processedSide
 
                 if (cfg.monoDownmix) {
                     val m = (l + r) * 0.5f
                     l = m; r = m
                 }
 
-                // Balance + 8D Auto-Panner
                 var pan = cfg.balanceLr.coerceIn(-1f, 1f)
                 if (cfg.autoPan8dSpeed > 0.01f) {
                     lfoPhase += (2.0 * PI * (cfg.autoPan8dSpeed * 0.45)) / sampleRate
@@ -281,7 +314,6 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
                     r *= (1f - max(0f, -pan) * 0.75f)
                 }
 
-                // Schroeder parallel comb reverb
                 if (reverbWet > 0.01f && reverbFeedback > 0f) {
                     var revL = 0f
                     var revR = 0f
@@ -305,7 +337,6 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
                 }
             }
 
-            // Soft-knee limiter / clipping protection
             if (abs(l) > 0.94f || abs(r) > 0.94f) {
                 clipped = true
                 l = tanh(l.toDouble()).toFloat() * 0.96f
