@@ -21,10 +21,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -45,9 +49,11 @@ import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
@@ -72,7 +78,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -93,13 +98,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.orng.PlaybackUiState
 import com.example.orng.data.OrngSettingsState
@@ -497,7 +504,6 @@ fun SettingsFullScreen(
                             }
                         }
 
-                        // Restored Signature Credits Footer
                         item {
                             Spacer(Modifier.height(4.dp))
                             BounzeCreatorSignatureCard()
@@ -2061,6 +2067,7 @@ fun QueueManagerFullScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TrackTagEditorDialog(
     track: TrackEntity,
@@ -2070,6 +2077,8 @@ fun TrackTagEditorDialog(
 ) {
     val tokens = LocalOrngTokens.current
     val scope = rememberCoroutineScope()
+    val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     var title by remember(track.id) { mutableStateOf(track.title) }
     var artist by remember(track.id) { mutableStateOf(track.artist) }
     var album by remember(track.id) { mutableStateOf(track.album) }
@@ -2081,8 +2090,8 @@ fun TrackTagEditorDialog(
     var discNoStr by remember(track.id) { mutableStateOf(track.discNumber) }
     var copyright by remember(track.id) { mutableStateOf(track.copyright) }
     var genre by remember(track.id) { mutableStateOf(track.genre) }
-    var yearStr by remember(track.id) { mutableStateOf(track.year.toString()) }
-    var trackNoStr by remember(track.id) { mutableStateOf(track.trackNumber.toString()) }
+    var yearStr by remember(track.id) { mutableStateOf(if (track.year > 0) track.year.toString() else "") }
+    var trackNoStr by remember(track.id) { mutableStateOf(if (track.trackNumber > 0) track.trackNumber.toString() else "") }
     var bpmStr by remember(track.id) { mutableStateOf(track.bpm.toString()) }
     var moodTags by remember(track.id) { mutableStateOf(track.moodTags) }
     var notes by remember(track.id) { mutableStateOf(track.linerNotes) }
@@ -2092,162 +2101,524 @@ fun TrackTagEditorDialog(
     var onlineSearching by remember(track.id) { mutableStateOf(false) }
     var onlineStatus by remember(track.id) { mutableStateOf("") }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                "EDIT TRACK TAGS",
-                style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black)
+    fun commitSave() {
+        onSave(
+            track.copy(
+                title = title.trim().ifBlank { track.title },
+                artist = artist.trim().ifBlank { track.artist },
+                album = album.trim().ifBlank { track.album },
+                albumArtist = albumArtist.trim(),
+                composer = composer.trim(),
+                producer = producer.trim(),
+                distributor = distributor.trim(),
+                isrc = isrc.trim(),
+                discNumber = discNoStr.trim().ifBlank { "1" },
+                copyright = copyright.trim(),
+                genre = genre.trim().ifBlank { track.genre },
+                year = yearStr.toIntOrNull() ?: track.year,
+                trackNumber = trackNoStr.toIntOrNull() ?: track.trackNumber,
+                bpm = (bpmStr.toIntOrNull() ?: track.bpm).coerceIn(40, 220),
+                rating = rating,
+                moodTags = moodTags.trim(),
+                linerNotes = notes.trim(),
+                artUri = artUri
             )
-        },
-        text = {
+        )
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        OrngBackdrop(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("track_tag_editor_fullscreen")
+        ) {
             Column(
                 modifier = Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .fillMaxSize()
+                    .imePadding()
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onPickCoverArt, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Local Photo", maxLines = 1)
-                    }
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                onlineSearching = true
-                                onlineStatus = ""
-                                val results = BounzeOnlineService.searchOnlineArtworkAndTags(title, artist)
-                                val credits = BounzeOnlineService.fetchExtendedTrackCredits(title, artist)
-                                if (credits.albumArtist.isNotBlank() && albumArtist.isBlank()) albumArtist = credits.albumArtist
-                                if (credits.composer.isNotBlank()) composer = credits.composer
-                                if (credits.producer.isNotBlank()) producer = credits.producer
-                                if (credits.distributor.isNotBlank()) distributor = credits.distributor
-                                if (credits.isrc.isNotBlank()) isrc = credits.isrc
-                                if (credits.discNumber.isNotBlank()) discNoStr = credits.discNumber
-                                if (credits.copyright.isNotBlank()) copyright = credits.copyright
-                                onlineMatches = results
-                                onlineStatus = if (results.isEmpty()) "Updated credits; no artwork match found" else "Loaded credits! Tap a match below to apply 600px cover"
-                                onlineSearching = false
-                            }
-                        },
-                        modifier = Modifier.weight(1f).testTag("fetch_online_art_btn")
+                // SOLID OPAQUE NEO-BRUTALIST TOP HEADER
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFFFD84D))
+                        .statusBarsPadding()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(if (onlineSearching) "Searching..." else "Fetch Online", maxLines = 1)
-                    }
-                }
-                if (onlineSearching) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text("Fetching Hi-Res artwork & tags...", style = MaterialTheme.typography.labelSmall)
-                    }
-                } else if (onlineStatus.isNotBlank()) {
-                    Text(onlineStatus, style = MaterialTheme.typography.labelSmall, color = tokens.palette.accent)
-                }
-                if (onlineMatches.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        onlineMatches.take(4).forEach { match ->
+                        NeoBrutalCircleButton(
+                            onClick = onDismiss,
+                            bgColor = Color(0xFF111111),
+                            size = 42.dp
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close Tag Editor",
+                                tint = Color(0xFFCCFF00),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "EDIT TRACK TAGS",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.6.sp
+                                ),
+                                color = Color(0xFF111111),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${track.codec.uppercase()} · ${track.bitDepth}-BIT · ${track.bitrateKbps} KBPS",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFF282433),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        BrutalMechanicalButton(
+                            onClick = ::commitSave,
+                            containerColor = Color(0xFFCCFF00),
+                            shadowOffset = 3.dp,
+                            cornerRadius = 10.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                        ) {
                             Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "SAVE",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = Color(0xFF111111),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.6.dp)
+                            .background(Color(0xFF111111))
+                    )
+                }
+
+                // FULL-BLEED SCROLLABLE TAG EDITOR BODY
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .brutalElasticOverscroll()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // 1. COVER ART & ONLINE ENRICHMENT CARD
+                    SettingsGroupCard("Cover Art & Online Match", Color(0xFFCCFF00)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(96.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tokens.palette.surface2)
+                                    .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                            ) {
+                                if (!artUri.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = artUri,
+                                        contentDescription = title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    GenerativeAlbumCover(track = track, size = 96.dp, cornerRadius = 14.dp)
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                BrutalMechanicalButton(
+                                    onClick = onPickCoverArt,
+                                    containerColor = Color(0xFF7CD4FF),
+                                    shadowOffset = 3.dp,
+                                    cornerRadius = 10.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(vertical = 10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Image, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                        Text(
+                                            text = "LOCAL PHOTO",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black
+                                            ),
+                                            color = Color(0xFF111111),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+
+                                BrutalMechanicalButton(
+                                    onClick = {
+                                        scope.launch {
+                                            onlineSearching = true
+                                            onlineStatus = ""
+                                            val results = BounzeOnlineService.searchOnlineArtworkAndTags(title, artist)
+                                            val credits = BounzeOnlineService.fetchExtendedTrackCredits(title, artist)
+                                            if (credits.albumArtist.isNotBlank() && albumArtist.isBlank()) albumArtist = credits.albumArtist
+                                            if (credits.composer.isNotBlank()) composer = credits.composer
+                                            if (credits.producer.isNotBlank()) producer = credits.producer
+                                            if (credits.distributor.isNotBlank()) distributor = credits.distributor
+                                            if (credits.isrc.isNotBlank()) isrc = credits.isrc
+                                            if (credits.discNumber.isNotBlank()) discNoStr = credits.discNumber
+                                            if (credits.copyright.isNotBlank()) copyright = credits.copyright
+                                            onlineMatches = results
+                                            onlineStatus = if (results.isEmpty()) {
+                                                "Credits updated · no cover match found"
+                                            } else {
+                                                "Loaded credits! Tap a cover below to apply"
+                                            }
+                                            onlineSearching = false
+                                        }
+                                    },
+                                    containerColor = Color(0xFFFF9DE2),
+                                    shadowOffset = 3.dp,
+                                    cornerRadius = 10.dp,
+                                    modifier = Modifier.fillMaxWidth().testTag("fetch_online_art_btn"),
+                                    contentPadding = PaddingValues(vertical = 10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (onlineSearching) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp,
+                                                color = Color(0xFF111111)
+                                            )
+                                        } else {
+                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                        }
+                                        Text(
+                                            text = if (onlineSearching) "SEARCHING..." else "FETCH ONLINE",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black
+                                            ),
+                                            color = Color(0xFF111111),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (onlineStatus.isNotBlank()) {
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(tokens.palette.surface2)
-                                    .border(1.6.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        title = match.title
-                                        artist = match.artist
-                                        album = match.album
-                                        genre = match.genre
-                                        yearStr = match.year.toString()
-                                        artUri = match.artworkUrl
-                                        onlineStatus = "Applied online cover & metadata!"
-                                        onlineMatches = emptyList()
-                                    }
-                                    .padding(6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF111111))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
-                                AsyncImage(
-                                    model = match.artworkUrl,
-                                    contentDescription = match.album,
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .border(1.4.dp, tokens.palette.ink, RoundedCornerShape(6.dp))
+                                Text(
+                                    text = onlineStatus.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.5.sp
+                                    ),
+                                    color = Color(0xFFCCFF00)
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(match.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${match.artist} · ${match.album} (${match.year})", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        if (onlineMatches.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                onlineMatches.take(4).forEach { match ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(tokens.palette.surface2)
+                                            .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                            .bouncyClick {
+                                                title = match.title
+                                                artist = match.artist
+                                                album = match.album
+                                                genre = match.genre
+                                                yearStr = match.year.toString()
+                                                artUri = match.artworkUrl
+                                                onlineStatus = "Applied online cover & metadata!"
+                                                onlineMatches = emptyList()
+                                            }
+                                            .padding(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AsyncImage(
+                                            model = match.artworkUrl,
+                                            contentDescription = match.album,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = match.title,
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                                                color = tokens.palette.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${match.artist} · ${match.album} (${match.year})",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                                color = tokens.palette.inkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        OrngPillBadge(text = "USE", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true)
-                OutlinedTextField(value = artist, onValueChange = { artist = it }, label = { Text("Artist") }, singleLine = true)
-                OutlinedTextField(value = album, onValueChange = { album = it }, label = { Text("Album") }, singleLine = true)
-                OutlinedTextField(value = albumArtist, onValueChange = { albumArtist = it }, label = { Text("Album Artist") }, singleLine = true)
-                OutlinedTextField(value = composer, onValueChange = { composer = it }, label = { Text("Composer / Songwriter") }, singleLine = true)
-                OutlinedTextField(value = producer, onValueChange = { producer = it }, label = { Text("Producer") }, singleLine = true)
-                OutlinedTextField(value = distributor, onValueChange = { distributor = it }, label = { Text("Record Label / Distributor") }, singleLine = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = isrc, onValueChange = { isrc = it }, label = { Text("ISRC Code") }, singleLine = true, modifier = Modifier.weight(1.3f))
-                    OutlinedTextField(value = discNoStr, onValueChange = { discNoStr = it }, label = { Text("Disc #") }, singleLine = true, modifier = Modifier.weight(0.7f))
-                }
-                OutlinedTextField(value = copyright, onValueChange = { copyright = it }, label = { Text("Copyright") }, singleLine = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = genre, onValueChange = { genre = it }, label = { Text("Genre") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = yearStr, onValueChange = { yearStr = it }, label = { Text("Year") }, singleLine = true, modifier = Modifier.weight(0.6f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = trackNoStr, onValueChange = { trackNoStr = it }, label = { Text("Track #") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = bpmStr, onValueChange = { bpmStr = it }, label = { Text("BPM") }, singleLine = true, modifier = Modifier.weight(1f))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Rating:", style = MaterialTheme.typography.labelLarge)
-                    for (star in 1..5) {
-                        FilterChip(
-                            selected = rating >= star,
-                            onClick = { rating = if (rating == star) 0 else star },
-                            label = {
-                                Icon(Icons.Rounded.Star, contentDescription = "$star stars", modifier = Modifier.size(14.dp))
+
+                    // 2. CORE TRACK IDENTITY
+                    SettingsGroupCard("Core Track Info", Color(0xFF7CD4FF)) {
+                        BrutalTagInputField(label = "TRACK TITLE", value = title, onValueChange = { title = it })
+                        BrutalTagInputField(label = "ARTIST", value = artist, onValueChange = { artist = it })
+                        BrutalTagInputField(label = "ALBUM", value = album, onValueChange = { album = it })
+                        BrutalTagInputField(label = "ALBUM ARTIST", value = albumArtist, onValueChange = { albumArtist = it })
+                    }
+
+                    // 3. CLASSIFICATION & TEMPO
+                    SettingsGroupCard("Genre, Year & Tempo", Color(0xFFFF9DE2)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            BrutalTagInputField(
+                                label = "GENRE",
+                                value = genre,
+                                onValueChange = { genre = it },
+                                modifier = Modifier.weight(1.3f)
+                            )
+                            BrutalTagInputField(
+                                label = "YEAR",
+                                value = yearStr,
+                                onValueChange = { yearStr = it.filter(Char::isDigit).take(4) },
+                                modifier = Modifier.weight(0.7f)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            BrutalTagInputField(
+                                label = "TRACK #",
+                                value = trackNoStr,
+                                onValueChange = { trackNoStr = it.filter(Char::isDigit).take(3) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            BrutalTagInputField(
+                                label = "DISC #",
+                                value = discNoStr,
+                                onValueChange = { discNoStr = it.take(4) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            BrutalTagInputField(
+                                label = "BPM",
+                                value = bpmStr,
+                                onValueChange = { bpmStr = it.filter(Char::isDigit).take(3) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    // 4. STUDIO CREDITS & RELEASE METADATA
+                    SettingsGroupCard("Studio Credits & Label", Color(0xFFC7B8FF)) {
+                        BrutalTagInputField(label = "COMPOSER / SONGWRITER", value = composer, onValueChange = { composer = it })
+                        BrutalTagInputField(label = "PRODUCER", value = producer, onValueChange = { producer = it })
+                        BrutalTagInputField(label = "RECORD LABEL / DISTRIBUTOR", value = distributor, onValueChange = { distributor = it })
+                        BrutalTagInputField(label = "ISRC CODE", value = isrc, onValueChange = { isrc = it.uppercase() })
+                        BrutalTagInputField(label = "COPYRIGHT", value = copyright, onValueChange = { copyright = it })
+                    }
+
+                    // 5. RATING, MOOD TAGS & LINER NOTES
+                    SettingsGroupCard("Rating, Mood & Liner Notes", Color(0xFFFFD84D)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "TRACK RATING ($rating/5)",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = tokens.palette.inkMuted
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                for (star in 1..5) {
+                                    val lit = rating >= star
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (lit) Color(0xFFFFD84D) else tokens.palette.surface2)
+                                            .border(if (lit) 2.4.dp else 1.6.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                                            .bouncyClick { rating = if (rating == star) 0 else star },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Star,
+                                            contentDescription = "$star stars",
+                                            tint = if (lit) Color(0xFF111111) else tokens.palette.inkMuted,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
                             }
+                        }
+
+                        BrutalTagInputField(
+                            label = "MOOD TAGS (COMMA-SEPARATED)",
+                            value = moodTags,
+                            onValueChange = { moodTags = it }
+                        )
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("Chill", "Hype", "Late Night", "Focus", "Dreamy", "Retro").forEach { tag ->
+                                val alreadyHas = moodTags.contains(tag, ignoreCase = true)
+                                NeoBrutalOptionPill(
+                                    label = if (alreadyHas) "✓ $tag" else "+ $tag",
+                                    selected = alreadyHas,
+                                    selectedColor = Color(0xFFCCFF00),
+                                    onClick = {
+                                        val parts = moodTags.split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
+                                        if (alreadyHas) {
+                                            parts.removeAll { it.equals(tag, ignoreCase = true) }
+                                        } else {
+                                            parts.add(tag)
+                                        }
+                                        moodTags = parts.joinToString(", ")
+                                    }
+                                )
+                            }
+                        }
+
+                        BrutalTagInputField(
+                            label = "LINER NOTES",
+                            value = notes,
+                            onValueChange = { notes = it },
+                            singleLine = false,
+                            minLines = 3
                         )
                     }
+
+                    Spacer(Modifier.height(navBottomInset + 20.dp))
                 }
-                OutlinedTextField(value = moodTags, onValueChange = { moodTags = it }, label = { Text("Mood Tags (comma-separated)") }, singleLine = true)
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Liner Notes") }, minLines = 2, maxLines = 4)
             }
-        },
-        confirmButton = {
-            Button(onClick = {
-                onSave(
-                    track.copy(
-                        title = title.ifBlank { track.title },
-                        artist = artist.ifBlank { track.artist },
-                        album = album.ifBlank { track.album },
-                        albumArtist = albumArtist.trim(),
-                        composer = composer.trim(),
-                        producer = producer.trim(),
-                        distributor = distributor.trim(),
-                        isrc = isrc.trim(),
-                        discNumber = discNoStr.trim().ifBlank { "1" },
-                        copyright = copyright.trim(),
-                        genre = genre.ifBlank { track.genre },
-                        year = yearStr.toIntOrNull() ?: track.year,
-                        trackNumber = trackNoStr.toIntOrNull() ?: track.trackNumber,
-                        bpm = (bpmStr.toIntOrNull() ?: track.bpm).coerceIn(40, 220),
-                        rating = rating,
-                        moodTags = moodTags,
-                        linerNotes = notes,
-                        artUri = artUri
-                    )
+        }
+    }
+}
+
+@Composable
+private fun BrutalTagInputField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = true,
+    minLines: Int = 1
+) {
+    val tokens = LocalOrngTokens.current
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = tokens.monoFont,
+                fontWeight = FontWeight.Black,
+                fontSize = 9.5.sp,
+                letterSpacing = 0.6.sp
+            ),
+            color = tokens.palette.inkMuted
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(tokens.palette.surface2)
+                .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = if (singleLine) 11.dp else 10.dp)
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = "Enter ${label.lowercase()}...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.palette.inkMuted.copy(alpha = 0.6f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-            }) { Text("Save Tags") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = singleLine,
+                minLines = minLines,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = tokens.palette.ink,
+                    fontWeight = FontWeight.Bold
+                ),
+                cursorBrush = SolidColor(tokens.palette.accent),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
 
 @Composable
