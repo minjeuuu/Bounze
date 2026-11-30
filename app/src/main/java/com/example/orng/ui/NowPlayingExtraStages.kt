@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,17 +47,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.orng.audio.AudioTelemetry
 import com.example.orng.data.TrackEntity
-import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -66,10 +65,35 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
+private fun DrawScope.drawSpinningStar(
+    center: Offset,
+    outerR: Float,
+    innerR: Float,
+    points: Int,
+    rotationDeg: Float,
+    fill: Color,
+    strokeColor: Color
+) {
+    rotate(rotationDeg, center) {
+        val path = Path()
+        for (i in 0 until points * 2) {
+            val ang = (i * PI / points).toFloat()
+            val rad = if (i % 2 == 0) outerR else innerR
+            val px = center.x + cos(ang) * rad
+            val py = center.y + sin(ang) * rad
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        path.close()
+        drawPath(path, fill)
+        drawPath(path, strokeColor, style = Stroke(3.2f))
+    }
+}
+
 /**
  * 24-BOARD NEO-BRUTALIST ART STUDIO
+ * - Restores spinning Neo-Brutalist orbital elements beside the art
+ * - Scales motion & bounce strictly to live audio loudness + beatPulse
  * - Completely frozen when paused (!isPlaying)
- * - Scales motion & bounce strictly to live audio loudness + track BPM
  */
 @Composable
 fun NeoBrutalArtStudioStage(
@@ -93,23 +117,26 @@ fun NeoBrutalArtStudioStage(
         )
     }
     val safeIdx = selectedBoardIdx.coerceIn(0, boards.lastIndex)
-    val loudness = if (isPlaying) ((telemetry.bassEnergy + telemetry.midEnergy + telemetry.trebleEnergy) / 3f).coerceIn(0f, 1f) else 0f
     val bass = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
     val mid = if (isPlaying) telemetry.midEnergy.coerceIn(0f, 1f) else 0f
     val treble = if (isPlaying) telemetry.trebleEnergy.coerceIn(0f, 1f) else 0f
+    val beat = if (isPlaying) telemetry.beatPulse.coerceIn(0f, 1f) else 0f
+    val loudness = ((bass + mid + treble) / 3f).coerceIn(0f, 1f)
 
+    var spinDeg by remember { mutableFloatStateOf(0f) }
     var phase by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(isPlaying, bpm) {
         while (isPlaying) {
-            val beatsPerSec = bpm.coerceIn(60, 200) / 60f
-            val curLoud = ((telemetry.bassEnergy + telemetry.midEnergy + telemetry.trebleEnergy) / 3f).coerceIn(0.15f, 1f)
-            phase += 0.016f * beatsPerSec * (0.6f + curLoud * 1.4f) * (2f * PI.toFloat())
+            val curLoud = ((telemetry.bassEnergy + telemetry.midEnergy + telemetry.trebleEnergy) / 3f).coerceIn(0.05f, 1f)
+            val bps = bpm.coerceIn(60, 200) / 60f
+            spinDeg = (spinDeg + 1.4f + curLoud * 4.5f + telemetry.beatPulse * 2.5f) % 360f
+            phase += 0.016f * bps * (0.4f + curLoud * 1.8f) * (2f * PI.toFloat())
             delay(16L)
         }
     }
 
-    val beatBounce = if (isPlaying) (1f + bass * 0.22f + abs(sin(phase * 0.5f)) * loudness * 0.12f) else 1f
-    val beatTilt = if (isPlaying) (sin(phase * 0.5f) * (6f + loudness * 14f)) else 0f
+    val beatBounce = if (isPlaying) (1f + bass * 0.20f + beat * 0.14f) else 1f
+    val beatTilt = if (isPlaying) ((telemetry.leftVu - telemetry.rightVu) * 18f + sin(phase * 0.5f) * loudness * 8f) else 0f
 
     Box(modifier = modifier.padding(end = 5.dp, bottom = 5.dp)) {
         Box(
@@ -166,16 +193,45 @@ fun NeoBrutalArtStudioStage(
             ) {
                 val cx = size.width / 2f
                 val cy = size.height / 2f
-                val r = size.minDimension * 0.28f * beatBounce
+                val r = size.minDimension * 0.27f * beatBounce
                 val ink = Color(0xFF111111)
+                val accentOutline = if (safeIdx % 2 == 0) ink else Color(0xFFCCFF00)
                 val stroke = Stroke(width = 6f, cap = StrokeCap.Round)
+
+                // RESTORED SPINNING ELEMENTS BESIDE THE ART (Left & Right Flanks)
+                val sideMargin = size.width * 0.12f
+                val topY = size.height * 0.22f
+                val botY = size.height * 0.78f
+                val starR = size.minDimension * (0.075f + treble * 0.035f)
+                val gearR = size.minDimension * (0.068f + bass * 0.032f)
+
+                drawSpinningStar(Offset(sideMargin, topY), starR, starR * 0.45f, 8, spinDeg, Color(0xFFCCFF00), ink)
+                drawSpinningStar(Offset(size.width - sideMargin, botY), starR, starR * 0.45f, 8, -spinDeg * 1.15f, Color(0xFFFF9DE2), ink)
+
+                // Spinning Cross / Gear Badges on opposite corners
+                rotate(-spinDeg * 0.9f, Offset(size.width - sideMargin, topY)) {
+                    drawRoundRect(Color(0xFF7CD4FF), Offset(size.width - sideMargin - gearR, topY - gearR * 0.36f), Size(gearR * 2f, gearR * 0.72f), CornerRadius(6f, 6f))
+                    drawRoundRect(Color(0xFF7CD4FF), Offset(size.width - sideMargin - gearR * 0.36f, topY - gearR), Size(gearR * 0.72f, gearR * 2f), CornerRadius(6f, 6f))
+                    drawCircle(accentOutline, gearR * 0.28f, Offset(size.width - sideMargin, topY))
+                }
+                rotate(spinDeg * 0.85f, Offset(sideMargin, botY)) {
+                    drawCircle(Color(0xFFFFD84D), gearR, Offset(sideMargin, botY))
+                    drawCircle(ink, gearR, Offset(sideMargin, botY), style = Stroke(3.2f))
+                    drawLine(ink, Offset(sideMargin - gearR * 0.7f, botY), Offset(sideMargin + gearR * 0.7f, botY), strokeWidth = 3.5f)
+                    drawLine(ink, Offset(sideMargin, botY - gearR * 0.7f), Offset(sideMargin, botY + gearR * 0.7f), strokeWidth = 3.5f)
+                }
 
                 when (safeIdx) {
                     0 -> {
                         val bars = 12
                         val bw = size.width / (bars + 2)
                         for (i in 0 until bars) {
-                            val h = if (isPlaying) (size.height * 0.14f) + (abs(sin(phase + i * 0.6f)) * loudness * size.height * 0.25f) else size.height * 0.12f
+                            val band = when (i % 3) {
+                                0 -> bass
+                                1 -> mid
+                                else -> treble
+                            }
+                            val h = if (isPlaying) (size.height * 0.10f) + (band * size.height * 0.28f) else size.height * 0.10f
                             drawRect(Color(0xFFFFD84D), Offset(bw * (i + 1), size.height - h), Size(bw * 0.82f, h))
                             drawRect(ink, Offset(bw * (i + 1), size.height - h), Size(bw * 0.82f, h), style = Stroke(4f))
                         }
@@ -188,20 +244,7 @@ fun NeoBrutalArtStudioStage(
                         }
                     }
                     1 -> {
-                        val rays = 16
-                        rotate(if (isPlaying) (phase * 18f) % 360f else 0f, Offset(cx, cy)) {
-                            val path = Path()
-                            for (i in 0 until rays * 2) {
-                                val ang = (i * PI / rays).toFloat()
-                                val rad = if (i % 2 == 0) r * 1.48f else r * 0.62f
-                                val px = cx + cos(ang) * rad
-                                val py = cy + sin(ang) * rad
-                                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-                            }
-                            path.close()
-                            drawPath(path, Color(0xFFFF9DE2))
-                            drawPath(path, Color(0xFFCCFF00), style = stroke)
-                        }
+                        drawSpinningStar(Offset(cx, cy), r * 1.45f, r * 0.62f, 16, spinDeg, Color(0xFFFF9DE2), Color(0xFFCCFF00))
                         drawCircle(Color(0xFFCCFF00), r * 0.45f, Offset(cx, cy))
                         drawCircle(ink, r * 0.45f, Offset(cx, cy), style = stroke)
                     }
@@ -210,7 +253,7 @@ fun NeoBrutalArtStudioStage(
                         val eyeH = r * (0.95f + bass * 0.45f)
                         drawOval(Color(0xFFCCFF00), Offset(cx - eyeW / 2f, cy - eyeH / 2f), Size(eyeW, eyeH))
                         drawOval(ink, Offset(cx - eyeW / 2f, cy - eyeH / 2f), Size(eyeW, eyeH), style = stroke)
-                        val lookX = if (isPlaying) sin(phase) * r * 0.25f else 0f
+                        val lookX = if (isPlaying) (telemetry.rightVu - telemetry.leftVu) * r * 0.45f else 0f
                         drawCircle(Color(0xFF00E5FF), r * 0.48f, Offset(cx + lookX, cy))
                         drawCircle(ink, r * 0.48f, Offset(cx + lookX, cy), style = stroke)
                         drawCircle(ink, r * 0.22f * beatBounce, Offset(cx + lookX, cy))
@@ -231,7 +274,7 @@ fun NeoBrutalArtStudioStage(
                         }
                     }
                     4 -> {
-                        val shift = if (isPlaying) sin(phase) * 24f * loudness else 0f
+                        val shift = if (isPlaying) (telemetry.leftVu - telemetry.rightVu) * 34f else 0f
                         drawRect(Color(0xFF00E5FF), Offset(cx - r * 0.9f + shift, cy - r * 1.1f), Size(r * 1.8f, r * 0.65f))
                         drawRect(ink, Offset(cx - r * 0.9f + shift, cy - r * 1.1f), Size(r * 1.8f, r * 0.65f), style = stroke)
                         drawCircle(Color(0xFFFF6B6B), r * 0.55f, Offset(cx - shift, cy))
@@ -245,7 +288,7 @@ fun NeoBrutalArtStudioStage(
                         for (c in 0 until cols) {
                             for (rr in 0 until rows) {
                                 val on = (c + rr) % 2 == 0
-                                val pulse = if (isPlaying) (0.75f + abs(sin(phase + (c + rr) * 0.5f)) * loudness * 0.25f) else 0.82f
+                                val pulse = if (isPlaying) (0.72f + (if (on) bass else treble) * 0.28f) else 0.80f
                                 drawRect(if (on) Color(0xFFCCFF00) else Color(0xFFFF9DE2), Offset(c * cw + cw * (1f - pulse) / 2f, rr * ch + ch * (1f - pulse) / 2f), Size(cw * pulse, ch * pulse))
                             }
                         }
@@ -269,7 +312,7 @@ fun NeoBrutalArtStudioStage(
                     8 -> {
                         for (i in 0..4) {
                             val sc = 1.4f - i * 0.24f
-                            val yOff = if (isPlaying) sin(phase + i * 0.5f) * 10f * loudness else 0f
+                            val yOff = if (isPlaying) -bass * 18f * (i / 4f) else 0f
                             val p = Path().apply {
                                 moveTo(cx, cy - r * sc + yOff)
                                 lineTo(cx - r * sc, cy + r * 0.9f + yOff)
@@ -281,7 +324,7 @@ fun NeoBrutalArtStudioStage(
                         }
                     }
                     9 -> {
-                        rotate(if (isPlaying) (phase * 28f) % 360f else 0f, Offset(cx, cy)) {
+                        rotate(spinDeg, Offset(cx, cy)) {
                             val spiral = Path()
                             for (i in 0..70) {
                                 val t = i * 0.32f; val rad = i * (r / 42f)
@@ -305,20 +348,18 @@ fun NeoBrutalArtStudioStage(
                             drawRoundRect(Color(0xFFCCFF00), Offset(cx - r, cy - r * 0.85f), Size(r * 2f, r * 1.7f), CornerRadius(20f, 20f), style = stroke)
                             drawRect(ink, Offset(cx - r * 0.6f, cy - r * 0.35f), Size(r * 0.42f, r * 0.42f))
                             drawRect(ink, Offset(cx + r * 0.18f, cy - r * 0.35f), Size(r * 0.42f, r * 0.42f))
-                            val mouthH = r * (0.15f + loudness * 0.32f)
+                            val mouthH = r * (0.14f + loudness * 0.36f)
                             drawRect(Color(0xFFCCFF00), Offset(cx - r * 0.55f, cy + r * 0.25f), Size(r * 1.1f, mouthH))
                             drawRect(ink, Offset(cx - r * 0.55f, cy + r * 0.25f), Size(r * 1.1f, mouthH), style = Stroke(4f))
                         }
                     }
                     12 -> {
-                        // Brutal Tape Cassette
                         val w = r * 2.4f; val h = r * 1.55f
                         drawRoundRect(Color(0xFFFF9DE2), Offset(cx - w / 2f, cy - h / 2f), Size(w, h), CornerRadius(18f, 18f))
                         drawRoundRect(ink, Offset(cx - w / 2f, cy - h / 2f), Size(w, h), CornerRadius(18f, 18f), style = stroke)
                         drawRect(Color(0xFF141418), Offset(cx - w * 0.36f, cy - h * 0.22f), Size(w * 0.72f, h * 0.44f))
-                        val spin = if (isPlaying) (phase * 40f) % 360f else 0f
                         listOf(cx - w * 0.18f, cx + w * 0.18f).forEach { sx ->
-                            rotate(spin, Offset(sx, cy)) {
+                            rotate(spinDeg, Offset(sx, cy)) {
                                 drawCircle(Color(0xFFCCFF00), r * 0.22f, Offset(sx, cy))
                                 drawLine(ink, Offset(sx - r * 0.18f, cy), Offset(sx + r * 0.18f, cy), strokeWidth = 5f)
                                 drawLine(ink, Offset(sx, cy - r * 0.18f), Offset(sx, cy + r * 0.18f), strokeWidth = 5f)
@@ -326,8 +367,7 @@ fun NeoBrutalArtStudioStage(
                         }
                     }
                     13 -> {
-                        // Neon Yin-Yang
-                        rotate(if (isPlaying) (phase * 24f) % 360f else 0f, Offset(cx, cy)) {
+                        rotate(spinDeg, Offset(cx, cy)) {
                             drawCircle(Color(0xFFCCFF00), r * 1.15f, Offset(cx, cy))
                             drawArc(Color(0xFFFF9DE2), -90f, 180f, true, Offset(cx - r * 1.15f, cy - r * 1.15f), Size(r * 2.3f, r * 2.3f))
                             drawCircle(Color(0xFFCCFF00), r * 0.575f, Offset(cx, cy - r * 0.575f))
@@ -338,8 +378,7 @@ fun NeoBrutalArtStudioStage(
                         }
                     }
                     14 -> {
-                        // Pop-Art Skull
-                        val jawDrop = if (isPlaying) bass * r * 0.25f else 0f
+                        val jawDrop = if (isPlaying) bass * r * 0.28f else 0f
                         drawCircle(Color(0xFFCCFF00), r * 0.95f, Offset(cx, cy - r * 0.2f))
                         drawCircle(ink, r * 0.95f, Offset(cx, cy - r * 0.2f), style = stroke)
                         drawRoundRect(Color(0xFFCCFF00), Offset(cx - r * 0.55f, cy + r * 0.35f + jawDrop), Size(r * 1.1f, r * 0.55f), CornerRadius(12f, 12f))
@@ -351,18 +390,16 @@ fun NeoBrutalArtStudioStage(
                         }
                     }
                     15 -> {
-                        // Surreal Ticking Clock
                         drawOval(Color(0xFF7CD4FF), Offset(cx - r * 1.1f, cy - r * 1.25f), Size(r * 2.2f, r * 2.5f))
                         drawOval(Color(0xFFCCFF00), Offset(cx - r * 1.1f, cy - r * 1.25f), Size(r * 2.2f, r * 2.5f), style = stroke)
-                        val minAng = if (isPlaying) phase * 1.2f else 0.4f
-                        val hrAng = if (isPlaying) phase * 0.25f else 2.2f
+                        val minAng = spinDeg * (PI / 180f).toFloat()
+                        val hrAng = spinDeg * 0.25f * (PI / 180f).toFloat()
                         drawLine(ink, Offset(cx, cy), Offset(cx + cos(minAng) * r * 0.85f, cy + sin(minAng) * r * 0.85f), strokeWidth = 8f, cap = StrokeCap.Round)
                         drawLine(Color(0xFFFF4D8D), Offset(cx, cy), Offset(cx + cos(hrAng) * r * 0.55f, cy + sin(hrAng) * r * 0.55f), strokeWidth = 10f, cap = StrokeCap.Round)
                         drawCircle(Color(0xFFFFD84D), 12f, Offset(cx, cy))
                     }
                     16 -> {
-                        // Acid Butterfly
-                        val flap = if (isPlaying) 0.55f + abs(sin(phase * 1.2f)) * 0.45f else 0.9f
+                        val flap = if (isPlaying) 0.55f + (bass * 0.45f) else 0.9f
                         drawOval(Color(0xFFFF9DE2), Offset(cx - r * 1.35f * flap, cy - r * 0.95f), Size(r * 1.25f * flap, r * 1.15f))
                         drawOval(Color(0xFF7CD4FF), Offset(cx + r * 0.1f * flap, cy - r * 0.95f), Size(r * 1.25f * flap, r * 1.15f))
                         drawOval(Color(0xFFCCFF00), Offset(cx - r * 1.05f * flap, cy + r * 0.1f), Size(r * 0.95f * flap, r * 0.95f))
@@ -370,7 +407,6 @@ fun NeoBrutalArtStudioStage(
                         drawRoundRect(ink, Offset(cx - 10f, cy - r * 0.7f), Size(20f, r * 1.5f), CornerRadius(10f, 10f))
                     }
                     17 -> {
-                        // Brutal Crown
                         rotate(beatTilt * 0.7f, Offset(cx, cy)) {
                             val crown = Path().apply {
                                 moveTo(cx - r * 1.1f, cy + r * 0.65f)
@@ -388,20 +424,18 @@ fun NeoBrutalArtStudioStage(
                         }
                     }
                     18 -> {
-                        // Optical Tunnel
                         val layers = 7
                         val cols = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF))
                         for (i in layers downTo 1) {
-                            val sc = (i / layers.toFloat()) * 1.8f + (if (isPlaying) (phase * 0.15f) % 0.25f else 0f)
+                            val sc = (i / layers.toFloat()) * (1.6f + bass * 0.35f)
                             val side = r * sc
-                            rotate(i * 10f + beatTilt, Offset(cx, cy)) {
+                            rotate(i * 10f + spinDeg * 0.4f, Offset(cx, cy)) {
                                 drawRect(cols[i % cols.size], Offset(cx - side, cy - side), Size(side * 2f, side * 2f))
                                 drawRect(ink, Offset(cx - side, cy - side), Size(side * 2f, side * 2f), style = Stroke(4f))
                             }
                         }
                     }
                     19 -> {
-                        // Brutal Cat
                         rotate(beatTilt * 0.6f, Offset(cx, cy)) {
                             val leftEar = Path().apply {
                                 moveTo(cx - r * 0.85f, cy - r * 0.25f); lineTo(cx - r * 0.95f, cy - r * 1.15f); lineTo(cx - r * 0.18f, cy - r * 0.65f); close()
@@ -419,7 +453,6 @@ fun NeoBrutalArtStudioStage(
                         }
                     }
                     20 -> {
-                        // Outrun Synth Sun
                         drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFD84D), Color(0xFFFF4D8D))), r * 1.15f, Offset(cx, cy - r * 0.1f))
                         for (s in 0..4) {
                             val y = cy + s * (r * 0.22f)
@@ -428,20 +461,19 @@ fun NeoBrutalArtStudioStage(
                         drawCircle(ink, r * 1.15f, Offset(cx, cy - r * 0.1f), style = stroke)
                     }
                     21 -> {
-                        // Atomic Orbit
                         val cols = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF))
                         for (k in 0..2) {
-                            rotate(k * 60f + (if (isPlaying) (phase * 15f) % 360f else 0f), Offset(cx, cy)) {
+                            rotate(k * 60f + spinDeg * 0.7f, Offset(cx, cy)) {
                                 drawOval(cols[k], Offset(cx - r * 1.45f, cy - r * 0.45f), Size(r * 2.9f, r * 0.9f), style = Stroke(5f))
-                                val ex = cx + cos(phase + k * 2f) * r * 1.45f
-                                val ey = cy + sin(phase + k * 2f) * r * 0.45f
+                                val a = (spinDeg * 0.04f) + k * 2f
+                                val ex = cx + cos(a) * r * 1.45f
+                                val ey = cy + sin(a) * r * 0.45f
                                 drawCircle(cols[k], 12f + treble * 8f, Offset(ex, ey))
                             }
                         }
                         drawCircle(Color(0xFFFFD84D), r * 0.32f * beatBounce, Offset(cx, cy))
                     }
                     22 -> {
-                        // Brutal Diamond
                         rotate(beatTilt, Offset(cx, cy)) {
                             val d = Path().apply {
                                 moveTo(cx, cy - r * 1.3f)
@@ -457,7 +489,6 @@ fun NeoBrutalArtStudioStage(
                         }
                     }
                     else -> {
-                        // Zine 4-Quadrant Bauhaus Grid
                         val hw = size.width / 2f; val hh = size.height / 2f
                         drawRect(Color(0xFFCCFF00), Offset(0f, 0f), Size(hw, hh))
                         drawRect(Color(0xFFFF9DE2), Offset(hw, 0f), Size(hw, hh))
@@ -514,8 +545,9 @@ fun NeoBrutalArtStudioStage(
 }
 
 /**
- * 24 AESTHETIC NEO-BRUTALIST CANVAS VISUALIZERS
- * Strictly audio-reactive to bass/mid/treble + BPM, completely frozen when paused.
+ * 24 AUDIO-REACTIVE NEO-BRUTALIST CANVAS VISUALIZERS
+ * Driven by a real-time rolling audio telemetry ring buffer (bass, mid, treble, left/right VU, beatPulse).
+ * Drops flat during silence and freezes cleanly when paused.
  */
 @Composable
 fun NeoBrutalCanvasVisualizerStage(
@@ -543,15 +575,39 @@ fun NeoBrutalCanvasVisualizerStage(
     val bass = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
     val mid = if (isPlaying) telemetry.midEnergy.coerceIn(0f, 1f) else 0f
     val treble = if (isPlaying) telemetry.trebleEnergy.coerceIn(0f, 1f) else 0f
+    val beat = if (isPlaying) telemetry.beatPulse.coerceIn(0f, 1f) else 0f
     val loudness = ((bass + mid + treble) / 3f).coerceIn(0f, 1f)
 
-    var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPlaying, bpm) {
-        while (isPlaying) {
-            val bps = bpm.coerceIn(60, 200) / 60f
-            phase += 0.016f * bps * 3.8f
-            delay(16L)
+    // Real-time 48-sample rolling audio buffer (no fake sine loops!)
+    val energyHistory = remember { mutableStateListOf<Float>().apply { repeat(48) { add(0f) } } }
+    val bassHistory = remember { mutableStateListOf<Float>().apply { repeat(48) { add(0f) } } }
+    val trebleHistory = remember { mutableStateListOf<Float>().apply { repeat(48) { add(0f) } } }
+    var audioAngle by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(isPlaying, telemetry.bassEnergy, telemetry.midEnergy, telemetry.trebleEnergy, telemetry.beatPulse) {
+        if (isPlaying) {
+            val sampleLoud = ((telemetry.bassEnergy + telemetry.midEnergy + telemetry.trebleEnergy) / 3f).coerceIn(0f, 1f)
+            val signedWave = ((telemetry.leftVu - telemetry.rightVu) * 0.6f + (telemetry.bassEnergy - telemetry.trebleEnergy) * 0.8f).coerceIn(-1f, 1f)
+            energyHistory.removeAt(0)
+            energyHistory.add(sampleLoud)
+            bassHistory.removeAt(0)
+            bassHistory.add(telemetry.bassEnergy.coerceIn(0f, 1f))
+            trebleHistory.removeAt(0)
+            trebleHistory.add(signedWave)
+            audioAngle = (audioAngle + sampleLoud * 9f + telemetry.beatPulse * 6f) % 360f
         }
+    }
+
+    fun bandAt(index: Int, total: Int): Float {
+        if (!isPlaying) return 0.04f
+        val frac = index.toFloat() / (total - 1).coerceAtLeast(1)
+        val histVal = energyHistory.getOrElse((frac * (energyHistory.size - 1)).toInt()) { loudness }
+        val liveBand = when {
+            frac < 0.33f -> bass * 0.72f + histVal * 0.28f
+            frac < 0.66f -> mid * 0.72f + histVal * 0.28f
+            else -> treble * 0.72f + histVal * 0.28f
+        }
+        return (liveBand + beat * 0.16f).coerceIn(0.04f, 1f)
     }
 
     Box(modifier = modifier.padding(end = 5.dp, bottom = 5.dp)) {
@@ -615,185 +671,179 @@ fun NeoBrutalCanvasVisualizerStage(
 
                 when (safeIdx) {
                     0 -> {
-                        val cols = 14; val cw = size.width / cols
+                        val cols = 16; val cw = size.width / cols
                         for (i in 0 until cols) {
-                            val e = if (isPlaying) (0.15f + abs(sin(phase + i * 0.45f)) * (bass * 0.6f + treble * 0.4f + 0.15f)) else 0.12f
-                            val h = (size.height * 0.85f * e).coerceIn(14f, size.height * 0.9f)
-                            drawRect(palette[i % palette.size], Offset(i * cw + 4f, size.height - h), Size(cw - 8f, h))
-                            drawRect(Color(0xFF111111), Offset(i * cw + 4f, size.height - h), Size(cw - 8f, h), style = Stroke(3f))
+                            val h = (size.height * 0.88f * bandAt(i, cols)).coerceIn(8f, size.height * 0.92f)
+                            drawRect(palette[i % palette.size], Offset(i * cw + 3f, size.height - h), Size(cw - 6f, h))
+                            drawRect(Color(0xFF111111), Offset(i * cw + 3f, size.height - h), Size(cw - 6f, h), style = Stroke(3f))
                         }
                     }
                     1 -> {
-                        val path = Path(); val pts = 48
-                        for (i in 0..pts) {
-                            val x = (i.toFloat() / pts) * size.width
-                            val amp = if (isPlaying) size.height * (0.14f + loudness * 0.34f) else 6f
-                            val y = cy + sin(phase * 1.4f + i * 0.35f) * amp
+                        val path = Path()
+                        for (i in trebleHistory.indices) {
+                            val x = (i.toFloat() / (trebleHistory.size - 1)) * size.width
+                            val y = cy + trebleHistory[i] * (size.height * 0.42f)
                             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                         }
-                        drawPath(path, Color(0xFFCCFF00), style = Stroke(width = 8f, cap = StrokeCap.Round))
+                        drawPath(path, Color(0xFFCCFF00), style = Stroke(width = 7f, cap = StrokeCap.Round))
                     }
                     2 -> {
                         val cols = 9; val rows = 6
                         val dx = size.width / (cols + 1); val dy = size.height / (rows + 1)
                         for (c in 1..cols) for (r in 1..rows) {
-                            val rad = (minOf(dx, dy) * 0.22f) * (1f + (if (isPlaying) abs(sin(phase + c * 0.5f + r * 0.4f)) * loudness * 1.3f else 0f))
+                            val b = bandAt(c - 1, cols)
+                            val rad = (minOf(dx, dy) * 0.16f) * (0.6f + b * 2.0f)
                             drawCircle(palette[(c + r) % palette.size], rad, Offset(c * dx, r * dy))
                         }
                     }
                     3 -> {
                         val bars = 26; val step = size.width / bars
                         for (i in 0 until bars) {
-                            val w = step * (0.25f + (if (isPlaying) abs(sin(phase + i * 0.8f)) * bass * 0.65f else 0.3f))
-                            drawRect(if (i % 3 == 0) Color(0xFFCCFF00) else Color.White, Offset(i * step, size.height * 0.14f), Size(w, size.height * 0.72f))
+                            val b = bandAt(i, bars)
+                            val w = step * (0.18f + b * 0.72f)
+                            drawRect(if (i % 3 == 0) Color(0xFFCCFF00) else Color.White, Offset(i * step, size.height * (0.5f - b * 0.4f)), Size(w, size.height * (0.12f + b * 0.72f)))
                         }
                     }
                     4 -> {
-                        val count = 8; val step = size.width / (count + 1)
+                        val count = 10; val step = size.width / (count + 1)
                         for (i in 0 until count) {
-                            val h = size.height * (0.18f + (if (isPlaying) abs(cos(phase + i * 0.6f)) * loudness * 0.65f else 0f))
-                            drawRect(palette[i % palette.size], Offset((i + 0.5f) * step, size.height - h - 16f), Size(step * 0.7f, h))
+                            val h = size.height * (0.08f + bandAt(i, count) * 0.80f)
+                            drawRect(palette[i % palette.size], Offset((i + 0.5f) * step, size.height - h - 12f), Size(step * 0.72f, h))
                         }
                     }
                     5 -> {
                         val spokes = 24
                         for (i in 0 until spokes) {
-                            val ang = (i * 2f * PI / spokes).toFloat() + (if (isPlaying) phase * 0.25f else 0f)
-                            val len = size.minDimension * (0.18f + (if (isPlaying) abs(sin(phase * 1.2f + i)) * loudness * 0.3f else 0f))
-                            drawLine(palette[i % palette.size], Offset(cx, cy), Offset(cx + cos(ang) * len, cy + sin(ang) * len), strokeWidth = 8f, cap = StrokeCap.Round)
+                            val ang = (i * 2f * PI / spokes).toFloat() + audioAngle * (PI / 180f).toFloat()
+                            val len = size.minDimension * (0.12f + bandAt(i, spokes) * 0.36f)
+                            drawLine(palette[i % palette.size], Offset(cx, cy), Offset(cx + cos(ang) * len, cy + sin(ang) * len), strokeWidth = 7f, cap = StrokeCap.Round)
                         }
                     }
                     6 -> {
                         val lines = 16; val dy = size.height / lines
                         for (i in 0 until lines) {
                             val y = i * dy + dy / 2f
-                            val w = size.width * (0.35f + (if (isPlaying) abs(sin(phase + i * 0.5f)) * loudness * 0.6f else 0.1f))
+                            val w = size.width * (0.12f + bandAt(i, lines) * 0.84f)
                             drawLine(if (i % 2 == 0) Color(0xFF4BE3B0) else Color(0xFFCCFF00), Offset(cx - w / 2f, y), Offset(cx + w / 2f, y), strokeWidth = 6f)
                         }
                     }
                     7 -> {
                         for (ring in 1..4) {
-                            val rr = size.minDimension * 0.1f * ring
+                            val rr = size.minDimension * 0.10f * ring
                             drawCircle(Color.White.copy(alpha = 0.25f), rr, Offset(cx, cy), style = Stroke(3f))
-                            val ang = if (isPlaying) phase * (0.4f * ring) else ring * 1.1f
-                            drawCircle(palette[ring % palette.size], 12f + bass * 14f, Offset(cx + cos(ang) * rr, cy + sin(ang) * rr))
+                            val ang = (audioAngle * (0.6f + ring * 0.25f)) * (PI / 180f).toFloat()
+                            drawCircle(palette[ring % palette.size], 10f + bass * 16f, Offset(cx + cos(ang) * rr, cy + sin(ang) * rr))
                         }
                     }
                     8 -> {
                         for (i in 0 until 20) {
-                            val ang = i * 0.7f + (if (isPlaying) phase * 0.5f else 0f)
-                            val rad = (size.minDimension * 0.36f) * ((i + 1) / 20f)
-                            drawCircle(palette[i % palette.size], 8f + treble * 14f, Offset(cx + cos(ang) * rad, cy + sin(ang) * rad))
+                            val ang = i * 0.65f + audioAngle * 0.02f
+                            val rad = (size.minDimension * 0.38f) * ((i + 1) / 20f) * (0.7f + loudness * 0.35f)
+                            drawCircle(palette[i % palette.size], 6f + bandAt(i, 20) * 14f, Offset(cx + cos(ang) * rad, cy + sin(ang) * rad))
                         }
                     }
                     9 -> {
                         for (i in 1..5) {
-                            val rr = size.minDimension * 0.09f * i * (1f + bass * 0.35f)
-                            drawCircle(palette[i % palette.size], rr, Offset(cx, cy), style = Stroke(width = 6f + bass * 4f))
+                            val hist = bassHistory.getOrElse(bassHistory.size - i * 4) { bass }
+                            val rr = size.minDimension * 0.085f * i * (0.85f + hist * 0.45f)
+                            drawCircle(palette[i % palette.size], rr, Offset(cx, cy), style = Stroke(width = 5f + hist * 6f))
                         }
                     }
                     10 -> {
                         val cols = 6; val rows = 4; val cw = size.width / cols; val ch = size.height / rows
                         for (c in 0 until cols) for (r in 0 until rows) {
-                            val shift = if (isPlaying) sin(phase * 1.8f + r * 2f) * bass * 22f else 0f
+                            val shift = (telemetry.leftVu - telemetry.rightVu) * 26f * (if (r % 2 == 0) 1f else -1f)
                             if ((c + r) % 2 == 0) drawRect(palette[(c * 2 + r) % palette.size], Offset(c * cw + shift, r * ch + 4f), Size(cw - 8f, ch - 8f))
                         }
                     }
                     11 -> {
-                        for (layer in 0..1) {
-                            val path = Path()
-                            for (i in 0..36) {
-                                val x = (i / 36f) * size.width
-                                val y = cy + sin(phase + i * 0.4f + layer * 1.5f) * (size.height * (0.12f + loudness * 0.3f))
-                                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                            }
-                            drawPath(path, if (layer == 0) Color(0xFFFF9DE2) else Color(0xFF7CD4FF), style = Stroke(width = 10f, cap = StrokeCap.Round))
+                        val p1 = Path(); val p2 = Path()
+                        for (i in energyHistory.indices) {
+                            val x = (i.toFloat() / (energyHistory.size - 1)) * size.width
+                            val y1 = cy - energyHistory[i] * size.height * 0.38f
+                            val y2 = cy + bassHistory[i] * size.height * 0.38f
+                            if (i == 0) { p1.moveTo(x, y1); p2.moveTo(x, y2) } else { p1.lineTo(x, y1); p2.lineTo(x, y2) }
                         }
+                        drawPath(p1, Color(0xFFFF9DE2), style = Stroke(width = 9f, cap = StrokeCap.Round))
+                        drawPath(p2, Color(0xFF7CD4FF), style = Stroke(width = 9f, cap = StrokeCap.Round))
                     }
                     12 -> {
-                        // Mirror Spectrum (center-out top & bottom)
                         val cols = 18; val cw = size.width / cols
                         for (i in 0 until cols) {
-                            val e = if (isPlaying) (0.12f + abs(sin(phase * 1.1f + i * 0.4f)) * loudness * 0.85f) else 0.08f
-                            val halfH = size.height * 0.44f * e
+                            val halfH = size.height * 0.45f * bandAt(i, cols)
                             drawRoundRect(palette[i % palette.size], Offset(i * cw + 3f, cy - halfH), Size(cw - 6f, halfH * 2f), CornerRadius(6f, 6f))
                         }
                     }
                     13 -> {
-                        // Circular 36-Bar EQ Ring
                         val bars = 36
                         val innerR = size.minDimension * 0.22f
                         drawCircle(Color(0xFF1F1F29), innerR, Offset(cx, cy))
                         drawCircle(Color(0xFFCCFF00), innerR, Offset(cx, cy), style = Stroke(4f))
                         for (i in 0 until bars) {
                             val ang = (i * 2f * PI / bars).toFloat()
-                            val ext = if (isPlaying) (12f + abs(sin(phase * 1.3f + i * 0.5f)) * (size.minDimension * 0.22f) * (bass + 0.35f)) else 10f
+                            val ext = 6f + bandAt(i, bars) * (size.minDimension * 0.26f)
                             val p1 = Offset(cx + cos(ang) * innerR, cy + sin(ang) * innerR)
                             val p2 = Offset(cx + cos(ang) * (innerR + ext), cy + sin(ang) * (innerR + ext))
                             drawLine(palette[i % palette.size], p1, p2, strokeWidth = 6f, cap = StrokeCap.Round)
                         }
                     }
                     14 -> {
-                        // Intertwined DNA Helix
                         val nodes = 18
                         for (i in 0 until nodes) {
                             val x = ((i + 1).toFloat() / (nodes + 1)) * size.width
-                            val a = phase + i * 0.48f
-                            val amp = size.height * (0.16f + loudness * 0.24f)
-                            val y1 = cy + sin(a) * amp
-                            val y2 = cy - sin(a) * amp
+                            val e = bandAt(i, nodes)
+                            val amp = size.height * (0.06f + e * 0.36f)
+                            val y1 = cy - amp
+                            val y2 = cy + amp
                             drawLine(Color.White.copy(alpha = 0.35f), Offset(x, y1), Offset(x, y2), strokeWidth = 3f)
-                            drawCircle(Color(0xFFCCFF00), 8f + bass * 6f, Offset(x, y1))
-                            drawCircle(Color(0xFFFF9DE2), 8f + treble * 6f, Offset(x, y2))
+                            drawCircle(Color(0xFFCCFF00), 7f + bass * 7f, Offset(x, y1))
+                            drawCircle(Color(0xFFFF9DE2), 7f + treble * 7f, Offset(x, y2))
                         }
                     }
                     15 -> {
-                        // Neon Matrix Rain
                         val cols = 14; val cw = size.width / cols
                         for (c in 0 until cols) {
-                            val dropY = ((phase * 38f + c * 47f) % (size.height + 80f)) - 40f
+                            val dropY = (bandAt(c, cols) * size.height)
                             for (seg in 0..5) {
-                                val y = dropY - seg * 18f
+                                val y = dropY - seg * 16f
                                 if (y in 0f..size.height) {
-                                    drawRect(Color(0xFF4BE3B0).copy(alpha = (1f - seg * 0.16f).coerceIn(0.15f, 1f)), Offset(c * cw + 5f, y), Size(cw - 10f, 12f))
+                                    drawRect(Color(0xFF4BE3B0).copy(alpha = (1f - seg * 0.16f).coerceIn(0.15f, 1f)), Offset(c * cw + 5f, y), Size(cw - 10f, 11f))
                                 }
                             }
                         }
                     }
                     16 -> {
-                        // Lissajous Harmonic Curve
                         val path = Path()
-                        val rx = size.width * 0.38f * (0.85f + bass * 0.2f)
-                        val ry = size.height * 0.38f * (0.85f + treble * 0.2f)
-                        for (i in 0..100) {
-                            val t = (i / 100f) * (2f * PI.toFloat())
-                            val px = cx + sin(3f * t + phase) * rx
+                        val rx = size.width * 0.36f * (0.4f + bass * 0.7f)
+                        val ry = size.height * 0.36f * (0.4f + treble * 0.7f)
+                        val rotRad = audioAngle * (PI / 180f).toFloat()
+                        for (i in 0..90) {
+                            val t = (i / 90f) * (2f * PI.toFloat())
+                            val px = cx + sin(3f * t + rotRad) * rx
                             val py = cy + sin(2f * t) * ry
                             if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
                         }
                         drawPath(path, Color(0xFF7CD4FF), style = Stroke(width = 6f, cap = StrokeCap.Round))
                     }
                     17 -> {
-                        // Outrun 3D Horizon Synth Grid
-                        val horizon = size.height * 0.42f
+                        val horizon = size.height * 0.44f
                         drawLine(Color(0xFFFF9DE2), Offset(0f, horizon), Offset(size.width, horizon), strokeWidth = 4f)
                         for (i in -6..6) {
                             drawLine(Color(0xFFFF9DE2).copy(alpha = 0.65f), Offset(cx + i * 24f, horizon), Offset(cx + i * 110f, size.height), strokeWidth = 3f)
                         }
-                        val scroll = (phase * 16f) % 28f
+                        val scroll = (audioAngle * 0.8f) % 28f
                         for (j in 0..6) {
                             val y = horizon + ((j * 28f + scroll) % (size.height - horizon))
                             drawLine(Color(0xFF7CD4FF).copy(alpha = 0.7f), Offset(0f, y), Offset(size.width, y), strokeWidth = 2.5f)
                         }
-                        val sunR = size.minDimension * (0.16f + bass * 0.08f)
+                        val sunR = size.minDimension * (0.14f + bass * 0.11f)
                         drawCircle(Color(0xFFFFD84D), sunR, Offset(cx, horizon - sunR * 0.7f))
                     }
                     18 -> {
-                        // Segmented LED VU Stack
                         val cols = 10; val segs = 10
                         val cw = size.width / cols; val sh = (size.height - 24f) / segs
                         for (c in 0 until cols) {
-                            val litCount = if (isPlaying) ((abs(sin(phase + c * 0.55f)) * (loudness + 0.35f) * segs).toInt().coerceIn(1, segs)) else 2
+                            val litCount = (bandAt(c, cols) * segs).toInt().coerceIn(if (isPlaying) 1 else 0, segs)
                             for (s in 0 until segs) {
                                 val y = size.height - 12f - (s + 1) * sh
                                 val col = when {
@@ -806,11 +856,10 @@ fun NeoBrutalCanvasVisualizerStage(
                         }
                     }
                     19 -> {
-                        // Nested Morphing Polygons
                         for (layer in 1..5) {
                             val sides = 3 + (layer % 4)
-                            val rad = size.minDimension * 0.085f * layer * (1f + bass * 0.25f)
-                            rotate((if (isPlaying) phase * 18f * (if (layer % 2 == 0) 1f else -1f) else 0f), Offset(cx, cy)) {
+                            val rad = size.minDimension * 0.08f * layer * (0.8f + bandAt(layer, 6) * 0.5f)
+                            rotate(audioAngle * (if (layer % 2 == 0) 1f else -1f), Offset(cx, cy)) {
                                 val p = Path()
                                 for (k in 0 until sides) {
                                     val a = (k * 2f * PI / sides).toFloat()
@@ -823,14 +872,13 @@ fun NeoBrutalCanvasVisualizerStage(
                         }
                     }
                     20 -> {
-                        // Layered Soundwave Mountains
                         for (layer in 0..2) {
                             val p = Path()
-                            val baseY = size.height * (0.45f + layer * 0.18f)
+                            val baseY = size.height * (0.48f + layer * 0.17f)
                             p.moveTo(0f, size.height)
                             for (i in 0..24) {
                                 val x = (i / 24f) * size.width
-                                val h = abs(sin(phase + i * 0.45f + layer * 1.2f)) * size.height * (0.14f + loudness * 0.22f)
+                                val h = bandAt(i, 25) * size.height * (0.34f - layer * 0.06f)
                                 p.lineTo(x, baseY - h)
                             }
                             p.lineTo(size.width, size.height); p.close()
@@ -838,41 +886,32 @@ fun NeoBrutalCanvasVisualizerStage(
                         }
                     }
                     21 -> {
-                        // Concert Stage Laser Fan
                         val origin = Offset(cx, size.height)
                         for (i in -5..5) {
-                            val sweep = if (isPlaying) sin(phase * 0.9f + i * 0.2f) * 0.18f else 0f
+                            val sweep = (telemetry.leftVu - telemetry.rightVu) * 0.35f
                             val ang = (-PI / 2.0).toFloat() + i * 0.14f + sweep
-                            val len = size.maxDimension * (0.85f + bass * 0.2f)
+                            val len = size.maxDimension * (0.45f + bandAt(i + 5, 11) * 0.55f)
                             drawLine(palette[abs(i) % palette.size].copy(alpha = 0.85f), origin, Offset(origin.x + cos(ang) * len, origin.y + sin(ang) * len), strokeWidth = 5f + treble * 6f)
                         }
                     }
                     22 -> {
-                        // Sharp Heartbeat EKG Pulse
                         val path = Path()
-                        val pts = 60
-                        for (i in 0..pts) {
-                            val x = (i / pts.toFloat()) * size.width
-                            val u = ((i / pts.toFloat()) * 3f + phase * 0.35f) % 1f
-                            val spike = when {
-                                u in 0.40f..0.44f -> -size.height * (0.28f + bass * 0.2f)
-                                u in 0.44f..0.48f -> size.height * (0.18f + bass * 0.12f)
-                                u in 0.48f..0.52f -> -size.height * 0.08f
-                                else -> 0f
-                            }
-                            val y = cy + (if (isPlaying) spike else 0f)
+                        for (i in energyHistory.indices) {
+                            val x = (i.toFloat() / (energyHistory.size - 1)) * size.width
+                            val spike = (energyHistory[i] - 0.25f) * size.height * 0.75f
+                            val y = cy - (if (isPlaying) spike else 0f)
                             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                         }
                         drawPath(path, Color(0xFFFF4D8D), style = Stroke(width = 6f, cap = StrokeCap.Round))
                     }
                     else -> {
-                        // Kinetic Op-Art Checker Warp
                         val cols = 8; val rows = 5
                         val cw = size.width / cols; val ch = size.height / rows
                         for (c in 0 until cols) for (r in 0 until rows) {
                             if ((c + r) % 2 == 0) {
-                                val dx = if (isPlaying) sin(phase + r * 0.7f) * loudness * 16f else 0f
-                                val dy = if (isPlaying) cos(phase + c * 0.7f) * loudness * 12f else 0f
+                                val b = bandAt(c, cols)
+                                val dx = (telemetry.leftVu - telemetry.rightVu) * 18f
+                                val dy = -b * 14f
                                 drawRoundRect(palette[(c + r) % palette.size], Offset(c * cw + dx + 3f, r * ch + dy + 3f), Size(cw - 6f, ch - 6f), CornerRadius(6f, 6f))
                             }
                         }
@@ -923,13 +962,7 @@ fun RetroRadioBrutalStage(
     modifier: Modifier = Modifier
 ) {
     val bass = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
-    var dialPos by remember { mutableFloatStateOf(0.45f) }
-    LaunchedEffect(isPlaying, bpm) {
-        while (isPlaying) {
-            dialPos = 0.5f + sin(System.currentTimeMillis() / 900.0).toFloat() * 0.28f
-            delay(32L)
-        }
-    }
+    val dialPos = if (isPlaying) (0.5f + (telemetry.rightVu - telemetry.leftVu) * 0.35f).coerceIn(0.1f, 0.9f) else 0.45f
     OrngCard(containerColor = Color(0xFFFF9F68), modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -949,7 +982,7 @@ fun RetroRadioBrutalStage(
                     val h = if (i % 4 == 0) size.height * 0.45f else size.height * 0.25f
                     drawLine(Color(0xFFFFFBF0), Offset(x, size.height - h - 8f), Offset(x, size.height - 8f), strokeWidth = 3f)
                 }
-                val nx = dialPos.coerceIn(0.08f, 0.92f) * size.width
+                val nx = dialPos * size.width
                 drawLine(Color(0xFFFF4D4D), Offset(nx, 8f), Offset(nx, size.height - 8f), strokeWidth = 6f)
             }
             Box(
@@ -1142,12 +1175,12 @@ fun CrtMonitorBrutalStage(
     bpm: Int,
     modifier: Modifier = Modifier
 ) {
-    val loudness = if (isPlaying) ((telemetry.bassEnergy + telemetry.midEnergy + telemetry.trebleEnergy) / 3f).coerceIn(0f, 1f) else 0f
-    var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPlaying, bpm) {
-        while (isPlaying) {
-            phase += 0.016f * (bpm / 60f) * 5f
-            delay(16L)
+    val waveBuf = remember { mutableStateListOf<Float>().apply { repeat(44) { add(0f) } } }
+    LaunchedEffect(isPlaying, telemetry.bassEnergy, telemetry.trebleEnergy, telemetry.leftVu, telemetry.rightVu) {
+        if (isPlaying) {
+            val sample = ((telemetry.leftVu - telemetry.rightVu) * 0.6f + (telemetry.bassEnergy - telemetry.trebleEnergy) * 0.7f).coerceIn(-1f, 1f)
+            waveBuf.removeAt(0)
+            waveBuf.add(sample)
         }
     }
     OrngCard(containerColor = Color(0xFFD9D6CC), modifier = modifier) {
@@ -1170,14 +1203,11 @@ fun CrtMonitorBrutalStage(
                     }
                     val cy = size.height / 2f
                     val p1 = Path()
-                    val p2 = Path()
-                    for (i in 0..44) {
-                        val x = (i / 44f) * size.width
-                        val y1 = cy + sin(phase + i * 0.42f) * (if (isPlaying) size.height * (0.1f + loudness * 0.32f) else 3f)
-                        val y2 = cy + cos(phase * 1.2f + i * 0.35f) * (if (isPlaying) size.height * (0.06f + telemetry.trebleEnergy * 0.2f) else 2f)
-                        if (i == 0) { p1.moveTo(x, y1); p2.moveTo(x, y2) } else { p1.lineTo(x, y1); p2.lineTo(x, y2) }
+                    for (i in waveBuf.indices) {
+                        val x = (i.toFloat() / (waveBuf.size - 1)) * size.width
+                        val y = cy + (if (isPlaying) waveBuf[i] * size.height * 0.38f else 0f)
+                        if (i == 0) p1.moveTo(x, y) else p1.lineTo(x, y)
                     }
-                    drawPath(p2, Color(0x55CCFF00), style = Stroke(width = 3f, cap = StrokeCap.Round))
                     drawPath(p1, Color(0xFF4BE3B0), style = Stroke(width = 6f, cap = StrokeCap.Round))
                 }
             }
@@ -1186,10 +1216,9 @@ fun CrtMonitorBrutalStage(
 }
 
 // =========================================================================
-// 8 BRAND-NEW PREMIUM STAGE STYLES
+// 8 PREMIUM COLLECTIBLE & HARDWARE STAGES
 // =========================================================================
 
-/** 1. Holographic Collectible Photocard with live rainbow foil shimmer */
 @Composable
 fun HolographicPhotocardStage(
     track: TrackEntity,
@@ -1205,7 +1234,7 @@ fun HolographicPhotocardStage(
             delay(24L)
         }
     }
-    val tilt = if (isPlaying) sin(shimmer * 2f * PI.toFloat()) * 4f else 0f
+    val tilt = if (isPlaying) (telemetry.leftVu - telemetry.rightVu) * 6f else 0f
     Box(modifier = modifier.padding(10.dp), contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
@@ -1273,7 +1302,6 @@ fun HolographicPhotocardStage(
     }
 }
 
-/** 2. Polaroid Instant Film Stage with washi tape corners & beat sway */
 @Composable
 fun PolaroidInstantFilmStage(
     track: TrackEntity,
@@ -1332,7 +1360,6 @@ fun PolaroidInstantFilmStage(
                     )
                 }
             }
-            // Washi tape strip across top center
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -1347,7 +1374,6 @@ fun PolaroidInstantFilmStage(
     }
 }
 
-/** 3. Handheld Dot-Matrix DMG LCD Stage */
 @Composable
 fun HandheldDotMatrixStage(
     track: TrackEntity,
@@ -1357,20 +1383,12 @@ fun HandheldDotMatrixStage(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
-    var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPlaying, bpm) {
-        while (isPlaying) {
-            phase += 0.14f
-            delay(32L)
-        }
-    }
     OrngCard(containerColor = Color(0xFFD9D8CE), modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("DOT MATRIX WITH STEREO SOUND", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF33333A))
                 Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(if (isPlaying) Color(0xFFFF3B30) else Color(0xFF555555)).border(1.dp, Color.Black, CircleShape))
             }
-            // Olive DMG LCD Screen
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1391,7 +1409,12 @@ fun HandheldDotMatrixStage(
                 Canvas(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     val cols = 12; val cw = size.width / cols
                     for (i in 0 until cols) {
-                        val blocks = if (isPlaying) ((abs(sin(phase + i * 0.6f)) * (telemetry.bassEnergy + 0.45f) * 8).toInt().coerceIn(1, 8)) else 2
+                        val band = when {
+                            i < 4 -> telemetry.bassEnergy
+                            i < 8 -> telemetry.midEnergy
+                            else -> telemetry.trebleEnergy
+                        }
+                        val blocks = if (isPlaying) ((band * 8).toInt().coerceIn(1, 8)) else 1
                         for (b in 0 until blocks) {
                             drawRect(Color(0xFF0F380F), Offset(i * cw + 3f, size.height - (b + 1) * (size.height / 8f) + 2f), Size(cw - 6f, (size.height / 8f) - 4f))
                         }
@@ -1404,7 +1427,6 @@ fun HandheldDotMatrixStage(
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                // D-Pad graphic
                 Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(40.dp).height(14.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF18181D)))
                     Box(Modifier.width(14.dp).height(40.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF18181D)))
@@ -1424,7 +1446,6 @@ fun HandheldDotMatrixStage(
     }
 }
 
-/** 4. Analog Studio VU Console Stage */
 @Composable
 fun AnalogVuConsoleStage(
     track: TrackEntity,
@@ -1468,7 +1489,6 @@ fun AnalogVuConsoleStage(
     }
 }
 
-/** 5. Clear-Shell Retro Walkman Stage */
 @Composable
 fun ClearShellWalkmanStage(
     track: TrackEntity,
@@ -1528,7 +1548,6 @@ fun ClearShellWalkmanStage(
     }
 }
 
-/** 6. Swiss Brutalist Typography Poster Stage */
 @Composable
 fun SwissBrutalPosterStage(
     track: TrackEntity,
@@ -1587,7 +1606,6 @@ fun SwissBrutalPosterStage(
     }
 }
 
-/** 7. Dual DJ Turntables Stage */
 @Composable
 fun DualDjDeckStage(
     track: TrackEntity,
@@ -1624,7 +1642,6 @@ fun DualDjDeckStage(
                     }
                 }
             }
-            // Crossfader Bar
             Box(
                 modifier = Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF232532)).border(1.8.dp, Color(0xFF3D4054), RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center
@@ -1635,7 +1652,6 @@ fun DualDjDeckStage(
     }
 }
 
-/** 8. Neon Jukebox Stage */
 @Composable
 fun NeonJukeboxStage(
     track: TrackEntity,
