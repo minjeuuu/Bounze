@@ -1,5 +1,6 @@
 package com.example.orng.ui
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -51,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -239,7 +241,7 @@ private fun BlastBannerPop(
 }
 
 // =========================================================================
-// 6. BLOCK BLAST 8x8 (Pure Drag-and-Drop Neo-Brutalist Grid)
+// 6. BLOCK BLAST 8x8 (Pure Drag-and-Drop Neo-Brutalist Grid + Haptics)
 // =========================================================================
 
 @Composable
@@ -248,6 +250,7 @@ fun BlockBlastGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val density = LocalDensity.current
     val fingerLiftPx = with(density) { 84.dp.toPx() }
 
@@ -270,7 +273,7 @@ fun BlockBlastGame(
     var combo by remember { mutableIntStateOf(0) }
     var clearedLinesTotal by remember { mutableIntStateOf(0) }
     var blastBanner by remember { mutableStateOf<String?>(null) }
-    var statusText by remember { mutableStateOf("Drag any block onto the 8×8 board to blast lines!") }
+    var statusText by remember { mutableStateOf("Drag any block onto the 8x8 board to blast lines!") }
     var gameOver by remember { mutableStateOf(false) }
 
     var containerBounds by remember { mutableStateOf(Rect.Zero) }
@@ -309,6 +312,7 @@ fun BlockBlastGame(
         }
         val (nextBoard, cleared) = applyBlockBlastPlacement(board, shape, anchorR, anchorC)
         board = nextBoard
+        view.performHapticFeedback(if (cleared > 0) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.KEYBOARD_TAP)
         combo = if (cleared > 0) combo + 1 else 0
         if (combo > bestCombo) bestCombo = combo
         clearedLinesTotal += cleared
@@ -357,7 +361,7 @@ fun BlockBlastGame(
         bestCombo = 0
         clearedLinesTotal = 0
         blastBanner = null
-        statusText = "Drag any block onto the 8×8 board to blast lines!"
+        statusText = "Drag any block onto the 8x8 board to blast lines!"
         gameOver = false
     }
 
@@ -691,7 +695,7 @@ fun BlockBlastGame(
 }
 
 // =========================================================================
-// 7. PASTEL TETRIS (10x18 — PURE TOUCH & SWIPE)
+// 7. PASTEL TETRIS (10x18 — PURE TOUCH & SWIPE + HAPTICS)
 // =========================================================================
 
 private data class TetrisPiece(val cells: List<Pair<Int, Int>>, val colorIdx: Int)
@@ -712,6 +716,7 @@ fun PastelTetrisGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val blockColors = remember {
         listOf(
             Color(0xFF00E5FF),
@@ -764,6 +769,7 @@ fun PastelTetrisGame(
         val (clearedBoard, cleared) = clearTetrisFullRows(mutable.map { it.toList() })
         board = clearedBoard
         if (cleared > 0) {
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             lines += cleared
             score += when (cleared) {
                 1 -> 100 * level
@@ -788,6 +794,7 @@ fun PastelTetrisGame(
 
     fun hardDrop() {
         if (gameOver || paused) return
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         var dropDist = 0
         while (canPlaceTetrisPiece(board, currentPiece.cells, pieceRow + 1, pieceCol)) {
             pieceRow++
@@ -803,6 +810,7 @@ fun PastelTetrisGame(
         val kicks = listOf(0, -1, 1, -2, 2)
         for (dx in kicks) {
             if (canPlaceTetrisPiece(board, rotated, pieceRow, pieceCol + dx)) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 currentPiece = currentPiece.copy(cells = rotated)
                 pieceCol += dx
                 return
@@ -1037,7 +1045,7 @@ fun PastelTetrisGame(
 }
 
 // =========================================================================
-// 8. BEAT BRICK BREAKER (60/120 FPS Vsync + Chunky DPI-Scaled Neo-Brutalist Arena)
+// 8. REDESIGNED BEAT BRICK BREAKER (60/120 FPS + Kinetic Ball Trail + Shatter Particles)
 // =========================================================================
 
 @Composable
@@ -1047,6 +1055,7 @@ fun BeatBrickBreakerGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val brickColors = remember {
         listOf(
             Color(0xFFCCFF00),
@@ -1058,8 +1067,15 @@ fun BeatBrickBreakerGame(
     }
 
     data class BrickCell(val row: Int, val col: Int, var hp: Int, val colorIdx: Int)
-    data class BallState(var x: Float, var y: Float, var vx: Float, var vy: Float)
+    data class BallState(
+        var x: Float,
+        var y: Float,
+        var vx: Float,
+        var vy: Float,
+        val trail: MutableList<Offset> = mutableListOf()
+    )
     data class DropPower(var x: Float, var y: Float, val kind: String)
+    data class ShatterSpark(var x: Float, var y: Float, var vx: Float, var vy: Float, var life: Float, val color: Color)
 
     val rows = 5
     val cols = 6
@@ -1074,9 +1090,10 @@ fun BeatBrickBreakerGame(
         }
     }
     val balls = remember {
-        mutableListOf(BallState(0.5f, 0.72f, 0.52f, -0.72f))
+        mutableListOf(BallState(0.5f, 0.72f, 0.50f, -0.70f))
     }
     val powerups = remember { mutableListOf<DropPower>() }
+    val sparks = remember { mutableListOf<ShatterSpark>() }
 
     var paddleX by remember { mutableFloatStateOf(0.5f) }
     var wideSecLeft by remember { mutableFloatStateOf(0f) }
@@ -1084,11 +1101,12 @@ fun BeatBrickBreakerGame(
     var score by remember { mutableIntStateOf(0) }
     var combo by remember { mutableIntStateOf(0) }
     var lives by remember { mutableIntStateOf(3) }
+    var paused by remember { mutableStateOf(false) }
     var ended by remember { mutableStateOf(false) }
     var won by remember { mutableStateOf(false) }
     var frameTick by remember { mutableLongStateOf(0L) }
 
-    val speedScale = (bpm / 110f).coerceIn(0.88f, 1.28f)
+    val speedScale = (bpm / 112f).coerceIn(0.88f, 1.25f)
 
     fun resetBrickGame() {
         bricks.clear()
@@ -1098,39 +1116,53 @@ fun BeatBrickBreakerGame(
             }
         }
         balls.clear()
-        balls.add(BallState(0.5f, 0.72f, 0.52f, -0.72f))
+        balls.add(BallState(0.5f, 0.72f, 0.50f, -0.70f))
         powerups.clear()
+        sparks.clear()
         paddleX = 0.5f
         wideSecLeft = 0f
         shieldActive = false
         score = 0
         combo = 0
         lives = 3
+        paused = false
         ended = false
         won = false
         frameTick++
     }
 
-    LaunchedEffect(ended, bpm) {
+    LaunchedEffect(ended, paused, bpm) {
         var lastNanos = 0L
-        while (!ended) {
+        while (!ended && !paused) {
             withFrameNanos { now ->
                 val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.04f)
                 lastNanos = now
 
                 if (wideSecLeft > 0f) wideSecLeft = (wideSecLeft - dt).coerceAtLeast(0f)
 
-                val paddleHalfW = if (wideSecLeft > 0f) 0.19f else 0.135f
+                // Update shatter particles
+                val sIt = sparks.listIterator()
+                while (sIt.hasNext()) {
+                    val sp = sIt.next()
+                    sp.x += sp.vx * dt
+                    sp.y += sp.vy * dt
+                    sp.vy += 1.6f * dt
+                    sp.life -= dt * 2.4f
+                    if (sp.life <= 0f) sIt.remove()
+                }
+
+                val paddleHalfW = if (wideSecLeft > 0f) 0.20f else 0.145f
                 val paddleY = 0.89f
 
                 // Update falling power-ups
                 val pIt = powerups.listIterator()
                 while (pIt.hasNext()) {
                     val p = pIt.next()
-                    p.y += dt * 0.50f
-                    if (p.y in (paddleY - 0.05f)..(paddleY + 0.05f) && abs(p.x - paddleX) <= paddleHalfW + 0.04f) {
+                    p.y += dt * 0.48f
+                    if (p.y in (paddleY - 0.05f)..(paddleY + 0.05f) && abs(p.x - paddleX) <= paddleHalfW + 0.045f) {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         when (p.kind) {
-                            "WIDE" -> wideSecLeft = 7.5f
+                            "WIDE" -> wideSecLeft = 8f
                             "SHIELD" -> shieldActive = true
                             else -> if (balls.size < 4 && balls.isNotEmpty()) {
                                 val b0 = balls.first()
@@ -1144,29 +1176,34 @@ fun BeatBrickBreakerGame(
                     }
                 }
 
-                // Update balls
+                // Update balls & motion trails
                 val toRemoveBalls = mutableListOf<BallState>()
                 for (b in balls) {
+                    b.trail.add(Offset(b.x, b.y))
+                    if (b.trail.size > 6) b.trail.removeAt(0)
+
                     b.x += b.vx * speedScale * dt
                     b.y += b.vy * speedScale * dt
 
-                    if (b.x <= 0.03f) {
-                        b.x = 0.03f; b.vx = abs(b.vx)
-                    } else if (b.x >= 0.97f) {
-                        b.x = 0.97f; b.vx = -abs(b.vx)
+                    if (b.x <= 0.035f) {
+                        b.x = 0.035f; b.vx = abs(b.vx)
+                    } else if (b.x >= 0.965f) {
+                        b.x = 0.965f; b.vx = -abs(b.vx)
                     }
-                    if (b.y <= 0.03f) {
-                        b.y = 0.03f; b.vy = abs(b.vy)
+                    if (b.y <= 0.035f) {
+                        b.y = 0.035f; b.vy = abs(b.vy)
                     }
 
-                    if (b.vy > 0f && b.y in (paddleY - 0.038f)..(paddleY + 0.04f) && abs(b.x - paddleX) <= paddleHalfW + 0.03f) {
+                    if (b.vy > 0f && b.y in (paddleY - 0.042f)..(paddleY + 0.042f) && abs(b.x - paddleX) <= paddleHalfW + 0.035f) {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         val rel = ((b.x - paddleX) / paddleHalfW).coerceIn(-1f, 1f)
                         b.vx = rel * 0.78f
                         b.vy = -abs(b.vy).coerceAtLeast(0.68f)
-                        b.y = paddleY - 0.04f
+                        b.y = paddleY - 0.045f
                         combo = 0
                     } else if (b.y >= 0.985f) {
                         if (shieldActive) {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             shieldActive = false
                             b.vy = -abs(b.vy)
                             b.y = 0.94f
@@ -1176,7 +1213,7 @@ fun BeatBrickBreakerGame(
                     }
 
                     val brickW = 1f / cols
-                    val brickH = 0.075f
+                    val brickH = 0.082f
                     val topOffset = 0.07f
                     val hitIdx = bricks.indexOfFirst { br ->
                         val bx0 = br.col * brickW + 0.008f
@@ -1191,11 +1228,25 @@ fun BeatBrickBreakerGame(
                         b.vy = -b.vy
                         combo++
                         score += 35 + combo * 8
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        val brickCol = brickColors[br.colorIdx % brickColors.size]
+                        val spawnX = (br.col + 0.5f) * brickW
+                        val spawnY = topOffset + (br.row + 0.5f) * brickH
+                        repeat(if (br.hp <= 0) 6 else 3) {
+                            sparks.add(
+                                ShatterSpark(
+                                    x = spawnX,
+                                    y = spawnY,
+                                    vx = (Random.nextFloat() - 0.5f) * 0.75f,
+                                    vy = (Random.nextFloat() - 0.7f) * 0.65f,
+                                    life = 1f,
+                                    color = brickCol
+                                )
+                            )
+                        }
                         if (br.hp <= 0) {
-                            val spawnX = (br.col + 0.5f) * brickW
-                            val spawnY = topOffset + (br.row + 0.5f) * brickH
                             bricks.removeAt(hitIdx)
-                            if (Random.nextFloat() < 0.24f) {
+                            if (Random.nextFloat() < 0.25f) {
                                 val kind = listOf("WIDE", "MULTI", "SHIELD").random()
                                 powerups.add(DropPower(spawnX, spawnY, kind))
                             }
@@ -1206,9 +1257,10 @@ fun BeatBrickBreakerGame(
                 if (toRemoveBalls.isNotEmpty()) {
                     balls.removeAll(toRemoveBalls)
                     if (balls.isEmpty()) {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         lives--
                         if (lives > 0) {
-                            balls.add(BallState(paddleX, 0.74f, 0.52f, -0.72f))
+                            balls.add(BallState(paddleX, 0.74f, 0.50f, -0.70f))
                         } else {
                             ended = true
                             won = false
@@ -1242,12 +1294,21 @@ fun BeatBrickBreakerGame(
                 if (shieldActive) ExtraGamePill("SHIELD", Color(0xFF00E5FF))
                 if (wideSecLeft > 0f) ExtraGamePill("WIDE", Color(0xFFCCFF00))
             }
-            BrutalMechanicalButton(
-                onClick = ::resetBrickGame,
-                containerColor = tokens.palette.surface2,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Text("RESET", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, softWrap = false)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BrutalMechanicalButton(
+                    onClick = { paused = !paused },
+                    containerColor = Color(0xFFFFD84D),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp)
+                ) {
+                    Text(if (paused) "GO" else "II", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                }
+                BrutalMechanicalButton(
+                    onClick = ::resetBrickGame,
+                    containerColor = tokens.palette.surface2,
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp)
+                ) {
+                    Text("RESET", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, softWrap = false)
+                }
             }
         }
 
@@ -1298,32 +1359,44 @@ fun BeatBrickBreakerGame(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(350.dp)
+                        .height(380.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF12131C))
+                        .background(Color(0xFF11131C))
                         .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
                         .pointerInput(Unit) {
                             detectTapGestures { pos ->
-                                paddleX = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0.13f, 0.87f)
+                                paddleX = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0.14f, 0.86f)
                             }
                         }
                         .pointerInput(Unit) {
                             detectDragGestures { change, _ ->
                                 change.consume()
-                                paddleX = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0.13f, 0.87f)
+                                paddleX = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0.14f, 0.86f)
                             }
                         }
                 ) {
                     val tick = frameTick
                     if (tick < 0L) return@Canvas
 
+                    // Subtle Neo-Brutalist arcade dot-grid
+                    val dotStep = 22.dp.toPx()
+                    var dy = dotStep
+                    while (dy < size.height) {
+                        var dx = dotStep
+                        while (dx < size.width) {
+                            drawCircle(Color(0x16FFFFFF), radius = 1.2.dp.toPx(), center = Offset(dx, dy))
+                            dx += dotStep
+                        }
+                        dy += dotStep
+                    }
+
                     val brickW = size.width / cols
-                    val brickH = size.height * 0.075f
+                    val brickH = size.height * 0.082f
                     val topOff = size.height * 0.07f
                     val padPx = 3.dp.toPx()
                     val brickCorner = 7.dp.toPx()
-                    val strokeW = 2.dp.toPx()
-                    val shadowOff = 2.5.dp.toPx()
+                    val strokeW = 2.2.dp.toPx()
+                    val shadowOff = 3.dp.toPx()
 
                     if (shieldActive) {
                         drawLine(
@@ -1334,7 +1407,7 @@ fun BeatBrickBreakerGame(
                         )
                     }
 
-                    // Chunky Neo-Brutalist Bricks
+                    // Chunky Neo-Brutalist Bricks with Armor Rivets on 2-HP Blocks
                     bricks.forEach { br ->
                         val x = br.col * brickW + padPx
                         val y = topOff + br.row * brickH + padPx * 0.7f
@@ -1354,9 +1427,9 @@ fun BeatBrickBreakerGame(
                             cornerRadius = CornerRadius(brickCorner, brickCorner)
                         )
                         drawRoundRect(
-                            color = Color.White.copy(alpha = 0.32f),
-                            topLeft = Offset(x + 3.dp.toPx(), y + 2.dp.toPx()),
-                            size = Size((w - 6.dp.toPx()).coerceAtLeast(4f), 3.dp.toPx()),
+                            color = Color.White.copy(alpha = 0.38f),
+                            topLeft = Offset(x + 4.dp.toPx(), y + 2.5.dp.toPx()),
+                            size = Size((w - 8.dp.toPx()).coerceAtLeast(4f), 3.dp.toPx()),
                             cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                         )
                         drawRoundRect(
@@ -1366,10 +1439,26 @@ fun BeatBrickBreakerGame(
                             cornerRadius = CornerRadius(brickCorner, brickCorner),
                             style = Stroke(if (br.hp > 1) 2.6.dp.toPx() else strokeW)
                         )
+                        if (br.hp > 1) {
+                            val rivetR = 2.2.dp.toPx()
+                            drawCircle(Color(0xFF111111), rivetR, Offset(x + 7.dp.toPx(), y + h / 2f))
+                            drawCircle(Color(0xFF111111), rivetR, Offset(x + w - 7.dp.toPx(), y + h / 2f))
+                        }
                     }
 
-                    // Power-Up Drops
-                    val powerR = 11.dp.toPx()
+                    // Live Shatter Explosion Particles
+                    sparks.forEach { sp ->
+                        val sz = (6.dp.toPx() * sp.life).coerceAtLeast(2f)
+                        drawRoundRect(
+                            color = sp.color.copy(alpha = sp.life.coerceIn(0f, 1f)),
+                            topLeft = Offset(sp.x * size.width - sz / 2f, sp.y * size.height - sz / 2f),
+                            size = Size(sz, sz),
+                            cornerRadius = CornerRadius(2f, 2f)
+                        )
+                    }
+
+                    // Power-Up Capsules
+                    val powerR = 12.dp.toPx()
                     powerups.forEach { p ->
                         val col = when (p.kind) {
                             "WIDE" -> Color(0xFFCCFF00)
@@ -1381,24 +1470,36 @@ fun BeatBrickBreakerGame(
                         drawCircle(Color(0xFF000000), radius = powerR, center = Offset(cx + shadowOff, cy + shadowOff))
                         drawCircle(col, radius = powerR, center = Offset(cx, cy))
                         drawCircle(Color(0xFF111111), radius = powerR, center = Offset(cx, cy), style = Stroke(strokeW))
+                        drawCircle(Color.White.copy(alpha = 0.7f), radius = powerR * 0.3f, center = Offset(cx - powerR * 0.25f, cy - powerR * 0.25f))
                     }
 
-                    // Chunky High-Contrast Ball
-                    val ballR = 9.dp.toPx()
+                    // Redesigned Energy Ball + 6-Point Kinetic Motion Trail
+                    val ballR = 10.5.dp.toPx()
                     balls.forEach { b ->
+                        b.trail.forEachIndexed { tIdx, pt ->
+                            val frac = (tIdx + 1f) / (b.trail.size + 1f)
+                            drawCircle(
+                                color = Color(0xFFCCFF00).copy(alpha = frac * 0.38f),
+                                radius = ballR * (0.45f + frac * 0.50f),
+                                center = Offset(pt.x * size.width, pt.y * size.height)
+                            )
+                        }
                         val cx = b.x * size.width
                         val cy = b.y * size.height
-                        drawCircle(Color(0x44CCFF00), radius = ballR * 1.65f, center = Offset(cx, cy))
-                        drawCircle(Color.White, radius = ballR, center = Offset(cx, cy))
-                        drawCircle(Color(0xFF111111), radius = ballR, center = Offset(cx, cy), style = Stroke(strokeW))
+                        drawCircle(Color(0xFF000000), radius = ballR, center = Offset(cx + 2.5.dp.toPx(), cy + 2.5.dp.toPx()))
+                        drawCircle(Color(0xFFCCFF00), radius = ballR, center = Offset(cx, cy))
+                        drawCircle(Color.White, radius = ballR * 0.62f, center = Offset(cx - ballR * 0.15f, cy - ballR * 0.15f))
+                        drawCircle(Color(0xFF111111), radius = ballR, center = Offset(cx, cy), style = Stroke(2.4.dp.toPx()))
                     }
 
-                    // Chunky Neo-Brutalist Paddle
-                    val pHalfW = (if (wideSecLeft > 0f) 0.19f else 0.135f) * size.width
+                    // Redesigned Mechanical Neo-Brutalist Bumper Paddle with Hot-Pink End-Caps
+                    val pHalfW = (if (wideSecLeft > 0f) 0.20f else 0.145f) * size.width
                     val px = paddleX * size.width
                     val py = size.height * 0.89f
-                    val paddleH = 18.dp.toPx()
-                    val paddleCorner = 9.dp.toPx()
+                    val paddleH = 20.dp.toPx()
+                    val paddleCorner = 10.dp.toPx()
+                    val capW = 14.dp.toPx()
+
                     drawRoundRect(
                         color = Color(0xFF000000),
                         topLeft = Offset(px - pHalfW + shadowOff, py - paddleH / 2f + shadowOff),
@@ -1411,17 +1512,37 @@ fun BeatBrickBreakerGame(
                         size = Size(pHalfW * 2f, paddleH),
                         cornerRadius = CornerRadius(paddleCorner, paddleCorner)
                     )
+                    // Hot-Pink Bumper End-Caps
+                    drawRoundRect(
+                        color = Color(0xFFFF4D9E),
+                        topLeft = Offset(px - pHalfW, py - paddleH / 2f),
+                        size = Size(capW, paddleH),
+                        cornerRadius = CornerRadius(paddleCorner, paddleCorner)
+                    )
+                    drawRoundRect(
+                        color = Color(0xFFFF4D9E),
+                        topLeft = Offset(px + pHalfW - capW, py - paddleH / 2f),
+                        size = Size(capW, paddleH),
+                        cornerRadius = CornerRadius(paddleCorner, paddleCorner)
+                    )
+                    // Center Energy Core Bar
+                    drawRoundRect(
+                        color = Color(0xFF111111),
+                        topLeft = Offset(px - 16.dp.toPx(), py - 3.dp.toPx()),
+                        size = Size(32.dp.toPx(), 6.dp.toPx()),
+                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                    )
                     drawRoundRect(
                         color = Color(0xFF111111),
                         topLeft = Offset(px - pHalfW, py - paddleH / 2f),
                         size = Size(pHalfW * 2f, paddleH),
                         cornerRadius = CornerRadius(paddleCorner, paddleCorner),
-                        style = Stroke(2.4.dp.toPx())
+                        style = Stroke(2.6.dp.toPx())
                     )
                 }
             }
             Text(
-                text = "DRAG OR TAP TO STEER PADDLE · CATCH DROPS & SMASH BRICKS",
+                text = "DRAG OR TAP TO STEER BUMPER · CATCH DROPS & SMASH BRICKS",
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
                 color = tokens.palette.inkMuted,
                 textAlign = TextAlign.Center,
