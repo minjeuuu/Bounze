@@ -2,22 +2,25 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Network & Live Radio / Native Stream Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Foreground Media Playback & Notifications -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Local Audio Library & Live Vocal Lyrics Detection -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
-
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.HOME" />
-        </intent>
-    </queries>
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application
         android:allowBackup="true"
@@ -27,24 +30,37 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.MyApplication">
+        android:theme="@style/Theme.Orng"
+        android:usesCleartextTraffic="true"
+        tools:targetApi="35">
 
         <activity
-            android:name=".MainActivity"
+            android:name="com.example.MainActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation"
             android:exported="true"
             android:launchMode="singleTop"
-            android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
-            android:theme="@style/Theme.MyApplication">
+            android:theme="@style/Theme.Orng">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!-- Supabase / microG OAuth Browser Callback -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="auth"
+                    android:pathPrefix="/callback"
+                    android:scheme="bounze" />
+            </intent-filter>
         </activity>
 
+        <!-- Background Media3 Playback Service -->
         <service
-            android:name=".orng.audio.OrngPlaybackService"
+            android:name="com.example.orng.audio.OrngPlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
@@ -52,6 +68,7 @@
             </intent-filter>
         </service>
 
+        <!-- FileProvider for Creative Export Lab PNGs & Backups -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -62,10 +79,10 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- All 11 BOUNZE! Home Screen Glance Widgets -->
         <receiver
-            android:name=".orng.widgets.NowPlayingWidgetReceiver"
-            android:exported="true"
-            android:label="Cream Pill Neo-Brutal Deck">
+            android:name="com.example.orng.widgets.NowPlayingWidgetReceiver"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -75,9 +92,8 @@
         </receiver>
 
         <receiver
-            android:name=".orng.widgets.IpodClassicWidgetReceiver"
-            android:exported="true"
-            android:label="Click-Wheel Tall (2x4)">
+            android:name="com.example.orng.widgets.IpodClassicWidgetReceiver"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -87,9 +103,8 @@
         </receiver>
 
         <receiver
-            android:name=".orng.widgets.IpodMediumWidgetReceiver"
-            android:exported="true"
-            android:label="Click-Wheel Deck (4x2)">
+            android:name="com.example.orng.widgets.IpodMediumWidgetReceiver"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -99,9 +114,8 @@
         </receiver>
 
         <receiver
-            android:name=".orng.widgets.VinylRecordWidgetReceiver"
-            android:exported="true"
-            android:label="Turntable Vinyl Deck (4x2)">
+            android:name="com.example.orng.widgets.VinylRecordWidgetReceiver"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -111,9 +125,8 @@
         </receiver>
 
         <receiver
-            android:name=".orng.widgets.CompactVinylWidgetReceiver"
-            android:exported="true"
-            android:label="Compact Square Vinyl (2x2)">
+            android:name="com.example.orng.widgets.CompactVinylWidgetReceiver"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -123,9 +136,8 @@
         </receiver>
 
         <receiver
-            android:name=".orng.widgets.Y2kWindowWidgetReceiver"
-            android:exported="true"
-            android:label="Y2K Pop-Up Window (4x2)">
+            android:name="com.example.orng.widgets.Y2kWindowWidgetReceiver"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -135,9 +147,8 @@
         </receiver>
 
         <receiver
-            android:name=".orng.widgets.TechTelemetryWidgetReceiver"
-            android:exported="true"
-            android:label="Sector Tech HUD (4x2)">
+            android:name="com.example.orng.widgets.TechTelemetryWidgetReceiver"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -147,9 +158,8 @@
         </receiver>
 
         <receiver
-            android:name=".orng.widgets.CandyBentoWidgetReceiver"
-            android:exported="true"
-            android:label="Acid Lime Bento (4x2)">
+            android:name="com.example.orng.widgets.CandyBentoWidgetReceiver"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -159,9 +169,8 @@
         </receiver>
 
         <receiver
-            android:name=".orng.widgets.CompanionTimerWidgetReceiver"
-            android:exported="true"
-            android:label="Study Focus Timer">
+            android:name="com.example.orng.widgets.CompanionTimerWidgetReceiver"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -171,9 +180,8 @@
         </receiver>
 
         <receiver
-            android:name=".orng.widgets.MiniBookshelfWidgetReceiver"
-            android:exported="true"
-            android:label="Album Bookshelf">
+            android:name="com.example.orng.widgets.MiniBookshelfWidgetReceiver"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -183,9 +191,8 @@
         </receiver>
 
         <receiver
-            android:name=".orng.widgets.LyricsWidgetReceiver"
-            android:exported="true"
-            android:label="Live Synced Lyrics">
+            android:name="com.example.orng.widgets.LyricsWidgetReceiver"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -193,7 +200,5 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_lyrics_info" />
         </receiver>
-
     </application>
-
 </manifest>
