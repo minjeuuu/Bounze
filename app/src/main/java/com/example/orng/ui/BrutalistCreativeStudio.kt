@@ -4,6 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -39,13 +42,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -64,6 +70,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -130,22 +137,48 @@ private fun Modifier.captureToLayer(layer: GraphicsLayer): Modifier = this.drawW
     drawLayer(layer)
 }
 
-private suspend fun captureSoftwareBitmap(layer: GraphicsLayer): Bitmap {
+/**
+ * Waits for the current Compose frame to commit, extracts a clean software ARGB_8888 bitmap
+ * composited onto an opaque backing (preventing blank white/transparent exports), and optionally
+ * upscales cleanly to Ultra-HD 2x resolution.
+ */
+private suspend fun captureSoftwareBitmap(
+    layer: GraphicsLayer,
+    ultraHd: Boolean = true
+): Bitmap {
+    withFrameNanos { }
     val imageBitmap = layer.toImageBitmap()
     val rawBitmap = imageBitmap.asAndroidBitmap()
-    return if (rawBitmap.config != Bitmap.Config.ARGB_8888) {
+    val srcSoft = if (rawBitmap.config != Bitmap.Config.ARGB_8888) {
         rawBitmap.copy(Bitmap.Config.ARGB_8888, false)
     } else {
-        rawBitmap.copy(Bitmap.Config.ARGB_8888, false)
+        rawBitmap
     }
+    val scaleFactor = if (ultraHd && srcSoft.width < 1600) 2 else 1
+    val targetW = (srcSoft.width * scaleFactor).coerceIn(1, 3200)
+    val targetH = (srcSoft.height * scaleFactor).coerceIn(1, 4096)
+
+    val out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(out)
+    canvas.drawColor(android.graphics.Color.parseColor("#FAF8F0"))
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    canvas.drawBitmap(
+        srcSoft,
+        Rect(0, 0, srcSoft.width, srcSoft.height),
+        Rect(0, 0, targetW, targetH),
+        paint
+    )
+    if (srcSoft !== rawBitmap) srcSoft.recycle()
+    return out
 }
 
 private suspend fun exportGraphicsLayerPng(
     context: Context,
     layer: GraphicsLayer,
-    filePrefix: String
+    filePrefix: String,
+    ultraHd: Boolean = true
 ): Boolean = runCatching {
-    val softwareBitmap = captureSoftwareBitmap(layer)
+    val softwareBitmap = captureSoftwareBitmap(layer, ultraHd = ultraHd)
     val outFile = withContext(Dispatchers.IO) {
         val outDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(outDir, "bounze_${filePrefix}_${System.currentTimeMillis()}.png")
@@ -166,14 +199,15 @@ private suspend fun exportGraphicsLayerPng(
 }.getOrDefault(false)
 
 /**
- * Saves a 100% lossless PNG directly to the device's Gallery (Pictures/BOUNZE).
+ * Saves a 100% lossless HD/Ultra-HD PNG directly to the device's Gallery (Pictures/BOUNZE).
  */
 private suspend fun saveGraphicsLayerToGalleryPng(
     context: Context,
     layer: GraphicsLayer,
-    filePrefix: String
+    filePrefix: String,
+    ultraHd: Boolean = true
 ): Boolean = runCatching {
-    val softwareBitmap = captureSoftwareBitmap(layer)
+    val softwareBitmap = captureSoftwareBitmap(layer, ultraHd = ultraHd)
     val fileName = "BOUNZE_${filePrefix}_${System.currentTimeMillis()}.png"
     withContext(Dispatchers.IO) {
         try {
@@ -212,50 +246,82 @@ private suspend fun saveGraphicsLayerToGalleryPng(
 private fun StudioExportActionRow(
     saveLabel: String,
     accentColor: Color,
+    ultraHd: Boolean,
+    onToggleUltraHd: (Boolean) -> Unit,
     onSaveGallery: () -> Unit,
     onShare: () -> Unit,
     saveTestTag: String = ""
 ) {
     val tokens = LocalOrngTokens.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        BrutalMechanicalButton(
-            onClick = onSaveGallery,
-            containerColor = accentColor,
-            modifier = Modifier
-                .weight(1.35f)
-                .height(52.dp)
-                .then(if (saveTestTag.isNotBlank()) Modifier.testTag(saveTestTag) else Modifier)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Icon(Icons.Rounded.Download, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                Text(
-                    text = saveLabel,
-                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                    color = Color(0xFF111111),
-                    maxLines = 1,
-                    softWrap = false
+            Text(
+                text = "EXPORT QUALITY",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Black
+                ),
+                color = tokens.palette.inkMuted
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                NeoBrutalOptionPill(
+                    label = "HD 1X",
+                    selected = !ultraHd,
+                    selectedColor = Color(0xFF7CD4FF),
+                    onClick = { onToggleUltraHd(false) }
+                )
+                NeoBrutalOptionPill(
+                    label = "ULTRA 2X PNG",
+                    selected = ultraHd,
+                    selectedColor = Color(0xFFCCFF00),
+                    onClick = { onToggleUltraHd(true) }
                 )
             }
         }
-        BrutalMechanicalButton(
-            onClick = onShare,
-            containerColor = Color(0xFF111111),
-            modifier = Modifier
-                .weight(0.85f)
-                .height(52.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(17.dp))
-                Text(
-                    text = "SHARE",
-                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                    color = Color(0xFFCCFF00),
-                    maxLines = 1,
-                    softWrap = false
-                )
+            BrutalMechanicalButton(
+                onClick = onSaveGallery,
+                containerColor = accentColor,
+                modifier = Modifier
+                    .weight(1.35f)
+                    .height(52.dp)
+                    .then(if (saveTestTag.isNotBlank()) Modifier.testTag(saveTestTag) else Modifier)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                    Text(
+                        text = saveLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                        color = Color(0xFF111111),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+            BrutalMechanicalButton(
+                onClick = onShare,
+                containerColor = Color(0xFF111111),
+                modifier = Modifier
+                    .weight(0.85f)
+                    .height(52.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(17.dp))
+                    Text(
+                        text = "SHARE",
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                        color = Color(0xFFCCFF00),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }
@@ -302,161 +368,167 @@ fun BrutalistCreativeStudioScreen(
             .fillMaxSize()
             .testTag("creative_studio_screen")
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Solid Opaque Top Header + 8-Studio Tab Deck
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(tokens.palette.surface)
-                    .statusBarsPadding()
+                    .fillMaxSize()
+                    .widthIn(max = 860.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    NeoBrutalCircleButton(
-                        onClick = onDismiss,
-                        bgColor = Color(0xFFFF785A),
-                        size = 42.dp,
-                        modifier = Modifier.testTag("creative_studio_close")
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close Studio", tint = Color(0xFF111111))
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "CREATIVE EXPORT LAB",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = tokens.palette.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "1:1 WYSIWYG Print · Save HD PNG or Share",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                            color = tokens.palette.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
+                // Solid Opaque Top Header + 8-Studio Tab Deck
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .background(tokens.palette.surface)
+                        .statusBarsPadding()
                 ) {
-                    studioTabs.chunked(4).forEach { rowTabs ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        NeoBrutalCircleButton(
+                            onClick = onDismiss,
+                            bgColor = Color(0xFFFF785A),
+                            size = 42.dp,
+                            modifier = Modifier.testTag("creative_studio_close")
                         ) {
-                            rowTabs.forEach { (key, label, accentCol) ->
-                                val activeTab = activeTool == key
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (activeTab) accentCol else tokens.palette.surface2)
-                                        .border(
-                                            width = if (activeTab) 2.4.dp else 1.6.dp,
-                                            color = if (activeTab) Color(0xFF111111) else tokens.palette.borderColor,
-                                            shape = RoundedCornerShape(10.dp)
+                            Icon(Icons.Rounded.Close, contentDescription = "Close Studio", tint = Color(0xFF111111))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "CREATIVE EXPORT LAB",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = tokens.palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "1:1 WYSIWYG Print · Save Ultra-HD PNG or Share",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                color = tokens.palette.inkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        studioTabs.chunked(4).forEach { rowTabs ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowTabs.forEach { (key, label, accentCol) ->
+                                    val activeTab = activeTool == key
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (activeTab) accentCol else tokens.palette.surface2)
+                                            .border(
+                                                width = if (activeTab) 2.4.dp else 1.6.dp,
+                                                color = if (activeTab) Color(0xFF111111) else tokens.palette.borderColor,
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            .bouncyClick { activeTool = key }
+                                            .padding(vertical = 8.dp)
+                                            .testTag("studio_tab_${key.lowercase(Locale.US)}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 9.5.sp
+                                            ),
+                                            color = if (activeTab) Color(0xFF111111) else tokens.palette.ink,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
-                                        .bouncyClick { activeTool = key }
-                                        .padding(vertical = 8.dp)
-                                        .testTag("studio_tab_${key.lowercase()}"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = tokens.monoFont,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 9.5.sp
-                                        ),
-                                        color = if (activeTab) Color(0xFF111111) else tokens.palette.ink,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
+                                    }
                                 }
                             }
                         }
                     }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.4.dp)
+                            .background(tokens.palette.borderColor)
+                    )
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.4.dp)
-                        .background(tokens.palette.borderColor)
-                )
-            }
 
-            // Edge-to-Edge Scrollable Studio Viewport
-            AnimatedContent(
-                targetState = activeTool,
-                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
-                modifier = Modifier.weight(1f),
-                label = "creative_studio_tab_switch"
-            ) { tool ->
-                when (tool) {
-                    "RECEIPT" -> ReceiptAndTicketGeneratorTab(
-                        topTracks = topTracks,
-                        totalEvents = listeningEvents.size,
-                        bottomInset = navBottomInset,
-                        onShowToast = onShowToast
-                    )
-                    "OBI" -> VinylObiStudioTab(
-                        tracks = tracks,
-                        initialTrack = heroTrack,
-                        bottomInset = navBottomInset,
-                        onShowToast = onShowToast
-                    )
-                    "POSTER" -> SwissPosterStudioTab(
-                        topTracks = topTracks,
-                        heroTrack = heroTrack,
-                        bottomInset = navBottomInset,
-                        onShowToast = onShowToast
-                    )
-                    "POLAROID" -> PolaroidZineStudioTab(
-                        tracks = tracks,
-                        initialTrack = heroTrack,
-                        bottomInset = navBottomInset,
-                        onShowToast = onShowToast
-                    )
-                    "STICKERS" -> StickerBombStudioTab(
-                        tracks = tracks,
-                        sampleTrack = heroTrack,
-                        bottomInset = navBottomInset,
-                        onShowToast = onShowToast
-                    )
-                    "RISO" -> RisographFilterStudioTab(
-                        tracks = tracks,
-                        initialTrack = heroTrack,
-                        bottomInset = navBottomInset,
-                        onShowToast = onShowToast
-                    )
-                    "CD_BOOKLET" -> CdBookletStudioTab(
-                        tracks = tracks,
-                        initialTrack = heroTrack,
-                        bottomInset = navBottomInset,
-                        onShowToast = onShowToast
-                    )
-                    else -> MixtapeSideABBuilderTab(
-                        tracks = tracks,
-                        bottomInset = navBottomInset,
-                        onSaveMixtape = { name, ids ->
-                            onSaveMixtapePlaylist(name, ids)
-                            onShowToast("Saved mixtape \"$name\" (${ids.size} tracks)")
-                        }
-                    )
+                // Edge-to-Edge Scrollable Studio Viewport
+                AnimatedContent(
+                    targetState = activeTool,
+                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                    modifier = Modifier.weight(1f),
+                    label = "creative_studio_tab_switch"
+                ) { tool ->
+                    when (tool) {
+                        "RECEIPT" -> ReceiptAndTicketGeneratorTab(
+                            topTracks = topTracks,
+                            totalEvents = listeningEvents.size,
+                            bottomInset = navBottomInset,
+                            onShowToast = onShowToast
+                        )
+                        "OBI" -> VinylObiStudioTab(
+                            tracks = tracks,
+                            initialTrack = heroTrack,
+                            bottomInset = navBottomInset,
+                            onShowToast = onShowToast
+                        )
+                        "POSTER" -> SwissPosterStudioTab(
+                            topTracks = topTracks,
+                            heroTrack = heroTrack,
+                            bottomInset = navBottomInset,
+                            onShowToast = onShowToast
+                        )
+                        "POLAROID" -> PolaroidZineStudioTab(
+                            tracks = tracks,
+                            initialTrack = heroTrack,
+                            bottomInset = navBottomInset,
+                            onShowToast = onShowToast
+                        )
+                        "STICKERS" -> StickerBombStudioTab(
+                            tracks = tracks,
+                            sampleTrack = heroTrack,
+                            bottomInset = navBottomInset,
+                            onShowToast = onShowToast
+                        )
+                        "RISO" -> RisographFilterStudioTab(
+                            tracks = tracks,
+                            initialTrack = heroTrack,
+                            bottomInset = navBottomInset,
+                            onShowToast = onShowToast
+                        )
+                        "CD_BOOKLET" -> CdBookletStudioTab(
+                            tracks = tracks,
+                            initialTrack = heroTrack,
+                            bottomInset = navBottomInset,
+                            onShowToast = onShowToast
+                        )
+                        else -> MixtapeSideABBuilderTab(
+                            tracks = tracks,
+                            bottomInset = navBottomInset,
+                            onSaveMixtape = { name, ids ->
+                                onSaveMixtapePlaylist(name, ids)
+                                onShowToast("Saved mixtape \"$name\" (${ids.size} tracks)")
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -476,6 +548,7 @@ private fun ReceiptAndTicketGeneratorTab(
     val captureLayer = rememberGraphicsLayer()
 
     var printMode by remember { mutableStateOf("RECEIPT") }
+    var ultraHd by remember { mutableStateOf(true) }
     var paperTintIdx by remember { mutableIntStateOf(0) }
     val paperTints = remember {
         listOf(
@@ -622,7 +695,7 @@ private fun ReceiptAndTicketGeneratorTab(
                                         val priceStr = String.format(Locale.US, "$%d.%02d", durSec / 60, durSec % 60)
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                             Text(
-                                                text = "${(idx + 1).toString().padStart(2, '0')} ${t.title.uppercase()} - ${t.artist.uppercase()}",
+                                                text = "${(idx + 1).toString().padStart(2, '0')} ${t.title.uppercase(Locale.US)} - ${t.artist.uppercase(Locale.US)}",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
                                                 color = Color(0xFF111111),
                                                 maxLines = 1,
@@ -689,7 +762,7 @@ private fun ReceiptAndTicketGeneratorTab(
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     GenerativeAlbumCover(track = headliner, size = 78.dp, cornerRadius = 10.dp)
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text((headliner?.artist ?: "BOUNZE! LIVE").uppercase(), style = MaterialTheme.typography.headlineSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text((headliner?.artist ?: "BOUNZE! LIVE").uppercase(Locale.US), style = MaterialTheme.typography.headlineSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Text("HEADLINER: ${headliner?.title ?: "TOP ROTATION SET"}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold), color = Color(0xFF222222), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
@@ -744,7 +817,14 @@ private fun ReceiptAndTicketGeneratorTab(
                                             Text("FROM", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFF555555))
                                             Text("LOCAL", style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
                                         }
-                                        Text("✈", fontSize = 26.sp, color = Color(0xFF111111))
+                                        Icon(
+                                            imageVector = Icons.Rounded.Flight,
+                                            contentDescription = null,
+                                            tint = Color(0xFF111111),
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .graphicsLayer { rotationZ = 90f }
+                                        )
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text("TO", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFF555555))
                                             Text("HI-RES", style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
@@ -754,7 +834,7 @@ private fun ReceiptAndTicketGeneratorTab(
                                         GenerativeAlbumCover(track = headliner, size = 56.dp, cornerRadius = 8.dp)
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("PASSENGER TRACK", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFF555555))
-                                            Text((headliner?.title ?: "NO TRACK").uppercase(), style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text((headliner?.title ?: "NO TRACK").uppercase(Locale.US), style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(headliner?.artist ?: "BOUNZE! Audio", style = MaterialTheme.typography.labelSmall, color = Color(0xFF333333), maxLines = 1)
                                         }
                                     }
@@ -799,7 +879,7 @@ private fun ReceiptAndTicketGeneratorTab(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = (headliner?.album?.ifBlank { headliner.title } ?: "BOUNZE! ARCHIVE TAPE").uppercase(),
+                                        text = (headliner?.album?.ifBlank { headliner.title } ?: "BOUNZE! ARCHIVE TAPE").uppercase(Locale.US),
                                         style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                                         color = Color(0xFF111111),
                                         maxLines = 1,
@@ -822,16 +902,18 @@ private fun ReceiptAndTicketGeneratorTab(
             StudioExportActionRow(
                 saveLabel = "SAVE $printMode PNG",
                 accentColor = Color(0xFFCCFF00),
+                ultraHd = ultraHd,
+                onToggleUltraHd = { ultraHd = it },
                 saveTestTag = "export_receipt_png_btn",
                 onSaveGallery = {
                     scope.launch {
-                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, printMode.lowercase())
-                        onShowToast(if (ok) "Saved HD $printMode PNG to Gallery/BOUNZE!" else "Unable to save PNG")
+                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, printMode.lowercase(Locale.US), ultraHd)
+                        onShowToast(if (ok) "Saved ${if (ultraHd) "Ultra-HD" else "HD"} $printMode PNG to Gallery/BOUNZE!" else "Unable to save PNG")
                     }
                 },
                 onShare = {
                     scope.launch {
-                        val ok = exportGraphicsLayerPng(context, captureLayer, printMode.lowercase())
+                        val ok = exportGraphicsLayerPng(context, captureLayer, printMode.lowercase(Locale.US), ultraHd)
                         onShowToast(if (ok) "Opening share sheet..." else "Unable to share image")
                     }
                 }
@@ -853,6 +935,7 @@ private fun VinylObiStudioTab(
     val captureLayer = rememberGraphicsLayer()
 
     var selectedTrack by remember(initialTrack) { mutableStateOf(initialTrack) }
+    var ultraHd by remember { mutableStateOf(true) }
     var obiColorIdx by remember { mutableIntStateOf(0) }
     val obiThemes = remember {
         listOf(
@@ -924,15 +1007,15 @@ private fun VinylObiStudioTab(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("STEREO\n33⅓", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.sp, lineHeight = 10.sp), color = obiInk, textAlign = TextAlign.Center)
+                            Text("STEREO\n33 1/3", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.sp, lineHeight = 10.sp), color = obiInk, textAlign = TextAlign.Center)
                             Text(
-                                text = "限定盤\nHI-RES\n${selectedTrack?.codec ?: "FLAC"}",
+                                text = "LIMITED\nHI-RES\n${selectedTrack?.codec ?: "FLAC"}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black, lineHeight = 15.sp),
                                 color = obiInk,
                                 textAlign = TextAlign.Center
                             )
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("¥2,800", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = obiInk)
+                                Text("2800 YEN", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.sp), color = obiInk)
                                 Text("BNZ-${(selectedTrack?.bpm ?: 120)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.sp), color = obiInk.copy(alpha = 0.85f))
                             }
                         }
@@ -978,15 +1061,17 @@ private fun VinylObiStudioTab(
             StudioExportActionRow(
                 saveLabel = "SAVE VINYL OBI",
                 accentColor = Color(0xFFCCFF00),
+                ultraHd = ultraHd,
+                onToggleUltraHd = { ultraHd = it },
                 onSaveGallery = {
                     scope.launch {
-                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "vinyl_obi")
+                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "vinyl_obi", ultraHd)
                         onShowToast(if (ok) "Saved Vinyl OBI PNG to Gallery/BOUNZE!" else "Unable to save")
                     }
                 },
                 onShare = {
                     scope.launch {
-                        val ok = exportGraphicsLayerPng(context, captureLayer, "vinyl_obi")
+                        val ok = exportGraphicsLayerPng(context, captureLayer, "vinyl_obi", ultraHd)
                         onShowToast(if (ok) "Opening Vinyl OBI share sheet..." else "Unable to export")
                     }
                 }
@@ -1008,6 +1093,7 @@ private fun SwissPosterStudioTab(
     val scope = rememberCoroutineScope()
     val captureLayer = rememberGraphicsLayer()
 
+    var ultraHd by remember { mutableStateOf(true) }
     var paletteIdx by remember { mutableIntStateOf(0) }
     val palettes = remember {
         listOf(
@@ -1047,12 +1133,15 @@ private fun SwissPosterStudioTab(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("BOUNZE! ISSUE NO. 01 // 2026", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = fgCol)
-                            Text("✚  ✚", style = MaterialTheme.typography.labelSmall, color = fgCol)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = fgCol, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = fgCol, modifier = Modifier.size(14.dp))
+                            }
                         }
                         Text(
-                            text = (heroTrack?.artist ?: "BOUNZE! SOUND").uppercase(),
+                            text = (heroTrack?.artist ?: "BOUNZE! SOUND").uppercase(Locale.US),
                             style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black, lineHeight = 32.sp),
                             color = fgCol,
                             maxLines = 2,
@@ -1107,15 +1196,17 @@ private fun SwissPosterStudioTab(
             StudioExportActionRow(
                 saveLabel = "SAVE POSTER PNG",
                 accentColor = Color(0xFFFFD84D),
+                ultraHd = ultraHd,
+                onToggleUltraHd = { ultraHd = it },
                 onSaveGallery = {
                     scope.launch {
-                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "swiss_poster")
-                        onShowToast(if (ok) "Saved HD Poster PNG to Gallery/BOUNZE!" else "Unable to save")
+                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "swiss_poster", ultraHd)
+                        onShowToast(if (ok) "Saved Ultra-HD Poster PNG to Gallery/BOUNZE!" else "Unable to save")
                     }
                 },
                 onShare = {
                     scope.launch {
-                        val ok = exportGraphicsLayerPng(context, captureLayer, "swiss_poster")
+                        val ok = exportGraphicsLayerPng(context, captureLayer, "swiss_poster", ultraHd)
                         onShowToast(if (ok) "Opening Swiss Poster share sheet..." else "Unable to export")
                     }
                 }
@@ -1139,6 +1230,7 @@ private fun PolaroidZineStudioTab(
 
     var selectedTrack by remember(initialTrack) { mutableStateOf(initialTrack) }
     var caption by remember(initialTrack) { mutableStateOf(initialTrack?.title ?: "Late night repeat.") }
+    var ultraHd by remember { mutableStateOf(true) }
     var frameIdx by remember { mutableIntStateOf(0) }
     val frames = remember {
         listOf(
@@ -1267,15 +1359,17 @@ private fun PolaroidZineStudioTab(
             StudioExportActionRow(
                 saveLabel = "SAVE POLAROID",
                 accentColor = Color(0xFF7CD4FF),
+                ultraHd = ultraHd,
+                onToggleUltraHd = { ultraHd = it },
                 onSaveGallery = {
                     scope.launch {
-                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "polaroid")
-                        onShowToast(if (ok) "Saved HD Polaroid PNG to Gallery/BOUNZE!" else "Unable to save")
+                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "polaroid", ultraHd)
+                        onShowToast(if (ok) "Saved Ultra-HD Polaroid PNG to Gallery/BOUNZE!" else "Unable to save")
                     }
                 },
                 onShare = {
                     scope.launch {
-                        val ok = exportGraphicsLayerPng(context, captureLayer, "polaroid")
+                        val ok = exportGraphicsLayerPng(context, captureLayer, "polaroid", ultraHd)
                         onShowToast(if (ok) "Opening Polaroid share sheet..." else "Unable to export")
                     }
                 }
@@ -1298,6 +1392,7 @@ private fun StickerBombStudioTab(
     val captureLayer = rememberGraphicsLayer()
 
     var selectedTrack by remember(sampleTrack) { mutableStateOf(sampleTrack) }
+    var ultraHd by remember { mutableStateOf(true) }
     val placed = remember {
         mutableStateListOf(
             PlacedSticker(1L, "HEAVY ROTATION", Color(0xFFCCFF00), 0.14f, 0.12f, -9f),
@@ -1349,8 +1444,8 @@ private fun StickerBombStudioTab(
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .captureToLayer(captureLayer)
-                    .clip(RoundedCornerShape(18.dp))
                     .background(Color(0xFF14151C))
+                    .clip(RoundedCornerShape(18.dp))
                     .border(2.8.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
             ) {
                 GenerativeAlbumCover(
@@ -1477,7 +1572,7 @@ private fun StickerBombStudioTab(
                                     placed.add(
                                         PlacedSticker(
                                             id = System.currentTimeMillis(),
-                                            text = customStamp.trim().uppercase(),
+                                            text = customStamp.trim().uppercase(Locale.US),
                                             bgColor = Color(0xFFFFD84D),
                                             xFrac = 0.25f,
                                             yFrac = 0.45f,
@@ -1492,15 +1587,17 @@ private fun StickerBombStudioTab(
                     StudioExportActionRow(
                         saveLabel = "SAVE COVER PNG",
                         accentColor = Color(0xFFCCFF00),
+                        ultraHd = ultraHd,
+                        onToggleUltraHd = { ultraHd = it },
                         onSaveGallery = {
                             scope.launch {
-                                val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "sticker_cover")
+                                val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "sticker_cover", ultraHd)
                                 onShowToast(if (ok) "Saved Sticker-Bombed PNG to Gallery/BOUNZE!" else "Unable to save")
                             }
                         },
                         onShare = {
                             scope.launch {
-                                val ok = exportGraphicsLayerPng(context, captureLayer, "sticker_cover")
+                                val ok = exportGraphicsLayerPng(context, captureLayer, "sticker_cover", ultraHd)
                                 onShowToast(if (ok) "Opening share sheet..." else "Unable to export")
                             }
                         }
@@ -1530,6 +1627,7 @@ private fun RisographFilterStudioTab(
     var activeProfileId by remember { mutableStateOf("FLUORO_PINK_COBALT") }
     var grainIntensity by remember { mutableFloatStateOf(0.55f) }
     var misregOffsetDp by remember { mutableFloatStateOf(6f) }
+    var ultraHd by remember { mutableStateOf(true) }
 
     val profiles = remember {
         listOf(
@@ -1561,13 +1659,14 @@ private fun RisographFilterStudioTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            // Opaque backing recorded inside captureToLayer guarantees zero blank white Riso PNGs
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .captureToLayer(captureLayer)
-                    .clip(RoundedCornerShape(18.dp))
                     .background(Color(0xFF14151C))
+                    .clip(RoundedCornerShape(18.dp))
                     .border(2.8.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
             ) {
                 GenerativeAlbumCover(
@@ -1631,7 +1730,7 @@ private fun RisographFilterStudioTab(
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
-                        text = "${active.name.uppercase()} · GRAIN ${(grainIntensity * 100).toInt()}%",
+                        text = "${active.name.uppercase(Locale.US)} · GRAIN ${(grainIntensity * 100).toInt()}%",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
                         color = Color(0xFFCCFF00)
                     )
@@ -1743,15 +1842,17 @@ private fun RisographFilterStudioTab(
             StudioExportActionRow(
                 saveLabel = "SAVE RISO PNG",
                 accentColor = Color(0xFFFFD84D),
+                ultraHd = ultraHd,
+                onToggleUltraHd = { ultraHd = it },
                 onSaveGallery = {
                     scope.launch {
-                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "riso_${active.id.lowercase()}")
-                        onShowToast(if (ok) "Saved HD ${active.name} PNG to Gallery/BOUNZE!" else "Unable to save")
+                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "riso_${active.id.lowercase(Locale.US)}", ultraHd)
+                        onShowToast(if (ok) "Saved Ultra-HD ${active.name} PNG to Gallery/BOUNZE!" else "Unable to save")
                     }
                 },
                 onShare = {
                     scope.launch {
-                        val ok = exportGraphicsLayerPng(context, captureLayer, "riso_${active.id.lowercase()}")
+                        val ok = exportGraphicsLayerPng(context, captureLayer, "riso_${active.id.lowercase(Locale.US)}", ultraHd)
                         onShowToast(if (ok) "Opening Risograph share sheet..." else "Unable to export")
                     }
                 }
@@ -1774,6 +1875,7 @@ private fun CdBookletStudioTab(
 
     var selectedTrack by remember(initialTrack) { mutableStateOf(initialTrack) }
     var showBackCover by remember { mutableStateOf(false) }
+    var ultraHd by remember { mutableStateOf(true) }
 
     LazyColumn(
         modifier = Modifier
@@ -1842,7 +1944,7 @@ private fun CdBookletStudioTab(
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text("BACK INSERT · TRACKLIST", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFFCCFF00))
-                                        Text((selectedTrack?.album?.ifBlank { selectedTrack?.title } ?: "ALBUM").uppercase(), style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text((selectedTrack?.album?.ifBlank { selectedTrack?.title } ?: "ALBUM").uppercase(Locale.US), style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         tracks.take(7).forEachIndexed { i, t ->
                                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                 Text("${i + 1}. ${t.title}", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.88f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -1876,15 +1978,17 @@ private fun CdBookletStudioTab(
             StudioExportActionRow(
                 saveLabel = "SAVE CD PNG",
                 accentColor = Color(0xFFCCFF00),
+                ultraHd = ultraHd,
+                onToggleUltraHd = { ultraHd = it },
                 onSaveGallery = {
                     scope.launch {
-                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, if (showBackCover) "cd_back" else "cd_front")
-                        onShowToast(if (ok) "Saved HD CD Case PNG to Gallery/BOUNZE!" else "Unable to save")
+                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, if (showBackCover) "cd_back" else "cd_front", ultraHd)
+                        onShowToast(if (ok) "Saved Ultra-HD CD Case PNG to Gallery/BOUNZE!" else "Unable to save")
                     }
                 },
                 onShare = {
                     scope.launch {
-                        val ok = exportGraphicsLayerPng(context, captureLayer, if (showBackCover) "cd_back" else "cd_front")
+                        val ok = exportGraphicsLayerPng(context, captureLayer, if (showBackCover) "cd_back" else "cd_front", ultraHd)
                         onShowToast(if (ok) "Opening CD Case share sheet..." else "Unable to export")
                     }
                 }
