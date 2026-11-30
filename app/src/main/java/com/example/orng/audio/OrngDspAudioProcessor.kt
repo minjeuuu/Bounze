@@ -22,6 +22,7 @@ data class DspConfig(
     val preampDb: Float = 0f,
     val bandsDb: List<Float> = List(10) { 0f },
     val bassBoost: Float = 0f,
+    val trebleBoost: Float = 0f,
     val stereoWidth: Float = 0.5f,
     val autoPan8dSpeed: Float = 0f,
     val balanceLr: Float = 0f,
@@ -52,24 +53,16 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
     private val z1R = FloatArray(10)
     private val z2R = FloatArray(10)
 
-    // Stage 1 Karaoke: 135 Hz Low-Pass on Mid (preserves center kick & sub-bass only)
+    // Clean Mid-channel Band-Split for Karaoke (preserves Side instrumentals 100% untouched)
+    // Low-pass @ 210 Hz (keeps center kick drum & bass guitar punchy)
     private var lpB0 = 0f; private var lpB1 = 0f; private var lpB2 = 0f
     private var lpA1 = 0f; private var lpA2 = 0f
     private var lpZ1 = 0f; private var lpZ2 = 0f
 
-    // Stage 2 Karaoke: 9500 Hz High-Pass on Mid (preserves ultra-high cymbal sparkle, cuts vocal sibilance)
+    // High-pass @ 5200 Hz (keeps center snare snap, hi-hats & cymbal air)
     private var hpB0 = 0f; private var hpB1 = 0f; private var hpB2 = 0f
     private var hpA1 = 0f; private var hpA2 = 0f
     private var hpZ1 = 0f; private var hpZ2 = 0f
-
-    // Stage 3 Karaoke: 1800 Hz Peaking Notch on Side channel (suppresses stereo vocal reverb bleed)
-    private var sideNotchB0 = 1f; private var sideNotchB1 = 0f; private var sideNotchB2 = 0f
-    private var sideNotchA1 = 0f; private var sideNotchA2 = 0f
-    private var sideNotchZ1 = 0f; private var sideNotchZ2 = 0f
-
-    // Envelope trackers for adaptive center-vocal suppression
-    private var envMid = 0f
-    private var envSide = 0f
 
     // Schroeder comb delay buffers
     private val combDelays = intArrayOf(1557, 1617, 1491, 1422)
@@ -94,7 +87,6 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
     fun updateConfig(next: DspConfig) {
         config = next
         recalculateBiquads()
-        recalculateSideVocalNotch()
     }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
@@ -106,7 +98,6 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         publishIntervalFrames = (sampleRate / 60f).toInt().coerceIn(256, 2048)
         recalculateBiquads()
         recalculateKaraokeCrossovers()
-        recalculateSideVocalNotch()
         return inputAudioFormat
     }
 
@@ -117,8 +108,6 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         z2R.fill(0f)
         lpZ1 = 0f; lpZ2 = 0f
         hpZ1 = 0f; hpZ2 = 0f
-        sideNotchZ1 = 0f; sideNotchZ2 = 0f
-        envMid = 0f; envSide = 0f
         combBufL.forEach { it.fill(0f) }
         combBufR.forEach { it.fill(0f) }
         combIdx.fill(0)
@@ -138,8 +127,8 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         val sr = sampleRate
         val q = 0.7071f
 
-        // 135 Hz 2nd-order Butterworth Low-Pass for tight kick/sub-bass preservation
-        val lpFreq = 135f.coerceAtMost(sr * 0.45f)
+        // 210 Hz Butterworth Low-Pass: keeps center kick & bass intact
+        val lpFreq = 210f.coerceAtMost(sr * 0.45f)
         val w0Lp = (2.0 * PI * lpFreq / sr).toFloat()
         val cosLp = cos(w0Lp)
         val alphaLp = sin(w0Lp) / (2f * q)
@@ -150,8 +139,8 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         lpA1 = (-2f * cosLp) / a0Lp
         lpA2 = (1f - alphaLp) / a0Lp
 
-        // 9500 Hz 2nd-order Butterworth High-Pass for ultra-high air only (eliminates 4-8 kHz vocal sibilance)
-        val hpFreq = 9500f.coerceAtMost(sr * 0.45f)
+        // 5200 Hz Butterworth High-Pass: keeps center hi-hats, cymbals & percussion air
+        val hpFreq = 5200f.coerceAtMost(sr * 0.45f)
         val w0Hp = (2.0 * PI * hpFreq / sr).toFloat()
         val cosHp = cos(w0Hp)
         val alphaHp = sin(w0Hp) / (2f * q)
@@ -163,38 +152,15 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         hpA2 = (1f - alphaHp) / a0Hp
     }
 
-    private fun recalculateSideVocalNotch() {
-        val k = config.karaokeStrength.coerceIn(0f, 1f)
-        if (k < 0.05f) {
-            sideNotchB0 = 1f; sideNotchB1 = 0f; sideNotchB2 = 0f
-            sideNotchA1 = 0f; sideNotchA2 = 0f
-            return
-        }
-        // Dip stereo vocal reverb presence (-7.5 dB at 100% karaoke) around 1.8 kHz
-        val gainDb = -7.5f * k
-        val a = 10.0.pow(gainDb / 40.0).toFloat()
-        val freq = 1800f.coerceAtMost(sampleRate * 0.45f)
-        val w0 = (2.0 * PI * freq / sampleRate).toFloat()
-        val cosW0 = cos(w0)
-        val sinW0 = sin(w0)
-        val q = 0.85f
-        val alpha = sinW0 / (2f * q)
-        val normA0 = 1f + alpha / a
-        sideNotchB0 = (1f + alpha * a) / normA0
-        sideNotchB1 = (-2f * cosW0) / normA0
-        sideNotchB2 = (1f - alpha * a) / normA0
-        sideNotchA1 = (-2f * cosW0) / normA0
-        sideNotchA2 = (1f - alpha / a) / normA0
-    }
-
     private fun recalculateBiquads() {
         val sr = sampleRate
         val cfg = config
         for (i in 0 until 10) {
             val freq = EqPresets.bandFrequenciesHz[i].coerceAtMost(sr * 0.45f)
             val extraBass = if (i <= 1) cfg.bassBoost * 6f else 0f
+            val extraTreble = if (i >= 8) cfg.trebleBoost * 6f else 0f
             val gainDb = if (cfg.eqEnabled && !cfg.eqBypassAB) {
-                (cfg.bandsDb.getOrElse(i) { 0f } + extraBass).coerceIn(-12f, 12f)
+                (cfg.bandsDb.getOrElse(i) { 0f } + extraBass + extraTreble).coerceIn(-12f, 12f)
             } else {
                 0f
             }
@@ -270,46 +236,31 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
                     }
                 }
 
-                // 3-Stage Studio Karaoke Vocal Cancellation & Stereo Widener
+                // Clean Mid/Side Karaoke: cancels center vocals (210 Hz – 5.2 kHz)
+                // while preserving 100% of stereo Side instrumentals, center bass & center cymbals
                 val rawMid = (l + r) * 0.5f
                 val rawSide = (l - r) * 0.5f
 
-                var processedMid = rawMid
-                var processedSide = rawSide
-
-                if (karaoke > 0.01f && channelCount == 2) {
-                    // Stage 1: Tight 135 Hz center sub-bass anchor
+                val processedMid = if (karaoke > 0.01f && channelCount == 2) {
                     val midLow = lpB0 * rawMid + lpZ1
                     lpZ1 = lpB1 * rawMid - lpA1 * midLow + lpZ2
                     lpZ2 = lpB2 * rawMid - lpA2 * midLow
 
-                    // Stage 2: 9.5 kHz ultra-high air
                     val midHigh = hpB0 * rawMid + hpZ1
                     hpZ1 = hpB1 * rawMid - hpA1 * midHigh + hpZ2
                     hpZ2 = hpB2 * rawMid - hpA2 * midHigh
 
-                    // Adaptive center-dominance gate: cuts harder when center vocal dominates stereo side
-                    val midVocal = rawMid - midLow - midHigh
-                    envMid = envMid * 0.992f + abs(midVocal) * 0.008f
-                    envSide = envSide * 0.992f + abs(rawSide) * 0.008f
-                    val centerDominance = (envMid / (envMid + envSide + 1e-5f)).coerceIn(0f, 1f)
-                    val adaptiveCut = (karaoke * (0.85f + centerDominance * 0.30f)).coerceIn(0f, 1f)
-
-                    val vocalKeep = (1f - adaptiveCut).coerceIn(0f, 1f)
-                    val airKeep = (1f - karaoke * 0.90f).coerceIn(0f, 1f)
-                    val subBoost = 1f + karaoke * 0.18f
-                    processedMid = midLow * subBoost + midVocal * vocalKeep + midHigh * airKeep
-
-                    // Stage 3: Side-channel 1.8 kHz vocal reverb notch
-                    val notchedSide = sideNotchB0 * rawSide + sideNotchZ1
-                    sideNotchZ1 = sideNotchB1 * rawSide - sideNotchA1 * notchedSide + sideNotchZ2
-                    sideNotchZ2 = sideNotchB2 * rawSide - sideNotchA2 * notchedSide
-                    processedSide = notchedSide
+                    val midVocalCore = rawMid - midLow - midHigh
+                    val vocalKeep = (1f - karaoke).coerceIn(0f, 1f)
+                    val lowBoost = 1f + karaoke * 0.14f
+                    val highKeep = 1f - karaoke * 0.20f
+                    midLow * lowBoost + midVocalCore * vocalKeep + midHigh * highKeep
+                } else {
+                    rawMid
                 }
 
-                // Compensate instrumental stereo side loudness when karaoke is active
-                val karaokeSideBoost = 1f + karaoke * 0.42f
-                val side = processedSide * widthGain * karaokeSideBoost
+                // Keep stereo Side instruments completely untouched and slightly compensate loudness
+                val side = rawSide * widthGain * (1f + karaoke * 0.25f)
                 l = processedMid + side
                 r = processedMid - side
 
