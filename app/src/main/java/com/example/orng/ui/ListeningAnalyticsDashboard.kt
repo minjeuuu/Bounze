@@ -6,7 +6,6 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,7 +41,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,7 +55,6 @@ import com.example.orng.data.TrackEntity
 import com.example.ui.theme.LocalOrngTokens
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 private fun Color.toCssHex(): String {
@@ -63,11 +62,6 @@ private fun Color.toCssHex(): String {
     return String.format("#%06X", 0xFFFFFF and argb)
 }
 
-/**
- * Interactive D3.js-powered Listening Analytics Dashboard visualizing yearly (12-month)
- * and monthly (30-day) listening trends with bold Neo-Brutalist borders, hard shadows,
- * square-grid patterns, sharp typography, and full offline fallback SVG rendering.
- */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun ListeningAnalyticsDashboard(
@@ -93,7 +87,6 @@ fun ListeningAnalyticsDashboard(
         if (tracks.isEmpty()) 0 else (tracks.count { it.isHiRes } * 100) / tracks.size
     }
 
-    // Build 12-month Yearly dataset from real listeningEvents (and play timestamps)
     val yearlySeries = remember(listeningEvents, tracks) {
         val monthNames = listOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
         val cal = Calendar.getInstance()
@@ -118,7 +111,6 @@ fun ListeningAnalyticsDashboard(
         monthNames.mapIndexed { idx, label -> label to buckets[idx] }
     }
 
-    // Build 30-day Monthly dataset from real listeningEvents
     val monthlySeries = remember(listeningEvents) {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val dayFmt = SimpleDateFormat("dd", Locale.US)
@@ -146,7 +138,6 @@ fun ListeningAnalyticsDashboard(
     }
 
     val bgHex = tokens.palette.surface.toCssHex()
-    val gridHex = tokens.palette.ink.toCssHex()
     val inkHex = tokens.palette.ink.toCssHex()
     val accentHex = tokens.palette.accent.toCssHex()
     val accent2Hex = tokens.palette.accent2.toCssHex()
@@ -157,7 +148,7 @@ fun ListeningAnalyticsDashboard(
         val activeData = if (rangeMode == "YEARLY") yearlySeries else monthlySeries
         val jsonPoints = activeData.joinToString(",") { (lbl, mins) -> """{"label":"$lbl","value":$mins}""" }
         val chartTitle = if (rangeMode == "YEARLY") "YEARLY MINUTES · 12 MONTHS" else "MONTHLY PULSE · LAST 30 DAYS"
-        val paletteArr = """["$accentHex","#FFD84D","#6EF2A3","$accent2Hex","#7CD4FF","#FF785A"]"""
+        val paletteArr = """["#CCFF00","#FFD84D","#6EF2A3","#FF9DE2","#7CD4FF","#FF785A"]"""
 
         """
         <!doctype html>
@@ -177,40 +168,21 @@ fun ListeningAnalyticsDashboard(
               background-size: 20px 20px;
               padding: 12px;
             }
-            .hdr {
-              display: flex;
-              justify-content: space-between;
-              align-items: center;
-              margin-bottom: 10px;
-            }
+            .hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
             .title {
-              font-weight: 900;
-              font-size: 12px;
-              letter-spacing: 0.9px;
-              background: $highlightHex;
-              color: #111111;
-              border: 2.5px solid #111111;
-              box-shadow: 3px 3px 0 #111111;
-              padding: 4px 9px;
-              border-radius: 6px;
+              font-weight: 900; font-size: 11px; letter-spacing: 0.8px;
+              background: #CCFF00; color: #111111;
+              border: 2.5px solid #111111; box-shadow: 3px 3px 0 #111111;
+              padding: 4px 9px; border-radius: 6px;
             }
             .tip {
-              font-weight: 900;
-              font-size: 11px;
-              font-family: monospace;
-              background: $inkHex;
-              color: $bgHex;
-              padding: 4px 8px;
-              border-radius: 6px;
+              font-weight: 900; font-size: 10.5px; font-family: monospace;
+              background: #111111; color: #CCFF00; padding: 4px 8px; border-radius: 6px;
             }
             #chart-wrap {
-              width: 100%;
-              height: 224px;
-              border: 2.5px solid $inkHex;
-              border-radius: 10px;
-              background: ${if (isDark) "rgba(17,17,22,0.72)" else "rgba(255,255,255,0.72)"};
-              box-shadow: 4px 4px 0 $inkHex;
-              overflow: hidden;
+              width: 100%; height: 224px; border: 2.5px solid $inkHex; border-radius: 10px;
+              background: ${if (isDark) "rgba(17,17,22,0.75)" else "rgba(255,255,255,0.78)"};
+              box-shadow: 4px 4px 0 $inkHex; overflow: hidden;
             }
             svg { width: 100%; height: 100%; display: block; }
           </style>
@@ -225,7 +197,6 @@ fun ListeningAnalyticsDashboard(
             const data = [$jsonPoints];
             const colors = $paletteArr;
             const ink = "$inkHex";
-            const accent = "$accentHex";
             const tip = document.getElementById('tooltip');
 
             function renderFallbackSvg() {
@@ -239,7 +210,6 @@ fun ListeningAnalyticsDashboard(
               const step = iw / data.length;
               const bw = Math.max(5, step * 0.68);
               let out = '';
-              // Horizontal brutal grid lines
               for (let i = 0; i <= 4; i++) {
                 const y = pad.top + ih - (ih * i / 4);
                 const v = Math.round(maxVal * i / 4);
@@ -252,7 +222,6 @@ fun ListeningAnalyticsDashboard(
                 const h = Math.max(4, (d.value / maxVal) * ih);
                 const y = pad.top + ih - h;
                 const c = colors[idx % colors.length];
-                // Hard offset shadow
                 out += '<rect x="'+(x+3)+'" y="'+(y+3)+'" width="'+bw+'" height="'+h+'" rx="3" fill="'+ink+'" />';
                 out += '<rect data-idx="'+idx+'" x="'+x+'" y="'+y+'" width="'+bw+'" height="'+h+'" rx="3" fill="'+c+'" stroke="'+ink+'" stroke-width="2" />';
                 linePts.push((x + bw/2) + ',' + y);
@@ -286,7 +255,6 @@ fun ListeningAnalyticsDashboard(
               const maxV = Math.max(10, d3.max(data, d => d.value) || 10);
               const y = d3.scaleLinear().domain([0, maxV]).nice().range([ih, 0]);
 
-              // Brutal horizontal dashed rules
               g.selectAll('.grid-line')
                 .data(y.ticks(4))
                 .join('line')
@@ -294,7 +262,6 @@ fun ListeningAnalyticsDashboard(
                 .attr('y1', d => y(d)).attr('y2', d => y(d))
                 .attr('stroke', ink).attr('stroke-opacity', 0.18).attr('stroke-dasharray', '4 3');
 
-              // Offset black shadow bars
               g.selectAll('.shadow-bar')
                 .data(data)
                 .join('rect')
@@ -305,7 +272,6 @@ fun ListeningAnalyticsDashboard(
                 .attr('rx', 3)
                 .attr('fill', ink);
 
-              // Neo-brutalist color bars
               g.selectAll('.main-bar')
                 .data(data)
                 .join('rect')
@@ -317,24 +283,15 @@ fun ListeningAnalyticsDashboard(
                 .attr('fill', (d, i) => colors[i % colors.length])
                 .attr('stroke', ink)
                 .attr('stroke-width', 2)
-                .on('click', (e, d) => {
-                  tip.textContent = d.label + ' : ' + d.value + ' MIN';
-                });
+                .on('click', (e, d) => { tip.textContent = d.label + ' : ' + d.value + ' MIN'; });
 
-              // Bold trend line overlay
               const line = d3.line()
                 .x(d => x(d.label) + x.bandwidth() / 2)
                 .y(d => Math.min(ih - 4, y(d.value)))
                 .curve(d3.curveMonotoneX);
 
-              g.append('path')
-                .datum(data)
-                .attr('fill', 'none')
-                .attr('stroke', ink)
-                .attr('stroke-width', 2.4)
-                .attr('d', line);
+              g.append('path').datum(data).attr('fill', 'none').attr('stroke', ink).attr('stroke-width', 2.4).attr('d', line);
 
-              // Square trend nodes
               g.selectAll('.node')
                 .data(data.filter((d, i) => data.length <= 12 || i % 3 === 0))
                 .join('rect')
@@ -343,7 +300,6 @@ fun ListeningAnalyticsDashboard(
                 .attr('width', 7).attr('height', 7)
                 .attr('fill', '#FFD84D').attr('stroke', ink).attr('stroke-width', 1.8);
 
-              // X axis labels
               const xAxis = d3.axisBottom(x).tickSize(0).tickValues(
                 data.length <= 12 ? x.domain() : x.domain().filter((d, i) => i % 5 === 0)
               );
@@ -354,7 +310,6 @@ fun ListeningAnalyticsDashboard(
                 .selectAll('text')
                 .attr('fill', ink).attr('font-size', '9px').attr('font-weight', '900');
 
-              // Y axis labels
               g.append('g')
                 .call(d3.axisLeft(y).ticks(4).tickFormat(d => d + 'm').tickSize(0))
                 .call(a => a.select('.domain').remove())
@@ -362,11 +317,7 @@ fun ListeningAnalyticsDashboard(
                 .attr('fill', ink).attr('font-size', '9px').attr('font-weight', '800');
             }
 
-            if (typeof d3 !== 'undefined') {
-              renderWithD3();
-            } else {
-              renderFallbackSvg();
-            }
+            if (typeof d3 !== 'undefined') { renderWithD3(); } else { renderFallbackSvg(); }
           </script>
         </body>
         </html>
@@ -376,15 +327,27 @@ fun ListeningAnalyticsDashboard(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
+            .brutalElasticOverscroll()
             .testTag("listening_analytics_dashboard"),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 156.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 156.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Sharp Neo-Brutalist Header with Checkerboard Strip
         item {
-            OrngCard(containerColor = tokens.palette.cardHighlight) {
+            Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .offset(x = 4.dp, y = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF111111))
+                )
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFFCCFF00))
+                        .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                        .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -403,24 +366,22 @@ fun ListeningAnalyticsDashboard(
                                 color = Color(0xFF111111)
                             )
                             Text(
-                                text = "D3.JS TELEMETRY · REAL PLAYBACK HISTORY",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
-                                color = Color(0xFF111111).copy(alpha = 0.78f)
+                                text = "LIVE PLAYBACK TELEMETRY · D3.JS ENGINE",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = Color(0xFF282433)
                             )
                         }
                         Box(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF111111))
-                                .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp)),
+                                .background(Color(0xFF111111)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Rounded.AutoGraph, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(22.dp))
                         }
                     }
 
-                    // Yearly / Monthly Switcher (Bold Squares)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -433,7 +394,7 @@ fun ListeningAnalyticsDashboard(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (selected) Color(0xFF111111) else Color.White)
                                     .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                                    .clickable { rangeMode = key }
+                                    .bouncyClick { rangeMode = key }
                                     .padding(vertical = 10.dp, horizontal = 8.dp)
                                     .testTag("analytics_range_${key.lowercase()}"),
                                 contentAlignment = Alignment.Center
@@ -455,7 +416,17 @@ fun ListeningAnalyticsDashboard(
             }
         }
 
-        // D3.js Interactive Neo-Brutalist Chart Box
+        item {
+            NeoBrutalTickerBar(
+                items = listOf(
+                    "$totalMinutes MIN LISTENED",
+                    "$totalPlays TOTAL PLAYS",
+                    "$uniqueDays ACTIVE DAYS",
+                    "$hiResPercent% HI-RES VAULT"
+                )
+            )
+        }
+
         item {
             Box(
                 modifier = Modifier
@@ -498,7 +469,6 @@ fun ListeningAnalyticsDashboard(
             }
         }
 
-        // 2x2 Neo-Brutalist Square KPI Tiles
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AnalyticsSquareTile(
@@ -535,7 +505,6 @@ fun ListeningAnalyticsDashboard(
             }
         }
 
-        // Square Activity Matrix Heatmap (Last 28 Days)
         item {
             OrngCard {
                 Column(
@@ -559,7 +528,7 @@ fun ListeningAnalyticsDashboard(
                     Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(104.dp)
+                            .height(108.dp)
                     ) {
                         val cols = 7
                         val rows = 4
@@ -587,7 +556,7 @@ fun ListeningAnalyticsDashboard(
                                 color = tokens.palette.ink,
                                 topLeft = Offset(x, y),
                                 size = Size(cellW, cellH),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+                                style = Stroke(width = 1.8.dp.toPx())
                             )
                         }
                     }
@@ -595,7 +564,6 @@ fun ListeningAnalyticsDashboard(
             }
         }
 
-        // Top Played Tracks & Genre Share
         item {
             OrngCard {
                 Column(
@@ -608,11 +576,17 @@ fun ListeningAnalyticsDashboard(
                         color = tokens.palette.ink
                     )
                     if (topTracks.isEmpty()) {
-                        Text(
-                            text = "Play songs from your Library or YouTube Music to populate live rotation stats.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.palette.inkMuted
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            NeoBrutalWinkingMascot(size = 54.dp, isWinking = true, beatPulse = 0.25f)
+                            Text(
+                                text = "Play songs from your Library or Online Stream to populate live rotation stats.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.palette.inkMuted
+                            )
+                        }
                     } else {
                         topTracks.forEachIndexed { idx, tr ->
                             Row(
@@ -643,7 +617,7 @@ fun ListeningAnalyticsDashboard(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         tr.title,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
                                         color = tokens.palette.ink,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -656,7 +630,7 @@ fun ListeningAnalyticsDashboard(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                OrngPillBadge(text = "${tr.playCount}x", useMono = true, bgColor = tokens.palette.cardHighlight)
+                                OrngPillBadge(text = "${tr.playCount}x", useMono = true, bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111))
                             }
                         }
                     }
@@ -714,7 +688,7 @@ private fun AnalyticsSquareTile(
     label: String,
     value: String,
     bg: Color,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
