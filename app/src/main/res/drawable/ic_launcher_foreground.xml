@@ -1,69 +1,66 @@
-<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Hard Offset Neo-Brutalist Shadow -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M34,34h44a14,14 0 0,1 14,14v24a14,14 0 0,1 -14,14h-44a14,14 0 0,1 -14,-14v-24a14,14 0 0,1 14,-14z" />
 
     <!-- Headphone Band -->
     <path
-        android:fillColor="#00000000"
         android:strokeColor="#111111"
-        android:strokeWidth="5.5"
+        android:strokeWidth="4.5"
         android:strokeLineCap="round"
-        android:pathData="M28,53 C28,31 80,31 80,53" />
-
-    <!-- Left & Right Earcups -->
+        android:pathData="M28,50 C28,28 80,28 80,50" />
+    <!-- Left & Right Headphone Cups -->
     <path
         android:fillColor="#FF4D9E"
         android:strokeColor="#111111"
-        android:strokeWidth="3.5"
-        android:pathData="M22,49 h8 a3,3 0 0,1 3,3 v14 a3,3 0 0,1 -3,3 h-8 a4,4 0 0,1 -4,-4 v-12 a4,4 0 0,1 4,-4 z" />
+        android:strokeWidth="2.8"
+        android:pathData="M22,47h7a3,3 0 0,1 3,3v14a3,3 0 0,1 -3,3h-7a3,3 0 0,1 -3,-3v-14a3,3 0 0,1 3,-3z" />
     <path
-        android:fillColor="#FF4D9E"
+        android:fillColor="#7CD4FF"
         android:strokeColor="#111111"
-        android:strokeWidth="3.5"
-        android:pathData="M78,49 h8 a4,4 0 0,1 4,4 v12 a4,4 0 0,1 -4,4 h-8 a3,3 0 0,1 -3,-3 v-14 a3,3 0 0,1 3,-3 z" />
+        android:strokeWidth="2.8"
+        android:pathData="M79,47h7a3,3 0 0,1 3,3v14a3,3 0 0,1 -3,3h-7a3,3 0 0,1 -3,-3v-14a3,3 0 0,1 3,-3z" />
 
-    <!-- Hard Neo-Brutalist Offset Shadow -->
-    <path
-        android:fillColor="#111111"
-        android:pathData="M35,38 h42 a14,14 0 0,1 14,14 v20 a14,14 0 0,1 -14,14 h-42 a14,14 0 0,1 -14,-14 v-20 a14,14 0 0,1 14,-14 z" />
-
-    <!-- Mascot Face Plate (Cream) -->
+    <!-- Chunky Cream Mascot Body (Safe Zone 28..80) -->
     <path
         android:fillColor="#FFFBF0"
         android:strokeColor="#111111"
-        android:strokeWidth="4.2"
-        android:pathData="M31,34 h42 a14,14 0 0,1 14,14 v20 a14,14 0 0,1 -14,14 h-42 a14,14 0 0,1 -14,-14 v-20 a14,14 0 0,1 14,-14 z" />
+        android:strokeWidth="3.5"
+        android:pathData="M31,32h44a13,13 0 0,1 13,13v23a13,13 0 0,1 -13,13h-44a13,13 0 0,1 -13,-13v-23a13,13 0 0,1 13,-13z" />
 
     <!-- Left Open Eye -->
     <path
         android:fillColor="#111111"
-        android:pathData="M43,53 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0" />
+        android:pathData="M43,53m-4.2,0a4.2,4.2 0 1,0 8.4,0a4.2,4.2 0 1,0 -8.4,0" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M44.5,51.2 m-1.5,0 a1.5,1.5 0 1,0 3,0 a1.5,1.5 0 1,0 -3,0" />
+        android:pathData="M41.5,51.2m-1.5,0a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0" />
 
-    <!-- Right Winking Eye (>) -->
+    <!-- Right Winking Eye (> chevron) -->
     <path
-        android:fillColor="#00000000"
         android:strokeColor="#111111"
-        android:strokeWidth="3.8"
+        android:strokeWidth="3.4"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:pathData="M60,49 L68,53 L60,57" />
 
-    <!-- Cheeky Neo-Brutal Smile -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#111111"
-        android:strokeWidth="3.8"
-        android:strokeLineCap="round"
-        android:pathData="M43,65 Q52,73 62,65" />
-
-    <!-- Single Hot-Pink Cheek Blush -->
+    <!-- Blush Cheeks -->
     <path
         android:fillColor="#FF9DE2"
-        android:pathData="M37,61 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+        android:pathData="M36,61m-3.2,0a3.2,3.2 0 1,0 6.4,0a3.2,3.2 0 1,0 -6.4,0" />
+    <path
+        android:fillColor="#FF9DE2"
+        android:pathData="M71,61m-3.2,0a3.2,3.2 0 1,0 6.4,0a3.2,3.2 0 1,0 -6.4,0" />
+
+    <!-- Happy Smile -->
+    <path
+        android:strokeColor="#111111"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M47,63 Q53.5,70 60,63" />
 </vector>
