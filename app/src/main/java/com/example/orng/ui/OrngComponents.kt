@@ -1,7 +1,12 @@
 package com.example.orng.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -17,6 +22,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -33,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -63,6 +72,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,7 +86,9 @@ import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.BorderStyle
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.serialization.json.Json
+import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -297,6 +309,7 @@ fun OrngBackdrop(
     }
 }
 
+@Suppress("unused")
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFourPointStarOutline(
     center: Offset,
     radius: Float,
@@ -329,6 +342,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFourPointStar(
     drawPath(path, color)
 }
 
+@Suppress("unused")
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFourLeafClover(
     center: Offset,
     leafR: Float,
@@ -373,13 +387,13 @@ fun OrngCard(
 
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val view = androidx.compose.ui.platform.LocalView.current
+    val view = LocalView.current
     val pressProgress by animateFloatAsState(
         targetValue = if (pressed && onClick != null) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessHigh),
         label = "card_mechanical_press"
     )
-    androidx.compose.runtime.LaunchedEffect(pressed) {
+    LaunchedEffect(pressed) {
         if (pressed && onClick != null) {
             view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
         }
@@ -439,7 +453,7 @@ fun OrngCard(
                         }
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = windowTitle.orEmpty().uppercase(),
+                            text = windowTitle.orEmpty().uppercase(Locale.US),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black,
@@ -862,7 +876,7 @@ fun WaveformScrubber(
             val x = idx * step + (step - barW) * 0.5f
             val y = (h - barH) * 0.5f
             val active = frac <= progress
-            val nearPlayhead = kotlin.math.abs(frac - progress) < 0.03f
+            val nearPlayhead = abs(frac - progress) < 0.03f
             drawRoundRect(
                 color = when {
                     nearPlayhead -> tokens.palette.cardHighlight
@@ -914,7 +928,7 @@ fun CartoonProgressSeekbar(
     var isScrubbing by remember { mutableStateOf(false) }
     val clamped = progress.coerceIn(0f, 1f)
 
-    androidx.compose.foundation.layout.BoxWithConstraints(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(50.dp)
@@ -1347,6 +1361,7 @@ fun MiniPlayerBar(
     onSkipNext: () -> Unit,
     onExpand: () -> Unit,
     onOpenQueue: (() -> Unit)? = null,
+    onOpenVideo: (() -> Unit)? = null,
     trailingBuddy: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -1355,6 +1370,22 @@ fun MiniPlayerBar(
     val shape = RoundedCornerShape(tokens.cardRadius)
     val shadowDp = if (tokens.shadowOffset > 0.dp) 3.5.dp else 2.dp
     var dragAccumY by remember { mutableFloatStateOf(0f) }
+
+    val isOnlineStream = remember(track.id, track.uriString) {
+        track.id.startsWith("yt_") ||
+            track.id.startsWith("audius_") ||
+            track.id.startsWith("stream_") ||
+            track.uriString.startsWith("http://") ||
+            track.uriString.startsWith("https://")
+    }
+
+    val livePulse = rememberInfiniteTransition(label = "miniStreamPulse")
+    val liveDotAlpha by livePulse.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(720, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "miniDotAlpha"
+    )
 
     Box(
         modifier = modifier
@@ -1398,26 +1429,65 @@ fun MiniPlayerBar(
                     GenerativeAlbumCover(track = track, size = 44.dp, cornerRadius = 11.dp)
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (isOnlineStream) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .alpha(if (isPlaying) liveDotAlpha else 0.6f)
+                                        .clip(CircleShape)
+                                        .background(if (isPlaying) Color(0xFFFF3B5C) else Color(0xFF7CD4FF))
+                                )
+                            }
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                color = tokens.palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
                         Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = tokens.displayFont,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            ),
-                            color = tokens.palette.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${track.artist} · ${track.album}",
+                            text = if (isOnlineStream) {
+                                "${if (isPlaying) "LIVE" else "PAUSED"} · ${track.artist}"
+                            } else {
+                                "${track.artist} · ${track.album}"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                             color = tokens.palette.inkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (onOpenQueue != null) {
+                    if (onOpenVideo != null) {
+                        IconButton(
+                            onClick = onOpenVideo,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("mini_video_button")
+                                .size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.OndemandVideo,
+                                contentDescription = "Watch Native Video HD",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF7CD4FF))
+                                    .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                    .padding(5.dp)
+                            )
+                        }
+                    } else if (onOpenQueue != null) {
                         IconButton(
                             onClick = onOpenQueue,
                             modifier = Modifier
@@ -1461,8 +1531,11 @@ fun MiniPlayerBar(
                             modifier = Modifier.size(20.dp)
                         )
                     }
+                    if (trailingBuddy != null) {
+                        trailingBuddy()
+                    }
                 }
-                androidx.compose.foundation.layout.BoxWithConstraints(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(5.dp)
@@ -1494,14 +1567,14 @@ fun formatDurationMs(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
     val min = totalSec / 60L
     val sec = totalSec % 60L
-    return String.format("%d:%02d", min, sec)
+    return String.format(Locale.US, "%d:%02d", min, sec)
 }
 
 fun Modifier.bouncyClick(onClick: () -> Unit): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val view = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.LaunchedEffect(pressed) {
+    val view = LocalView.current
+    LaunchedEffect(pressed) {
         if (pressed) {
             view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
         }
@@ -1543,7 +1616,7 @@ fun CuteSparkleOverlay(
 ) {
     val tokens = LocalOrngTokens.current
     val progress = remember { androidx.compose.animation.core.Animatable(1f) }
-    androidx.compose.runtime.LaunchedEffect(burstKey) {
+    LaunchedEffect(burstKey) {
         if (burstKey > 0) {
             progress.snapTo(0f)
             progress.animateTo(1f, animationSpec = tween(900))
@@ -1678,7 +1751,7 @@ fun NeoBrutalSlider(
     val frac = ((value - valueRange.start) / span).coerceIn(0f, 1f)
     val barFill = fillColor ?: tokens.palette.accent
 
-    androidx.compose.foundation.layout.BoxWithConstraints(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(36.dp)
@@ -1745,8 +1818,8 @@ fun NeoBrutalCircleButton(
     val tokens = LocalOrngTokens.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val view = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.LaunchedEffect(pressed) {
+    val view = LocalView.current
+    LaunchedEffect(pressed) {
         if (pressed) view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
     }
     val shift by animateFloatAsState(
@@ -1801,8 +1874,8 @@ fun NeoBrutalOptionPill(
     val tokens = LocalOrngTokens.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val view = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.LaunchedEffect(pressed) {
+    val view = LocalView.current
+    LaunchedEffect(pressed) {
         if (pressed) view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
     }
     val bg = if (selected) (selectedColor ?: tokens.palette.accent) else if (tokens.isIosGlass) tokens.palette.surface.copy(alpha = 0.65f) else tokens.palette.surface
@@ -1938,7 +2011,7 @@ fun NeoBrutalTickerBar(
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         Text(
-            text = joined.uppercase(),
+            text = joined.uppercase(Locale.US),
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = tokens.monoFont,
                 fontWeight = FontWeight.Black,
