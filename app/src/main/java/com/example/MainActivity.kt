@@ -1,8 +1,10 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
@@ -115,6 +117,8 @@ import com.example.orng.ui.ExploreStudioHub
 import com.example.orng.ui.LaunchWalkthroughScreen
 import com.example.orng.ui.LibraryAndShelvesScreen
 import com.example.orng.ui.MiniPlayerBar
+import com.example.orng.ui.NativePictureInPictureHelper
+import com.example.orng.ui.NativeStreamTheaterOverlay
 import com.example.orng.ui.OrngBackdrop
 import com.example.orng.ui.PlayerTabScreen
 import com.example.orng.ui.QueueManagerFullScreen
@@ -145,6 +149,23 @@ private data class NavDest(val label: String, val icon: ImageVector, val testTag
 class MainActivity : ComponentActivity() {
     private val viewModel: OrngViewModel by viewModels()
     private val volumePulseTrigger = mutableStateOf<Pair<Long, Boolean>?>(null)
+    private val isInPipModeState = mutableStateOf(false)
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipModeState.value = isInPictureInPictureMode
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val session = runCatching { viewModel.nativeStreamSession.value }.getOrNull()
+        if (session != null && (session.isTheaterOpen || session.isVideoMode)) {
+            NativePictureInPictureHelper.enterNativePiP(this, 16, 9)
+        }
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
@@ -188,10 +209,12 @@ class MainActivity : ComponentActivity() {
             } else {
                 val windowSizeClass = calculateWindowSizeClass(this)
                 val pulse by volumePulseTrigger
+                val inPip by isInPipModeState
                 RetroMuseRootApp(
                     vm = vm,
                     widthSizeClass = windowSizeClass.widthSizeClass,
-                    volumePulse = pulse
+                    volumePulse = pulse,
+                    isInPipMode = inPip
                 )
             }
         }
@@ -202,15 +225,18 @@ class MainActivity : ComponentActivity() {
 private fun RetroMuseRootApp(
     vm: OrngViewModel,
     widthSizeClass: WindowWidthSizeClass,
-    volumePulse: Pair<Long, Boolean>? = null
+    volumePulse: Pair<Long, Boolean>? = null,
+    isInPipMode: Boolean = false
 ) {
     val context = LocalContext.current
+    val hostActivity = remember(context) { context as? Activity }
     val view = LocalView.current
     val scope = rememberCoroutineScope()
 
     val settings by vm.settings.collectAsStateWithLifecycle()
     val palette by vm.activePalette.collectAsStateWithLifecycle()
     val playback by vm.playback.collectAsStateWithLifecycle()
+    val nativeStreamSession by vm.nativeStreamSession.collectAsStateWithLifecycle()
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     val allLyrics by vm.allLyrics.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
@@ -300,8 +326,7 @@ private fun RetroMuseRootApp(
 
     LaunchedEffect(youtubeFallbackEvent?.first) {
         if (youtubeFallbackEvent != null) {
-            nowPlayingInitialMode = "VIDEO"
-            isNowPlayingOpen = true
+            vm.openNativeStreamTheater(videoMode = true)
         }
     }
 
@@ -493,8 +518,12 @@ private fun RetroMuseRootApp(
     BackHandler(enabled = !settings.walkthroughCompleted) {
         // Unskippable first-launch walkthrough — user must finish setup steps.
     }
+    BackHandler(enabled = settings.walkthroughCompleted && nativeStreamSession.isTheaterOpen) {
+        vm.closeNativeStreamTheater()
+    }
     BackHandler(
         enabled = settings.walkthroughCompleted &&
+            !nativeStreamSession.isTheaterOpen &&
             isNowPlayingOpen &&
             !showSettingsDialog &&
             !showQueueManager &&
@@ -505,6 +534,7 @@ private fun RetroMuseRootApp(
     }
     BackHandler(
         enabled = settings.walkthroughCompleted &&
+            !nativeStreamSession.isTheaterOpen &&
             !isNowPlayingOpen &&
             !showSettingsDialog &&
             !showQueueManager &&
@@ -547,7 +577,7 @@ private fun RetroMuseRootApp(
                     )
                 } else {
                     Row(modifier = Modifier.fillMaxSize()) {
-                        if (!isCompact) {
+                        if (!isCompact && !isInPipMode) {
                             NavigationRail(
                                 containerColor = tokens.palette.surface,
                                 contentColor = tokens.palette.ink,
@@ -562,6 +592,7 @@ private fun RetroMuseRootApp(
                                         selected = selectedTab == idx,
                                         onClick = {
                                             isNowPlayingOpen = false
+                                            vm.closeNativeStreamTheater()
                                             switchTab(idx)
                                         },
                                         icon = { Icon(dest.icon, contentDescription = dest.label, modifier = Modifier.size(22.dp)) },
@@ -799,15 +830,18 @@ private fun RetroMuseRootApp(
                                                 onPlayYouTubeAudio = { yt ->
                                                     playClickFeedback()
                                                     vm.playYouTubeMusicItem(yt, openVideo = false) { videoMode ->
-                                                        nowPlayingInitialMode = if (videoMode) "VIDEO" else "DECK"
-                                                        isNowPlayingOpen = true
+                                                        if (videoMode) {
+                                                            vm.openNativeStreamTheater(videoMode = true)
+                                                        } else {
+                                                            nowPlayingInitialMode = "DECK"
+                                                            isNowPlayingOpen = true
+                                                        }
                                                     }
                                                 },
                                                 onWatchYouTubeVideo = { yt ->
                                                     playClickFeedback()
                                                     vm.playYouTubeMusicItem(yt, openVideo = true) { _ ->
-                                                        nowPlayingInitialMode = "VIDEO"
-                                                        isNowPlayingOpen = true
+                                                        vm.openNativeStreamTheater(videoMode = true)
                                                     }
                                                 },
                                                 onDownloadYouTubeMedia = { yt, isVid ->
@@ -888,15 +922,18 @@ private fun RetroMuseRootApp(
                                                 onPlayYouTubeAudio = { yt ->
                                                     playClickFeedback()
                                                     vm.playYouTubeMusicItem(yt, openVideo = false) { videoMode ->
-                                                        nowPlayingInitialMode = if (videoMode) "VIDEO" else "DECK"
-                                                        isNowPlayingOpen = true
+                                                        if (videoMode) {
+                                                            vm.openNativeStreamTheater(videoMode = true)
+                                                        } else {
+                                                            nowPlayingInitialMode = "DECK"
+                                                            isNowPlayingOpen = true
+                                                        }
                                                     }
                                                 },
                                                 onWatchYouTubeVideo = { yt ->
                                                     playClickFeedback()
                                                     vm.playYouTubeMusicItem(yt, openVideo = true) { _ ->
-                                                        nowPlayingInitialMode = "VIDEO"
-                                                        isNowPlayingOpen = true
+                                                        vm.openNativeStreamTheater(videoMode = true)
                                                     }
                                                 },
                                                 offlineDownloads = offlineDownloads,
@@ -905,8 +942,12 @@ private fun RetroMuseRootApp(
                                                 onPlayOfflineDownload = { dl ->
                                                     playClickFeedback()
                                                     vm.playOfflineDownload(dl) { isVid ->
-                                                        nowPlayingInitialMode = if (isVid) "VIDEO" else "DECK"
-                                                        isNowPlayingOpen = true
+                                                        if (isVid) {
+                                                            vm.openNativeStreamTheater(videoMode = true)
+                                                        } else {
+                                                            nowPlayingInitialMode = "DECK"
+                                                            isNowPlayingOpen = true
+                                                        }
                                                     }
                                                 },
                                                 onDeleteOfflineDownload = { dl -> vm.deleteOfflineDownload(dl) },
@@ -941,7 +982,7 @@ private fun RetroMuseRootApp(
                     }
                 }
 
-                // Bottom MiniPlayer & Capsule Dock: strictly hidden during walkthrough & splash
+                // Bottom MiniPlayer & Capsule Dock: hidden during walkthrough, splash, theater, PiP, and modals
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -952,6 +993,8 @@ private fun RetroMuseRootApp(
                     AnimatedVisibility(
                         visible = settings.walkthroughCompleted &&
                             !showSplash &&
+                            !isInPipMode &&
+                            !nativeStreamSession.isTheaterOpen &&
                             !isNowPlayingOpen &&
                             !showSettingsDialog &&
                             !showQueueManager &&
@@ -985,6 +1028,8 @@ private fun RetroMuseRootApp(
                     AnimatedVisibility(
                         visible = settings.walkthroughCompleted &&
                             !showSplash &&
+                            !isInPipMode &&
+                            !nativeStreamSession.isTheaterOpen &&
                             isCompact &&
                             !isNowPlayingOpen &&
                             !showSettingsDialog &&
@@ -1018,8 +1063,9 @@ private fun RetroMuseRootApp(
                     }
                 }
 
+                // NOW PLAYING FULL SCREEN
                 AnimatedVisibility(
-                    visible = isNowPlayingOpen,
+                    visible = isNowPlayingOpen && !nativeStreamSession.isTheaterOpen,
                     enter = slideInVertically(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioLowBouncy,
@@ -1210,10 +1256,73 @@ private fun RetroMuseRootApp(
                                 },
                                 onTriggerSlapStamp = { lbl, col -> triggerSlapStamp(lbl, col) },
                                 onEnrichTrackCredits = { trk -> vm.enrichTrackCreditsOnline(trk) },
+                                onOpenNativeTheater = {
+                                    playClickFeedback()
+                                    vm.openNativeStreamTheater(videoMode = true)
+                                },
+                                onEnterPiP = {
+                                    NativePictureInPictureHelper.enterNativePiP(hostActivity, 16, 9)
+                                },
+                                isInPipMode = isInPipMode,
+                                suspendVideoStage = nativeStreamSession.isTheaterOpen,
                                 isDarkTheme = palette.isDark,
                                 onToggleDarkMode = {
                                     playClickFeedback()
                                     vm.toggleQuickDarkMode()
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // NATIVE STREAM THEATER FULLSCREEN OVERLAY (ZERO WEBVIEW)
+                AnimatedVisibility(
+                    visible = nativeStreamSession.isTheaterOpen,
+                    enter = slideInVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) { it } + fadeIn(tween(200)),
+                    exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(160))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(tokens.palette.bg)
+                            .then(if (isInPipMode) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = if (widthSizeClass == WindowWidthSizeClass.Expanded) 960.dp else 740.dp)
+                        ) {
+                            NativeStreamTheaterOverlay(
+                                session = nativeStreamSession,
+                                telemetry = telemetry,
+                                isPlayingAudio = playback.isPlaying,
+                                onSelectStream = { item ->
+                                    playClickFeedback()
+                                    vm.playYouTubeMusicItem(item, openVideo = true)
+                                },
+                                onNextStream = {
+                                    playClickFeedback()
+                                    vm.skipNextOnlineStream(openVideo = true)
+                                },
+                                onPreviousStream = {
+                                    playClickFeedback()
+                                    vm.skipPreviousOnlineStream(openVideo = true)
+                                },
+                                onDownloadVideo = { vid ->
+                                    vm.downloadCurrentTrackOrVideo(downloadVideo = true, overrideVideoId = vid)
+                                },
+                                onEnterPiP = {
+                                    NativePictureInPictureHelper.enterNativePiP(hostActivity, 16, 9)
+                                },
+                                onClose = {
+                                    playClickFeedback()
+                                    vm.closeNativeStreamTheater()
                                 }
                             )
                         }
@@ -1329,8 +1438,12 @@ private fun RetroMuseRootApp(
                         },
                         onLaunchYouTubeUrl = { url ->
                             vm.playYouTubeUrl(url, openVideo = false) { isVid ->
-                                nowPlayingInitialMode = if (isVid) "VIDEO" else "DECK"
-                                isNowPlayingOpen = true
+                                if (isVid) {
+                                    vm.openNativeStreamTheater(videoMode = true)
+                                } else {
+                                    nowPlayingInitialMode = "DECK"
+                                    isNowPlayingOpen = true
+                                }
                                 triggerSlapStamp("STREAM!", Color(0xFFFF785A))
                             }
                         },
@@ -1339,7 +1452,7 @@ private fun RetroMuseRootApp(
                 }
 
                 AnimatedVisibility(
-                    visible = showCenteredVolumeHud,
+                    visible = showCenteredVolumeHud && !isInPipMode,
                     enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(120)),
                     exit = scaleOut(tween(140)) + fadeOut(tween(140)),
                     modifier = Modifier.align(Alignment.Center)
