@@ -1,12 +1,18 @@
 package com.example.orng.ui
 
 import android.net.Uri
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -26,6 +32,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -57,6 +64,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
@@ -123,9 +131,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -135,6 +145,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -159,6 +170,7 @@ import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.abs
 
 enum class LibraryFilterTab(val label: String) {
@@ -211,41 +223,67 @@ private val powerampCategoryMeta = listOf(
     PowerampCatMeta(LibraryFilterTab.FAVORITES, Icons.Rounded.Favorite, Color(0xFFFF4D8D))
 )
 
-private val libraryZoomOrder = listOf("LIST", "COMPACT", "GRID_2", "GRID_3")
+private val libraryZoomOrder = listOf("LIST", "COMPACT", "GRID_2", "GRID_3", "GRID_4")
 
 private fun viewModeLabel(mode: String): String = when (mode) {
     "COMPACT" -> "COMPACT"
     "GRID_2" -> "GRID 2"
     "GRID_3" -> "GRID 3"
+    "GRID_4" -> "DENSE GRID"
     else -> "LIST"
 }
 
+private fun resolveGridColumns(viewMode: String, isTablet: Boolean, isLargeTablet: Boolean): Int = when (viewMode) {
+    "GRID_4" -> if (isLargeTablet) 5 else if (isTablet) 4 else 4
+    "GRID_3" -> if (isLargeTablet) 4 else if (isTablet) 4 else 3
+    "GRID_2" -> if (isLargeTablet) 3 else if (isTablet) 3 else 2
+    else -> 1
+}
+
 /**
- * Two-finger Poweramp-style pinch-to-zoom modifier that never blocks single-finger vertical scrolling.
+ * Zero-lag Poweramp-style two-finger pinch-to-zoom modifier:
+ * - Uses rememberUpdatedState + pointerInput(Unit) so the gesture coroutine never restarts on mode change.
+ * - Never consumes single-finger scroll events (0% scroll interference).
+ * - Fires a crisp haptic tick and snaps smoothly across all 5 density levels.
  */
 private fun Modifier.powerampPinchZoom(
     currentMode: String,
     onChangeMode: (String) -> Unit
-): Modifier = this.pointerInput(currentMode) {
-    awaitEachGesture {
-        var zoomAccum = 1f
-        var triggered = false
-        while (true) {
-            val event = awaitPointerEvent()
-            val pressedCount = event.changes.count { it.pressed }
-            if (pressedCount == 0) break
-            if (pressedCount >= 2 && !triggered) {
-                val zoom = event.calculateZoom()
-                zoomAccum *= zoom
-                val curIdx = libraryZoomOrder.indexOf(currentMode).coerceAtLeast(0)
-                if (zoomAccum < 0.80f && curIdx < libraryZoomOrder.lastIndex) {
-                    onChangeMode(libraryZoomOrder[curIdx + 1])
-                    triggered = true
-                } else if (zoomAccum > 1.24f && curIdx > 0) {
-                    onChangeMode(libraryZoomOrder[curIdx - 1])
-                    triggered = true
+): Modifier = composed {
+    val latestMode by rememberUpdatedState(currentMode)
+    val latestOnChange by rememberUpdatedState(onChangeMode)
+    val view = LocalView.current
+
+    pointerInput(Unit) {
+        awaitEachGesture {
+            var zoomAccum = 1f
+            var lastStepMs = 0L
+            while (true) {
+                val event = awaitPointerEvent()
+                val pressedCount = event.changes.count { it.pressed }
+                if (pressedCount == 0) break
+                if (pressedCount >= 2) {
+                    val zoom = event.calculateZoom()
+                    if (abs(zoom - 1f) > 0.004f) {
+                        zoomAccum *= zoom
+                        val now = System.currentTimeMillis()
+                        val curIdx = libraryZoomOrder.indexOf(latestMode).coerceAtLeast(0)
+                        if (now - lastStepMs > 220L) {
+                            if (zoomAccum < 0.84f && curIdx < libraryZoomOrder.lastIndex) {
+                                latestOnChange(libraryZoomOrder[curIdx + 1])
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                zoomAccum = 1f
+                                lastStepMs = now
+                            } else if (zoomAccum > 1.19f && curIdx > 0) {
+                                latestOnChange(libraryZoomOrder[curIdx - 1])
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                zoomAccum = 1f
+                                lastStepMs = now
+                            }
+                        }
+                        event.changes.forEach { it.consume() }
+                    }
                 }
-                event.changes.forEach { it.consume() }
             }
         }
     }
@@ -267,7 +305,7 @@ private fun sortAlbumTracks(tracks: List<TrackEntity>): List<TrackEntity> {
         compareBy<TrackEntity>(
             { it.discNumber.substringBefore('/').filter { ch -> ch.isDigit() }.toIntOrNull() ?: 1 },
             { resolveTrackOrder(it) },
-            { it.title.lowercase() }
+            { it.title.lowercase(Locale.US) }
         )
     )
 }
@@ -419,6 +457,14 @@ fun LibraryAndShelvesScreen(
     var batchTagFolderTarget by remember { mutableStateOf<String?>(null) }
     var showBatchPlaylistPicker by remember { mutableStateOf(false) }
 
+    val vinylSpinTransition = rememberInfiniteTransition(label = "libVinylSpin")
+    val spinningAngle by vinylSpinTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing), RepeatMode.Restart),
+        label = "vinylAngle"
+    )
+
     LaunchedEffect(pinchHudLabel) {
         if (pinchHudLabel != null) {
             delay(950L)
@@ -461,25 +507,25 @@ fun LibraryAndShelvesScreen(
 
     val filteredTracks = remember(tracks, query, lyricsByTrack, sortDescending, librarySortOrder, librarySortReversed) {
         val base = if (query.isBlank()) tracks else {
-            val q = query.trim().lowercase()
+            val q = query.trim().lowercase(Locale.US)
             tracks.filter { t ->
-                t.title.lowercase().contains(q) ||
-                    t.artist.lowercase().contains(q) ||
-                    t.album.lowercase().contains(q) ||
-                    t.genre.lowercase().contains(q) ||
-                    t.moodTags.lowercase().contains(q) ||
-                    (lyricsByTrack[t.id]?.lrcText?.lowercase()?.contains(q) == true)
+                t.title.lowercase(Locale.US).contains(q) ||
+                    t.artist.lowercase(Locale.US).contains(q) ||
+                    t.album.lowercase(Locale.US).contains(q) ||
+                    t.genre.lowercase(Locale.US).contains(q) ||
+                    t.moodTags.lowercase(Locale.US).contains(q) ||
+                    (lyricsByTrack[t.id]?.lrcText?.lowercase(Locale.US)?.contains(q) == true)
             }
         }
         val sorted = when (librarySortOrder) {
-            "ARTIST" -> base.sortedBy { it.artist.lowercase() }
-            "ALBUM" -> base.sortedBy { it.album.lowercase() }
+            "ARTIST" -> base.sortedBy { it.artist.lowercase(Locale.US) }
+            "ALBUM" -> base.sortedBy { it.album.lowercase(Locale.US) }
             "YEAR" -> base.sortedByDescending { it.year }
             "DURATION" -> base.sortedByDescending { it.durationMs }
             "DATE_ADDED" -> base.sortedByDescending { it.dateAdded }
             "RATING" -> base.sortedByDescending { it.rating }
             "PLAY_COUNT" -> base.sortedByDescending { it.playCount }
-            else -> base.sortedBy { it.title.lowercase() }
+            else -> base.sortedBy { it.title.lowercase(Locale.US) }
         }
         val reverse = sortDescending xor librarySortReversed
         if (reverse) sorted.reversed() else sorted
@@ -499,11 +545,15 @@ fun LibraryAndShelvesScreen(
         orderedMeta.filter { visibleCategories.isEmpty() || visibleCategories.contains(it.tab.label) }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .powerampPinchZoom(currentMode = libraryViewMode, onChangeMode = ::applyZoomMode)
     ) {
+        val isTablet = maxWidth >= 680.dp
+        val isLargeTablet = maxWidth >= 900.dp
+        val horizPad = if (isTablet) 22.dp else 14.dp
+
         AnimatedContent(
             targetState = activeCategory,
             transitionSpec = {
@@ -525,9 +575,10 @@ fun LibraryAndShelvesScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .brutalElasticOverscroll(),
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
+                    contentPadding = PaddingValues(start = horizPad, end = horizPad, top = statusBarTop + 10.dp, bottom = 160.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // 1. CLEAN LIBRARY HEADER (Reads "LIBRARY" only)
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -540,7 +591,7 @@ fun LibraryAndShelvesScreen(
                                     style = MaterialTheme.typography.headlineMedium.copy(
                                         fontFamily = tokens.displayFont,
                                         fontWeight = FontWeight.Black,
-                                        letterSpacing = 0.8.sp
+                                        letterSpacing = 1.sp
                                     ),
                                     color = tokens.palette.ink
                                 )
@@ -637,6 +688,7 @@ fun LibraryAndShelvesScreen(
                             }
                         }
                     } else {
+                        // 2. FILING INDEX TABS
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 FlowRow(
@@ -647,10 +699,11 @@ fun LibraryAndShelvesScreen(
                                     val indexTabs = listOf(
                                         Triple("01", "ALL", Color(0xFFCCFF00)),
                                         Triple("02", "ALBUMS", Color(0xFFFFD84D)),
-                                        Triple("03", "FOLDERS", Color(0xFF4BE3B0)),
-                                        Triple("04", "SONGS", Color(0xFF7CD4FF)),
-                                        Triple("05", "VIDEOS", Color(0xFFFF9DE2)),
-                                        Triple("06", "SHELVES", Color(0xFFC7B8FF))
+                                        Triple("03", "ARTISTS", Color(0xFFC7B8FF)),
+                                        Triple("04", "FOLDERS", Color(0xFF4BE3B0)),
+                                        Triple("05", "SONGS", Color(0xFF7CD4FF)),
+                                        Triple("06", "STREAM", Color(0xFFFF9DE2)),
+                                        Triple("07", "SHELVES", Color(0xFFFFB58A))
                                     )
                                     indexTabs.forEach { (num, label, tabColor) ->
                                         val active = activeIndexTab == num
@@ -670,10 +723,11 @@ fun LibraryAndShelvesScreen(
                                                     when (num) {
                                                         "01" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = null }
                                                         "02" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALBUMS }
-                                                        "03" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.FOLDERS }
-                                                        "04" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALL_SONGS }
-                                                        "05" -> onOpenYouTubeMusic()
-                                                        "06" -> { rootShowcaseMode = "SHELVES"; activeCategory = null }
+                                                        "03" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ARTISTS }
+                                                        "04" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.FOLDERS }
+                                                        "05" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALL_SONGS }
+                                                        "06" -> onOpenYouTubeMusic()
+                                                        "07" -> { rootShowcaseMode = "SHELVES"; activeCategory = null }
                                                     }
                                                 }
                                                 .padding(horizontal = 9.dp, vertical = 6.dp)
@@ -700,6 +754,7 @@ fun LibraryAndShelvesScreen(
                             }
                         }
 
+                        // 3. BENTO HERO ROW (Spinning Vinyl Card + Dice Drop + Streak)
                         item {
                             val activeDaysCount = remember(listeningEvents) {
                                 listeningEvents.map { it.dayKey }.distinct().size.coerceAtLeast(1)
@@ -707,7 +762,7 @@ fun LibraryAndShelvesScreen(
                             val displayTrack = currentTrack ?: tracks.firstOrNull()
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 OrngCard(
                                     containerColor = Color(0xFFCCFF00),
@@ -715,7 +770,7 @@ fun LibraryAndShelvesScreen(
                                         if (currentTrack != null) onOpenNowPlaying()
                                         else displayTrack?.let { onPlayTrack(it, tracks) }
                                     },
-                                    modifier = Modifier.weight(1.38f)
+                                    modifier = Modifier.weight(if (isTablet) 1.5f else 1.38f)
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(12.dp),
@@ -735,7 +790,16 @@ fun LibraryAndShelvesScreen(
                                                 ),
                                                 color = Color(0xFF111111)
                                             )
-                                            Icon(Icons.Rounded.Album, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                            Icon(
+                                                Icons.Rounded.Album,
+                                                contentDescription = null,
+                                                tint = Color(0xFF111111),
+                                                modifier = Modifier
+                                                    .size(18.dp)
+                                                    .graphicsLayer {
+                                                        if (isPlaying) rotationZ = spinningAngle
+                                                    }
+                                            )
                                         }
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -768,7 +832,7 @@ fun LibraryAndShelvesScreen(
                                 }
 
                                 Column(
-                                    modifier = Modifier.weight(0.82f),
+                                    modifier = Modifier.weight(0.85f),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     OrngCard(
@@ -851,6 +915,7 @@ fun LibraryAndShelvesScreen(
                                     decor = decorOnShelf,
                                     shelfStyleId = shelfStyleId,
                                     spineView = spineViewEnabled,
+                                    sleevesPerRow = if (isLargeTablet) 5 else if (isTablet) 4 else 3,
                                     onInspectItem = { inspectedItem = it },
                                     onUnlockDecor = onUnlockDecor
                                 )
@@ -862,6 +927,7 @@ fun LibraryAndShelvesScreen(
                                 CdCoverShowcaseGrid(
                                     tracks = tracks,
                                     currentTrackId = currentTrackId,
+                                    columns = if (isLargeTablet) 4 else if (isTablet) 3 else 2,
                                     onPlayAlbum = { albumTracks ->
                                         val ordered = sortAlbumTracks(albumTracks)
                                         ordered.firstOrNull()?.let { onPlayTrack(it, ordered) }
@@ -897,10 +963,10 @@ fun LibraryAndShelvesScreen(
                         }
 
                         else -> {
-                            val cols = when (libraryViewMode) {
-                                "GRID_3" -> 3
-                                "GRID_2" -> 2
-                                else -> 1
+                            // Root Categories — fully pinchable & tablet-adaptive
+                            val cols = when {
+                                libraryViewMode == "LIST" || libraryViewMode == "COMPACT" -> if (isTablet) 2 else 1
+                                else -> resolveGridColumns(libraryViewMode, isTablet, isLargeTablet)
                             }
                             if (cols == 1) {
                                 items(visibleCats, key = { it.tab.name }) { meta ->
@@ -920,7 +986,7 @@ fun LibraryAndShelvesScreen(
                                 }
                             } else {
                                 val rows = visibleCats.chunked(cols)
-                                items(rows.size) { rowIdx ->
+                                items(rows.size, key = { "cat_grid_${cols}_$it" }) { rowIdx ->
                                     val rowCats = rows[rowIdx]
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -928,19 +994,36 @@ fun LibraryAndShelvesScreen(
                                     ) {
                                         rowCats.forEach { meta ->
                                             val count = categoryCountFor(meta.tab, tracks, playlists, shelfItems)
-                                            PowerampCategoryGridTile(
-                                                meta = meta,
-                                                count = if (showTrackCounters) count else -1,
-                                                dense = cols == 3,
-                                                onClick = {
-                                                    activeCategory = meta.tab
-                                                    selectedGroupKey = null
-                                                    selectedArtistAlbumKey = null
-                                                    selectMode = false
-                                                    selectedTrackIds = emptySet()
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            )
+                                            if (libraryViewMode == "LIST" || libraryViewMode == "COMPACT") {
+                                                Box(modifier = Modifier.weight(1f)) {
+                                                    PowerampCategoryRow(
+                                                        meta = meta,
+                                                        count = if (showTrackCounters) count else -1,
+                                                        compact = libraryViewMode == "COMPACT",
+                                                        onClick = {
+                                                            activeCategory = meta.tab
+                                                            selectedGroupKey = null
+                                                            selectedArtistAlbumKey = null
+                                                            selectMode = false
+                                                            selectedTrackIds = emptySet()
+                                                        }
+                                                    )
+                                                }
+                                            } else {
+                                                PowerampCategoryGridTile(
+                                                    meta = meta,
+                                                    count = if (showTrackCounters) count else -1,
+                                                    dense = cols >= 3,
+                                                    onClick = {
+                                                        activeCategory = meta.tab
+                                                        selectedGroupKey = null
+                                                        selectedArtistAlbumKey = null
+                                                        selectMode = false
+                                                        selectedTrackIds = emptySet()
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
                                         }
                                         repeat(cols - rowCats.size) { Spacer(Modifier.weight(1f)) }
                                     }
@@ -991,27 +1074,49 @@ fun LibraryAndShelvesScreen(
                     }
                 }
 
-                val showFastScroller = remember(cat, selectedGroupKey, selectedArtistAlbumKey, currentTrackListForActions, libraryViewMode) {
+                // Compute A-Z fast-scroll jump targets for BOTH track lists AND grouped views (Albums/Artists/Genres/Folders)
+                val gridCols = resolveGridColumns(libraryViewMode, isTablet, isLargeTablet)
+                val fastScrollEntries = remember(
+                    cat, selectedGroupKey, selectedArtistAlbumKey, currentTrackListForActions, filteredTracks, gridCols
+                ) {
+                    val map = mutableMapOf<Char, Int>()
                     val isTrackNumberedAlbum = (cat == LibraryFilterTab.ALBUMS && selectedGroupKey != null) || selectedArtistAlbumKey != null
-                    !isTrackNumberedAlbum &&
-                        libraryViewMode != "GRID_2" &&
-                        libraryViewMode != "GRID_3" &&
-                        cat != LibraryFilterTab.SHELVES &&
-                        cat != LibraryFilterTab.PLAYLISTS &&
-                        currentTrackListForActions.size >= 8
-                }
+                    if (isTrackNumberedAlbum || cat == LibraryFilterTab.SHELVES || cat == LibraryFilterTab.PLAYLISTS) {
+                        return@remember emptyMap<Char, Int>()
+                    }
 
-                val fastScrollEntries = remember(showFastScroller, currentTrackListForActions) {
-                    if (!showFastScroller) emptyMap()
-                    else {
-                        val map = mutableMapOf<Char, Int>()
+                    val isGroupOverview = selectedGroupKey == null && (
+                        cat == LibraryFilterTab.ALBUMS ||
+                            isArtistFamily ||
+                            cat == LibraryFilterTab.GENRES ||
+                            cat == LibraryFilterTab.FOLDERS ||
+                            cat == LibraryFilterTab.FOLDERS_HIERARCHY
+                        )
+
+                    if (isGroupOverview) {
+                        val keys = when {
+                            cat == LibraryFilterTab.ALBUMS -> filteredTracks.map { it.album }.distinct()
+                            isArtistFamily -> filteredTracks.map { it.artist }.distinct()
+                            cat == LibraryFilterTab.GENRES -> filteredTracks.map { it.genre }.distinct()
+                            else -> filteredTracks.map { it.folderLabel }.distinct()
+                        }
+                        if (keys.size >= 6) {
+                            keys.forEachIndexed { idx, label ->
+                                val ch = label.trim().firstOrNull()?.uppercaseChar() ?: '#'
+                                val k = if (ch in 'A'..'Z') ch else '#'
+                                val rowIdx = if (gridCols > 1) (idx / gridCols) + 1 else idx + 1
+                                if (!map.containsKey(k)) map[k] = rowIdx
+                            }
+                        }
+                    } else if (currentTrackListForActions.size >= 6) {
                         currentTrackListForActions.forEachIndexed { idx, track ->
                             val ch = track.title.trim().firstOrNull()?.uppercaseChar() ?: '#'
-                            val key = if (ch in 'A'..'Z') ch else '#'
-                            if (!map.containsKey(key)) map[key] = idx + 1
+                            val k = if (ch in 'A'..'Z') ch else '#'
+                            val rowIdx = if (gridCols > 1) (idx / gridCols) + 1 else idx + 1
+                            if (!map.containsKey(k)) map[k] = rowIdx
                         }
-                        map
                     }
+                    map
                 }
 
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -1021,8 +1126,8 @@ fun LibraryAndShelvesScreen(
                             .fillMaxSize()
                             .brutalElasticOverscroll(),
                         contentPadding = PaddingValues(
-                            start = 14.dp,
-                            end = if (fastScrollEntries.size > 1) 34.dp else 14.dp,
+                            start = horizPad,
+                            end = if (fastScrollEntries.size > 1) horizPad + 30.dp else horizPad,
                             top = statusBarTop + 10.dp,
                             bottom = 160.dp
                         ),
@@ -1036,26 +1141,26 @@ fun LibraryAndShelvesScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     val backLabel = when {
-                                        selectedArtistAlbumKey != null -> "↑ ${selectedGroupKey ?: cat.label}"
-                                        selectedGroupKey != null -> "↑ ${cat.label}"
-                                        else -> "↑ Library"
+                                        selectedArtistAlbumKey != null -> selectedGroupKey ?: cat.label
+                                        selectedGroupKey != null -> cat.label
+                                        else -> "Library"
                                     }
-                                    OrngPillBadge(
-                                        text = backLabel,
-                                        bgColor = tokens.palette.surface,
-                                        modifier = Modifier
-                                            .bouncyClick {
-                                                when {
-                                                    selectedArtistAlbumKey != null -> selectedArtistAlbumKey = null
-                                                    selectedGroupKey != null -> selectedGroupKey = null
-                                                    else -> {
-                                                        activeCategory = null
-                                                        inlineSearchOpen = false
-                                                        query = ""
-                                                    }
+                                    NeoBrutalOptionPill(
+                                        label = backLabel,
+                                        selected = false,
+                                        leadingIcon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        onClick = {
+                                            when {
+                                                selectedArtistAlbumKey != null -> selectedArtistAlbumKey = null
+                                                selectedGroupKey != null -> selectedGroupKey = null
+                                                else -> {
+                                                    activeCategory = null
+                                                    inlineSearchOpen = false
+                                                    query = ""
                                                 }
                                             }
-                                            .testTag("lib_up_button")
+                                        },
+                                        modifier = Modifier.testTag("lib_up_button")
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         OrngPillBadge(
@@ -1119,7 +1224,7 @@ fun LibraryAndShelvesScreen(
                                         val subLine = if (selectedArtistAlbumKey != null) {
                                             "${selectedGroupKey ?: ""} · ${currentTrackListForActions.size} tracks · Pinch to zoom"
                                         } else {
-                                            "${currentTrackListForActions.size} songs · Pinch to switch view"
+                                            "${currentTrackListForActions.size} songs · Pinch to zoom density"
                                         }
                                         Text(
                                             text = subLine,
@@ -1182,7 +1287,7 @@ fun LibraryAndShelvesScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .testTag("library_search_input"),
-                                        placeholder = { Text("Filter ${cat.label.lowercase()}...") },
+                                        placeholder = { Text("Filter ${cat.label.lowercase(Locale.US)}...") },
                                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                                         trailingIcon = {
                                             if (query.isNotEmpty()) {
@@ -1255,6 +1360,7 @@ fun LibraryAndShelvesScreen(
                                         decor = decorOnShelf,
                                         shelfStyleId = shelfStyleId,
                                         spineView = spineViewEnabled,
+                                        sleevesPerRow = if (isLargeTablet) 5 else if (isTablet) 4 else 3,
                                         onInspectItem = { inspectedItem = it },
                                         onUnlockDecor = onUnlockDecor
                                     )
@@ -1278,7 +1384,7 @@ fun LibraryAndShelvesScreen(
                                 }
                                 val smartPresets = listOf(
                                     "Most Played" to tracks.sortedByDescending { it.playCount }.take(15),
-                                    "Hi-Res Lossless Only" to tracks.filter { it.isHiRes },
+                                    "Hi-Res Master Only" to tracks.filter { it.isHiRes },
                                     "Has Synced Lyrics" to tracks.filter { lyricsByTrack[it.id]?.lrcText?.contains("[") == true },
                                     "Late Night Chill" to tracks.filter { it.bpm <= 96 || it.moodTags.contains("Chill", true) },
                                     "Never Played" to tracks.filter { it.playCount == 0 }
@@ -1327,6 +1433,8 @@ fun LibraryAndShelvesScreen(
                                     grouped = grouped,
                                     selectedKey = selectedGroupKey,
                                     viewMode = libraryViewMode,
+                                    isTablet = isTablet,
+                                    isLargeTablet = isLargeTablet,
                                     subtitleFor = { list -> "${list.first().artist} · ${list.size} tracks" },
                                     query = query,
                                     currentTrackId = currentTrackId,
@@ -1361,6 +1469,8 @@ fun LibraryAndShelvesScreen(
                                     RenderTracksByViewMode(
                                         tracks = albumTracks,
                                         viewMode = libraryViewMode,
+                                        isTablet = isTablet,
+                                        isLargeTablet = isLargeTablet,
                                         query = query,
                                         currentTrackId = currentTrackId,
                                         lyricsByTrack = lyricsByTrack,
@@ -1380,11 +1490,47 @@ fun LibraryAndShelvesScreen(
                                         onTriggerSlapStamp = onTriggerSlapStamp
                                     )
                                 } else if (selectedGroupKey != null) {
-                                    // Level 2: Inside an Artist -> Show ALBUMS first, then ALL SONGS (Poweramp style!)
+                                    // Level 2: Inside an Artist -> Artist Hero Banner + ALBUMS first + ALL SONGS (Poweramp style)
                                     val artistTracks = groupedByArtist[selectedGroupKey].orEmpty()
                                     val artistAlbums = artistTracks
                                         .groupBy { it.album.ifBlank { "Singles" } }
                                         .mapValues { (_, list) -> sortAlbumTracks(list) }
+
+                                    item {
+                                        OrngCard(containerColor = Color(0xFF14151E)) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                AlbumMultiCoverArtwork(
+                                                    albumTracks = artistTracks,
+                                                    size = 64.dp,
+                                                    cornerRadius = 12.dp
+                                                )
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    OrngPillBadge(
+                                                        text = "${artistAlbums.size} ALBUMS · ${artistTracks.size} TRACKS",
+                                                        bgColor = Color(0xFFCCFF00),
+                                                        contentColor = Color(0xFF111111),
+                                                        useMono = true
+                                                    )
+                                                    Text(
+                                                        text = selectedGroupKey.orEmpty(),
+                                                        style = MaterialTheme.typography.titleMedium.copy(
+                                                            fontFamily = tokens.displayFont,
+                                                            fontWeight = FontWeight.Black
+                                                        ),
+                                                        color = Color.White,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
 
                                     if (artistAlbums.isNotEmpty()) {
                                         item {
@@ -1406,11 +1552,11 @@ fun LibraryAndShelvesScreen(
                                             }
                                         }
                                         val albumEntries = artistAlbums.entries.toList()
-                                        val albumCols = when (libraryViewMode) {
-                                            "GRID_3" -> 3
-                                            "LIST", "COMPACT" -> 1
-                                            else -> 2
-                                        }
+                                        val albumCols = resolveGridColumns(
+                                            viewMode = if (libraryViewMode == "LIST") "GRID_2" else libraryViewMode,
+                                            isTablet = isTablet,
+                                            isLargeTablet = isLargeTablet
+                                        )
                                         if (albumCols == 1) {
                                             items(albumEntries, key = { "art_alb_${it.key}" }) { (albName, albList) ->
                                                 PastelGroupListRow(
@@ -1426,7 +1572,7 @@ fun LibraryAndShelvesScreen(
                                             }
                                         } else {
                                             val albumRows = albumEntries.chunked(albumCols)
-                                            items(albumRows.size, key = { "art_alb_row_$it" }) { rIdx ->
+                                            items(albumRows.size, key = { "art_alb_row_${albumCols}_$it" }) { rIdx ->
                                                 val rowItems = albumRows[rIdx]
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
@@ -1440,7 +1586,7 @@ fun LibraryAndShelvesScreen(
                                                             albumTracks = albList,
                                                             pastelIndex = rIdx * albumCols + cIdx,
                                                             isFolderMode = false,
-                                                            dense = albumCols == 3,
+                                                            dense = albumCols >= 3,
                                                             onOpen = { selectedArtistAlbumKey = albName },
                                                             onPlayAll = { albList.firstOrNull()?.let { onPlayTrack(it, albList) } },
                                                             modifier = Modifier.weight(1f)
@@ -1467,6 +1613,8 @@ fun LibraryAndShelvesScreen(
                                     RenderTracksByViewMode(
                                         tracks = artistTracks,
                                         viewMode = libraryViewMode,
+                                        isTablet = isTablet,
+                                        isLargeTablet = isLargeTablet,
                                         query = query,
                                         currentTrackId = currentTrackId,
                                         lyricsByTrack = lyricsByTrack,
@@ -1491,6 +1639,8 @@ fun LibraryAndShelvesScreen(
                                         grouped = groupedByArtist,
                                         selectedKey = null,
                                         viewMode = libraryViewMode,
+                                        isTablet = isTablet,
+                                        isLargeTablet = isLargeTablet,
                                         subtitleFor = { list -> "${list.map { it.album }.distinct().size} albums · ${list.size} tracks" },
                                         query = query,
                                         currentTrackId = currentTrackId,
@@ -1521,6 +1671,8 @@ fun LibraryAndShelvesScreen(
                                     grouped = grouped,
                                     selectedKey = selectedGroupKey,
                                     viewMode = libraryViewMode,
+                                    isTablet = isTablet,
+                                    isLargeTablet = isLargeTablet,
                                     subtitleFor = { list -> "${list.size} tracks" },
                                     query = query,
                                     currentTrackId = currentTrackId,
@@ -1549,6 +1701,8 @@ fun LibraryAndShelvesScreen(
                                     grouped = grouped,
                                     selectedKey = selectedGroupKey,
                                     viewMode = libraryViewMode,
+                                    isTablet = isTablet,
+                                    isLargeTablet = isLargeTablet,
                                     subtitleFor = { list -> "${list.size} tracks" },
                                     query = query,
                                     currentTrackId = currentTrackId,
@@ -1577,6 +1731,8 @@ fun LibraryAndShelvesScreen(
                                     grouped = grouped,
                                     selectedKey = selectedGroupKey,
                                     viewMode = libraryViewMode,
+                                    isTablet = isTablet,
+                                    isLargeTablet = isLargeTablet,
                                     subtitleFor = { list -> "${list.size} files · ${list.count { it.isHiRes }} Hi-Res" },
                                     query = query,
                                     currentTrackId = currentTrackId,
@@ -1625,6 +1781,8 @@ fun LibraryAndShelvesScreen(
                                     RenderTracksByViewMode(
                                         tracks = currentTrackListForActions,
                                         viewMode = libraryViewMode,
+                                        isTablet = isTablet,
+                                        isLargeTablet = isLargeTablet,
                                         query = query,
                                         currentTrackId = currentTrackId,
                                         lyricsByTrack = lyricsByTrack,
@@ -1658,9 +1816,9 @@ fun LibraryAndShelvesScreen(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .padding(
-                                    top = statusBarTop + 156.dp,
-                                    bottom = 156.dp,
-                                    end = 4.dp
+                                    top = statusBarTop + 148.dp,
+                                    bottom = 148.dp,
+                                    end = 6.dp
                                 )
                         )
                     }
@@ -1668,21 +1826,24 @@ fun LibraryAndShelvesScreen(
             }
         }
 
-        // Floating Neo-Brutalist Pinch-Zoom Indicator Stamp
+        // Floating Neo-Brutalist Pinch-Zoom Indicator Stamp with Live Step Dots
         AnimatedVisibility(
             visible = pinchHudLabel != null,
             enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
             exit = scaleOut() + fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = statusBarTop + 58.dp)
+                .padding(top = statusBarTop + 56.dp)
         ) {
-            Box(
+            val activeStep = libraryZoomOrder.indexOf(libraryViewMode).coerceAtLeast(0)
+            Column(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(Color(0xFF111111))
-                    .border(2.4.dp, Color(0xFFCCFF00), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .border(2.4.dp, Color(0xFFCCFF00), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
                     text = pinchHudLabel.orEmpty(),
@@ -1693,6 +1854,16 @@ fun LibraryAndShelvesScreen(
                     ),
                     color = Color(0xFFCCFF00)
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    libraryZoomOrder.indices.forEach { idx ->
+                        Box(
+                            modifier = Modifier
+                                .size(width = if (idx == activeStep) 16.dp else 6.dp, height = 6.dp)
+                                .clip(CircleShape)
+                                .background(if (idx == activeStep) Color(0xFFCCFF00) else Color(0xFF3E4254))
+                        )
+                    }
+                }
             }
         }
     }
@@ -1862,367 +2033,327 @@ fun LibraryAndShelvesScreen(
         }
     }
 
-    // TABBED NEO-BRUTALIST LIBRARY OPTIONS SHEET
+    // FULL-BLEED TABBED NEO-BRUTALIST LIBRARY OPTIONS (Zero Floating / Zero Cropping)
     if (showListOptionsDialog) {
-        @OptIn(ExperimentalMaterial3Api::class)
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        @OptIn(ExperimentalMaterial3Api::class)
-        ModalBottomSheet(
-            onDismissRequest = { showListOptionsDialog = false },
-            sheetState = sheetState,
-            containerColor = tokens.palette.bg,
-            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-            dragHandle = null
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(
-                        width = 2.6.dp,
-                        color = tokens.palette.borderColor,
-                        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+        BounzeFullBleedDialog(onDismissRequest = { showListOptionsDialog = false }) {
+            OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    LibraryModalHeader(
+                        title = "LIBRARY OPTIONS",
+                        subtitle = "LAYOUT · SORT · CATEGORIES · SCANNER",
+                        headerBg = Color(0xFFCCFF00),
+                        onClose = { showListOptionsDialog = false }
                     )
-                    .navigationBarsPadding()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFFCCFF00))
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "LIBRARY OPTIONS",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.6.sp
-                            ),
-                            color = Color(0xFF111111)
-                        )
-                        Text(
-                            "Layout, Sort, Categories & Scanner · Pinch lists to zoom",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                            color = Color(0xFF262230),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    NeoBrutalCircleButton(
-                        onClick = { showListOptionsDialog = false },
-                        bgColor = Color(0xFF111111),
-                        size = 38.dp
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close options", tint = Color(0xFFCCFF00), modifier = Modifier.size(18.dp))
-                    }
-                }
-                Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(Color(0xFF111111)))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(tokens.palette.surface)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        "LAYOUT" to "LAYOUT & SORT",
-                        "CATEGORIES" to "CATEGORIES",
-                        "TOOLS" to "IMPORT & TOOLS"
-                    ).forEach { (id, lbl) ->
-                        val active = optionsSheetTab == id
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (active) Color(0xFF111111) else tokens.palette.surface2)
-                                .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
-                                .bouncyClick { optionsSheetTab = id }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(tokens.palette.surface)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "LAYOUT" to "LAYOUT & SORT",
+                            "CATEGORIES" to "CATEGORIES",
+                            "TOOLS" to "IMPORT & TOOLS"
+                        ).forEach { (id, lbl) ->
+                            val active = optionsSheetTab == id
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) Color(0xFF111111) else tokens.palette.surface2)
+                                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                                    .bouncyClick { optionsSheetTab = id }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.5.sp
+                                    ),
+                                    color = if (active) Color(0xFFCCFF00) else tokens.palette.ink,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(tokens.palette.borderColor))
+
+                    AnimatedContent(
+                        targetState = optionsSheetTab,
+                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                        label = "lib_options_tab_anim",
+                        modifier = Modifier.weight(1f)
+                    ) { activeTab ->
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize().brutalElasticOverscroll(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = navBottomInset + 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(
-                                text = lbl,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 9.5.sp
-                                ),
-                                color = if (active) Color(0xFFCCFF00) else tokens.palette.ink,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-                Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(tokens.palette.borderColor))
-
-                AnimatedContent(
-                    targetState = optionsSheetTab,
-                    transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                    label = "lib_options_tab_anim",
-                    modifier = Modifier.weight(1f, fill = false)
-                ) { activeTab ->
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        when (activeTab) {
-                            "TOOLS" -> {
-                                item {
-                                    OrngCard(containerColor = tokens.palette.surface) {
-                                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            Text(
-                                                "IMPORT & LIBRARY SCANNER",
-                                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                                color = tokens.palette.ink
-                                            )
-                                            BrutalMechanicalButton(
-                                                onClick = { showListOptionsDialog = false; onPickFiles() },
-                                                containerColor = Color(0xFFCCFF00),
-                                                modifier = Modifier.fillMaxWidth().testTag("menu_import_files"),
-                                                contentPadding = PaddingValues(vertical = 12.dp)
-                                            ) {
-                                                Text("IMPORT AUDIO FILES", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
-                                            }
-                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            when (activeTab) {
+                                "TOOLS" -> {
+                                    item {
+                                        OrngCard(containerColor = tokens.palette.surface) {
+                                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Text(
+                                                    "IMPORT & LIBRARY SCANNER",
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                    color = tokens.palette.ink
+                                                )
                                                 BrutalMechanicalButton(
-                                                    onClick = { showListOptionsDialog = false; onPickFolder() },
-                                                    containerColor = Color(0xFF7CD4FF),
-                                                    modifier = Modifier.weight(1f).testTag("menu_sync_folder"),
-                                                    contentPadding = PaddingValues(vertical = 11.dp)
+                                                    onClick = { showListOptionsDialog = false; onPickFiles() },
+                                                    containerColor = Color(0xFFCCFF00),
+                                                    modifier = Modifier.fillMaxWidth().testTag("menu_import_files"),
+                                                    contentPadding = PaddingValues(vertical = 12.dp)
                                                 ) {
-                                                    Text("SYNC FOLDER", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                                    Text("IMPORT AUDIO FILES", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
                                                 }
-                                                BrutalMechanicalButton(
-                                                    onClick = {
-                                                        showListOptionsDialog = false
-                                                        if (hasAudioPermission) onAutoRescan() else onScanDevice()
-                                                    },
-                                                    containerColor = Color(0xFFFFD84D),
-                                                    modifier = Modifier.weight(1f).testTag("menu_scan_device"),
-                                                    contentPadding = PaddingValues(vertical = 11.dp)
-                                                ) {
-                                                    Text(if (hasAudioPermission) "AUTO-RESCAN" else "SCAN DEVICE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
-                                                }
-                                            }
-                                            if (tracks.isNotEmpty()) {
-                                                BrutalMechanicalButton(
-                                                    onClick = { showListOptionsDialog = false; showSweeperDialog = true },
-                                                    containerColor = Color(0xFFFF9DE2),
-                                                    modifier = Modifier.fillMaxWidth().testTag("menu_sweep_tags"),
-                                                    contentPadding = PaddingValues(vertical = 11.dp)
-                                                ) {
-                                                    Text("SWEEP DUPLICATES & MISSING ART", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            "CATEGORIES" -> {
-                                item {
-                                    Text(
-                                        "TAP TO SHOW/HIDE · ARROWS TO REORDER",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                        color = tokens.palette.inkMuted
-                                    )
-                                }
-                                items(orderedMeta, key = { "opt_${it.tab.name}" }) { meta ->
-                                    val checked = visibleCategories.isEmpty() || visibleCategories.contains(meta.tab.label)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(if (checked) tokens.palette.surface else tokens.palette.surface2.copy(alpha = 0.6f))
-                                            .border(if (checked) 2.2.dp else 1.4.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
-                                            .bouncyClick { onToggleCategoryVisibility(meta.tab.label) }
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(if (checked) Color(0xFFCCFF00) else Color.Transparent)
-                                                .border(2.dp, tokens.palette.ink, RoundedCornerShape(6.dp)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (checked) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(30.dp)
-                                                .clip(CircleShape)
-                                                .background(meta.badgeColor)
-                                                .border(1.6.dp, Color(0xFF111111), CircleShape),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(meta.icon, contentDescription = null, tint = Color(0xFF1A1525), modifier = Modifier.size(16.dp))
-                                        }
-                                        Text(
-                                            text = meta.tab.label,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
-                                            color = tokens.palette.ink,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (checked) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(30.dp)
-                                                    .clip(RoundedCornerShape(7.dp))
-                                                    .background(Color(0xFF7CD4FF))
-                                                    .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(7.dp))
-                                                    .bouncyClick { onMoveCategory(meta.tab.label, -1) },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = Color(0xFF111111), modifier = Modifier.size(15.dp))
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(30.dp)
-                                                    .clip(RoundedCornerShape(7.dp))
-                                                    .background(Color(0xFFFF9DE2))
-                                                    .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(7.dp))
-                                                    .bouncyClick { onMoveCategory(meta.tab.label, 1) },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = Color(0xFF111111), modifier = Modifier.size(15.dp))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            else -> {
-                                item {
-                                    OrngCard(containerColor = tokens.palette.surface) {
-                                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            Text(
-                                                "SHOWCASE STYLE",
-                                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                                color = tokens.palette.ink
-                                            )
-                                            FlowRow(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                listOf(
-                                                    "CATEGORIES" to "Categories",
-                                                    "SHELVES" to "Shelves",
-                                                    "CD_COVERS" to "CD Covers",
-                                                    "PHOTO_BOOK" to "Photo Book",
-                                                    "VINYL_DECK" to "3D Vinyl Deck"
-                                                ).forEach { (id, lbl) ->
-                                                    NeoBrutalOptionPill(
-                                                        label = lbl,
-                                                        selected = rootShowcaseMode == id,
-                                                        selectedColor = Color(0xFFCCFF00),
+                                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    BrutalMechanicalButton(
+                                                        onClick = { showListOptionsDialog = false; onPickFolder() },
+                                                        containerColor = Color(0xFF7CD4FF),
+                                                        modifier = Modifier.weight(1f).testTag("menu_sync_folder"),
+                                                        contentPadding = PaddingValues(vertical = 11.dp)
+                                                    ) {
+                                                        Text("SYNC FOLDER", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                                    }
+                                                    BrutalMechanicalButton(
                                                         onClick = {
-                                                            rootShowcaseMode = id
-                                                            if (id == "SHELVES") activeIndexTab = "06"
-                                                            else if (id == "CATEGORIES") activeIndexTab = "01"
+                                                            showListOptionsDialog = false
+                                                            if (hasAudioPermission) onAutoRescan() else onScanDevice()
                                                         },
-                                                        modifier = Modifier.testTag("lib_mode_$id")
-                                                    )
+                                                        containerColor = Color(0xFFFFD84D),
+                                                        modifier = Modifier.weight(1f).testTag("menu_scan_device"),
+                                                        contentPadding = PaddingValues(vertical = 11.dp)
+                                                    ) {
+                                                        Text(if (hasAudioPermission) "AUTO-RESCAN" else "SCAN DEVICE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                                    }
+                                                }
+                                                if (tracks.isNotEmpty()) {
+                                                    BrutalMechanicalButton(
+                                                        onClick = { showListOptionsDialog = false; showSweeperDialog = true },
+                                                        containerColor = Color(0xFFFF9DE2),
+                                                        modifier = Modifier.fillMaxWidth().testTag("menu_sweep_tags"),
+                                                        contentPadding = PaddingValues(vertical = 11.dp)
+                                                    ) {
+                                                        Text("SWEEP DUPLICATES & MISSING ART", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
 
-                                item {
-                                    OrngCard(containerColor = tokens.palette.surface) {
-                                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                "CATEGORIES" -> {
+                                    item {
+                                        Text(
+                                            "TAP TO SHOW/HIDE · ARROWS TO REORDER",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                            color = tokens.palette.inkMuted
+                                        )
+                                    }
+                                    items(orderedMeta, key = { "opt_${it.tab.name}" }) { meta ->
+                                        val checked = visibleCategories.isEmpty() || visibleCategories.contains(meta.tab.label)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (checked) tokens.palette.surface else tokens.palette.surface2.copy(alpha = 0.6f))
+                                                .border(if (checked) 2.2.dp else 1.4.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
+                                                .bouncyClick { onToggleCategoryVisibility(meta.tab.label) }
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(if (checked) Color(0xFFCCFF00) else Color.Transparent)
+                                                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(6.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (checked) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(meta.badgeColor)
+                                                    .border(1.6.dp, Color(0xFF111111), CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(meta.icon, contentDescription = null, tint = Color(0xFF1A1525), modifier = Modifier.size(16.dp))
+                                            }
                                             Text(
-                                                "LIST DENSITY & SORT ORDER (OR PINCH LISTS)",
-                                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                                color = tokens.palette.ink
+                                                text = meta.tab.label,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
+                                                color = tokens.palette.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
                                             )
-                                            FlowRow(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                listOf("LIST" to "List", "COMPACT" to "Compact", "GRID_2" to "Grid 2", "GRID_3" to "Grid 3").forEach { (id, lbl) ->
-                                                    NeoBrutalOptionPill(
-                                                        label = lbl,
-                                                        selected = libraryViewMode == id,
-                                                        selectedColor = Color(0xFF7CD4FF),
-                                                        onClick = { applyZoomMode(id) }
-                                                    )
+                                            if (checked) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(RoundedCornerShape(7.dp))
+                                                        .background(Color(0xFF7CD4FF))
+                                                        .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(7.dp))
+                                                        .bouncyClick { onMoveCategory(meta.tab.label, -1) },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = Color(0xFF111111), modifier = Modifier.size(15.dp))
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(RoundedCornerShape(7.dp))
+                                                        .background(Color(0xFFFF9DE2))
+                                                        .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(7.dp))
+                                                        .bouncyClick { onMoveCategory(meta.tab.label, 1) },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = Color(0xFF111111), modifier = Modifier.size(15.dp))
                                                 }
                                             }
-                                            FlowRow(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                listOf(
-                                                    "TITLE" to "Title",
-                                                    "ARTIST" to "Artist",
-                                                    "ALBUM" to "Album",
-                                                    "YEAR" to "Year",
-                                                    "DURATION" to "Duration",
-                                                    "DATE_ADDED" to "Added",
-                                                    "RATING" to "Rating",
-                                                    "PLAY_COUNT" to "Plays"
-                                                ).forEach { (id, lbl) ->
-                                                    NeoBrutalOptionPill(
-                                                        label = lbl,
-                                                        selected = librarySortOrder == id,
-                                                        selectedColor = Color(0xFFFFD84D),
-                                                        onClick = { onChangeSortOrder(id, librarySortReversed) }
-                                                    )
+                                        }
+                                    }
+                                }
+
+                                else -> {
+                                    item {
+                                        OrngCard(containerColor = tokens.palette.surface) {
+                                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Text(
+                                                    "SHOWCASE STYLE",
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                    color = tokens.palette.ink
+                                                )
+                                                FlowRow(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    listOf(
+                                                        "CATEGORIES" to "Categories",
+                                                        "SHELVES" to "Shelves",
+                                                        "CD_COVERS" to "CD Covers",
+                                                        "PHOTO_BOOK" to "Photo Book",
+                                                        "VINYL_DECK" to "3D Vinyl Deck"
+                                                    ).forEach { (id, lbl) ->
+                                                        NeoBrutalOptionPill(
+                                                            label = lbl,
+                                                            selected = rootShowcaseMode == id,
+                                                            selectedColor = Color(0xFFCCFF00),
+                                                            onClick = {
+                                                                rootShowcaseMode = id
+                                                                if (id == "SHELVES") activeIndexTab = "07"
+                                                                else if (id == "CATEGORIES") activeIndexTab = "01"
+                                                            },
+                                                            modifier = Modifier.testTag("lib_mode_$id")
+                                                        )
+                                                    }
                                                 }
                                             }
-                                            Box(modifier = Modifier.fillMaxWidth().height(1.5.dp).background(tokens.palette.ink.copy(alpha = 0.14f)))
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text("Reverse Sort Order", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                                                NeoBrutalSwitch(
-                                                    checked = librarySortReversed,
-                                                    onCheckedChange = { rev -> onChangeSortOrder(librarySortOrder, rev) }
+                                        }
+                                    }
+
+                                    item {
+                                        OrngCard(containerColor = tokens.palette.surface) {
+                                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Text(
+                                                    "LIST DENSITY & SORT ORDER (OR PINCH LISTS)",
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                    color = tokens.palette.ink
                                                 )
-                                            }
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text("Show Category Counters", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                                                NeoBrutalSwitch(
-                                                    checked = showTrackCounters,
-                                                    onCheckedChange = onToggleTrackCounters
-                                                )
-                                            }
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text("Show Technical Specs", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                                                NeoBrutalSwitch(
-                                                    checked = showRawSpecs,
-                                                    onCheckedChange = { showRawSpecs = it }
-                                                )
+                                                FlowRow(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    listOf(
+                                                        "LIST" to "List",
+                                                        "COMPACT" to "Compact",
+                                                        "GRID_2" to "Grid 2",
+                                                        "GRID_3" to "Grid 3",
+                                                        "GRID_4" to "Dense Grid"
+                                                    ).forEach { (id, lbl) ->
+                                                        NeoBrutalOptionPill(
+                                                            label = lbl,
+                                                            selected = libraryViewMode == id,
+                                                            selectedColor = Color(0xFF7CD4FF),
+                                                            onClick = { applyZoomMode(id) }
+                                                        )
+                                                    }
+                                                }
+                                                FlowRow(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    listOf(
+                                                        "TITLE" to "Title",
+                                                        "ARTIST" to "Artist",
+                                                        "ALBUM" to "Album",
+                                                        "YEAR" to "Year",
+                                                        "DURATION" to "Duration",
+                                                        "DATE_ADDED" to "Added",
+                                                        "RATING" to "Rating",
+                                                        "PLAY_COUNT" to "Plays"
+                                                    ).forEach { (id, lbl) ->
+                                                        NeoBrutalOptionPill(
+                                                            label = lbl,
+                                                            selected = librarySortOrder == id,
+                                                            selectedColor = Color(0xFFFFD84D),
+                                                            onClick = { onChangeSortOrder(id, librarySortReversed) }
+                                                        )
+                                                    }
+                                                }
+                                                Box(modifier = Modifier.fillMaxWidth().height(1.5.dp).background(tokens.palette.ink.copy(alpha = 0.14f)))
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text("Reverse Sort Order", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                                                    NeoBrutalSwitch(
+                                                        checked = librarySortReversed,
+                                                        onCheckedChange = { rev -> onChangeSortOrder(librarySortOrder, rev) }
+                                                    )
+                                                }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text("Show Category Counters", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                                                    NeoBrutalSwitch(
+                                                        checked = showTrackCounters,
+                                                        onCheckedChange = onToggleTrackCounters
+                                                    )
+                                                }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text("Show Technical Specs", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                                                    NeoBrutalSwitch(
+                                                        checked = showRawSpecs,
+                                                        onCheckedChange = { showRawSpecs = it }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
-                        item { Spacer(Modifier.height(8.dp)) }
                     }
                 }
             }
@@ -2232,7 +2363,7 @@ fun LibraryAndShelvesScreen(
     // FULL-BLEED LIBRARY SWEEPER (Non-Floating)
     if (showSweeperDialog) {
         val duplicateGroups = remember(tracks) {
-            tracks.groupBy { "${it.title.trim().lowercase()}::${it.artist.trim().lowercase()}" }
+            tracks.groupBy { "${it.title.trim().lowercase(Locale.US)}::${it.artist.trim().lowercase(Locale.US)}" }
                 .values
                 .filter { it.size > 1 }
         }
@@ -2481,7 +2612,7 @@ fun LibraryAndShelvesScreen(
                 Column(modifier = Modifier.fillMaxSize()) {
                     LibraryModalHeader(
                         title = "BATCH TAG FOLDER",
-                        subtitle = folder.uppercase(),
+                        subtitle = folder.uppercase(Locale.US),
                         headerBg = Color(0xFF7CD4FF),
                         onClose = { batchTagFolderTarget = null }
                     )
@@ -2541,6 +2672,8 @@ private fun categoryCountFor(
 private fun LazyListScope.RenderTracksByViewMode(
     tracks: List<TrackEntity>,
     viewMode: String,
+    isTablet: Boolean,
+    isLargeTablet: Boolean,
     query: String,
     currentTrackId: String?,
     lyricsByTrack: Map<String, LyricsEntity>,
@@ -2557,11 +2690,7 @@ private fun LazyListScope.RenderTracksByViewMode(
     onDeleteTrack: (TrackEntity) -> Unit,
     onTriggerSlapStamp: (String, Color) -> Unit = { _, _ -> }
 ) {
-    val cols = when (viewMode) {
-        "GRID_3" -> 3
-        "GRID_2" -> 2
-        else -> 1
-    }
+    val cols = resolveGridColumns(viewMode, isTablet, isLargeTablet)
     if (cols == 1) {
         itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
             val hasLrc = lyricsByTrack[track.id]?.lrcText?.isNotBlank() == true
@@ -2605,7 +2734,7 @@ private fun LazyListScope.RenderTracksByViewMode(
                     TrackGridTile(
                         track = track,
                         isCurrent = track.id == currentTrackId,
-                        dense = cols == 3,
+                        dense = cols >= 3,
                         selectMode = selectMode,
                         isSelected = selectedIds.contains(track.id),
                         onToggleSelect = { onToggleSelect(track.id) },
@@ -2699,7 +2828,7 @@ private fun PowerampCategoryRow(
     val tokens = LocalOrngTokens.current
     OrngCard(
         onClick = onClick,
-        modifier = Modifier.testTag("lib_cat_${meta.tab.name.lowercase()}")
+        modifier = Modifier.testTag("lib_cat_${meta.tab.name.lowercase(Locale.US)}")
     ) {
         Row(
             modifier = Modifier
@@ -2726,7 +2855,9 @@ private fun PowerampCategoryRow(
                     fontSize = if (compact) 14.sp else 16.sp
                 ),
                 color = tokens.palette.ink,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             if (count >= 0) {
                 OrngPillBadge(
@@ -2752,7 +2883,7 @@ private fun PowerampCategoryGridTile(
     OrngCard(
         containerColor = meta.badgeColor,
         onClick = onClick,
-        modifier = modifier.testTag("lib_cat_${meta.tab.name.lowercase()}")
+        modifier = modifier.testTag("lib_cat_${meta.tab.name.lowercase(Locale.US)}")
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(if (dense) 9.dp else 12.dp),
@@ -2823,6 +2954,11 @@ private fun PowerampActionPill(
     }
 }
 
+/**
+ * Upgraded Large, Touch-Friendly Neo-Brutalist A–Z Letter Navigator:
+ * - Wide 32.dp rail with 11.sp bold monospace letters and tactile haptic clicks on each letter change.
+ * - Floating 58.dp hard-shadow letter stamp bubble while dragging.
+ */
 @Composable
 private fun FastAlphabetScroller(
     letters: List<Char>,
@@ -2831,37 +2967,51 @@ private fun FastAlphabetScroller(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     var activeLetter by remember { mutableStateOf<Char?>(null) }
     var railHeightPx by remember { mutableIntStateOf(1) }
 
     Box(modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AnimatedVisibility(visible = activeLetter != null, enter = fadeIn(), exit = fadeOut()) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFCCFF00))
-                        .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = activeLetter?.toString().orEmpty(),
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = tokens.displayFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = Color(0xFF111111)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AnimatedVisibility(
+                visible = activeLetter != null,
+                enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
+                exit = scaleOut() + fadeOut()
+            ) {
+                Box(modifier = Modifier.padding(end = 4.dp, bottom = 4.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .offset(x = 4.dp, y = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF111111))
                     )
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFFCCFF00))
+                            .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = activeLetter?.toString().orEmpty(),
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFF111111)
+                        )
+                    }
                 }
             }
 
             Column(
                 modifier = Modifier
-                    .width(22.dp)
+                    .width(32.dp)
                     .clip(RoundedCornerShape(99.dp))
-                    .background(tokens.palette.surface.copy(alpha = 0.90f))
-                    .border(1.3.dp, tokens.palette.ink.copy(alpha = 0.45f), RoundedCornerShape(99.dp))
+                    .background(tokens.palette.surface.copy(alpha = 0.96f))
+                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(99.dp))
                     .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
                     .pointerInput(letters, availableMap) {
                         detectVerticalDragGestures(
@@ -2871,36 +3021,50 @@ private fun FastAlphabetScroller(
                                 val frac = (change.position.y / railHeightPx.toFloat()).coerceIn(0f, 0.999f)
                                 val idx = (frac * letters.size).toInt().coerceIn(0, letters.lastIndex)
                                 val ch = letters[idx]
-                                activeLetter = ch
-                                availableMap[ch]?.let(onJump)
+                                if (activeLetter != ch) {
+                                    activeLetter = ch
+                                    availableMap[ch]?.let { target ->
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        onJump(target)
+                                    }
+                                }
                             }
                         )
                     }
-                    .padding(horizontal = 2.dp, vertical = 6.dp),
+                    .padding(horizontal = 2.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceEvenly
             ) {
                 letters.forEach { ch ->
                     val target = availableMap[ch]
                     val selected = activeLetter == ch
-                    Text(
-                        text = ch.toString(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontSize = 8.5.sp,
-                            lineHeight = 9.sp,
-                            fontWeight = if (target != null || selected) FontWeight.Black else FontWeight.Normal
-                        ),
-                        color = when {
-                            selected -> tokens.palette.accent
-                            target != null -> tokens.palette.ink
-                            else -> tokens.palette.inkMuted.copy(alpha = 0.30f)
-                        },
+                    Box(
                         modifier = Modifier
+                            .size(width = 24.dp, height = 16.dp)
                             .clip(CircleShape)
-                            .clickable(enabled = target != null) { target?.let(onJump) }
-                            .padding(vertical = 0.5.dp)
-                    )
+                            .background(if (selected) Color(0xFFCCFF00) else Color.Transparent)
+                            .clickable(enabled = target != null) {
+                                activeLetter = ch
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                target?.let(onJump)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = ch.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontSize = 10.5.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = if (target != null || selected) FontWeight.Black else FontWeight.Medium
+                            ),
+                            color = when {
+                                selected -> Color(0xFF111111)
+                                target != null -> tokens.palette.ink
+                                else -> tokens.palette.inkMuted.copy(alpha = 0.30f)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -2972,6 +3136,7 @@ private fun ShelfDisplayCard(
     decor: List<ShelfDecorEntity>,
     shelfStyleId: String,
     spineView: Boolean,
+    sleevesPerRow: Int = 3,
     onInspectItem: (ShelfItemEntity) -> Unit,
     onUnlockDecor: (ShelfDecorEntity) -> Unit
 ) {
@@ -3038,7 +3203,7 @@ private fun ShelfDisplayCard(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    items.take(8).forEach { item ->
+                    items.take(sleevesPerRow * 3).forEach { item ->
                         val seed = AlbumArtPastelExtractor.hexToColor(item.seedHex, tokens.palette.accent2)
                         val accent = AlbumArtPastelExtractor.hexToColor(item.accentHex, tokens.palette.accent)
                         val h = (122 + (abs(item.title.hashCode()) % 24)).dp
@@ -3077,7 +3242,7 @@ private fun ShelfDisplayCard(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items.chunked(3).forEach { rowItems ->
+                    items.chunked(sleevesPerRow).forEach { rowItems ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -3157,7 +3322,7 @@ private fun ShelfDisplayCard(
                                     )
                                 }
                             }
-                            repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                            repeat(sleevesPerRow - rowItems.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
@@ -3219,7 +3384,7 @@ private fun ShelfInspectionModal(
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 LibraryModalHeader(
-                    title = item.title.uppercase(),
+                    title = item.title.uppercase(Locale.US),
                     subtitle = "${item.artist} · ${item.year}",
                     headerBg = Color(0xFFFFD84D),
                     onClose = onDismiss
@@ -3298,6 +3463,8 @@ private fun LazyListScope.PastelGroupOrDrilldown(
     grouped: Map<String, List<TrackEntity>>,
     selectedKey: String?,
     viewMode: String,
+    isTablet: Boolean,
+    isLargeTablet: Boolean,
     subtitleFor: (List<TrackEntity>) -> String,
     query: String,
     currentTrackId: String?,
@@ -3331,6 +3498,8 @@ private fun LazyListScope.PastelGroupOrDrilldown(
         RenderTracksByViewMode(
             tracks = activeTracks,
             viewMode = viewMode,
+            isTablet = isTablet,
+            isLargeTablet = isLargeTablet,
             query = query,
             currentTrackId = currentTrackId,
             lyricsByTrack = lyricsByTrack,
@@ -3369,11 +3538,7 @@ private fun LazyListScope.PastelGroupOrDrilldown(
         }
     } else {
         val entries = grouped.entries.toList()
-        val cols = when (viewMode) {
-            "GRID_3" -> 3
-            "LIST", "COMPACT" -> 1
-            else -> 2
-        }
+        val cols = resolveGridColumns(viewMode, isTablet, isLargeTablet)
         if (cols == 1) {
             items(entries, key = { "grp_row_${it.key}" }) { (title, list) ->
                 PastelGroupListRow(
@@ -3389,7 +3554,7 @@ private fun LazyListScope.PastelGroupOrDrilldown(
             }
         } else {
             val rows = entries.chunked(cols)
-            items(rows.size) { rowIdx ->
+            items(rows.size, key = { "grp_grid_${cols}_$it" }) { rowIdx ->
                 val rowItems = rows[rowIdx]
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3404,7 +3569,7 @@ private fun LazyListScope.PastelGroupOrDrilldown(
                             albumTracks = list,
                             pastelIndex = colorIdx,
                             isFolderMode = isFolderMode,
-                            dense = cols == 3,
+                            dense = cols >= 3,
                             onOpen = { onSelectKey(title) },
                             onPlayAll = { onPlayTrack(list.first(), list) },
                             modifier = Modifier.weight(1f)
@@ -3937,6 +4102,7 @@ private fun HighlightedText(
 private fun CdCoverShowcaseGrid(
     tracks: List<TrackEntity>,
     currentTrackId: String?,
+    columns: Int = 2,
     onPlayAlbum: (List<TrackEntity>) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
@@ -3957,9 +4123,9 @@ private fun CdCoverShowcaseGrid(
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        albumGroups.chunked(2).forEach { pair ->
+        albumGroups.chunked(columns).forEach { rowEntries ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEach { (albumName, albumTracks) ->
+                rowEntries.forEach { (albumName, albumTracks) ->
                     val lead = albumTracks.first()
                     val isPlayingAlbum = albumTracks.any { it.id == currentTrackId }
                     val pastel = tokens.folderPastels[abs(albumName.hashCode()) % tokens.folderPastels.size]
@@ -4067,7 +4233,7 @@ private fun CdCoverShowcaseGrid(
                         }
                     }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                repeat(columns - rowEntries.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -4130,7 +4296,7 @@ private fun PhotoBookShowcaseSpread(
                             modifier = Modifier.fillMaxWidth().height(112.dp)
                         )
                         Text(
-                            text = "PG.${String.format("%02d", pageIdx + 1)} · ${lead.year}",
+                            text = "PG.${String.format(Locale.US, "%02d", pageIdx + 1)} · ${lead.year}",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black,
@@ -4150,7 +4316,7 @@ private fun PhotoBookShowcaseSpread(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         OrngPillBadge(
-                            text = if (isActive) "NOW SPINNING" else "${albumTracks.size} TRACKS · ${lead.genre.take(10).uppercase()}",
+                            text = if (isActive) "NOW SPINNING" else "${albumTracks.size} TRACKS · ${lead.genre.take(10).uppercase(Locale.US)}",
                             useMono = true,
                             bgColor = pageTint,
                             contentColor = Color(0xFF141218)
