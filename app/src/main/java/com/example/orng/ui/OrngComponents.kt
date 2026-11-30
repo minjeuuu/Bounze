@@ -1,25 +1,25 @@
 package com.example.orng.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.ui.composed
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,9 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,12 +40,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -59,9 +58,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,24 +70,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.orng.data.TrackEntity
 import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.BorderStyle
-import com.example.ui.theme.DecorativeOverlay
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.serialization.json.Json
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.basicMarquee
-import androidx.compose.runtime.getValue
 
 @Composable
 fun OrngBackdrop(
@@ -141,7 +133,6 @@ fun OrngBackdrop(
                             y += step
                             row++
                         }
-                        // Crisp Neo-Brutalist architectural square pattern blocks along top & bottom edges
                         val block = step * 2f
                         var bx = 0f
                         var bIdx = 0
@@ -159,7 +150,6 @@ fun OrngBackdrop(
                         }
                     }
                     "SQUARES_CHECKER" -> {
-                        // Crisp architectural Neo-Brutalist tonal checkerboard with delicate registration crosshairs
                         val step = 42.dp.toPx()
                         val tileSoft = if (isDark) {
                             Color.White.copy(alpha = 0.045f)
@@ -189,7 +179,6 @@ fun OrngBackdrop(
                             y += step
                             row++
                         }
-                        // Clean single-pass hairline grid (no double-stroked overlaps)
                         var gx = 0f
                         while (gx <= size.width) {
                             drawLine(gridHairline, Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1f)
@@ -200,7 +189,6 @@ fun OrngBackdrop(
                             drawLine(gridHairline, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
                             gy += step
                         }
-                        // Crisp '+' registration marks at every 3rd intersection
                         val arm = 4.dp.toPx()
                         var cy = step
                         var rIdx = 1
@@ -437,7 +425,6 @@ fun OrngCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Authentic Y2K Pop-Up left III grip bars
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -463,7 +450,6 @@ fun OrngCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    // Authentic Y2K Pop-Up right _ □ × window controls
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -563,7 +549,6 @@ fun WorlyCurvedHeaderCard(
                     }
                     drawPath(path, waveColor)
 
-                    // Expressive peeking Worly twin eyes & noodle wave arms
                     val mx = size.width * 0.78f
                     val my = size.height * 0.64f
                     drawArc(
@@ -677,6 +662,11 @@ fun OrngPillBadge(
     }
 }
 
+/**
+ * Forces software bitmap decoding (`allowHardware(false)`) on Coil requests so
+ * `captureLayer.toImageBitmap()` in Creative Export Lab (Riso, Sticker Bomb, Poster, Polaroid)
+ * never exports blank white PNGs.
+ */
 @Composable
 fun GenerativeAlbumCover(
     track: TrackEntity?,
@@ -685,6 +675,7 @@ fun GenerativeAlbumCover(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
+    val context = LocalContext.current
     val shape = RoundedCornerShape(cornerRadius)
     val seed = AlbumArtPastelExtractor.hexToColor(track?.artSeedColorHex ?: "#D7C5F9", tokens.palette.accent2)
     val accent = AlbumArtPastelExtractor.hexToColor(track?.artAccentColorHex ?: "#8C72CB", tokens.palette.accent)
@@ -698,8 +689,15 @@ fun GenerativeAlbumCover(
         contentAlignment = Alignment.Center
     ) {
         if (!track?.artUri.isNullOrBlank()) {
+            val imageRequest = remember(track?.artUri) {
+                ImageRequest.Builder(context)
+                    .data(track?.artUri)
+                    .allowHardware(false)
+                    .crossfade(false)
+                    .build()
+            }
             AsyncImage(
-                model = track?.artUri,
+                model = imageRequest,
                 contentDescription = "${track?.album ?: "Album"} cover art",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -727,11 +725,6 @@ fun GenerativeAlbumCover(
     }
 }
 
-/**
- * Supports albums where different tracks carry distinct individual cover images.
- * Renders a crisp 2x2 Neo-Brutalist square mosaic when multiple unique covers exist
- * inside the same album, or the single clean cover when all tracks share one artwork.
- */
 @Composable
 fun AlbumMultiCoverArtwork(
     albumTracks: List<TrackEntity>,
@@ -956,7 +949,6 @@ fun CartoonProgressSeekbar(
     ) {
         val trackW = maxWidth
         val runnerOffset = (trackW - 28.dp) * clamped
-        // Neobrutal shadow + cream/pastel track rail
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1180,7 +1172,6 @@ fun PowerampOverlappingWaveformSeekbar(
                 onScrubbingChanged = onScrubbingChanged,
                 modifier = Modifier.fillMaxWidth()
             )
-            // Left and right Poweramp time pills overlaid at edges
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1225,7 +1216,6 @@ fun PowerampOverlappingWaveformSeekbar(
             }
         }
 
-        // Centered Poweramp overlapping Play / Pause circle
         val orbShadow = if (tokens.shadowOffset > 0.dp) 3.dp else 0.dp
         Box(
             modifier = Modifier
@@ -1265,7 +1255,7 @@ fun PowerampOverlappingWaveformSeekbar(
 @Composable
 fun PowerampRotaryKnob(
     label: String,
-    value: Float, // 0f..1f
+    value: Float,
     onValueChange: (Float) -> Unit,
     accentColor: Color? = null,
     modifier: Modifier = Modifier
@@ -1300,7 +1290,6 @@ fun PowerampRotaryKnob(
                 val outerR = size.minDimension * 0.44f
                 val knobR = size.minDimension * 0.34f
 
-                // Perimeter ticks (-135 to +135 deg)
                 for (i in 0..16) {
                     val f = i / 16f
                     val angDeg = 135f + f * 270f
@@ -1316,12 +1305,10 @@ fun PowerampRotaryKnob(
                     )
                 }
 
-                // Neobrutal knob drop shadow + dial face
                 drawCircle(tokens.palette.ink, radius = knobR, center = Offset(cx + 3.dp.toPx(), cy + 3.dp.toPx()))
                 drawCircle(tokens.palette.surface, radius = knobR, center = Offset(cx, cy))
                 drawCircle(tokens.palette.ink, radius = knobR, center = Offset(cx, cy), style = Stroke(2.5.dp.toPx()))
 
-                // Value arc
                 drawArc(
                     color = activeCol,
                     startAngle = 135f,
@@ -1332,7 +1319,6 @@ fun PowerampRotaryKnob(
                     style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
                 )
 
-                // Indicator marker pill
                 val needleAng = (135f + clamped * 270f) * (PI.toFloat() / 180f)
                 val tip = Offset(cx + cos(needleAng) * (knobR * 0.66f), cy + sin(needleAng) * (knobR * 0.66f))
                 drawLine(tokens.palette.ink, Offset(cx, cy), tip, strokeWidth = 3.2.dp.toPx(), cap = StrokeCap.Round)
@@ -1476,7 +1462,6 @@ fun MiniPlayerBar(
                         )
                     }
                 }
-                // Crisp bottom track progress bar with dot indicator
                 androidx.compose.foundation.layout.BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1626,10 +1611,6 @@ fun CuteMoodAndStudyStrip(
     }
 }
 
-/**
- * Chunky Neo-Brutalist pill toggle switch modeled directly after the
- * hand-drawn Neo-Brutalism UI kit (2.dp black stroke, spring-animated circular thumb).
- */
 @Composable
 fun NeoBrutalSwitch(
     checked: Boolean,
@@ -1684,10 +1665,6 @@ fun NeoBrutalSwitch(
     }
 }
 
-/**
- * Chunky Neo-Brutalist horizontal slider with thick ink-stroked track, vivid fill bar,
- * and blocky pill thumb (modeled after the hand-drawn Neo-Brutalism UI kit).
- */
 @Composable
 fun NeoBrutalSlider(
     value: Float,
@@ -1757,10 +1734,6 @@ fun NeoBrutalSlider(
     }
 }
 
-/**
- * Circular Neo-Brutalist action button with crisp 2dp black stroke & 3dp hard offset shadow
- * (modeled after the Apricot/Lime Analytics & Coral Back button reference shots).
- */
 @Composable
 fun NeoBrutalCircleButton(
     onClick: () -> Unit,
@@ -1815,9 +1788,6 @@ fun NeoBrutalCircleButton(
     }
 }
 
-/**
- * Tactile Neo-Brutalist selectable option pill with mechanical keycap flush-into-shadow press.
- */
 @Composable
 fun NeoBrutalOptionPill(
     label: String,
@@ -1913,10 +1883,6 @@ fun NeoBrutalOptionPill(
     }
 }
 
-/**
- * 3D-extruded Neo-Brutalist block card with solid colored side/bottom depth wall
- * (modeled directly after the Acid Lime + Yellow/Coral 3D extruded UI cards).
- */
 @Composable
 fun NeoBrutal3DCard(
     modifier: Modifier = Modifier,
@@ -1953,9 +1919,6 @@ fun NeoBrutal3DCard(
     }
 }
 
-/**
- * High-contrast Neo-Brutalist ticker / status telemetry bar (SEKTOR / Eventool inspired).
- */
 @Composable
 fun NeoBrutalTickerBar(
     items: List<String>,
