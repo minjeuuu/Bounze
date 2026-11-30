@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,23 +51,15 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -82,16 +75,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.orng.PlaybackUiState
 import com.example.orng.audio.AudioTelemetry
-import com.example.orng.audio.EqPresetSpec
 import com.example.orng.audio.EqPresets
 import com.example.orng.companion.CompanionUiSnapshot
 import com.example.orng.data.CustomEqPresetEntity
@@ -104,7 +94,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 private val brutalBandColors = listOf(
     Color(0xFFFF785A), // 32 Hz - Hot Coral
@@ -153,7 +142,7 @@ fun DspAndToolsScreen(
     onShowToast: (String) -> Unit = {}
 ) {
     val tokens = LocalOrngTokens.current
-    var activeSection by remember { mutableStateOf("EQ") } // EQ, EFFECTS, AMBIENT, WRAPPED
+    var activeSection by remember { mutableStateOf("EQ") } // EQ, EFFECTS, AMBIENT
     var showSaveEqDialog by remember { mutableStateOf(false) }
     var showPresetManager by remember { mutableStateOf(false) }
 
@@ -165,10 +154,8 @@ fun DspAndToolsScreen(
     val bands = remember(settings.eqBandsJson) { parseFloatList(settings.eqBandsJson, 10) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            // Solid Opaque Neo-Brutalist Top Mode Dock (eliminates transparent cropped scrolling gap!)
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Solid Opaque 3-Tab Neo-Brutalist Top Mode Dock (Analytics removed from EQ tab)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -179,18 +166,17 @@ fun DspAndToolsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val segs = listOf(
                         Triple("EQ", Icons.Rounded.Equalizer, Color(0xFFCCFF00)),
                         Triple("EFFECTS", Icons.Rounded.Tune, Color(0xFFFF9DE2)),
-                        Triple("AMBIENT", Icons.Rounded.Timer, Color(0xFF7CD4FF)),
-                        Triple("WRAPPED", Icons.Rounded.AutoGraph, Color(0xFFFFD84D))
+                        Triple("AMBIENT", Icons.Rounded.Timer, Color(0xFF7CD4FF))
                     )
                     segs.forEach { (key, icon, popColor) ->
                         val selected = activeSection == key
-                        Box(
+                        Row(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp)
@@ -203,13 +189,26 @@ fun DspAndToolsScreen(
                                 )
                                 .bouncyClick { activeSection = key }
                                 .testTag("dsp_seg_${key.lowercase()}"),
-                            contentAlignment = Alignment.Center
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = key,
                                 tint = if (selected) Color(0xFF111111) else tokens.palette.ink,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = key,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 10.sp
+                                ),
+                                color = if (selected) Color(0xFF111111) else tokens.palette.ink,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -222,24 +221,19 @@ fun DspAndToolsScreen(
                 )
             }
 
-            if (activeSection == "WRAPPED") {
-                ListeningAnalyticsDashboard(
-                    tracks = tracks,
-                    listeningEvents = listeningEvents,
-                    modifier = Modifier.weight(1f)
-                )
-            } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .brutalElasticOverscroll(),
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 160.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (activeSection) {
                     "EQ" -> {
-                        // 1. Dedicated Preset Manager Launcher Banner (Replaces Ugly Cropped Preset Chooser!)
+                        // 1. Active DSP Profile Banner
                         item {
                             NeoBrutal3DCard(
-                                faceColor = Color(0xFFD2F56F),
+                                faceColor = Color(0xFFCCFF00),
                                 extrudeColor = Color(0xFF111111),
                                 onClick = { showPresetManager = true },
                                 modifier = Modifier.testTag("open_eq_preset_manager")
@@ -274,7 +268,6 @@ fun DspAndToolsScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        // Mini live curve preview pill
                                         EqMiniBarsPreview(
                                             bands = bands,
                                             barColor = Color(0xFF111111),
@@ -352,14 +345,13 @@ fun DspAndToolsScreen(
                             }
                         }
 
-                        // 2. Poweramp-Inspired Neo-Brutalist 10-Band Vertical Fader Console
+                        // 2. 10-Band Vertical Fader Console + Smooth Rotary Bass/Treble Knobs
                         item {
-                            OrngCard(containerColor = tokens.palette.surface, windowTitle = "BOUNZE 10-BAND DSP CONSOLE") {
+                            OrngCard(containerColor = tokens.palette.surface, windowTitle = "10-BAND DSP CONSOLE") {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    // Top Control Strip: [ EQU | TONE | LIMIT | DVC ] + A/B Compare
                                     FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -406,7 +398,7 @@ fun DspAndToolsScreen(
                                         )
                                     }
 
-                                    // Smooth Spline Frequency Response Graph (Neo-Brutalist Frame)
+                                    // Smooth Spline Frequency Response Graph
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -418,7 +410,6 @@ fun DspAndToolsScreen(
                                     ) {
                                         Canvas(modifier = Modifier.fillMaxSize()) {
                                             val midY = size.height * 0.5f
-                                            // Grid guide lines (+6, 0, -6 dB)
                                             drawLine(Color.White.copy(alpha = 0.14f), Offset(0f, size.height * 0.25f), Offset(size.width, size.height * 0.25f), 1f)
                                             drawLine(Color.White.copy(alpha = 0.30f), Offset(0f, midY), Offset(size.width, midY), 1.6f)
                                             drawLine(Color.White.copy(alpha = 0.14f), Offset(0f, size.height * 0.75f), Offset(size.width, size.height * 0.75f), 1f)
@@ -437,21 +428,19 @@ fun DspAndToolsScreen(
                                                     curve.cubicTo(cx, prev.y, cx, pt.y, pt.x, pt.y)
                                                 }
                                             }
-                                            // Fill under curve
                                             val fillPath = Path().apply {
                                                 addPath(curve)
                                                 lineTo(size.width, midY)
                                                 lineTo(0f, midY)
                                                 close()
                                             }
-                                            drawPath(fillPath, Color(0xFFD2F56F).copy(alpha = 0.24f))
-                                            drawPath(curve, Color(0xFFD2F56F), style = Stroke(4.2f, cap = StrokeCap.Round))
+                                            drawPath(fillPath, Color(0xFFCCFF00).copy(alpha = 0.24f))
+                                            drawPath(curve, Color(0xFFCCFF00), style = Stroke(4.2f, cap = StrokeCap.Round))
                                             pts.forEachIndexed { i, pt ->
                                                 drawCircle(Color(0xFF141418), radius = 6.5f, center = pt)
                                                 drawCircle(brutalBandColors[i % brutalBandColors.size], radius = 4.6f, center = pt)
                                             }
                                         }
-                                        // Telemetry corner badge
                                         Text(
                                             text = if (telemetry.isClipping) "CLIP!" else "${settings.bitDepth}-BIT FLOAT",
                                             style = MaterialTheme.typography.labelSmall.copy(
@@ -459,12 +448,12 @@ fun DspAndToolsScreen(
                                                 fontWeight = FontWeight.Black,
                                                 fontSize = 9.sp
                                             ),
-                                            color = if (telemetry.isClipping) Color(0xFFFF6B57) else Color(0xFFD2F56F),
+                                            color = if (telemetry.isClipping) Color(0xFFFF6B57) else Color(0xFFCCFF00),
                                             modifier = Modifier.align(Alignment.TopEnd)
                                         )
                                     }
 
-                                    // All 11 Neo-Brutalist Tall Rounded Vertical Pill Faders (Preamp + 10 Bands)
+                                    // Preamp + 10 Vertical Pill Faders
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -494,29 +483,44 @@ fun DspAndToolsScreen(
                                         }
                                     }
 
-                                    // Bottom Bass & Treble Rotary Knobs + Track Assign Action
+                                    // Smooth Vertical-Drag Rotary Knobs (Drag up/down, tap to reset)
+                                    Text(
+                                        text = "DRAG KNOBS UP / DOWN · TAP TO RESET",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.sp
+                                        ),
+                                        color = tokens.palette.inkMuted,
+                                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                                    )
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(top = 4.dp),
+                                            .padding(top = 2.dp),
                                         horizontalArrangement = Arrangement.SpaceEvenly,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        PowerampRotaryKnob(
-                                            label = "Bass",
-                                            value = settings.bassBoostLevel,
-                                            accentColor = Color(0xFFFF785A),
-                                            onValueChange = { v -> onUpdateSettings { it.copy(bassBoostLevel = v) } }
+                                        BrutalRotaryKnob(
+                                            label = "BASS",
+                                            valueText = "${(settings.bassBoostLevel * 100).toInt()}%",
+                                            value = settings.bassBoostLevel.coerceIn(0f, 1f),
+                                            valueRange = 0f..1f,
+                                            onValueChange = { v -> onUpdateSettings { it.copy(bassBoostLevel = v) } },
+                                            onReset = { onUpdateSettings { it.copy(bassBoostLevel = 0f) } },
+                                            accentColor = Color(0xFFFF785A)
                                         )
-                                        PowerampRotaryKnob(
-                                            label = "Treble",
-                                            value = settings.trebleBoostLevel,
-                                            accentColor = Color(0xFFC59BFF),
-                                            onValueChange = { v -> onUpdateSettings { it.copy(trebleBoostLevel = v) } }
+                                        BrutalRotaryKnob(
+                                            label = "TREBLE",
+                                            valueText = "${(settings.trebleBoostLevel * 100).toInt()}%",
+                                            value = settings.trebleBoostLevel.coerceIn(0f, 1f),
+                                            valueRange = 0f..1f,
+                                            onValueChange = { v -> onUpdateSettings { it.copy(trebleBoostLevel = v) } },
+                                            onReset = { onUpdateSettings { it.copy(trebleBoostLevel = 0f) } },
+                                            accentColor = Color(0xFFC59BFF)
                                         )
                                     }
 
-                                    // Quick Action Footer Row (Zero Overflow)
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -717,7 +721,7 @@ fun DspAndToolsScreen(
                         }
                     }
 
-                    "AMBIENT" -> {
+                    else -> {
                         item {
                             OrngCard(windowTitle = "STUDY FOCUS TIMER") {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -815,14 +819,11 @@ fun DspAndToolsScreen(
                             }
                         }
                     }
-
-                    else -> {}
                 }
-            }
             }
         }
 
-        // Dedicated Full-Screen Neo-Brutalist EQ Preset Manager Overlay
+        // Dedicated Full-Screen Neo-Brutalist EQ Preset Manager Overlay (Zero Share JSON buttons)
         AnimatedVisibility(
             visible = showPresetManager,
             enter = slideInVertically { it / 2 } + fadeIn(),
@@ -830,8 +831,6 @@ fun DspAndToolsScreen(
         ) {
             EqPresetManagerOverlay(
                 activePresetName = settings.eqPresetName,
-                currentPreampDb = settings.eqPreampDb,
-                currentBands = bands,
                 customPresets = customEqPresets,
                 onDismiss = { showPresetManager = false },
                 onLoadPreset = { name ->
@@ -841,50 +840,94 @@ fun DspAndToolsScreen(
                 onSaveCurrentAs = { name -> onSaveCustomEq(name) },
                 onDeleteCustom = onDeleteCustomEq,
                 onRenameCustom = onRenameCustomEq,
-                onDuplicateCustom = onDuplicateCustomEq,
-                onImportJson = onImportCustomEqJson,
-                onShowToast = onShowToast
+                onDuplicateCustom = onDuplicateCustomEq
             )
         }
     }
 
+    // FULL-BLEED SAVE DSP PROFILE MODAL (Non-Floating)
     if (showSaveEqDialog) {
         var presetName by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showSaveEqDialog = false },
-            title = {
-                Text(
-                    "SAVE 10-BAND DSP PROFILE",
-                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black)
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EqMiniBarsPreview(
-                        bands = bands,
-                        barColor = tokens.palette.accent,
-                        bgColor = tokens.palette.surface2,
+        BounzeFullBleedDialog(onDismissRequest = { showSaveEqDialog = false }) {
+            OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize().imePadding()) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp)
-                    )
-                    OutlinedTextField(
-                        value = presetName,
-                        onValueChange = { presetName = it },
-                        label = { Text("Profile Name (e.g. Sony IEM Warm)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                            .background(Color(0xFFCCFF00))
+                            .statusBarsPadding()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            NeoBrutalCircleButton(
+                                onClick = { showSaveEqDialog = false },
+                                bgColor = Color(0xFF111111),
+                                size = 42.dp
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "SAVE DSP PROFILE",
+                                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                    color = Color(0xFF111111)
+                                )
+                                Text(
+                                    text = "10-BAND CUSTOM EQUALIZER CURVE",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = Color(0xFF282433)
+                                )
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        EqMiniBarsPreview(
+                            bands = bands,
+                            barColor = Color(0xFF111111),
+                            bgColor = Color(0xFFFFFBF0),
+                            modifier = Modifier.fillMaxWidth().height(72.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(tokens.palette.surface)
+                                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                .padding(14.dp)
+                        ) {
+                            if (presetName.isEmpty()) {
+                                Text("Profile name (e.g. Sony IEM Warm)...", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.inkMuted)
+                            }
+                            BasicTextField(
+                                value = presetName,
+                                onValueChange = { presetName = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.Black),
+                                cursorBrush = SolidColor(tokens.palette.accent),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        BrutalMechanicalButton(
+                            onClick = {
+                                onSaveCustomEq(presetName.ifBlank { "DSP Profile ${customEqPresets.size + 1}" })
+                                showSaveEqDialog = false
+                            },
+                            containerColor = Color(0xFFCCFF00),
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
+                        ) {
+                            Text("SAVE PROFILE", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                        }
+                    }
                 }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSaveCustomEq(presetName.ifBlank { "Bounze Profile ${customEqPresets.size + 1}" })
-                    showSaveEqDialog = false
-                }) { Text("Save Profile") }
-            },
-            dismissButton = { TextButton(onClick = { showSaveEqDialog = false }) { Text("Cancel") } }
-        )
+            }
+        }
     }
 }
 
@@ -892,20 +935,15 @@ fun DspAndToolsScreen(
 @Composable
 private fun EqPresetManagerOverlay(
     activePresetName: String,
-    currentPreampDb: Float,
-    currentBands: List<Float>,
     customPresets: List<CustomEqPresetEntity>,
     onDismiss: () -> Unit,
     onLoadPreset: (String) -> Unit,
     onSaveCurrentAs: (String) -> Unit,
     onDeleteCustom: (String) -> Unit,
     onRenameCustom: (CustomEqPresetEntity, String) -> Unit,
-    onDuplicateCustom: (CustomEqPresetEntity) -> Unit,
-    onImportJson: (String) -> Unit,
-    onShowToast: (String) -> Unit
+    onDuplicateCustom: (CustomEqPresetEntity) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    val clipboard = LocalClipboardManager.current
     var search by remember { mutableStateOf("") }
     var filterTab by remember { mutableStateOf("ALL") } // ALL, CUSTOM, BUILTIN
     var renamingTarget by remember { mutableStateOf<CustomEqPresetEntity?>(null) }
@@ -926,10 +964,10 @@ private fun EqPresetManagerOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(tokens.palette.bg)
+            .statusBarsPadding()
             .testTag("eq_preset_manager_overlay")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Neo-Brutalist Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -963,7 +1001,6 @@ private fun EqPresetManagerOverlay(
                 }
             }
 
-            // Search Input + Filter Pills
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1029,11 +1066,12 @@ private fun EqPresetManagerOverlay(
             Spacer(Modifier.height(10.dp))
 
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .brutalElasticOverscroll(),
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 160.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Quick Save Current 10-Band Curve Card
                 item {
                     NeoBrutal3DCard(
                         faceColor = Color(0xFFFFD84D),
@@ -1091,14 +1129,14 @@ private fun EqPresetManagerOverlay(
                                         .testTag("quick_save_eq_button")
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFFD2F56F), modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(16.dp))
                                         Text(
                                             "SAVE",
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontFamily = tokens.monoFont,
                                                 fontWeight = FontWeight.Black
                                             ),
-                                            color = Color(0xFFD2F56F)
+                                            color = Color(0xFFCCFF00)
                                         )
                                     }
                                 }
@@ -1107,7 +1145,6 @@ private fun EqPresetManagerOverlay(
                     }
                 }
 
-                // Custom Saved Profiles Section
                 if (filterTab == "ALL" || filterTab == "CUSTOM") {
                     item {
                         Text(
@@ -1143,19 +1180,12 @@ private fun EqPresetManagerOverlay(
                                 onLoad = { onLoadPreset(preset.name) },
                                 onRename = { renamingTarget = preset },
                                 onDuplicate = { onDuplicateCustom(preset) },
-                                onCopyJson = {
-                                    val arr = pBands.joinToString(",") { String.format(Locale.US, "%.1f", it) }
-                                    val json = """{"name":"${preset.name}","preampDb":${String.format(Locale.US, "%.1f", preset.preampDb)},"bands":[$arr]}"""
-                                    clipboard.setText(AnnotatedString(json))
-                                    onShowToast("Copied ${preset.name} JSON")
-                                },
                                 onDelete = { onDeleteCustom(preset.id) }
                             )
                         }
                     }
                 }
 
-                // Built-In Studio Presets Section
                 if (filterTab == "ALL" || filterTab == "BUILTIN") {
                     item {
                         Text(
@@ -1175,13 +1205,7 @@ private fun EqPresetManagerOverlay(
                             badgeColor = Color(0xFF7CD4FF),
                             bands = spec.bandsDb,
                             isSelected = selected,
-                            onLoad = { onLoadPreset(spec.name) },
-                            onCopyJson = {
-                                val arr = spec.bandsDb.joinToString(",") { String.format(Locale.US, "%.1f", it) }
-                                val json = """{"name":"${spec.name}","preampDb":${String.format(Locale.US, "%.1f", spec.preampDb)},"bands":[$arr]}"""
-                                clipboard.setText(AnnotatedString(json))
-                                onShowToast("Copied ${spec.name} JSON")
-                            }
+                            onLoad = { onLoadPreset(spec.name) }
                         )
                     }
                 }
@@ -1189,28 +1213,73 @@ private fun EqPresetManagerOverlay(
         }
     }
 
+    // FULL-BLEED RENAME PROFILE MODAL (Non-Floating)
     renamingTarget?.let { target ->
         var nextName by remember(target.id) { mutableStateOf(target.name) }
-        AlertDialog(
-            onDismissRequest = { renamingTarget = null },
-            title = { Text("Rename DSP Profile") },
-            text = {
-                OutlinedTextField(
-                    value = nextName,
-                    onValueChange = { nextName = it },
-                    label = { Text("New Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onRenameCustom(target, nextName)
-                    renamingTarget = null
-                }) { Text("Rename") }
-            },
-            dismissButton = { TextButton(onClick = { renamingTarget = null }) { Text("Cancel") } }
-        )
+        BounzeFullBleedDialog(onDismissRequest = { renamingTarget = null }) {
+            OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize().imePadding()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFFFD84D))
+                            .statusBarsPadding()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            NeoBrutalCircleButton(
+                                onClick = { renamingTarget = null },
+                                bgColor = Color(0xFF111111),
+                                size = 42.dp
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
+                            }
+                            Text(
+                                text = "RENAME DSP PROFILE",
+                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                color = Color(0xFF111111)
+                            )
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(tokens.palette.surface)
+                                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                .padding(14.dp)
+                        ) {
+                            BasicTextField(
+                                value = nextName,
+                                onValueChange = { nextName = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.Black),
+                                cursorBrush = SolidColor(tokens.palette.accent),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        BrutalMechanicalButton(
+                            onClick = {
+                                if (nextName.isNotBlank()) onRenameCustom(target, nextName.trim())
+                                renamingTarget = null
+                            },
+                            containerColor = Color(0xFFCCFF00),
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
+                        ) {
+                            Text("SAVE NEW NAME", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1224,7 +1293,6 @@ private fun NeoPresetRowCard(
     onLoad: () -> Unit,
     onRename: (() -> Unit)? = null,
     onDuplicate: (() -> Unit)? = null,
-    onCopyJson: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null
 ) {
     val tokens = LocalOrngTokens.current
@@ -1244,7 +1312,7 @@ private fun NeoPresetRowCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(if (isSelected) Color(0xFFD2F56F) else tokens.palette.surface)
+                .background(if (isSelected) Color(0xFFCCFF00) else tokens.palette.surface)
                 .border(2.2.dp, if (isSelected) Color(0xFF111111) else tokens.palette.borderColor, shape)
                 .clickable(onClick = onLoad)
                 .padding(12.dp),
@@ -1265,7 +1333,7 @@ private fun NeoPresetRowCard(
                                     .background(Color(0xFF111111)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Check, contentDescription = "Active", tint = Color(0xFFD2F56F), modifier = Modifier.size(13.dp))
+                                Icon(Icons.Rounded.Check, contentDescription = "Active", tint = Color(0xFFCCFF00), modifier = Modifier.size(13.dp))
                             }
                         }
                         Text(
@@ -1307,7 +1375,7 @@ private fun NeoPresetRowCard(
                 )
             }
 
-            if (onRename != null || onDuplicate != null || onDelete != null || onCopyJson != null) {
+            if (onRename != null || onDuplicate != null || onDelete != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1317,9 +1385,6 @@ private fun NeoPresetRowCard(
                     }
                     if (onDuplicate != null) {
                         PresetMiniActionChip(icon = Icons.Rounded.ContentCopy, label = "Clone", onClick = onDuplicate)
-                    }
-                    if (onCopyJson != null) {
-                        PresetMiniActionChip(icon = Icons.Rounded.Share, label = "JSON", onClick = onCopyJson)
                     }
                     if (onDelete != null) {
                         PresetMiniActionChip(icon = Icons.Rounded.Delete, label = "Delete", tint = Color(0xFFD93848), onClick = onDelete)
@@ -1389,9 +1454,6 @@ private fun EqMiniBarsPreview(
     }
 }
 
-/**
- * Poweramp-inspired Neo-Brutalist vertical pill fader (inspired directly by Neo-Brutalism UI photos).
- */
 @Composable
 private fun NeoBrutalVerticalFader(
     label: String,
@@ -1440,7 +1502,6 @@ private fun NeoBrutalVerticalFader(
                 },
             contentAlignment = Alignment.BottomCenter
         ) {
-            // 0 dB center notch
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -1448,14 +1509,12 @@ private fun NeoBrutalVerticalFader(
                     .height(2.dp)
                     .background(tokens.palette.ink.copy(alpha = 0.35f))
             )
-            // Vibrant Neo-Brutalist color fill
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(frac.coerceAtLeast(0.06f))
                     .background(fillColor)
             )
-            // Chunky Neo-Brutalist pill thumb
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1542,7 +1601,7 @@ fun OrngWrappedCard(tracks: List<TrackEntity>, events: List<ListeningEventEntity
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OrngCard(windowTitle = "BOUNZE WRAPPED") {
+        OrngCard(windowTitle = "WRAPPED") {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.AutoGraph, contentDescription = null, tint = tokens.palette.accent)
