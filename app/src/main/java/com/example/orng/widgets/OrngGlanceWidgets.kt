@@ -2,6 +2,12 @@ package com.example.orng.widgets
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -12,6 +18,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.action.Action
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
@@ -31,6 +39,7 @@ import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxHeight
@@ -47,10 +56,16 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.example.MainActivity
 import com.example.ui.theme.OrngThemes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.abs
 
 object WidgetKeys {
     val TRACK_TITLE = stringPreferencesKey("w_track_title")
     val TRACK_ARTIST = stringPreferencesKey("w_track_artist")
+    val TRACK_ART_PATH = stringPreferencesKey("w_track_art_path")
     val IS_PLAYING = booleanPreferencesKey("w_is_playing")
     val TECH_BADGE = stringPreferencesKey("w_tech_badge")
     val LYRIC_CURRENT = stringPreferencesKey("w_lyric_current")
@@ -84,12 +99,14 @@ object WidgetSyncManager {
         timerText: String,
         timerRunning: Boolean,
         shelfAlbums: List<String>,
-        themeId: String
+        themeId: String,
+        artPath: String = ""
     ) {
         val palette = OrngThemes.byId(themeId)
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
             .putString("title", title)
             .putString("artist", artist)
+            .putString("artPath", artPath)
             .putBoolean("playing", isPlaying)
             .putString("badge", techBadge)
             .putString("lyric1", lyricCurrent)
@@ -105,6 +122,59 @@ object WidgetSyncManager {
             .apply()
     }
 
+    private fun prepareWidgetCoverFile(
+        context: Context,
+        title: String,
+        artist: String,
+        artUri: String?
+    ): String = runCatching {
+        val outFile = File(context.cacheDir, "widget_cover_active.png")
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = AndroidCanvas(bmp)
+        var decoded: Bitmap? = null
+        if (!artUri.isNullOrBlank()) {
+            val uri = Uri.parse(artUri)
+            decoded = if (uri.scheme == "file" && uri.path != null) {
+                BitmapFactory.decodeFile(uri.path)
+            } else {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            }
+        }
+        if (decoded != null) {
+            val scaled = Bitmap.createScaledBitmap(decoded, size, size, true)
+            canvas.drawBitmap(scaled, 0f, 0f, null)
+            if (scaled !== decoded) scaled.recycle()
+            decoded.recycle()
+        } else {
+            val seedColors = intArrayOf(
+                android.graphics.Color.parseColor("#CCFF00"),
+                android.graphics.Color.parseColor("#FF9DE2"),
+                android.graphics.Color.parseColor("#7CD4FF"),
+                android.graphics.Color.parseColor("#FFD84D"),
+                android.graphics.Color.parseColor("#C7B8FF")
+            )
+            val hash = abs((title + artist).hashCode())
+            val bgCol = seedColors[hash % seedColors.size]
+            val accentCol = seedColors[(hash / 7) % seedColors.size]
+            canvas.drawColor(bgCol)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentCol }
+            canvas.drawRoundRect(RectF(28f, 28f, size - 28f, size - 28f), 28f, 28f, paint)
+            val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.parseColor("#111111")
+                style = Paint.Style.STROKE
+                strokeWidth = 10f
+            }
+            canvas.drawRoundRect(RectF(28f, 28f, size - 28f, size - 28f), 28f, 28f, inkPaint)
+            canvas.drawCircle(size / 2f, size / 2f, 54f, inkPaint)
+        }
+        FileOutputStream(outFile).use { fos ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 90, fos)
+        }
+        bmp.recycle()
+        outFile.absolutePath
+    }.getOrDefault("")
+
     suspend fun pushAllUpdates(
         context: Context,
         title: String,
@@ -118,12 +188,23 @@ object WidgetSyncManager {
         timerText: String,
         timerRunning: Boolean,
         shelfAlbums: List<String>,
-        themeId: String
+        themeId: String,
+        artUri: String? = null
     ) {
+        val artPath = withContext(Dispatchers.IO) {
+            if (artUri != null) {
+                prepareWidgetCoverFile(context, title, artist, artUri)
+            } else {
+                val existing = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                    .getString("artPath", "") ?: ""
+                if (existing.isNotBlank() && File(existing).exists()) existing
+                else prepareWidgetCoverFile(context, title, artist, null)
+            }
+        }
         saveBridgeState(
             context, title, artist, isPlaying, techBadge,
             lyricCurrent, lyricNext, buddyName, coins,
-            timerText, timerRunning, shelfAlbums, themeId
+            timerText, timerRunning, shelfAlbums, themeId, artPath
         )
         val palette = OrngThemes.byId(themeId)
         val bgArgb = toArgb(palette.bg)
@@ -154,6 +235,7 @@ object WidgetSyncManager {
                         val mutable = prefs.toMutablePreferences()
                         mutable[WidgetKeys.TRACK_TITLE] = title
                         mutable[WidgetKeys.TRACK_ARTIST] = artist
+                        mutable[WidgetKeys.TRACK_ART_PATH] = artPath
                         mutable[WidgetKeys.IS_PLAYING] = isPlaying
                         mutable[WidgetKeys.TECH_BADGE] = techBadge
                         mutable[WidgetKeys.LYRIC_CURRENT] = lyricCurrent
@@ -191,7 +273,8 @@ object WidgetSyncManager {
             timerRunning = sp.getBoolean("timer_running", false),
             shelfAlbums = (sp.getString("albums", "") ?: "")
                 .split("||").filter { it.isNotBlank() },
-            themeId = sp.getString("themeId", "acid_lime_brutal") ?: "acid_lime_brutal"
+            themeId = sp.getString("themeId", "acid_lime_brutal") ?: "acid_lime_brutal",
+            artUri = sp.getString("artPath", null)
         )
     }
 
@@ -276,6 +359,14 @@ private fun readWidgetColors(prefs: Preferences): WidgetPalette {
 }
 
 @Composable
+private fun loadCoverBitmap(artPath: String?): Bitmap? {
+    if (artPath.isNullOrBlank()) return null
+    val f = File(artPath)
+    if (!f.exists()) return null
+    return runCatching { BitmapFactory.decodeFile(artPath) }.getOrNull()
+}
+
+@Composable
 private fun BrutalShadowFrame(
     outerBg: Color,
     shadowColor: Color,
@@ -347,9 +438,10 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "No track loaded"
-            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Import music in Bounze"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Import music in BOUNZE!"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
             val badge = prefs[WidgetKeys.TECH_BADGE] ?: "HI-RES · OFFLINE"
+            val coverBmp = loadCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH])
 
             val lilacFrame = Color(0xFFCBB6FF)
             val creamCard = Color(0xFFF8F4E3)
@@ -363,20 +455,33 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
                 onClick = actionStartActivity<MainActivity>()
             ) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = GlanceModifier
-                            .background(acidLime)
-                            .cornerRadius(8.dp)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text("BOUNZE", style = TextStyle(color = ColorProvider(ink), fontSize = 9.sp, fontWeight = FontWeight.Bold))
+                    if (coverBmp != null) {
+                        Image(
+                            provider = ImageProvider(coverBmp),
+                            contentDescription = title,
+                            contentScale = ContentScale.Crop,
+                            modifier = GlanceModifier.size(54.dp).cornerRadius(10.dp)
+                        )
+                        Spacer(GlanceModifier.width(10.dp))
                     }
-                    Spacer(GlanceModifier.width(8.dp))
-                    Text(badge, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.68f)), fontSize = 9.sp))
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = GlanceModifier
+                                    .background(acidLime)
+                                    .cornerRadius(6.dp)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text("BOUNZE!", style = TextStyle(color = ColorProvider(ink), fontSize = 8.sp, fontWeight = FontWeight.Bold))
+                            }
+                            Spacer(GlanceModifier.width(6.dp))
+                            Text(badge, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.68f)), fontSize = 8.5.sp))
+                        }
+                        Spacer(GlanceModifier.height(3.dp))
+                        Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(ink), fontSize = 14.sp, fontWeight = FontWeight.Bold))
+                        Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.72f)), fontSize = 11.sp))
+                    }
                 }
-                Spacer(GlanceModifier.height(6.dp))
-                Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(ink), fontSize = 15.sp, fontWeight = FontWeight.Bold))
-                Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.72f)), fontSize = 11.sp))
                 Spacer(GlanceModifier.height(6.dp))
                 SignalMeterStrip(isPlaying = isPlaying, activeColor = ink, idleColor = Color(0xFFDCD6C4))
                 Spacer(GlanceModifier.height(8.dp))
@@ -430,8 +535,9 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "No track loaded"
-            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE!"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+            val coverBmp = loadCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH])
 
             val shell = Color(0xFFF3F4F8)
             val lcd = Color(0xFFDCEBF7)
@@ -469,13 +575,26 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
                                 .padding(8.dp)
                         ) {
                             Row(modifier = GlanceModifier.fillMaxWidth()) {
-                                Text("NOW PLAYING", style = TextStyle(color = ColorProvider(ink), fontSize = 8.sp, fontWeight = FontWeight.Bold))
+                                Text("BOUNZE! POD", style = TextStyle(color = ColorProvider(ink), fontSize = 8.sp, fontWeight = FontWeight.Bold))
                                 Spacer(GlanceModifier.defaultWeight())
                                 Text(if (isPlaying) "PLAY" else "STOP", style = TextStyle(color = ColorProvider(Color(0xFF3300FF)), fontSize = 8.sp, fontWeight = FontWeight.Bold))
                             }
-                            Spacer(GlanceModifier.height(6.dp))
-                            Text(title, maxLines = 2, style = TextStyle(color = ColorProvider(ink), fontSize = 13.sp, fontWeight = FontWeight.Bold))
-                            Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.65f)), fontSize = 10.sp))
+                            Spacer(GlanceModifier.height(5.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (coverBmp != null) {
+                                    Image(
+                                        provider = ImageProvider(coverBmp),
+                                        contentDescription = title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = GlanceModifier.size(36.dp).cornerRadius(6.dp)
+                                    )
+                                    Spacer(GlanceModifier.width(6.dp))
+                                }
+                                Column(modifier = GlanceModifier.defaultWeight()) {
+                                    Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(ink), fontSize = 12.sp, fontWeight = FontWeight.Bold))
+                                    Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.65f)), fontSize = 9.5.sp))
+                                }
+                            }
                         }
                     }
                     Spacer(GlanceModifier.height(10.dp))
@@ -552,8 +671,9 @@ class IpodMediumGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "No track loaded"
-            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE!"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+            val coverBmp = loadCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH])
             val shell = Color(0xFFE7E2F7)
             val lcd = Color(0xFFFDFCF5)
             val ink = Color(0xFF181526)
@@ -574,28 +694,41 @@ class IpodMediumGlanceWidget : GlanceAppWidget() {
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
+                    Row(
                         modifier = GlanceModifier
                             .defaultWeight()
                             .fillMaxHeight()
                             .background(lcd)
                             .cornerRadius(12.dp)
-                            .padding(10.dp),
+                            .padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("CLICK DECK", style = TextStyle(color = ColorProvider(Color(0xFF6B4FE0)), fontSize = 9.sp, fontWeight = FontWeight.Bold))
-                        Spacer(GlanceModifier.height(4.dp))
-                        Text(title, maxLines = 2, style = TextStyle(color = ColorProvider(ink), fontSize = 14.sp, fontWeight = FontWeight.Bold))
-                        Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.65f)), fontSize = 11.sp))
-                        Spacer(GlanceModifier.height(6.dp))
-                        SignalMeterStrip(isPlaying = isPlaying, activeColor = Color(0xFF6B4FE0), idleColor = Color(0xFFE3DFF2))
+                        if (coverBmp != null) {
+                            Image(
+                                provider = ImageProvider(coverBmp),
+                                contentDescription = title,
+                                contentScale = ContentScale.Crop,
+                                modifier = GlanceModifier.size(48.dp).cornerRadius(8.dp)
+                            )
+                            Spacer(GlanceModifier.width(8.dp))
+                        }
+                        Column(
+                            modifier = GlanceModifier.defaultWeight(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("CLICK DECK", style = TextStyle(color = ColorProvider(Color(0xFF6B4FE0)), fontSize = 8.sp, fontWeight = FontWeight.Bold))
+                            Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(ink), fontSize = 13.sp, fontWeight = FontWeight.Bold))
+                            Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.65f)), fontSize = 10.sp))
+                            Spacer(GlanceModifier.height(4.dp))
+                            SignalMeterStrip(isPlaying = isPlaying, activeColor = Color(0xFF6B4FE0), idleColor = Color(0xFFE3DFF2))
+                        }
                     }
-                    Spacer(GlanceModifier.width(10.dp))
+                    Spacer(GlanceModifier.width(8.dp))
                     Column(
                         modifier = GlanceModifier
-                            .size(88.dp)
+                            .size(86.dp)
                             .background(Color.White)
-                            .cornerRadius(44.dp)
+                            .cornerRadius(43.dp)
                             .padding(6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalAlignment = Alignment.CenterVertically
@@ -639,6 +772,7 @@ class VinylRecordGlanceWidget : GlanceAppWidget() {
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "No track loaded"
             val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Tap to spin vinyl"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+            val coverBmp = loadCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH])
             val deckWood = Color(0xFFFAF1E4)
             val ink = Color(0xFF1A1614)
             val coral = Color(0xFFFF6B57)
@@ -661,19 +795,28 @@ class VinylRecordGlanceWidget : GlanceAppWidget() {
                             .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = GlanceModifier
-                                .size(34.dp)
-                                .background(coral)
-                                .cornerRadius(17.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        if (coverBmp != null) {
+                            Image(
+                                provider = ImageProvider(coverBmp),
+                                contentDescription = title,
+                                contentScale = ContentScale.Crop,
+                                modifier = GlanceModifier.size(44.dp).cornerRadius(22.dp)
+                            )
+                        } else {
                             Box(
                                 modifier = GlanceModifier
-                                    .size(10.dp)
-                                    .background(deckWood)
-                                    .cornerRadius(5.dp)
-                            ) {}
+                                    .size(34.dp)
+                                    .background(coral)
+                                    .cornerRadius(17.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = GlanceModifier
+                                        .size(10.dp)
+                                        .background(deckWood)
+                                        .cornerRadius(5.dp)
+                                ) {}
+                            }
                         }
                     }
                     Spacer(GlanceModifier.width(12.dp))
@@ -770,8 +913,9 @@ class Y2kWindowGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Y2K Pop-Up Deck"
-            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE!"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+            val coverBmp = loadCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH])
             val headerLilac = Color(0xFFCBAEE9)
             val creamBody = Color(0xFFFAF9EC)
             val deepPlum = Color(0xFF422258)
@@ -798,7 +942,7 @@ class Y2kWindowGlanceWidget : GlanceAppWidget() {
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("III  PLAYER.EXE", style = TextStyle(color = ColorProvider(deepPlum), fontSize = 9.sp, fontWeight = FontWeight.Bold))
+                        Text("III  BOUNZE.EXE", style = TextStyle(color = ColorProvider(deepPlum), fontSize = 9.sp, fontWeight = FontWeight.Bold))
                         Spacer(GlanceModifier.defaultWeight())
                         Text("_  []  X", style = TextStyle(color = ColorProvider(deepPlum), fontSize = 9.sp, fontWeight = FontWeight.Bold))
                     }
@@ -806,8 +950,21 @@ class Y2kWindowGlanceWidget : GlanceAppWidget() {
                         modifier = GlanceModifier.fillMaxSize().padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(deepPlum), fontSize = 14.sp, fontWeight = FontWeight.Bold))
-                        Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(deepPlum.copy(alpha = 0.72f)), fontSize = 11.sp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (coverBmp != null) {
+                                Image(
+                                    provider = ImageProvider(coverBmp),
+                                    contentDescription = title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = GlanceModifier.size(40.dp).cornerRadius(6.dp)
+                                )
+                                Spacer(GlanceModifier.width(8.dp))
+                            }
+                            Column(modifier = GlanceModifier.defaultWeight()) {
+                                Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(deepPlum), fontSize = 13.sp, fontWeight = FontWeight.Bold))
+                                Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(deepPlum.copy(alpha = 0.72f)), fontSize = 10.5.sp))
+                            }
+                        }
                         Spacer(GlanceModifier.height(6.dp))
                         SignalMeterStrip(isPlaying = isPlaying, activeColor = bubblePink, idleColor = Color(0xFFE6DFF2))
                         Spacer(GlanceModifier.height(8.dp))
@@ -873,7 +1030,7 @@ class TechTelemetryGlanceWidget : GlanceAppWidget() {
                             .cornerRadius(4.dp)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Text("SECTOR // 01", style = TextStyle(color = ColorProvider(obsidian), fontSize = 9.sp, fontWeight = FontWeight.Bold))
+                        Text("BOUNZE! // 01", style = TextStyle(color = ColorProvider(obsidian), fontSize = 9.sp, fontWeight = FontWeight.Bold))
                     }
                     Spacer(GlanceModifier.defaultWeight())
                     Text(badge, maxLines = 1, style = TextStyle(color = ColorProvider(signalLime), fontSize = 9.sp, fontWeight = FontWeight.Bold))
@@ -929,7 +1086,7 @@ class CandyBentoGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Acid Lime Deck"
-            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE!"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
             val acidLime = Color(0xFFCCFF00)
             val lavender = Color(0xFFC9B5FF)
