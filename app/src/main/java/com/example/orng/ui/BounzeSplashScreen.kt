@@ -48,9 +48,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalOrngTokens
@@ -58,8 +62,142 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.sin
+
+/**
+ * Crisp Neo-Brutalist Winking Mascot composable used across Splash, Settings & Empty States.
+ */
+@Composable
+fun NeoBrutalWinkingMascot(
+    size: Dp = 128.dp,
+    isWinking: Boolean = true,
+    beatPulse: Float = 0.4f,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val strokeW = (w * 0.042f).coerceAtLeast(3f)
+        val earBump = beatPulse * (w * 0.025f)
+
+        // Headphone Arch
+        drawArc(
+            color = Color(0xFF111111),
+            startAngle = 185f,
+            sweepAngle = 170f,
+            useCenter = false,
+            topLeft = Offset(w * 0.12f, h * 0.08f),
+            size = Size(w * 0.76f, h * 0.62f),
+            style = Stroke(width = strokeW * 1.45f, cap = StrokeCap.Round)
+        )
+
+        // Left & Right Earcups (Hot Pink, pulsing slightly on beat)
+        drawRoundRect(
+            color = Color(0xFFFF4D9E),
+            topLeft = Offset(w * 0.04f - earBump, h * 0.36f),
+            size = Size(w * 0.14f + earBump, h * 0.28f),
+            cornerRadius = CornerRadius(w * 0.06f, w * 0.06f)
+        )
+        drawRoundRect(
+            color = Color(0xFF111111),
+            topLeft = Offset(w * 0.04f - earBump, h * 0.36f),
+            size = Size(w * 0.14f + earBump, h * 0.28f),
+            cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
+            style = Stroke(width = strokeW)
+        )
+        drawRoundRect(
+            color = Color(0xFFFF4D9E),
+            topLeft = Offset(w * 0.82f, h * 0.36f),
+            size = Size(w * 0.14f + earBump, h * 0.28f),
+            cornerRadius = CornerRadius(w * 0.06f, w * 0.06f)
+        )
+        drawRoundRect(
+            color = Color(0xFF111111),
+            topLeft = Offset(w * 0.82f, h * 0.36f),
+            size = Size(w * 0.14f + earBump, h * 0.28f),
+            cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
+            style = Stroke(width = strokeW)
+        )
+
+        // Hard Offset Shadow for Face Plate
+        drawRoundRect(
+            color = Color(0xFF111111),
+            topLeft = Offset(w * 0.19f, h * 0.25f),
+            size = Size(w * 0.68f, h * 0.62f),
+            cornerRadius = CornerRadius(w * 0.18f, w * 0.18f)
+        )
+
+        // Main Cream Face Plate
+        drawRoundRect(
+            color = Color(0xFFFFFBF0),
+            topLeft = Offset(w * 0.14f, h * 0.20f),
+            size = Size(w * 0.68f, h * 0.62f),
+            cornerRadius = CornerRadius(w * 0.18f, w * 0.18f)
+        )
+        drawRoundRect(
+            color = Color(0xFF111111),
+            topLeft = Offset(w * 0.14f, h * 0.20f),
+            size = Size(w * 0.68f, h * 0.62f),
+            cornerRadius = CornerRadius(w * 0.18f, w * 0.18f),
+            style = Stroke(width = strokeW * 1.15f)
+        )
+
+        // Left Open Eye + Specular Highlight
+        drawCircle(
+            color = Color(0xFF111111),
+            radius = w * 0.056f,
+            center = Offset(w * 0.35f, h * 0.46f)
+        )
+        drawCircle(
+            color = Color.White,
+            radius = w * 0.02f,
+            center = Offset(w * 0.368f, h * 0.44f)
+        )
+
+        // Right Eye: Winking Chevron (>) or Open Eye
+        if (isWinking) {
+            val winkPath = Path().apply {
+                moveTo(w * 0.56f, h * 0.41f)
+                lineTo(w * 0.66f, h * 0.46f)
+                lineTo(w * 0.56f, h * 0.51f)
+            }
+            drawPath(
+                path = winkPath,
+                color = Color(0xFF111111),
+                style = Stroke(width = strokeW * 1.1f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        } else {
+            drawCircle(
+                color = Color(0xFF111111),
+                radius = w * 0.056f,
+                center = Offset(w * 0.61f, h * 0.46f)
+            )
+            drawCircle(
+                color = Color.White,
+                radius = w * 0.02f,
+                center = Offset(w * 0.628f, h * 0.44f)
+            )
+        }
+
+        // Cheek Blush
+        drawCircle(
+            color = Color(0xFFFF9DE2),
+            radius = w * 0.04f,
+            center = Offset(w * 0.27f, h * 0.56f)
+        )
+
+        // Bold Grin
+        val smile = Path().apply {
+            moveTo(w * 0.36f, h * 0.61f)
+            quadraticTo(w * 0.48f, h * 0.73f, w * 0.60f, h * 0.61f)
+        }
+        drawPath(
+            path = smile,
+            color = Color(0xFF111111),
+            style = Stroke(width = strokeW * 1.1f, cap = StrokeCap.Round)
+        )
+    }
+}
 
 @Composable
 fun BounzeSplashScreen(
@@ -68,27 +206,26 @@ fun BounzeSplashScreen(
 ) {
     val tokens = LocalOrngTokens.current
     val progress = remember { Animatable(0f) }
-    val heroScale = remember { Animatable(0.55f) }
-    val heroRotation = remember { Animatable(-10f) }
-    var statusLabel by remember { mutableStateOf("BOOTING 64-BIT DSP...") }
+    val heroScale = remember { Animatable(0.50f) }
+    val heroRotation = remember { Animatable(-12f) }
+    var statusLabel by remember { mutableStateOf("BOOTING AUDIO ENGINE...") }
+    var isWinking by remember { mutableStateOf(false) }
 
     val letters = remember { listOf("B", "O", "U", "N", "Z", "E", "!") }
     val letterScales = remember { List(letters.size) { Animatable(0f) } }
 
     val inf = rememberInfiniteTransition(label = "bounze_splash_motion")
 
-    // Continuous 0..1 beat cycle for squash-and-stretch bounce, shadows, and EQ bars
     val beatPhase by inf.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 560, easing = LinearEasing),
+            animation = tween(durationMillis = 540, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "beat_phase"
     )
 
-    // Scrolling diagonal Neo-Brutalist dot-grid offset
     val gridScroll by inf.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -99,47 +236,43 @@ fun BounzeSplashScreen(
         label = "grid_scroll"
     )
 
-    // Expanding concentric sound-wave ring
     val ringExpand by inf.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1120, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "ring_expand"
     )
 
-    // Playful sticker wobble
     val stickerTilt by inf.animateFloat(
         initialValue = -7f,
         targetValue = 7f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 780, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 760, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "sticker_tilt"
     )
 
-    // Physics-derived bounce arc: 0 at ground impact, 1 at peak height
     val arc = abs(sin(beatPhase * PI)).toFloat()
-    val mascotHopDp = -22f * arc
-    // Squash on landing (arc near 0), stretch on takeoff/peak (arc near 1)
-    val squashX = 1f + (1f - arc) * 0.14f - arc * 0.06f
-    val squashY = 1f - (1f - arc) * 0.13f + arc * 0.08f
-    val groundShadowScale = 0.62f + (1f - arc) * 0.38f
+    val mascotHopDp = -24f * arc
+    val squashX = 1f + (1f - arc) * 0.15f - arc * 0.06f
+    val squashY = 1f - (1f - arc) * 0.14f + arc * 0.09f
+    val groundShadowScale = 0.60f + (1f - arc) * 0.40f
     val liveBeatPulse = (1f - arc).coerceIn(0.15f, 1f)
 
     LaunchedEffect(visible) {
         if (!visible) return@LaunchedEffect
 
-        // Entrance pop for mascot stage
+        // Mascot entrance pop
         launch {
             heroScale.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
+                    stiffness = Spring.StiffnessLow
                 )
             )
         }
@@ -153,12 +286,22 @@ fun BounzeSplashScreen(
             )
         }
 
+        // Playful wink choreography
+        launch {
+            delay(520L)
+            isWinking = true
+            delay(650L)
+            isWinking = false
+            delay(450L)
+            isWinking = true
+        }
+
         // Staggered spring pop for each letter in BOUNZE!
         launch {
-            delay(110L)
+            delay(160L)
             letterScales.forEachIndexed { idx, anim ->
                 launch {
-                    delay(idx * 45L)
+                    delay(idx * 55L)
                     anim.animateTo(
                         targetValue = 1f,
                         animationSpec = spring(
@@ -170,28 +313,28 @@ fun BounzeSplashScreen(
             }
         }
 
-        // Smooth multi-stage boot progression
-        progress.animateTo(0.32f, tween(340, easing = FastOutSlowInEasing))
-        statusLabel = "MOUNTING HI-RES LIBRARY..."
-        progress.animateTo(0.66f, tween(360, easing = FastOutSlowInEasing))
+        // Extended smooth boot progression (~2.35s total)
+        progress.animateTo(0.28f, tween(520, easing = FastOutSlowInEasing))
+        statusLabel = "MOUNTING MUSIC LIBRARY..."
+        progress.animateTo(0.62f, tween(580, easing = FastOutSlowInEasing))
         statusLabel = "CALIBRATING VISUALIZERS..."
-        progress.animateTo(0.92f, tween(300, easing = FastOutSlowInEasing))
+        progress.animateTo(0.90f, tween(540, easing = FastOutSlowInEasing))
         statusLabel = "READY TO BOUNZE!"
-        progress.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
-        delay(240L)
+        progress.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+        delay(380L)
         onFinished()
     }
 
     AnimatedVisibility(
         visible = visible,
-        exit = slideOutVertically(tween(340, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(260))
+        exit = slideOutVertically(tween(360, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(280))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xFFCCFF00))
         ) {
-            // 1. Animated Diagonal Dot-Grid + Expanding Beat Rings
+            // Animated Diagonal Dot-Grid + Expanding Beat Rings
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val step = 26.dp.toPx()
                 val shift = gridScroll * step
@@ -209,9 +352,8 @@ fun BounzeSplashScreen(
                     y += step
                 }
 
-                // Concentric sound-wave rings radiating from mascot center
                 val center = Offset(size.width * 0.5f, size.height * 0.44f)
-                val maxR = size.minDimension * 0.54f
+                val maxR = size.minDimension * 0.56f
                 for (i in 0..1) {
                     val phase = (ringExpand + i * 0.5f) % 1f
                     val radius = size.minDimension * 0.18f + phase * maxR
@@ -234,7 +376,7 @@ fun BounzeSplashScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Top Spec Badges
+                // Top Spec Badges (no "LOSSLESS")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -285,35 +427,31 @@ fun BounzeSplashScreen(
                         rotationZ = heroRotation.value
                     }
                 ) {
-                    // Mascot Stage Card with Orbiting Sparks & Squash-and-Stretch Physics
                     Box(
-                        modifier = Modifier.size(216.dp),
+                        modifier = Modifier.size(220.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        // Hard Neo-Brutalist Offset Shadow
                         Box(
                             modifier = Modifier
-                                .size(182.dp)
+                                .size(186.dp)
                                 .offset(x = 9.dp, y = 9.dp)
                                 .clip(RoundedCornerShape(36.dp))
                                 .background(Color(0xFF111111))
                         )
 
-                        // Main Cream Mascot Stage
                         Box(
                             modifier = Modifier
-                                .size(182.dp)
+                                .size(186.dp)
                                 .clip(RoundedCornerShape(36.dp))
                                 .background(Color(0xFFFFFBF0))
                                 .border(3.8.dp, Color(0xFF111111), RoundedCornerShape(36.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            // Synchronized Ground Shadow under Mascot
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(bottom = 22.dp)
-                                    .width(78.dp)
+                                    .width(82.dp)
                                     .height(14.dp)
                                     .graphicsLayer {
                                         scaleX = groundShadowScale
@@ -323,7 +461,6 @@ fun BounzeSplashScreen(
                                     .background(Color(0xFF111111).copy(alpha = 0.22f))
                             )
 
-                            // Bouncing Mascot with Squash & Stretch
                             Box(
                                 modifier = Modifier
                                     .offset(y = mascotHopDp.dp)
@@ -332,15 +469,15 @@ fun BounzeSplashScreen(
                                         scaleY = squashY
                                     }
                             ) {
-                                BounzeMascot(
-                                    size = 128.dp,
-                                    isPlaying = true,
+                                NeoBrutalWinkingMascot(
+                                    size = 132.dp,
+                                    isWinking = isWinking,
                                     beatPulse = liveBeatPulse
                                 )
                             }
                         }
 
-                        // Floating Top-Right Tilted Badge
+                        // Floating Top-Right Tilted Stamp
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -352,7 +489,7 @@ fun BounzeSplashScreen(
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "LOSSLESS",
+                                text = "HI-FI",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black,
@@ -397,7 +534,7 @@ fun BounzeSplashScreen(
                             Color(0xFFFF4D9E)
                         )
                         letters.forEachIndexed { idx, ch ->
-                            val waveY = (sin((beatPhase * 2 * PI) + idx * 0.65) * 4f).toFloat()
+                            val waveY = (sin((beatPhase * 2 * PI) + idx * 0.65) * 4.5f).toFloat()
                             val isBang = idx == letters.lastIndex
                             Box(
                                 modifier = Modifier
@@ -489,7 +626,6 @@ fun BounzeSplashScreen(
                         )
                     }
 
-                    // 12-Segment Chunky Neo-Brutalist Meter
                     Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                         Box(
                             modifier = Modifier
