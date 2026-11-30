@@ -1,6 +1,7 @@
 package com.example.orng.ui
 
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -12,11 +13,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -69,6 +73,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material.icons.rounded.Star
@@ -83,8 +88,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -98,6 +101,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -127,6 +133,10 @@ import com.example.ui.theme.LocalOrngTokens
 import com.example.ui.theme.OrngThemes
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Calendar
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.sin
 
 private data class SettingsCategorySpec(
     val id: String,
@@ -138,8 +148,25 @@ private data class SettingsCategorySpec(
     val keywords: String
 )
 
+private data class AppIconPreset(
+    val id: String,
+    val label: String,
+    val bg: Color,
+    val border: Color,
+    val isWinking: Boolean
+)
+
+private val bounzeAppIconPresets = listOf(
+    AppIconPreset("acid_wink", "Acid Mascot", Color(0xFFCCFF00), Color(0xFF111111), true),
+    AppIconPreset("pink_pop", "Bubblegum", Color(0xFFFF9DE2), Color(0xFF111111), true),
+    AppIconPreset("cyan_wave", "Electric Cyan", Color(0xFF7CD4FF), Color(0xFF111111), true),
+    AppIconPreset("midnight_pro", "Obsidian", Color(0xFF151720), Color(0xFFCCFF00), true),
+    AppIconPreset("poster_gold", "Gold Poster", Color(0xFFFFD84D), Color(0xFF111111), false)
+)
+
 /**
- * Shared 100% edge-to-edge full-screen Dialog wrapper — eliminates floating margins & window crops.
+ * 100% Edge-to-Edge Full-Screen Dialog wrapper:
+ * - Zero floating margins, zero dim scrim, extends cleanly into display cutouts & system bars.
  */
 @Composable
 fun BounzeFullBleedDialog(
@@ -160,6 +187,12 @@ fun BounzeFullBleedDialog(
                 w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
                 w.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
                 w.setDimAmount(0f)
+                w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val attrs = w.attributes
+                    attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    w.attributes = attrs
+                }
             }
         }
         content()
@@ -271,14 +304,14 @@ fun SettingsFullScreen(
             if (!f.exists()) 0L else if (f.isFile) f.length() else (f.listFiles()?.sumOf { dirSize(it) } ?: 0L)
         dirSize(context.filesDir) + dirSize(context.cacheDir)
     }
-    val storageMb = String.format("%.2f MB", cacheBytes / (1024f * 1024f))
+    val storageMb = String.format(Locale.US, "%.2f MB", cacheBytes / (1024f * 1024f))
 
     val categories = remember {
         listOf(
             SettingsCategorySpec(
-                "LOOK", "Look & Feel", "Nav hide, fonts, seekbar, motion", "14 opts",
+                "LOOK", "Look & Feel", "App icon, time theme, fonts, seekbar", "16 opts",
                 Icons.Rounded.Palette, Color(0xFFD2F56F),
-                "look feel skin font seekbar hide nav scroll bar motion marquee walkthrough cartoon"
+                "look feel skin app icon time dark mode font seekbar hide nav scroll bar motion marquee walkthrough cartoon"
             ),
             SettingsCategorySpec(
                 "AUDIO", "Audio Engine", "AAudio, DVC, 192kHz, ReplayGain", "18 opts",
@@ -351,10 +384,10 @@ fun SettingsFullScreen(
     val filteredCategories = remember(searchQuery, categories) {
         if (searchQuery.isBlank()) categories
         else {
-            val q = searchQuery.trim().lowercase()
+            val q = searchQuery.trim().lowercase(Locale.US)
             categories.filter {
-                it.title.lowercase().contains(q) ||
-                    it.subtitle.lowercase().contains(q) ||
+                it.title.lowercase(Locale.US).contains(q) ||
+                    it.subtitle.lowercase(Locale.US).contains(q) ||
                     it.keywords.contains(q)
             }
         }
@@ -365,401 +398,360 @@ fun SettingsFullScreen(
             .fillMaxSize()
             .testTag("settings_fullscreen")
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            val activeSpec = categories.firstOrNull { it.id == activeCategory }
+        BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            val isTablet = maxWidth >= 680.dp
+            val bentoCols = if (maxWidth >= 860.dp) 3 else 2
+            val horizPad = if (isTablet) 24.dp else 16.dp
+
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(tokens.palette.surface)
-                    .statusBarsPadding()
+                    .fillMaxSize()
+                    .widthIn(max = 980.dp)
             ) {
-                Box(
+                val activeSpec = categories.firstOrNull { it.id == activeCategory }
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        NeoBrutalCircleButton(
-                            onClick = {
-                                if (activeCategory != null) activeCategory = null else onDismiss()
-                            },
-                            bgColor = activeSpec?.badgeBg ?: Color(0xFFFF785A),
-                            size = 44.dp,
-                            modifier = Modifier.testTag("settings_back_btn")
-                        ) {
-                            Icon(
-                                imageVector = if (activeCategory != null) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Close,
-                                contentDescription = if (activeCategory != null) "Back to categories" else "Close Settings",
-                                tint = Color(0xFF111111),
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = (activeSpec?.title ?: "SETTINGS").uppercase(),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.4.sp
-                                ),
-                                color = tokens.palette.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = activeSpec?.subtitle ?: "$trackCount tracks · $storageMb · 14 engines",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = tokens.palette.inkMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        if (onToggleDarkMode != null) {
-                            NeoBrutalCircleButton(
-                                onClick = onToggleDarkMode,
-                                bgColor = if (isDarkTheme) Color(0xFFFFD84D) else Color(0xFF18181D),
-                                size = 42.dp,
-                                modifier = Modifier.testTag("settings_dark_mode_btn")
-                            ) {
-                                Icon(
-                                    imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                    contentDescription = if (isDarkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
-                                    tint = if (isDarkTheme) Color(0xFF111111) else Color(0xFFCCFF00),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        if (activeCategory != null) {
-                            NeoBrutalOptionPill(
-                                label = "ALL",
-                                selected = false,
-                                onClick = { activeCategory = null }
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(tokens.palette.cardHighlight)
-                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 9.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = "65+ PRO",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 10.sp
-                                    ),
-                                    color = Color(0xFF111111)
-                                )
-                            }
-                        }
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.4.dp)
-                        .background(tokens.palette.borderColor)
-                )
-            }
-
-            if (activeCategory == null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .background(tokens.palette.surface)
+                        .statusBarsPadding()
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(end = 4.dp, bottom = 4.dp)
+                            .padding(horizontal = horizPad - 2.dp, vertical = 8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .offset(x = 4.dp, y = 4.dp)
-                                .background(tokens.palette.ink, RoundedCornerShape(14.dp))
-                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(tokens.palette.surface)
-                                .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Search settings",
-                                tint = tokens.palette.ink,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (searchQuery.isEmpty()) {
-                                    Text(
-                                        text = "Search 65+ settings (AAudio, DVC, 120 FPS, Lyrics...)",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = tokens.palette.inkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                BasicTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        color = tokens.palette.ink,
+                            NeoBrutalCircleButton(
+                                onClick = {
+                                    if (activeCategory != null) activeCategory = null else onDismiss()
+                                },
+                                bgColor = activeSpec?.badgeBg ?: Color(0xFFFF785A),
+                                size = 44.dp,
+                                modifier = Modifier.testTag("settings_back_btn")
+                            ) {
+                                Icon(
+                                    imageVector = if (activeCategory != null) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Close,
+                                    contentDescription = if (activeCategory != null) "Back to categories" else "Close Settings",
+                                    tint = Color(0xFF111111),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = (activeSpec?.title ?: "SETTINGS").uppercase(Locale.US),
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 0.4.sp
+                                    ),
+                                    color = tokens.palette.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = activeSpec?.subtitle ?: "$trackCount tracks · $storageMb · 14 engines",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Bold
                                     ),
-                                    cursorBrush = SolidColor(tokens.palette.accent),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("settings_search_input")
+                                    color = tokens.palette.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (searchQuery.isNotEmpty()) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear search",
-                                    tint = tokens.palette.ink,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clickable { searchQuery = "" }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
 
-            AnimatedContent(
-                targetState = activeCategory,
-                transitionSpec = {
-                    val forward = targetState != null
-                    val enter = slideInHorizontally(
-                        spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
-                    ) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(180))
-                    val exit = slideOutHorizontally(tween(160)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(140))
-                    enter togetherWith exit
-                },
-                modifier = Modifier.weight(1f),
-                label = "settings_nav_transition"
-            ) { currentCat ->
-                if (currentCat == null) {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .brutalElasticOverscroll(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = navBottomInset + 32.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        item {
-                            NeoBrutalTickerBar(
-                                items = listOf(
-                                    "OUT: ${settings.audioOutputPlugin}",
-                                    if (settings.sampleRateHz == 0) "AUTO KHZ" else "${settings.sampleRateHz / 1000} KHZ",
-                                    "${settings.bitDepth}-BIT DSP",
-                                    if (settings.directVolumeControl) "DVC ACTIVE" else "STANDARD VOL",
-                                    "EQ: ${settings.eqMode.replace('_', ' ')}"
-                                )
-                            )
-                        }
-
-                        val rows = filteredCategories.chunked(2)
-                        items(rows) { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                pair.forEach { cat ->
-                                    SettingsCategoryBentoTile(
-                                        spec = cat,
-                                        onClick = { activeCategory = cat.id },
-                                        modifier = Modifier.weight(1f)
+                            if (onToggleDarkMode != null) {
+                                NeoBrutalCircleButton(
+                                    onClick = onToggleDarkMode,
+                                    bgColor = if (isDarkTheme) Color(0xFFFFD84D) else Color(0xFF18181D),
+                                    size = 42.dp,
+                                    modifier = Modifier.testTag("settings_dark_mode_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                        contentDescription = if (isDarkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
+                                        tint = if (isDarkTheme) Color(0xFF111111) else Color(0xFFCCFF00),
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
-                                if (pair.size == 1) {
-                                    Spacer(Modifier.weight(1f))
+                            }
+
+                            if (activeCategory != null) {
+                                NeoBrutalOptionPill(
+                                    label = "ALL",
+                                    selected = false,
+                                    onClick = { activeCategory = null }
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(tokens.palette.cardHighlight)
+                                        .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = "65+ PRO",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 10.sp
+                                        ),
+                                        color = Color(0xFF111111)
+                                    )
                                 }
                             }
                         }
-
-                        item {
-                            Spacer(Modifier.height(4.dp))
-                            BounzeCreatorSignatureCard()
-                        }
                     }
-                } else {
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .brutalElasticOverscroll()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                            .padding(bottom = navBottomInset + 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .fillMaxWidth()
+                            .height(2.4.dp)
+                            .background(tokens.palette.borderColor)
+                    )
+                }
+
+                if (activeCategory == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizPad, vertical = 10.dp)
                     ) {
-                        when (currentCat) {
-                            "LOOK" -> LookAndFeelSettingsPage(
-                                settings = settings,
-                                onUpdateSettings = onUpdateSettings,
-                                onReplayWalkthrough = onReplayWalkthrough
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 4.dp, bottom = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .offset(x = 4.dp, y = 4.dp)
+                                    .background(tokens.palette.ink, RoundedCornerShape(14.dp))
                             )
-                            "AUDIO" -> AudioEngineSettingsPage(
-                                settings = settings,
-                                onUpdateSettings = onUpdateSettings
-                            )
-                            "EQ" -> EqualizerSettingsPage(
-                                settings = settings,
-                                onUpdateSettings = onUpdateSettings
-                            )
-                            "VISUALIZATION" -> VisualizationSettingsPage(
-                                settings = settings,
-                                onUpdateSettings = onUpdateSettings
-                            )
-                            "BACKGROUND" -> BackgroundSettingsPage(
-                                settings = settings,
-                                onUpdateSettings = onUpdateSettings
-                            )
-                            "ALBUM_ART" -> AlbumArtSettingsPage(
-                                settings = settings,
-                                onUpdateSettings = onUpdateSettings
-                            )
-                            "LIBRARY" -> LibraryScannerSettingsPage(
-                                settings = settings,
-                                onUpdateSettings = onUpdateSettings,
-                                onScanDevice = onScanDevice,
-                                onPickFolder = onPickFolder
-                            )
-                            "LISTS" -> ListsAndQueueSettingsPage(
-                                settings = settings,
-                                onUpdateSettings = onUpdateSettings
-                            )
-                            "HEADSET" -> HeadsetBluetoothSettingsPage(
-                                settings = settings,
-                                onUpdateSettings = onUpdateSettings
-                            )
-                            "LOCK_SCREEN" -> LockScreenSettingsPage(
-                                settings = settings,
-                                onUpdateSettings = onUpdateSettings
-                            )
-                            "LYRICS" -> LyricsSettingsPage(
-                                settings = settings,
-                                onUpdateSettings = onUpdateSettings
-                            )
-                            "GESTURES" -> GesturesSettingsPage(
-                                settings = settings,
-                                onUpdateSettings = onUpdateSettings
-                            )
-                            "SLEEP" -> SleepFocusSettingsPage(
-                                settings = settings,
-                                onUpdateSettings = onUpdateSettings
-                            )
-                            "BACKUP" -> BackupStorageSettingsPage(
-                                trackCount = trackCount,
-                                storageMb = storageMb,
-                                confirmWipe = confirmWipe,
-                                onToggleConfirmWipe = { confirmWipe = it },
-                                onExportJson = onExportJson,
-                                onExportZip = onExportZip,
-                                onImportBackup = onImportBackup,
-                                onClearCache = onClearCache,
-                                onResetAudio = {
-                                    val d = OrngSettingsState()
-                                    onUpdateSettings {
-                                        it.copy(
-                                            audioOutputPlugin = d.audioOutputPlugin,
-                                            sampleRateHz = d.sampleRateHz,
-                                            bitDepth = d.bitDepth,
-                                            resamplerQuality = d.resamplerQuality,
-                                            directVolumeControl = d.directVolumeControl,
-                                            dvcHeadroomDb = d.dvcHeadroomDb,
-                                            replayGainMode = d.replayGainMode,
-                                            replayGainPreampDb = d.replayGainPreampDb,
-                                            crossfadeSeconds = d.crossfadeSeconds,
-                                            gaplessPlayback = d.gaplessPlayback
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tokens.palette.surface)
+                                    .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "Search settings",
+                                    tint = tokens.palette.ink,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text(
+                                            text = "Search 65+ settings (App Icon, AAudio, DVC, Lyrics...)",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = tokens.palette.inkMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                },
-                                onWipeProfile = {
-                                    confirmWipe = false
-                                    onWipeProfile()
-                                    onDismiss()
+                                    BasicTextField(
+                                        value = searchQuery,
+                                        onValueChange = { searchQuery = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                            color = tokens.palette.ink,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        cursorBrush = SolidColor(tokens.palette.accent),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("settings_search_input")
+                                    )
                                 }
-                            )
+                                if (searchQuery.isNotEmpty()) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear search",
+                                        tint = tokens.palette.ink,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clickable { searchQuery = "" }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
-    }
-}
 
-@Composable
-fun BounzeCreatorSignatureCard(modifier: Modifier = Modifier) {
-    val tokens = LocalOrngTokens.current
-    val shape = RoundedCornerShape(16.dp)
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(end = 4.dp, bottom = 4.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 4.dp, y = 4.dp)
-                .clip(shape)
-                .background(Color(0xFF111111))
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(Color(0xFF14151C))
-                .border(2.4.dp, Color(0xFFCCFF00), shape)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            NeoBrutalWinkingMascot(size = 48.dp, isWinking = true, beatPulse = 0.25f)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "BOUNZE! HI-RES AUDIO",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = tokens.monoFont,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.sp
-                    ),
-                    color = Color(0xFFCCFF00)
-                )
-                Text(
-                    text = "64-BIT DSP · NEO-BRUTAL EDITION",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = tokens.displayFont,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.6.sp
-                    ),
-                    color = Color.White
-                )
+                AnimatedContent(
+                    targetState = activeCategory,
+                    transitionSpec = {
+                        val forward = targetState != null
+                        val enter = slideInHorizontally(
+                            spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
+                        ) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(180))
+                        val exit = slideOutHorizontally(tween(160)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(140))
+                        enter togetherWith exit
+                    },
+                    modifier = Modifier.weight(1f),
+                    label = "settings_nav_transition"
+                ) { currentCat ->
+                    if (currentCat == null) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .brutalElasticOverscroll(),
+                            contentPadding = PaddingValues(start = horizPad, end = horizPad, bottom = navBottomInset + 32.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            item {
+                                NeoBrutalTickerBar(
+                                    items = listOf(
+                                        "OUT: ${settings.audioOutputPlugin}",
+                                        if (settings.sampleRateHz == 0) "AUTO KHZ" else "${settings.sampleRateHz / 1000} KHZ",
+                                        "${settings.bitDepth}-BIT DSP",
+                                        if (settings.directVolumeControl) "DVC ACTIVE" else "STANDARD VOL",
+                                        "EQ: ${settings.eqMode.replace('_', ' ')}"
+                                    )
+                                )
+                            }
+
+                            val rows = filteredCategories.chunked(bentoCols)
+                            items(rows) { rowCats ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    rowCats.forEach { cat ->
+                                        SettingsCategoryBentoTile(
+                                            spec = cat,
+                                            onClick = { activeCategory = cat.id },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    repeat(bentoCols - rowCats.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+
+                            item {
+                                Spacer(Modifier.height(4.dp))
+                                BounzeCreatorSignatureCard()
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .brutalElasticOverscroll()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = horizPad, vertical = 12.dp)
+                                .padding(bottom = navBottomInset + 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            when (currentCat) {
+                                "LOOK" -> LookAndFeelSettingsPage(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings,
+                                    onReplayWalkthrough = onReplayWalkthrough
+                                )
+                                "AUDIO" -> AudioEngineSettingsPage(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings
+                                )
+                                "EQ" -> EqualizerSettingsPage(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings
+                                )
+                                "VISUALIZATION" -> VisualizationSettingsPage(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings
+                                )
+                                "BACKGROUND" -> BackgroundSettingsPage(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings
+                                )
+                                "ALBUM_ART" -> AlbumArtSettingsPage(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings
+                                )
+                                "LIBRARY" -> LibraryScannerSettingsPage(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings,
+                                    onScanDevice = onScanDevice,
+                                    onPickFolder = onPickFolder
+                                )
+                                "LISTS" -> ListsAndQueueSettingsPage(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings
+                                )
+                                "HEADSET" -> HeadsetBluetoothSettingsPage(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings
+                                )
+                                "LOCK_SCREEN" -> LockScreenSettingsPage(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings
+                                )
+                                "LYRICS" -> LyricsSettingsPage(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings
+                                )
+                                "GESTURES" -> GesturesSettingsPage(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings
+                                )
+                                "SLEEP" -> SleepFocusSettingsPage(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings
+                                )
+                                "BACKUP" -> BackupStorageSettingsPage(
+                                    trackCount = trackCount,
+                                    storageMb = storageMb,
+                                    confirmWipe = confirmWipe,
+                                    onToggleConfirmWipe = { confirmWipe = it },
+                                    onExportJson = onExportJson,
+                                    onExportZip = onExportZip,
+                                    onImportBackup = onImportBackup,
+                                    onClearCache = onClearCache,
+                                    onResetAudio = {
+                                        val d = OrngSettingsState()
+                                        onUpdateSettings {
+                                            it.copy(
+                                                audioOutputPlugin = d.audioOutputPlugin,
+                                                sampleRateHz = d.sampleRateHz,
+                                                bitDepth = d.bitDepth,
+                                                resamplerQuality = d.resamplerQuality,
+                                                directVolumeControl = d.directVolumeControl,
+                                                dvcHeadroomDb = d.dvcHeadroomDb,
+                                                replayGainMode = d.replayGainMode,
+                                                replayGainPreampDb = d.replayGainPreampDb,
+                                                crossfadeSeconds = d.crossfadeSeconds,
+                                                gaplessPlayback = d.gaplessPlayback
+                                            )
+                                        }
+                                    },
+                                    onWipeProfile = {
+                                        confirmWipe = false
+                                        onWipeProfile()
+                                        onDismiss()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -779,7 +771,7 @@ private fun SettingsCategoryBentoTile(
         modifier = modifier
             .padding(end = shadowDp, bottom = shadowDp)
             .bouncyClick(onClick)
-            .testTag("settings_cat_${spec.id.lowercase()}")
+            .testTag("settings_cat_${spec.id.lowercase(Locale.US)}")
     ) {
         if (shadowDp > 0.dp) {
             Box(
@@ -905,7 +897,7 @@ private fun SettingsGroupCard(
                         .border(1.6.dp, tokens.palette.borderColor, CircleShape)
                 )
                 Text(
-                    text = title.uppercase(),
+                    text = title.uppercase(Locale.US),
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontFamily = tokens.displayFont,
                         fontWeight = FontWeight.Black,
@@ -1036,12 +1028,112 @@ private fun NeoSettingSliderBlock(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LookAndFeelSettingsPage(
     settings: OrngSettingsState,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit,
     onReplayWalkthrough: () -> Unit
 ) {
+    val tokens = LocalOrngTokens.current
+    var selectedIconId by remember { mutableStateOf("acid_wink") }
+    var autoTimeEnabled by remember { mutableStateOf(false) }
+    val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    val timeRecommendation = remember(currentHour) {
+        when (currentHour) {
+            in 6..16 -> Triple("DAYLIGHT", "acid_lime_brutal", "Acid Lime Studio")
+            in 17..19 -> Triple("EVENING", "brodish_cream_poster", "Brodish Cream")
+            else -> Triple("NIGHT", "poweramp_dark_pro", "Obsidian Hi-Fi")
+        }
+    }
+
+    SettingsGroupCard("App Icon Studio & Auto Time-of-Day", Color(0xFF7CD4FF)) {
+        Text(
+            text = "CHOOSE APP ICON STYLE",
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+            color = tokens.palette.inkMuted
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            bounzeAppIconPresets.forEach { preset ->
+                val isSelected = selectedIconId == preset.id
+                Column(
+                    modifier = Modifier
+                        .width(92.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isSelected) Color(0xFFCCFF00) else tokens.palette.surface2)
+                        .border(if (isSelected) 2.4.dp else 1.6.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
+                        .bouncyClick { selectedIconId = preset.id }
+                        .padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(preset.bg)
+                            .border(2.2.dp, preset.border, RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        NeoBrutalWinkingMascot(size = 42.dp, isWinking = preset.isWinking, beatPulse = 0.25f)
+                    }
+                    Text(
+                        text = preset.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 9.sp
+                        ),
+                        color = if (isSelected) Color(0xFF111111) else tokens.palette.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        Box(modifier = Modifier.fillMaxWidth().height(1.5.dp).background(tokens.palette.ink.copy(alpha = 0.14f)))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.Schedule, contentDescription = null, tint = tokens.palette.accent, modifier = Modifier.size(20.dp))
+                Column {
+                    Text(
+                        text = "Auto Match Time of Day (${timeRecommendation.first})",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = tokens.palette.ink
+                    )
+                    Text(
+                        text = "Recommended now: ${timeRecommendation.third}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.palette.inkMuted
+                    )
+                }
+            }
+            NeoBrutalSwitch(
+                checked = autoTimeEnabled,
+                onCheckedChange = { on ->
+                    autoTimeEnabled = on
+                    if (on) {
+                        onUpdateSettings { it.copy(activeThemeId = timeRecommendation.second) }
+                    }
+                }
+            )
+        }
+    }
+
     SettingsGroupCard("Navigation & Chrome", Color(0xFFD2F56F)) {
         NeoSettingToggle(
             title = "Auto-Hide Floating Nav Bar on Scroll",
@@ -1073,9 +1165,10 @@ private fun LookAndFeelSettingsPage(
     SettingsGroupCard("Paper, Grid & Typography", Color(0xFFB39CFF)) {
         NeoSettingChoiceBlock(
             title = "Paper & Grid Backdrop Style",
-            subtitle = "Switch between Graph Grid, Dot Matrix, Notebook Paper, Newsprint Zine & Wireframe",
+            subtitle = "Switch between Graph Grid, Checker, Dot Matrix, Notebook, Newsprint & Wireframe",
             options = listOf(
                 "GRAPH_GRID" to "Graph Grid",
+                "SQUARES_CHECKER" to "Checker Grid",
                 "DOT_MATRIX" to "Dot Matrix",
                 "NOTEBOOK_RULED" to "Notebook Paper",
                 "VINTAGE_NEWSPRINT" to "Newsprint Zine",
@@ -1198,7 +1291,7 @@ private fun AudioEngineSettingsPage(
         ) { on -> onUpdateSettings { it.copy(directVolumeControl = on) } }
         NeoSettingSliderBlock(
             title = "DVC Headroom Gain",
-            valueLabel = "${String.format("%.1f", settings.dvcHeadroomDb)} dB",
+            valueLabel = "${String.format(Locale.US, "%.1f", settings.dvcHeadroomDb)} dB",
             value = settings.dvcHeadroomDb.coerceIn(-12f, 0f),
             range = -12f..0f,
             onValueChange = { v -> onUpdateSettings { it.copy(dvcHeadroomDb = v) } }
@@ -1211,7 +1304,7 @@ private fun AudioEngineSettingsPage(
         )
         NeoSettingSliderBlock(
             title = "ReplayGain Preamp",
-            valueLabel = "${String.format("%+.1f", settings.replayGainPreampDb)} dB",
+            valueLabel = "${String.format(Locale.US, "%+.1f", settings.replayGainPreampDb)} dB",
             value = settings.replayGainPreampDb.coerceIn(-12f, 12f),
             range = -12f..12f,
             onValueChange = { v -> onUpdateSettings { it.copy(replayGainPreampDb = v) } }
@@ -1232,7 +1325,7 @@ private fun AudioEngineSettingsPage(
         ) { on -> onUpdateSettings { it.copy(gaplessPlayback = on) } }
         NeoSettingSliderBlock(
             title = "Auto-Advance Crossfade",
-            valueLabel = "${String.format("%.1f", settings.crossfadeSeconds)} s",
+            valueLabel = "${String.format(Locale.US, "%.1f", settings.crossfadeSeconds)} s",
             value = settings.crossfadeSeconds.coerceIn(0f, 12f),
             range = 0f..12f,
             onValueChange = { v -> onUpdateSettings { it.copy(crossfadeSeconds = v) } }
@@ -1486,7 +1579,7 @@ private fun LibraryScannerSettingsPage(
         )
         NeoSettingToggle(
             title = "Parse Embedded CUE Sheets",
-            subtitle = "Split continuous lossless album rips into individual tracks",
+            subtitle = "Split continuous album rips into individual tracks",
             checked = settings.parseCueSheets
         ) { on -> onUpdateSettings { it.copy(parseCueSheets = on) } }
         NeoSettingToggle(
@@ -1505,7 +1598,13 @@ private fun ListsAndQueueSettingsPage(
     SettingsGroupCard("List Layout, Sorting & Counters", Color(0xFFFFC98B)) {
         NeoSettingChoiceBlock(
             title = "Default List View",
-            options = listOf("LIST" to "List", "GRID_2" to "Grid 2", "GRID_3" to "Grid 3", "COMPACT" to "Compact"),
+            options = listOf(
+                "LIST" to "List",
+                "COMPACT" to "Compact",
+                "GRID_2" to "Grid 2",
+                "GRID_3" to "Grid 3",
+                "GRID_4" to "Dense Grid"
+            ),
             selectedId = settings.libraryViewMode,
             onSelect = { id -> onUpdateSettings { it.copy(libraryViewMode = id) } }
         )
@@ -1841,7 +1940,7 @@ fun AudioSignalInfoDialog(
             Column(modifier = Modifier.fillMaxSize()) {
                 BrutalModalTopHeader(
                     title = "AUDIO SIGNAL PATH",
-                    subtitle = track?.title?.uppercase() ?: "NO ACTIVE AUDIO STREAM",
+                    subtitle = track?.title?.uppercase(Locale.US) ?: "NO ACTIVE AUDIO STREAM",
                     headerBg = Color(0xFF7CD4FF),
                     onClose = onDismiss
                 )
@@ -1880,7 +1979,7 @@ fun AudioSignalInfoDialog(
                     )
                     SignalStageBlock(
                         step = "04 · GAIN & DYNAMICS",
-                        detail = "RG: ${settings.replayGainMode} (${String.format("%+.1f", settings.replayGainPreampDb)} dB) · DVC: ${if (settings.directVolumeControl) "ON (${String.format("%.1f", settings.dvcHeadroomDb)} dB)" else "OFF"}",
+                        detail = "RG: ${settings.replayGainMode} (${String.format(Locale.US, "%+.1f", settings.replayGainPreampDb)} dB) · DVC: ${if (settings.directVolumeControl) "ON (${String.format(Locale.US, "%.1f", settings.dvcHeadroomDb)} dB)" else "OFF"}",
                         badgeBg = Color(0xFFFFD84D)
                     )
                     SignalStageBlock(
@@ -2136,7 +2235,7 @@ fun QueueManagerFullScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = String.format("%02d", idx + 1),
+                                    text = String.format(Locale.US, "%02d", idx + 1),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black
@@ -2304,7 +2403,7 @@ fun TrackTagEditorDialog(
             ) {
                 BrutalModalTopHeader(
                     title = "EDIT TRACK TAGS",
-                    subtitle = "${track.codec.uppercase()} · ${track.bitDepth}-BIT · ${track.bitrateKbps} KBPS",
+                    subtitle = "${track.codec.uppercase(Locale.US)} · ${track.bitDepth}-BIT · ${track.bitrateKbps} KBPS",
                     headerBg = Color(0xFFFFD84D),
                     onClose = onDismiss,
                     trailingAction = {
@@ -2465,7 +2564,7 @@ fun TrackTagEditorDialog(
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
-                                    text = onlineStatus.uppercase(),
+                                    text = onlineStatus.uppercase(Locale.US),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black,
@@ -2579,7 +2678,7 @@ fun TrackTagEditorDialog(
                         BrutalTagInputField(label = "COMPOSER / SONGWRITER", value = composer, onValueChange = { composer = it })
                         BrutalTagInputField(label = "PRODUCER", value = producer, onValueChange = { producer = it })
                         BrutalTagInputField(label = "RECORD LABEL / DISTRIBUTOR", value = distributor, onValueChange = { distributor = it })
-                        BrutalTagInputField(label = "ISRC CODE", value = isrc, onValueChange = { isrc = it.uppercase() })
+                        BrutalTagInputField(label = "ISRC CODE", value = isrc, onValueChange = { isrc = it.uppercase(Locale.US) })
                         BrutalTagInputField(label = "COPYRIGHT", value = copyright, onValueChange = { copyright = it })
                     }
 
@@ -2634,9 +2733,10 @@ fun TrackTagEditorDialog(
                             listOf("Chill", "Hype", "Late Night", "Focus", "Dreamy", "Retro").forEach { tag ->
                                 val alreadyHas = moodTags.contains(tag, ignoreCase = true)
                                 NeoBrutalOptionPill(
-                                    label = if (alreadyHas) "✓ $tag" else "+ $tag",
+                                    label = if (alreadyHas) "ON · $tag" else "+ $tag",
                                     selected = alreadyHas,
                                     selectedColor = Color(0xFFCCFF00),
+                                    leadingIcon = if (alreadyHas) Icons.Rounded.Check else null,
                                     onClick = {
                                         val parts = moodTags.split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
                                         if (alreadyHas) {
@@ -2700,7 +2800,7 @@ private fun BrutalTagInputField(
         ) {
             if (value.isEmpty()) {
                 Text(
-                    text = "Enter ${label.lowercase()}...",
+                    text = "Enter ${label.lowercase(Locale.US)}...",
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.palette.inkMuted.copy(alpha = 0.6f),
                     maxLines = 1,
@@ -2754,7 +2854,7 @@ fun QuickJumpPaletteDialog(
         0 to "Library (Folders, Albums, Artists, Playlists)",
         1 to "Equalizer (10-Band, Tone, Study Timer)",
         2 to "Search (Songs, Albums, Artists, Lyrics)",
-        3 to "BOUNZE! Studio (Themes, Widgets, Arcade, Settings)"
+        3 to "Studio Hub (Themes, Widgets, Arcade, Settings)"
     ).filter { query.isBlank() || it.second.contains(query, true) }
 
     BounzeFullBleedDialog(onDismissRequest = onDismiss) {
@@ -3030,6 +3130,25 @@ fun LyricsSourceFullScreen(
                             }
                         }
                     }
+
+                    BrutalMechanicalButton(
+                        onClick = {
+                            val prov = LyricsProvider.byId(preferredProviderId)
+                            onSelectProvider(prov, customTitle.trim(), customArtist.trim())
+                            onDismiss()
+                        },
+                        containerColor = Color(0xFFCCFF00),
+                        modifier = Modifier.fillMaxWidth().height(52.dp)
+                    ) {
+                        Text(
+                            text = "SEARCH SYNCED LYRICS NOW",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFF111111)
+                        )
+                    }
                     Spacer(Modifier.height(navBottomInset + 20.dp))
                 }
             }
@@ -3041,6 +3160,7 @@ fun LyricsSourceFullScreen(
 // FULL-BLEED MODAL 6: EXPORT WAV CLIP / RINGTONE TRIMMER (Non-Floating)
 // =========================================================================
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExportWavClipFullScreen(
     track: TrackEntity,
@@ -3061,7 +3181,7 @@ fun ExportWavClipFullScreen(
             Column(modifier = Modifier.fillMaxSize()) {
                 BrutalModalTopHeader(
                     title = "EXPORT WAV CLIP",
-                    subtitle = "${track.title.uppercase()} · LOSSLESS TRIMMER",
+                    subtitle = "${track.title.uppercase(Locale.US)} · 24-BIT PCM TRIMMER",
                     headerBg = Color(0xFFFF9DE2),
                     onClose = onDismiss
                 )
@@ -3074,37 +3194,91 @@ fun ExportWavClipFullScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    SettingsGroupCard("Trim Range", Color(0xFFFFD84D)) {
+                    SettingsGroupCard("Waveform Trim Preview", Color(0xFFFFD84D)) {
+                        val inFrac = (startMs.toFloat() / safeDur).coerceIn(0f, 1f)
+                        val outFrac = (endMs.toFloat() / safeDur).coerceIn(inFrac, 1f)
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(68.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF14151D))
+                                .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 8.dp, vertical = 8.dp)
+                        ) {
+                            val bars = 40
+                            val gap = 2.5.dp.toPx()
+                            val bw = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(2f)
+                            val cy = size.height / 2f
+                            for (i in 0 until bars) {
+                                val f = i.toFloat() / bars
+                                val inRange = f in inFrac..outFrac
+                                val amp = (0.28f + 0.62f * abs(sin(i * 0.65f + track.title.hashCode() % 7))).coerceIn(0.2f, 0.95f)
+                                val bh = size.height * amp
+                                drawRoundRect(
+                                    color = if (inRange) Color(0xFFCCFF00) else Color(0xFF393D52),
+                                    topLeft = Offset(i * (bw + gap), cy - bh / 2f),
+                                    size = Size(bw, bh),
+                                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                                )
+                            }
+                            drawLine(Color(0xFF7CD4FF), Offset(inFrac * size.width, 0f), Offset(inFrac * size.width, size.height), strokeWidth = 4f)
+                            drawLine(Color(0xFFFF4D9E), Offset(outFrac * size.width, 0f), Offset(outFrac * size.width, size.height), strokeWidth = 4f)
+                        }
+
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             OrngPillBadge(text = "IN ${formatDurationMs(startMs)}", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
                             OrngPillBadge(text = "LEN ${formatDurationMs((endMs - startMs).coerceAtLeast(0L))}", bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111), useMono = true)
                             OrngPillBadge(text = "OUT ${formatDurationMs(endMs)}", bgColor = Color(0xFF7CD4FF), contentColor = Color(0xFF111111), useMono = true)
                         }
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            NeoBrutalOptionPill(
+                                label = "15s CLIP",
+                                selected = false,
+                                onClick = { endMs = minOf(safeDur, startMs + 15_000L) }
+                            )
+                            NeoBrutalOptionPill(
+                                label = "30s RINGTONE",
+                                selected = false,
+                                onClick = { endMs = minOf(safeDur, startMs + 30_000L) }
+                            )
+                            NeoBrutalOptionPill(
+                                label = "FULL TRACK",
+                                selected = startMs == 0L && endMs == safeDur,
+                                onClick = { startMs = 0L; endMs = safeDur }
+                            )
+                        }
+
                         Text(
                             text = "START POINT",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                             color = tokens.palette.inkMuted
                         )
-                        Slider(
+                        NeoBrutalSlider(
                             value = startMs.toFloat(),
                             onValueChange = { v ->
                                 startMs = v.toLong().coerceIn(0L, (endMs - 1_000L).coerceAtLeast(0L))
                             },
                             valueRange = 0f..safeDur.toFloat(),
-                            colors = SliderDefaults.colors(thumbColor = Color(0xFFCCFF00), activeTrackColor = Color(0xFF111111))
+                            fillColor = Color(0xFFCCFF00)
                         )
                         Text(
                             text = "END POINT",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                             color = tokens.palette.inkMuted
                         )
-                        Slider(
+                        NeoBrutalSlider(
                             value = endMs.toFloat(),
                             onValueChange = { v ->
                                 endMs = v.toLong().coerceIn((startMs + 1_000L).coerceAtMost(safeDur), safeDur)
                             },
                             valueRange = 0f..safeDur.toFloat(),
-                            colors = SliderDefaults.colors(thumbColor = Color(0xFF7CD4FF), activeTrackColor = Color(0xFF111111))
+                            fillColor = Color(0xFF7CD4FF)
                         )
                     }
 
@@ -3122,7 +3296,7 @@ fun ExportWavClipFullScreen(
                         ) {
                             Icon(Icons.Rounded.ContentCut, contentDescription = null, tint = Color(0xFF111111))
                             Text(
-                                text = "EXPORT LOSSLESS WAV CLIP",
+                                text = "EXPORT 24-BIT WAV CLIP",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontFamily = tokens.displayFont,
                                     fontWeight = FontWeight.Black
