@@ -7,6 +7,8 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class TranslationLanguage(val code: String, val label: String)
@@ -139,21 +141,99 @@ object LyricsTranslator {
         TranslationLanguage("yi", "Yiddish")
     )
 
+    private val nonLatinScriptLangCodes = setOf(
+        "kk", "hy", "ka", "ru", "uk", "be", "bg", "sr", "mk", "el",
+        "ko", "ja", "zh-CN", "zh-TW", "ar", "fa", "hi", "th", "iw",
+        "bn", "pa", "gu", "mr", "ta", "te", "kn", "ml", "si", "ne", "am", "ur"
+    )
+
+    private val inputToolsCodeMap = mapOf(
+        "kk" to "kk-t-i0-und",
+        "hy" to "hy-t-i0-und",
+        "ka" to "ka-t-i0-und",
+        "ru" to "ru-t-i0-und",
+        "uk" to "uk-t-i0-und",
+        "be" to "be-t-i0-und",
+        "bg" to "bg-t-i0-und",
+        "sr" to "sr-t-i0-und",
+        "mk" to "mk-t-i0-und",
+        "el" to "el-t-i0-und",
+        "ar" to "ar-t-i0-und",
+        "fa" to "fa-t-i0-und",
+        "hi" to "hi-t-i0-und",
+        "iw" to "he-t-i0-und",
+        "bn" to "bn-t-i0-und",
+        "ta" to "ta-t-i0-und",
+        "te" to "te-t-i0-und",
+        "ur" to "ur-t-i0-und",
+        "am" to "am-t-i0-und"
+    )
+
+    private val translationCache = ConcurrentHashMap<String, String>()
+    private val romanizationCache = ConcurrentHashMap<String, String>()
+
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(7, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
-            .callTimeout(14, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
     }
 
     /**
-     * High-signal vocabulary hints for 45+ romanized & Latin-script languages
-     * (including romanized non-Latin scripts like Greeklish, Arabizi, Finglish, Hinglish,
-     * Romanized Armenian/Georgian/Russian/Korean/Japanese/Chinese/Thai, plus regional languages).
+     * High-signal vocabulary hints for 50+ romanized & Latin-script languages,
+     * including JESC / Eurovision romanized LRC tracks (Kazakh, Armenian, Georgian,
+     * Ukrainian, Belarusian, Bulgarian, Serbian, Macedonian, Greeklish, Arabizi, etc.).
      */
     private val romanizedLangHints: List<Pair<String, List<String>>> = listOf(
+        "kk" to listOf(
+            "men", "sen", "biz", "zhurek", "jurek", "zhuregim", "arman", "armanym", "alem",
+            "alemdi", "mahabbat", "suyemin", "suiemin", "zhuldyz", "juldyz", "aspan", "kun",
+            "tun", "omir", "omirim", "bakytty", "bakyt", "zhanym", "janym", "mening", "menin",
+            "sening", "senin", "bolady", "bolsyn", "kerek", "zhok", "jok", "bar", "birge",
+            "alga", "zharqyn", "zharyq", "qazaq", "kazak", "ana", "bala", "dostarym", "erkin",
+            "qanat", "kanat", "samga", "sagyndym", "sagynysh", "kөz", "koz", "kozin", "menin"
+        ),
+        "hy" to listOf(
+            "sirt", "sirts", "ser", "sirum", "sirel", "yes", "es", "du", "menq", "menk",
+            "qez", "kez", "indz", "kianq", "kyanq", "kyank", "luys", "gisher", "arev",
+            "ashxarh", "ashkharh", "kam", "chem", "im", "qo", "ko", "mer", "hogi", "achqer",
+            "achker", "eraz", "yeraz", "erg", "yerg", "misht", "ov", "inchu", "barev",
+            "jan", "djan", "ari", "gnum", "uzum", "karot", "hayastan", "qami", "kami", "par"
+        ),
+        "ka" to listOf(
+            "shen", "me", "chven", "guli", "guls", "siyvaruli", "miyvarxar", "miyvarhar",
+            "mze", "game", "ghame", "dge", "dghe", "zghva", "varskvlavi", "roca", "rom",
+            "chemi", "sheni", "tvali", "suli", "simgera", "simghera", "qari", "kari",
+            "tsvim", "ocneba", "otsneba", "gza", "kvela", "yvela", "aravin", "modi", "sad"
+        ),
+        "uk" to listOf(
+            "kokhayu", "kohayu", "tebe", "mene", "sertse", "nich", "zavzhdy", "nikoly",
+            "zori", "misto", "svitlo", "moya", "tvoya", "tut", "koly", "chomu", "dyakuyu",
+            "shcho", "scho", "yak", "mriya", "mriyi", "nebo", "sonce", "sontse", "razom",
+            "serce", "volya", "dusha", "pisnya", "lyubov", "zhyttya", "svit"
+        ),
+        "be" to listOf(
+            "kakhayu", "kahayu", "cyabe", "tsyabe", "myane", "serca", "noch", "zaysyody",
+            "nikoli", "zorki", "horad", "svyatlo", "maya", "tvaya", "tut", "kali", "chamu",
+            "dzyakuy", "shto", "yak", "mara", "neba", "sontsa", "razam", "dusha", "pesnya"
+        ),
+        "bg" to listOf(
+            "obicham", "teb", "men", "sartse", "surce", "nosht", "den", "vinagi", "nikoga",
+            "zvezdi", "nebe", "svetlina", "moya", "tvoya", "tuk", "kogato", "zashto",
+            "blagodarya", "kakvo", "kak", "mechta", "zhivot", "lyubov", "samo", "nyama"
+        ),
+        "sr" to listOf(
+            "volim", "tebe", "mene", "srce", "ljubav", "noc", "dan", "uvek", "nikad",
+            "zvezde", "nebo", "svetlo", "moja", "tvoja", "ovde", "kada", "zasto",
+            "hvala", "sta", "kako", "san", "zivot", "samo", "nema", "bez", "zajedno"
+        ),
+        "mk" to listOf(
+            "sakam", "tebe", "mene", "srce", "ljubov", "nokj", "den", "sekogash", "nikogash",
+            "zvezdi", "nebo", "svetlina", "moja", "tvoja", "tuka", "koga", "zoshto",
+            "blagodaram", "shto", "kako", "son", "zhivot", "samo", "nema", "zaedno"
+        ),
         "ko" to listOf(
             "sarang", "saranghae", "neoreul", "naega", "neoga", "geudae", "uri", "jigeum",
             "bogo", "sipeo", "hajima", "gwaenchana", "michyeo", "yeogi", "jeogi", "haru",
@@ -177,24 +257,10 @@ object LyricsTranslator {
             "fos", "zoi", "mesa", "panta", "tora", "mono", "ola", "den", "tha", "einai",
             "poso", "s'agapo", "sagapo", "ksero", "xero", "psichi", "psihi", "fevgw", "fego", "kalokairi"
         ),
-        "hy" to listOf(
-            "sirt", "sirts", "ser", "sirum", "yes", "du", "menq", "qez", "indz", "kianq",
-            "kyanq", "luys", "gisher", "arev", "ashxarh", "kam", "chem", "im", "qo", "mer",
-            "hogi", "achqer", "eraz", "erg", "mish", "misht", "ov", "inchu"
-        ),
-        "ka" to listOf(
-            "shen", "me", "chven", "guli", "siyvaruli", "miyvarxar", "mze", "game", "dge",
-            "zghva", "varskvlavi", "roca", "rom", "chemi", "sheni", "tvali", "suli",
-            "simgera", "qari", "tsvim", "ocneba", "gza", "kvela", "aravin"
-        ),
         "ru" to listOf(
             "lyublyu", "tebya", "menya", "serdtse", "noch", "den", "vsegda", "nikogda",
             "zvezdy", "nebo", "gorod", "svet", "tma", "moya", "tvoya", "nash", "zdes",
             "tam", "kogda", "pochemu", "spasibo", "privet", "proshchai", "bez", "chto"
-        ),
-        "uk" to listOf(
-            "kokhayu", "tebe", "mene", "sertse", "nich", "zavzhdy", "nikoly", "zori",
-            "misto", "svitlo", "moya", "tvoya", "tut", "koly", "chomu", "dyakuyu", "shcho", "yak"
         ),
         "ar" to listOf(
             "habibi", "habibti", "qalbi", "albi", "ana", "enta", "enti", "bahebak", "bahibak",
@@ -363,9 +429,12 @@ object LyricsTranslator {
         )
     )
 
+    fun languageLabelForCode(code: String): String =
+        targetLanguages.firstOrNull { it.code.equals(code, ignoreCase = true) }?.label ?: code.uppercase(Locale.US)
+
     /**
-     * Detects the source language of LRC lyrics across 23 Unicode scripts AND 45+ romanized/Latin languages.
-     * Returns a Google Translate language code (e.g. "el", "hy", "ka", "ko", "ilo", "tl") or "auto".
+     * Detects the source language of LRC lyrics across 23 Unicode scripts AND 50+ romanized/Latin languages
+     * (including JESC romanized Kazakh, Armenian, Georgian, Ukrainian, Belarusian, Bulgarian, Serbian, etc.).
      */
     fun detectSourceLanguageHint(lrcText: String): String {
         val plain = stripTimestamps(lrcText)
@@ -472,7 +541,7 @@ object LyricsTranslator {
             thaana >= 4 -> return "dv"
         }
 
-        val words = plain.lowercase()
+        val words = plain.lowercase(Locale.US)
             .replace(Regex("[^a-zà-öø-ÿ'\\s]"), " ")
             .split(Regex("\\s+"))
             .filter { it.length >= 2 }
@@ -489,6 +558,16 @@ object LyricsTranslator {
             }
         }
         return if (bestScore >= 2) bestLang else "auto"
+    }
+
+    /**
+     * Returns true if the lyrics are written in Latin characters (romanized) for a language
+     * that natively uses a non-Latin script (e.g., romanized Kazakh, Armenian, Georgian, Ukrainian).
+     */
+    fun isRomanizedNonLatinLrc(lrcText: String): Boolean {
+        if (hasNonLatinScript(lrcText)) return false
+        val detected = detectSourceLanguageHint(lrcText)
+        return nonLatinScriptLangCodes.contains(detected)
     }
 
     /**
@@ -510,39 +589,187 @@ object LyricsTranslator {
 
     /**
      * Translates synced or plain LRC lyrics line-by-line while preserving original timestamps.
-     * Automatically detects source language (including Greek, Armenian, Georgian, and romanized LRC).
+     * - Automatically detects source language (including romanized Kazakh, Armenian, Georgian, JESC tracks).
+     * - When the input LRC is already romanized for a non-Latin language, restores the original native script
+     *   first, translates from the native script for higher accuracy, and outputs `<Original Script> · <Translation>`.
      */
     suspend fun translateLrc(
         lrcText: String,
         targetLangCode: String = "en"
     ): String = withContext(Dispatchers.IO) {
         if (lrcText.isBlank()) return@withContext ""
+        val cacheKey = "${lrcText.hashCode()}|${lrcText.length}|$targetLangCode"
+        translationCache[cacheKey]?.let { return@withContext it }
+
         val parsed = LrcParser.parse(lrcText)
         if (parsed.lines.isEmpty()) return@withContext ""
 
         val detectedSource = detectSourceLanguageHint(lrcText)
-        val sourceParam = if (detectedSource.equals(targetLangCode, ignoreCase = true)) "auto" else detectedSource
-
+        val isRomanized = !hasNonLatinScript(lrcText) && nonLatinScriptLangCodes.contains(detectedSource)
         val texts = parsed.lines.map { it.text.trim() }
-        val translatedLines = translateBatch(texts, sourceParam, targetLangCode)
-        if (translatedLines.isEmpty()) return@withContext ""
 
-        buildString {
+        // If romanized non-Latin LRC (e.g., Kazakh, Armenian, Georgian JESC song), restore native script first
+        val restoredNativeLines: List<String> = if (isRomanized) {
+            restoreNativeScriptBatch(texts, detectedSource)
+        } else {
+            emptyList()
+        }
+
+        val sourceForTranslate = if (isRomanized && restoredNativeLines.any { it.isNotBlank() }) {
+            texts.indices.map { i -> restoredNativeLines.getOrNull(i)?.takeIf { it.isNotBlank() } ?: texts[i] }
+        } else {
+            texts
+        }
+
+        val sourceParam = if (detectedSource.equals(targetLangCode, ignoreCase = true)) "auto" else detectedSource
+        val translatedLines = translateBatch(sourceForTranslate, sourceParam, targetLangCode)
+        if (translatedLines.isEmpty() && restoredNativeLines.isEmpty()) return@withContext ""
+
+        val formatted = buildString {
             parsed.lines.forEachIndexed { idx, line ->
+                val nativeScript = restoredNativeLines.getOrNull(idx).orEmpty().trim()
                 val translated = translatedLines.getOrNull(idx).orEmpty().trim()
-                if (translated.isNotBlank()) {
+                val combined = when {
+                    isRomanized && nativeScript.isNotBlank() && translated.isNotBlank() &&
+                        !nativeScript.equals(line.text.trim(), ignoreCase = true) ->
+                        "$nativeScript · $translated"
+                    translated.isNotBlank() -> translated
+                    nativeScript.isNotBlank() -> nativeScript
+                    else -> ""
+                }
+                if (combined.isNotBlank()) {
                     if (parsed.isSynced) {
                         val ms = line.timestampMs.coerceAtLeast(0L)
                         val mins = ms / 60_000L
                         val secs = (ms % 60_000L) / 1000L
                         val cs = (ms % 1000L) / 10L
-                        append(String.format("[%02d:%02d.%02d]", mins, secs, cs))
+                        append(String.format(Locale.US, "[%02d:%02d.%02d]", mins, secs, cs))
                     }
-                    append(translated)
+                    append(combined)
                     append('\n')
                 }
             }
         }.trim()
+
+        if (formatted.isNotBlank()) {
+            translationCache[cacheKey] = formatted
+        }
+        formatted
+    }
+
+    /**
+     * Restores romanized Latin-script lyrics into their original native script (e.g. Kazakh Cyrillic,
+     * Armenian, Georgian, Ukrainian, Greek, Russian) via Google Input Tools + offline phonetic fallback.
+     */
+    private fun restoreNativeScriptBatch(lines: List<String>, langCode: String): List<String> {
+        val itc = inputToolsCodeMap[langCode]
+        return lines.map { raw ->
+            val clean = raw.trim()
+            if (clean.isBlank()) {
+                ""
+            } else {
+                val online = if (itc != null) transliterateViaInputTools(clean, itc) else null
+                online?.takeIf { it.isNotBlank() && !it.equals(clean, ignoreCase = true) }
+                    ?: offlineRomanizedToNative(clean, langCode)
+            }
+        }
+    }
+
+    private fun transliterateViaInputTools(line: String, itc: String): String? = runCatching {
+        val q = URLEncoder.encode(line.take(220), "UTF-8")
+        val url = "https://inputtools.google.com/request?text=$q&itc=$itc&num=1&cp=0&cs=1&ie=utf-8&oe=utf-8"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/2.5")
+            .get()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val body = resp.body?.string() ?: return@runCatching null
+            val root = JSONArray(body)
+            if (root.optString(0) != "SUCCESS") return@runCatching null
+            val entries = root.optJSONArray(1) ?: return@runCatching null
+            buildString {
+                for (i in 0 until entries.length()) {
+                    val item = entries.optJSONArray(i) ?: continue
+                    val candidates = item.optJSONArray(1)
+                    val best = candidates?.optString(0)?.trim()
+                    if (!best.isNullOrBlank()) {
+                        if (isNotEmpty()) append(' ')
+                        append(best)
+                    }
+                }
+            }.trim().takeIf { it.isNotBlank() }
+        }
+    }.getOrNull()
+
+    /**
+     * Offline phonetic reverse-transliterator for romanized JESC / Eurovision lyrics
+     * (Kazakh Cyrillic, Armenian, Georgian, Ukrainian, Russian, Greek) when offline.
+     */
+    private fun offlineRomanizedToNative(line: String, langCode: String): String {
+        val pairs: List<Pair<String, String>> = when (langCode) {
+            "kk" -> listOf(
+                "shch" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х", "gh" to "ғ",
+                "ng" to "ң", "ya" to "я", "yu" to "ю", "yo" to "ё", "ts" to "ц",
+                "a" to "а", "b" to "б", "v" to "в", "g" to "г", "d" to "д", "e" to "е",
+                "z" to "з", "i" to "и", "y" to "ы", "j" to "ж", "k" to "к", "q" to "қ",
+                "l" to "л", "m" to "м", "n" to "н", "o" to "о", "p" to "п", "r" to "р",
+                "s" to "с", "t" to "т", "u" to "у", "f" to "ф", "h" to "һ"
+            )
+            "hy" -> listOf(
+                "kh" to "խ", "gh" to "ղ", "sh" to "շ", "ch" to "չ", "zh" to "ժ", "ts" to "ծ",
+                "dz" to "ձ", "ye" to "ե", "ev" to "և",
+                "a" to "ա", "b" to "բ", "g" to "գ", "d" to "դ", "e" to "ե", "z" to "զ",
+                "i" to "ի", "l" to "լ", "k" to "կ", "q" to "ք", "h" to "հ", "m" to "մ",
+                "y" to "յ", "n" to "ն", "o" to "ո", "p" to "պ", "j" to "ջ", "r" to "ր",
+                "s" to "ս", "v" to "վ", "t" to "տ", "u" to "ու", "f" to "ֆ"
+            )
+            "ka" -> listOf(
+                "gh" to "ღ", "sh" to "შ", "ch" to "ჩ", "ts" to "ც", "dz" to "ძ", "kh" to "ხ",
+                "zh" to "ჟ", "th" to "თ",
+                "a" to "ა", "b" to "ბ", "g" to "გ", "d" to "დ", "e" to "ე", "v" to "ვ",
+                "z" to "ზ", "t" to "ტ", "i" to "ი", "k" to "კ", "q" to "ქ", "l" to "ლ",
+                "m" to "მ", "n" to "ნ", "o" to "ო", "p" to "პ", "r" to "რ", "s" to "ს",
+                "u" to "უ", "j" to "ჯ", "h" to "ჰ", "y" to "ყ"
+            )
+            "uk", "ru", "be", "bg", "sr", "mk" -> listOf(
+                "shch" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х",
+                "ya" to "я", "yu" to "ю", "yo" to "ё", "ye" to "е", "ts" to "ц",
+                "a" to "а", "b" to "б", "v" to "в", "g" to "г", "d" to "д", "e" to "е",
+                "z" to "з", "i" to "и", "y" to "ы", "k" to "к", "l" to "л", "m" to "м",
+                "n" to "н", "o" to "о", "p" to "п", "r" to "р", "s" to "с", "t" to "т",
+                "u" to "у", "f" to "ф", "h" to "х", "j" to "й"
+            )
+            "el" -> listOf(
+                "th" to "θ", "ch" to "χ", "ps" to "ψ", "ks" to "ξ",
+                "a" to "α", "v" to "β", "b" to "β", "g" to "γ", "d" to "δ", "e" to "ε",
+                "z" to "ζ", "i" to "ι", "k" to "κ", "l" to "λ", "m" to "μ", "n" to "ν",
+                "x" to "ξ", "o" to "ο", "p" to "π", "r" to "ρ", "s" to "σ", "t" to "τ",
+                "y" to "υ", "u" to "ου", "f" to "φ"
+            )
+            else -> return ""
+        }
+
+        val lower = line.lowercase(Locale.US)
+        val out = StringBuilder()
+        var i = 0
+        while (i < lower.length) {
+            var matched = false
+            for ((lat, nat) in pairs) {
+                if (lower.startsWith(lat, i)) {
+                    out.append(nat)
+                    i += lat.length
+                    matched = true
+                    break
+                }
+            }
+            if (!matched) {
+                out.append(lower[i])
+                i++
+            }
+        }
+        return out.toString().trim()
     }
 
     private fun translateBatch(lines: List<String>, sourceLang: String, targetLang: String): List<String> {
@@ -572,7 +799,7 @@ object LyricsTranslator {
         val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=$sourceLang&tl=$targetLang&dt=t&q=$q"
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/2.0")
+            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/2.5")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
@@ -621,6 +848,9 @@ object LyricsTranslator {
      */
     suspend fun romanizeLrc(lrcText: String): String = withContext(Dispatchers.IO) {
         if (lrcText.isBlank()) return@withContext ""
+        val cacheKey = "${lrcText.hashCode()}|${lrcText.length}"
+        romanizationCache[cacheKey]?.let { return@withContext it }
+
         val parsed = LrcParser.parse(lrcText)
         if (parsed.lines.isEmpty()) return@withContext ""
 
@@ -628,7 +858,7 @@ object LyricsTranslator {
         val romanized = romanizeBatch(texts)
         if (romanized.isEmpty()) return@withContext ""
 
-        buildString {
+        val formatted = buildString {
             parsed.lines.forEachIndexed { idx, line ->
                 val pron = romanized.getOrNull(idx).orEmpty().trim()
                 if (pron.isNotBlank() && !pron.equals(line.text.trim(), ignoreCase = true)) {
@@ -637,13 +867,18 @@ object LyricsTranslator {
                         val mins = ms / 60_000L
                         val secs = (ms % 60_000L) / 1000L
                         val cs = (ms % 1000L) / 10L
-                        append(String.format("[%02d:%02d.%02d]", mins, secs, cs))
+                        append(String.format(Locale.US, "[%02d:%02d.%02d]", mins, secs, cs))
                     }
                     append(pron)
                     append('\n')
                 }
             }
         }.trim()
+
+        if (formatted.isNotBlank()) {
+            romanizationCache[cacheKey] = formatted
+        }
+        formatted
     }
 
     private fun romanizeBatch(lines: List<String>): List<String> {
@@ -676,7 +911,7 @@ object LyricsTranslator {
         val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=rm&q=$q"
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/2.0")
+            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/2.5")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
@@ -855,7 +1090,7 @@ object LyricsTranslator {
         val url = "https://api.mymemory.translated.net/get?q=$q&langpair=$pairSrc|$targetLang"
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "Bounze/2.0 (Android)")
+            .header("User-Agent", "Bounze/2.5 (Android)")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
