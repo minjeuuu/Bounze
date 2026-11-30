@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -257,7 +258,7 @@ fun PlayerTabScreen(
     val isDisliked = track != null && dislikedIds.contains(track.id)
 
     var mode by remember(initialMode, track?.id) { mutableStateOf(initialMode) } // DECK, LYRICS, VIDEO, QUEUE, EQ, INFO
-    var showTranslation by remember { mutableStateOf(settings.lyricsShowTranslation) }
+    var showTranslation by remember(settings.lyricsShowTranslation) { mutableStateOf(settings.lyricsShowTranslation) }
     var showPronunciation by remember(settings.lyricsShowPronunciation) { mutableStateOf(settings.lyricsShowPronunciation) }
     var showKaraokeBar by remember { mutableStateOf(settings.karaokeStrength > 0.05f) }
     var showLyricsSourceDialog by remember { mutableStateOf(false) }
@@ -279,6 +280,7 @@ fun PlayerTabScreen(
     var pinchAccum by remember { mutableFloatStateOf(1f) }
     var selectedArtBoardIdx by remember { mutableIntStateOf(0) }
     var selectedCanvasVisIdx by remember { mutableIntStateOf(0) }
+    var lastRequestedTranslationTrackId by remember { mutableStateOf<String?>(null) }
 
     val parsedLyrics = remember(lyricsEntity?.lrcText, lyricsEntity?.translationText) {
         LrcParser.parse(lyricsEntity?.lrcText.orEmpty(), lyricsEntity?.translationText.orEmpty())
@@ -286,12 +288,24 @@ fun PlayerTabScreen(
     val parsedPronunciation = remember(pronunciationLrc) {
         LrcParser.parse(pronunciationLrc, "")
     }
+    val hasAnyTranslation = remember(parsedLyrics) {
+        parsedLyrics.lines.any { it.translation.isNotBlank() }
+    }
     val offsetMs = lyricsEntity?.offsetMs ?: 0L
     val activeLyricIdx = remember(parsedLyrics, playback.positionMs, offsetMs) {
         LrcParser.activeLineIndex(parsedLyrics, playback.positionMs, offsetMs)
     }
     val activeLyricLine = parsedLyrics.lines.getOrNull(activeLyricIdx)?.text.orEmpty()
     val pomodoroText = String.format("%02d:%02d", playback.pomodoroRemainingSec / 60, playback.pomodoroRemainingSec % 60)
+
+    // Pre-fetch translation immediately whenever Translation is enabled and lyrics exist
+    LaunchedEffect(track?.id, showTranslation, parsedLyrics.lines.size, hasAnyTranslation) {
+        val tid = track?.id
+        if (showTranslation && tid != null && parsedLyrics.lines.isNotEmpty() && !hasAnyTranslation && lastRequestedTranslationTrackId != tid) {
+            lastRequestedTranslationTrackId = tid
+            onTranslateLyrics(settings.lyricsTranslationTargetLang)
+        }
+    }
 
     val visActive = settings.visualizerMode != "OFF" && settings.visualizerOnPlayer
 
@@ -310,8 +324,6 @@ fun PlayerTabScreen(
 
     val isFullScreenPanel = mode == "LYRICS" || mode == "EQ" || mode == "INFO" || mode == "QUEUE"
 
-    // Dominant Full-Stage Modes: iPod takes over full screen (its click-wheel IS the controls);
-    // Vinyl, Holographic Photocard, Polaroid, and Hardware Decks hide the extra spec marquee for a much bigger stage.
     val isDominantIpodMode = mode == "DECK" && settings.nowPlayingStageMode == "SKIN" && activeSkin == NowPlayingSkin.IPOD_CLASSIC
     val isDominantHeroStage = mode == "DECK" && (
         isDominantIpodMode ||
@@ -478,7 +490,7 @@ fun PlayerTabScreen(
                 }
             }
 
-            // 2. FLEXIBLE MAIN STAGE (Full edge-to-edge scrolling without hidden bottom pad!)
+            // 2. FLEXIBLE MAIN STAGE
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -545,7 +557,16 @@ fun PlayerTabScreen(
                                             ),
                                             color = stageInk,
                                             maxLines = 1,
-                                            modifier = Modifier.basicMarquee()
+                                            softWrap = false,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .basicMarquee(
+                                                    iterations = Int.MAX_VALUE,
+                                                    initialDelayMillis = 1000,
+                                                    repeatDelayMillis = 1500,
+                                                    spacing = MarqueeSpacing(24.dp),
+                                                    velocity = 36.dp
+                                                )
                                         )
                                         Text(
                                             text = "${track?.artist ?: "Tap Library"} · Tap to expand",
@@ -589,13 +610,14 @@ fun PlayerTabScreen(
                                 )
                                 LyricsActionChip(
                                     icon = Icons.Rounded.Translate,
-                                    label = "Translate",
+                                    label = if (showTranslation && !hasAnyTranslation && parsedLyrics.lines.isNotEmpty()) "Translating..." else "Translate",
                                     active = showTranslation,
                                     activeColor = Color(0xFFFFD84D),
                                     onClick = {
                                         val next = !showTranslation
                                         showTranslation = next
-                                        if (next && parsedLyrics.lines.none { it.translation.isNotBlank() }) {
+                                        if (next && !hasAnyTranslation) {
+                                            lastRequestedTranslationTrackId = track?.id
                                             onTranslateLyrics(settings.lyricsTranslationTargetLang)
                                         }
                                     }
@@ -694,7 +716,6 @@ fun PlayerTabScreen(
                                     }
                                 }
                             } else {
-                                // Edge-to-edge scrolling all the way through the bottom inset (zero hidden pad!)
                                 LazyColumn(
                                     state = lyricsListState,
                                     modifier = Modifier.fillMaxWidth().weight(1f),
@@ -1673,7 +1694,7 @@ fun PlayerTabScreen(
                 }
             }
 
-            // 3. TRACK TITLE PILL CARD (Hidden in full-screen panels & Dominant iPod Mode)
+            // 3. TRACK TITLE PILL CARD (With continuous marquee for long titles & artists)
             if (!isFullScreenPanel && !isDominantIpodMode) {
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                     Box(
@@ -1707,14 +1728,32 @@ fun PlayerTabScreen(
                                 ),
                                 color = stageInk,
                                 maxLines = 1,
-                                modifier = Modifier.basicMarquee()
+                                softWrap = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .basicMarquee(
+                                        iterations = Int.MAX_VALUE,
+                                        initialDelayMillis = 1200,
+                                        repeatDelayMillis = 1500,
+                                        spacing = MarqueeSpacing(28.dp),
+                                        velocity = 36.dp
+                                    )
                             )
                             Text(
                                 text = track?.artist ?: "Hold card for track options",
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = stageMuted,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .basicMarquee(
+                                        iterations = Int.MAX_VALUE,
+                                        initialDelayMillis = 1600,
+                                        repeatDelayMillis = 1800,
+                                        spacing = MarqueeSpacing(28.dp),
+                                        velocity = 32.dp
+                                    )
                             )
                         }
                         Box(
@@ -1761,7 +1800,7 @@ fun PlayerTabScreen(
                 }
             }
 
-            // 3B. SMOOTH INFINITE HI-RES SPEC MARQUEE (Hidden in Dominant Hero Stages so iPod/Vinyl/Holo are huge!)
+            // 3B. CONTINUOUS INFINITE HI-RES SPEC MARQUEE (Zero dead space, asterisk separators)
             if (track != null && mode == "DECK" && !isDominantHeroStage) {
                 val khzText = if (track.sampleRateHz % 1000 == 0) {
                     "${track.sampleRateHz / 1000}KHZ"
@@ -1775,7 +1814,8 @@ fun PlayerTabScreen(
                     "${track.bitrateKbps} KBPS",
                     "${track.bpm} BPM",
                     if (track.id.startsWith("yt_")) "YOUTUBE AUDIO" else "LOCAL MASTER"
-                ).joinToString("   •   ") + "   •   "
+                ).joinToString("   *   ") + "   *   "
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1785,7 +1825,7 @@ fun PlayerTabScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = specLine + specLine,
+                        text = specLine,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
@@ -1800,13 +1840,14 @@ fun PlayerTabScreen(
                                 iterations = Int.MAX_VALUE,
                                 initialDelayMillis = 0,
                                 repeatDelayMillis = 0,
-                                velocity = 38.dp
+                                spacing = MarqueeSpacing(0.dp),
+                                velocity = 42.dp
                             )
                     )
                 }
             }
 
-            // 4 & 5. MULTI-STYLE SCRUBBER & TRANSPORT ROW (Hidden in Dominant iPod Mode since click wheel controls playback)
+            // 4 & 5. MULTI-STYLE SCRUBBER & TRANSPORT ROW
             if (!isFullScreenPanel && !isDominantIpodMode) {
                 BounzeMultiStyleScrubber(
                     seekbarStyle = activeSeekbar,
@@ -1892,7 +1933,7 @@ fun PlayerTabScreen(
                 }
             }
 
-            // 6. NOW PLAYING 5-ICON BOTTOM NAV BAR (Applies navigationBarsPadding directly so Lyrics has zero hidden bottom pad)
+            // 6. NOW PLAYING 5-ICON BOTTOM NAV BAR
             if (mode != "LYRICS") {
                 Box(
                     modifier = Modifier
@@ -1969,7 +2010,6 @@ fun PlayerTabScreen(
                     .background(tokens.palette.bg)
                     .statusBarsPadding()
             ) {
-                // Opaque Neo-Brutalist Header
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2011,7 +2051,6 @@ fun PlayerTabScreen(
                     Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
                 }
 
-                // Save Queue as Playlist Bar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2152,7 +2191,7 @@ fun PlayerTabScreen(
         )
     }
 
-    // TRACK ACTION SHEET (Includes Long-Press FLAC/MP4 Download for YouTube Tracks)
+    // TRACK ACTION SHEET
     if (showTrackMenuSheet && track != null) {
         ModalBottomSheet(
             onDismissRequest = { showTrackMenuSheet = false },
@@ -2195,7 +2234,6 @@ fun PlayerTabScreen(
                     }
                 }
 
-                // Long-press YouTube FLAC & MP4 Download options
                 if (track.id.startsWith("yt_")) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BrutalMechanicalButton(
@@ -2307,7 +2345,7 @@ fun PlayerTabScreen(
         }
     }
 
-    // PROGRESS BAR & SEEKBAR STUDIO (Unified with Stage Styles)
+    // PROGRESS BAR & SEEKBAR STUDIO
     if (showSkinPickerSheet) {
         ModalBottomSheet(
             onDismissRequest = { showSkinPickerSheet = false },
@@ -2713,7 +2751,6 @@ private fun BounzeMultiStyleScrubber(
 
     when {
         styleKey.contains("wave") || styleKey.contains("poweramp") -> {
-            // TRUE AUDIO-REACTIVE WAVEFORM SCRUBBER (Driven by live FFT bins; freezes cleanly when paused)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Canvas(
                     modifier = Modifier
@@ -2747,7 +2784,6 @@ private fun BounzeMultiStyleScrubber(
                     for (i in 0 until bars) {
                         val bFrac = i.toFloat() / bars
                         val played = bFrac <= frac
-                        // Static musical shape + real-time FFT energy on played/active bars
                         val baseEnvelope = (0.24f + 0.42f * abs(sin(i * 0.52f))).coerceIn(0.18f, 0.72f)
                         val liveBin = if (isPlaying && fft.isNotEmpty()) {
                             fft[(i * fft.size / bars).coerceIn(0, fft.lastIndex)].coerceIn(0f, 1f)
@@ -2886,7 +2922,6 @@ private fun BounzeMultiStyleScrubber(
         }
 
         else -> {
-            // Original BOUNZE! Elastic Scrubber
             BrutalElasticScrubber(
                 positionMs = positionMs,
                 durationMs = durationMs,
