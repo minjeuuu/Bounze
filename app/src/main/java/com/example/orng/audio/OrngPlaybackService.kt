@@ -9,17 +9,21 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Metadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.extractor.metadata.icy.IcyInfo
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -38,18 +42,24 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 @OptIn(UnstableApi::class)
 class OrngPlaybackService : MediaSessionService() {
 
     companion object {
         const val CMD_UPDATE_DSP = "orng.UPDATE_DSP"
-        private const val MAX_STREAM_RETRIES = 2
+        private const val MAX_STREAM_RETRIES = 3
+        private const val STREAM_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         val dspProcessor = OrngDspAudioProcessor()
     }
 
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
+    private lateinit var streamOkHttpClient: OkHttpClient
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var streamRetryCount = 0
@@ -75,28 +85,53 @@ class OrngPlaybackService : MediaSessionService() {
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
+        val trackSelector = DefaultTrackSelector(
+            this,
+            AdaptiveTrackSelection.Factory()
+        ).apply {
+            parameters = buildUponParameters()
+                .setAllowAudioMixedMimeTypeSupport(true)
+                .setAllowAudioMixedSampleRateSupport(true)
+                .setAllowAudioMixedChannelCountSupport(true)
+                .build()
+        }
+
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 20_000,
+                /* minBufferMs = */ 18_000,
                 /* maxBufferMs = */ 60_000,
-                /* bufferForPlaybackMs = */ 1_200,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_500
+                /* bufferForPlaybackMs = */ 1_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 2_200
             )
             .setBackBuffer(
-                /* backBufferDurationMs = */ 5_000,
+                /* backBufferDurationMs = */ 8_000,
                 /* retainBackBufferFromKeyframe = */ true
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("BOUNZE-Android/1.0 (Linux; Android)")
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(12_000)
-            .setReadTimeoutMs(18_000)
-        val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
+        // HTTP/2 connection-pooled OkHttp client with full cross-protocol redirects & ICY metadata headers
+        streamOkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(18, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
+            .build()
+
+        val okHttpDataSourceFactory = OkHttpDataSource.Factory(streamOkHttpClient)
+            .setUserAgent(STREAM_USER_AGENT)
+            .setDefaultRequestProperties(
+                mapOf(
+                    "Icy-MetaData" to "1",
+                    "Accept" to "*/*"
+                )
+            )
+        val dataSourceFactory = DefaultDataSource.Factory(this, okHttpDataSourceFactory)
 
         player = ExoPlayer.Builder(this, renderersFactory)
+            .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setAudioAttributes(
@@ -171,6 +206,26 @@ class OrngPlaybackService : MediaSessionService() {
                 )
             }
 
+            override fun onMetadata(metadata: Metadata) {
+                // Capture inline Shoutcast/Icecast live "Now Airing" titles directly from active radio streams
+                for (i in 0 until metadata.length()) {
+                    val entry = metadata.get(i)
+                    if (entry is IcyInfo) {
+                        val rawTitle = entry.title?.trim().orEmpty()
+                        if (rawTitle.isNotBlank()) {
+                            val parts = rawTitle.split(" - ", limit = 2)
+                            val icyArtist = if (parts.size == 2) parts[0].trim() else null
+                            val icyTrack = if (parts.size == 2) parts[1].trim() else rawTitle
+                            syncWidgets(
+                                title = icyTrack,
+                                artist = icyArtist ?: player.mediaMetadata.title?.toString(),
+                                isPlaying = player.isPlaying
+                            )
+                        }
+                    }
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 AudioAnalysisBus.reset()
                 val currentItem = player.currentMediaItem
@@ -183,7 +238,7 @@ class OrngPlaybackService : MediaSessionService() {
                     val isLive = player.isCurrentMediaItemLive
                     retryJob?.cancel()
                     retryJob = serviceScope.launch {
-                        delay(streamRetryCount * 1_000L)
+                        delay(streamRetryCount * 1_100L)
                         if (isLive) {
                             player.seekToDefaultPosition()
                         } else if (resumePos > 0L) {
@@ -193,7 +248,7 @@ class OrngPlaybackService : MediaSessionService() {
                         player.playWhenReady = true
                     }
                 } else {
-                    // Stay paused on the current item instead of snapping back to a local track
+                    // Stay paused on the current item so OrngViewModel can run CDN URL refresh
                     player.playWhenReady = false
                     syncWidgets(isPlaying = false)
                 }
@@ -273,6 +328,7 @@ class OrngPlaybackService : MediaSessionService() {
             release()
             mediaSession = null
         }
+        runCatching { streamOkHttpClient.connectionPool.evictAll() }
         AudioAnalysisBus.reset()
         super.onDestroy()
     }
