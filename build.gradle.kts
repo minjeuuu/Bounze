@@ -11,7 +11,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.anmnso.bounze"
+        applicationId = "com.example.bounze"
         minSdk = 24
         targetSdk = 35
         versionCode = 1
@@ -77,7 +77,7 @@ dependencies {
     implementation(libs.androidx.glance.material3)
 
     implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.androidx.credentials.play-services.auth)
     implementation(libs.googleid)
 
     implementation(libs.okhttp)
