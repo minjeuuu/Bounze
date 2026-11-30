@@ -3,6 +3,7 @@ package com.example.orng.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -16,7 +17,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -50,14 +55,21 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -72,12 +84,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -99,21 +113,24 @@ import com.example.orng.data.TrackEntity
 import com.example.orng.data.WidgetLayoutEntity
 import com.example.orng.online.BounzeOnlineService
 import com.example.orng.online.DownloadTaskProgress
+import com.example.orng.online.IcyNowPlayingInfo
 import com.example.orng.online.OfflineDownloadItem
 import com.example.orng.online.OnlineRadioStation
+import com.example.orng.online.StreamHealthProbeResult
 import com.example.orng.online.YtMusicItem
-import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.BorderStyle
 import com.example.ui.theme.DecorativeOverlay
 import com.example.ui.theme.LocalOrngTokens
 import com.example.ui.theme.OrngThemes
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
 enum class ExploreDestination(val title: String) {
-    YOUTUBE_MUSIC("Online Stream"),
+    YOUTUBE_MUSIC("Native Stream HD"),
     ANALYTICS("Listening Analytics"),
     THEMES("Themes & Patterns"),
     WIDGETS("Home Screen Widgets"),
@@ -268,8 +285,10 @@ fun ExploreStudioHub(
 
                     ExploreDestination.RADIO -> LiveWebRadioScreen(
                         currentStreamTitle = playback.currentTrack?.title.orEmpty(),
+                        currentStreamUrl = playback.currentTrack?.uriString.orEmpty(),
                         isPlaying = playback.isPlaying,
                         telemetry = telemetry,
+                        onTogglePlay = onTogglePlay,
                         onPlayRadioStream = onPlayRadioStream,
                         onShowToast = onShowToast
                     )
@@ -344,9 +363,9 @@ fun ExploreStudioHub(
             }
         } else {
             val tiles = listOf(
-                StudioTile(ExploreDestination.RADIO, "Live Web Radio", "Global FM & Lo-Fi + 10-band DSP", "LIVE FM", Icons.Rounded.Radio, "tile_radio", Color(0xFFFF9F68)),
-                StudioTile(ExploreDestination.YOUTUBE_MUSIC, "Online Stream", "Audio-first discovery & metadata", "AUDIO", Icons.Rounded.OndemandVideo, "tile_ytmusic", Color(0xFFFF9DE2)),
-                StudioTile(ExploreDestination.ANALYTICS, "Listening Stats", "Monthly trends & top rotation", "CHARTS", Icons.Rounded.AutoGraph, "tile_analytics", Color(0xFF7CD4FF)),
+                StudioTile(ExploreDestination.YOUTUBE_MUSIC, "Native Stream HD", "Zero WebView · Fullscreen + PiP", "EXO HD", Icons.Rounded.OndemandVideo, "tile_ytmusic", Color(0xFF7CD4FF)),
+                StudioTile(ExploreDestination.RADIO, "Live Web Radio", "30+ Global FM + Live ICY Airing", "LIVE FM", Icons.Rounded.Radio, "tile_radio", Color(0xFFFF9F68)),
+                StudioTile(ExploreDestination.ANALYTICS, "Listening Stats", "Monthly trends & top rotation", "CHARTS", Icons.Rounded.AutoGraph, "tile_analytics", Color(0xFFFF9DE2)),
                 StudioTile(ExploreDestination.THEMES, "Themes & Grid", paletteName, "${OrngThemes.allBuiltIn.size} FREE", Icons.Rounded.Palette, "tile_themes", Color(0xFFCCFF00)),
                 StudioTile(ExploreDestination.WIDGETS, "Home Widgets", "Album Art, iPod, Vinyl & Bento", "11 DECKS", Icons.Rounded.Widgets, "tile_widgets", Color(0xFFC7B8FF)),
                 StudioTile(ExploreDestination.ARCADE, "Music Arcade", "Block Blast, Tetris & Rhythm", "12 GAMES", Icons.Rounded.SportsEsports, "tile_arcade", Color(0xFFFFD84D)),
@@ -360,6 +379,7 @@ fun ExploreStudioHub(
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // 1. STUDIO HUB HEADER
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -414,6 +434,20 @@ fun ExploreStudioHub(
                     }
                 }
 
+                // 2. NATIVE STREAM ENGINE QUICK LAUNCHER CARD
+                item {
+                    NativeStreamHubConsoleCard(
+                        offlineCount = offlineDownloads.size,
+                        activeDownloadCount = activeDownloadTasks.size,
+                        activeTrackTitle = playback.currentTrack?.title,
+                        isPlaying = playback.isPlaying,
+                        onOpenNativeStream = { activeDestination = ExploreDestination.YOUTUBE_MUSIC },
+                        onOpenLiveRadio = { activeDestination = ExploreDestination.RADIO },
+                        onOpenEqualizer = onOpenEqualizer
+                    )
+                }
+
+                // 3. CREATIVE EXPORT LAB BANNER
                 item {
                     Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                         Box(
@@ -479,9 +513,11 @@ fun ExploreStudioHub(
                     }
                 }
 
+                // 4. SYSTEM ENGINE TICKER
                 item {
                     NeoBrutalTickerBar(
                         items = listOf(
+                            "NATIVE EXOPLAYER",
                             "ENGINE: ${settings.audioOutputPlugin}",
                             "QUEUE: ${playback.queue.size} TRACKS",
                             "${settings.bitDepth}-BIT DSP",
@@ -490,6 +526,7 @@ fun ExploreStudioHub(
                     )
                 }
 
+                // 5. QUICK CONTROL PILLS
                 item {
                     NeoBrutal3DCard(
                         faceColor = tokens.palette.surface,
@@ -503,6 +540,7 @@ fun ExploreStudioHub(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             NeoBrutalOptionPill(label = "All 14 Settings", selected = true, onClick = onOpenSettings)
+                            NeoBrutalOptionPill(label = "Native Stream", selected = false, onClick = { activeDestination = ExploreDestination.YOUTUBE_MUSIC })
                             NeoBrutalOptionPill(label = "Live Web Radio", selected = false, onClick = { activeDestination = ExploreDestination.RADIO })
                             NeoBrutalOptionPill(label = "Audio Info", selected = false, onClick = onOpenAudioInfo)
                             NeoBrutalOptionPill(label = "Queue (${playback.queue.size})", selected = false, onClick = onOpenQueue)
@@ -516,6 +554,7 @@ fun ExploreStudioHub(
                     }
                 }
 
+                // 6. 2-COLUMN STUDIO TILE GRID
                 val rows = tiles.chunked(2)
                 items(rows.size) { rowIdx ->
                     val pair = rows[rowIdx]
@@ -614,47 +653,291 @@ fun ExploreStudioHub(
                     }
                 }
 
+                // 7. CREATOR SIGNATURE BLOCK — MADE BY MATTHEW CORPUZ
                 item {
                     Spacer(Modifier.height(4.dp))
                     BounzeCreatorSignatureCard()
+                    Spacer(Modifier.height(8.dp))
+                    MatthewCorpuzCreatorStamp()
                 }
             }
         }
     }
 }
 
+@Composable
+private fun NativeStreamHubConsoleCard(
+    offlineCount: Int,
+    activeDownloadCount: Int,
+    activeTrackTitle: String?,
+    isPlaying: Boolean,
+    onOpenNativeStream: () -> Unit,
+    onOpenLiveRadio: () -> Unit,
+    onOpenEqualizer: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val pulse = rememberInfiniteTransition(label = "hubStreamPulse")
+    val dotAlpha by pulse.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(780, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "hubDotAlpha"
+    )
+
+    Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 5.dp, y = 5.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(tokens.palette.ink)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF13151E))
+                .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .alpha(if (isPlaying) dotAlpha else 0.7f)
+                            .clip(CircleShape)
+                            .background(if (isPlaying) Color(0xFFCCFF00) else Color(0xFF7CD4FF))
+                    )
+                    Text(
+                        text = "BOUNZE NATIVE STREAM ENGINE",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.8.sp
+                        ),
+                        color = Color(0xFFCCFF00)
+                    )
+                }
+
+                if (offlineCount > 0 || activeDownloadCount > 0) {
+                    OrngPillBadge(
+                        text = if (activeDownloadCount > 0) "DL $activeDownloadCount" else "$offlineCount VAULT",
+                        bgColor = Color(0xFFFF9DE2),
+                        contentColor = Color(0xFF111111),
+                        useMono = true
+                    )
+                }
+            }
+
+            Text(
+                text = if (!activeTrackTitle.isNullOrBlank()) {
+                    "ACTIVE: $activeTrackTitle"
+                } else {
+                    "Zero WebView · Hardware ExoPlayer HD, Fullscreen & Live Radio"
+                },
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BrutalMechanicalButton(
+                    onClick = onOpenNativeStream,
+                    containerColor = Color(0xFF7CD4FF),
+                    shadowOffset = 3.dp,
+                    cornerRadius = 11.dp,
+                    modifier = Modifier.weight(1.2f),
+                    contentPadding = PaddingValues(vertical = 10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(Icons.Rounded.OndemandVideo, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                        Text(
+                            "STREAM HD",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 9.5.sp
+                            ),
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                BrutalMechanicalButton(
+                    onClick = onOpenLiveRadio,
+                    containerColor = Color(0xFFFF9F68),
+                    shadowOffset = 3.dp,
+                    cornerRadius = 11.dp,
+                    modifier = Modifier.weight(1.1f),
+                    contentPadding = PaddingValues(vertical = 10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(Icons.Rounded.Radio, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                        Text(
+                            "LIVE FM",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 9.5.sp
+                            ),
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                BrutalMechanicalButton(
+                    onClick = onOpenEqualizer,
+                    containerColor = Color(0xFFCCFF00),
+                    shadowOffset = 3.dp,
+                    cornerRadius = 11.dp,
+                    modifier = Modifier.weight(0.85f),
+                    contentPadding = PaddingValues(vertical = 10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                        Text(
+                            "DSP",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 9.5.sp
+                            ),
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MatthewCorpuzCreatorStamp() {
+    val tokens = LocalOrngTokens.current
+    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 4.dp, y = 4.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(tokens.palette.ink)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF111111))
+                .border(2.4.dp, Color(0xFFCCFF00), RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color(0xFFCCFF00)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Verified,
+                        contentDescription = "Creator Signature",
+                        tint = Color(0xFF111111),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = "MADE BY MATTHEW CORPUZ",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.sp
+                        ),
+                        color = Color(0xFFCCFF00),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "BOUNZE! NATIVE AUDIO & STREAM STUDIO",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp
+                        ),
+                        color = Color(0xFFCBD5E1),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            OrngPillBadge(
+                text = "ORIGINAL",
+                bgColor = Color(0xFFFFD84D),
+                contentColor = Color(0xFF111111),
+                useMono = true
+            )
+        }
+    }
+}
+
 // =========================================================================
 // REDESIGNED NEO-BRUTALIST ANALOG FM / LIVE WEB RADIO TUNER
+// WITH LIVE ICY NOW-AIRING METADATA + REAL-TIME LATENCY PROBER
 // =========================================================================
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun LiveWebRadioScreen(
     currentStreamTitle: String,
+    currentStreamUrl: String,
     isPlaying: Boolean,
     telemetry: AudioTelemetry,
+    onTogglePlay: () -> Unit,
     onPlayRadioStream: (title: String, streamUrl: String, genre: String) -> Unit,
     onShowToast: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
     val scope = rememberCoroutineScope()
-    val genres = remember {
-        listOf(
-            "lofi" to Color(0xFFCCFF00),
-            "synthwave" to Color(0xFFFF9DE2),
-            "jazz" to Color(0xFFFFD84D),
-            "electronic" to Color(0xFF7CD4FF),
-            "classical" to Color(0xFFC7B8FF),
-            "ambient" to Color(0xFF8CFF9B),
-            "hiphop" to Color(0xFFFF9F68),
-            "rock" to Color(0xFFFF6B6B)
-        )
-    }
+    val genrePacks = remember { BounzeOnlineService.radioGenrePacks }
+
     var selectedGenre by remember { mutableStateOf("lofi") }
     var searchQuery by remember { mutableStateOf("") }
     var customStreamUrl by remember { mutableStateOf("") }
     var stations by remember { mutableStateOf<List<OnlineRadioStation>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
+
+    // Live stream telemetry for the currently tuned radio URL
+    var liveIcyInfo by remember(currentStreamUrl) { mutableStateOf<IcyNowPlayingInfo?>(null) }
+    var streamHealth by remember(currentStreamUrl) { mutableStateOf<StreamHealthProbeResult?>(null) }
 
     val inf = rememberInfiniteTransition(label = "radio_tuner_anim")
     val eqPhase by inf.animateFloat(
@@ -664,10 +947,16 @@ private fun LiveWebRadioScreen(
         label = "radio_eq_phase"
     )
     val dialDrift by inf.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.75f,
+        initialValue = 0.22f,
+        targetValue = 0.78f,
         animationSpec = infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "radio_dial_drift"
+    )
+    val wavePhase by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing)),
+        label = "radio_wave_phase"
     )
 
     fun loadStations(tag: String, query: String = "") {
@@ -682,6 +971,22 @@ private fun LiveWebRadioScreen(
         loadStations(selectedGenre, searchQuery)
     }
 
+    // Poll real latency + live Shoutcast/Icecast ICY "Now Airing" metadata whenever a radio URL is tuned
+    LaunchedEffect(currentStreamUrl, isPlaying) {
+        val isHttpStream = currentStreamUrl.startsWith("http://") || currentStreamUrl.startsWith("https://")
+        if (!isHttpStream) {
+            liveIcyInfo = null
+            streamHealth = null
+            return@LaunchedEffect
+        }
+        streamHealth = BounzeOnlineService.probeStreamHealth(currentStreamUrl)
+        while (isActive) {
+            val icy = BounzeOnlineService.fetchIcyNowPlaying(currentStreamUrl)
+            if (icy != null) liveIcyInfo = icy
+            delay(15_000L)
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -689,8 +994,9 @@ private fun LiveWebRadioScreen(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 156.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. ANALOG FM TUNER CONSOLE HERO
+        // 1. ANALOG FM TUNER CONSOLE HERO + ICY NOW AIRING + LATENCY TELEMETRY
         item {
+            val isStreamActive = currentStreamUrl.startsWith("http://") || currentStreamUrl.startsWith("https://")
             Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
                 Box(
                     modifier = Modifier
@@ -706,7 +1012,7 @@ private fun LiveWebRadioScreen(
                         .background(Color(0xFF14151C))
                         .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(18.dp))
                         .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -721,10 +1027,10 @@ private fun LiveWebRadioScreen(
                                 modifier = Modifier
                                     .size(10.dp)
                                     .clip(CircleShape)
-                                    .background(if (isPlaying) Color(0xFFFF4D6D) else Color(0xFF666A78))
+                                    .background(if (isPlaying && isStreamActive) Color(0xFFFF4D6D) else Color(0xFF666A78))
                             )
                             Text(
-                                text = "FM TUNER // 10-BAND DSP",
+                                text = "FM TUNER // NATIVE OKHTTP",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black,
@@ -733,46 +1039,136 @@ private fun LiveWebRadioScreen(
                                 color = Color(0xFFCCFF00)
                             )
                         }
-                        OrngPillBadge(
-                            text = if (isPlaying) "ON AIR" else "STANDBY",
-                            bgColor = if (isPlaying) Color(0xFFFF4D6D) else Color(0xFF282B36),
-                            contentColor = Color.White,
-                            useMono = true
-                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            streamHealth?.takeIf { it.isReachable }?.let { health ->
+                                OrngPillBadge(
+                                    text = "${health.latencyMs}MS${if (health.icyBitrateKbps > 0) " · ${health.icyBitrateKbps}K" else ""}",
+                                    bgColor = Color(0xFF7CD4FF),
+                                    contentColor = Color(0xFF111111),
+                                    useMono = true
+                                )
+                            }
+                            OrngPillBadge(
+                                text = if (isPlaying && isStreamActive) "ON AIR" else "STANDBY",
+                                bgColor = if (isPlaying && isStreamActive) Color(0xFFFF4D6D) else Color(0xFF282B36),
+                                contentColor = Color.White,
+                                useMono = true
+                            )
+                        }
                     }
 
-                    // Analog Frequency Scale Canvas
+                    // Live Tuned Station & ICY Now-Airing Readout
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (isStreamActive && currentStreamTitle.isNotBlank()) currentStreamTitle else "PICK A LIVE GLOBAL STATION",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = liveIcyInfo?.let { "NOW AIRING: ${it.artist} — ${it.title}" }
+                                    ?: if (isStreamActive) "CONNECTED · 10-BAND DSP AUDIO ACTIVE"
+                                    else "30+ curated stations + Radio Browser live index",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = Color(0xFFCCFF00),
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .basicMarquee(
+                                        iterations = Int.MAX_VALUE,
+                                        initialDelayMillis = 900,
+                                        repeatDelayMillis = 1200,
+                                        spacing = MarqueeSpacing(28.dp),
+                                        velocity = 34.dp
+                                    )
+                            )
+                        }
+
+                        if (isStreamActive) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFCCFF00))
+                                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                    .bouncyClick { onTogglePlay() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play or Pause Live Radio",
+                                    tint = Color(0xFF111111),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Analog Frequency Scale + Live Reactive Signal Canvas
                     Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp)
+                            .height(58.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF0A0B0F))
                             .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(10.dp))
                     ) {
-                        val ticks = 28
+                        val ticks = 32
                         for (i in 1 until ticks) {
                             val x = (i.toFloat() / ticks) * size.width
                             val major = i % 4 == 0
-                            val h = if (major) size.height * 0.48f else size.height * 0.24f
+                            val h = if (major) size.height * 0.46f else size.height * 0.22f
                             drawLine(
-                                color = if (major) Color(0xFFFFFBF0) else Color(0x66FFFBF0),
-                                start = Offset(x, size.height - h - 6f),
-                                end = Offset(x, size.height - 6f),
-                                strokeWidth = if (major) 3f else 1.8f
+                                color = if (major) Color(0xFFFFFBF0) else Color(0x55FFFBF0),
+                                start = Offset(x, size.height - h - 5f),
+                                end = Offset(x, size.height - 5f),
+                                strokeWidth = if (major) 2.6f else 1.5f,
+                                cap = StrokeCap.Round
                             )
                         }
-                        val needleFrac = if (isPlaying) {
+
+                        // Subtle signal wave behind needle when playing
+                        if (isPlaying && isStreamActive) {
+                            val bars = 24
+                            val step = size.width / bars
+                            for (b in 0 until bars) {
+                                val energy = ((sin(wavePhase + b * 0.55f) + 1f) * 0.5f) * (0.25f + telemetry.rms * 0.65f)
+                                val bh = (size.height * 0.42f * energy).coerceAtLeast(3f)
+                                drawRoundRect(
+                                    color = Color(0x44CCFF00),
+                                    topLeft = Offset(b * step + 2f, 4f),
+                                    size = Size((step - 4f).coerceAtLeast(2f), bh),
+                                    cornerRadius = CornerRadius(2f, 2f)
+                                )
+                            }
+                        }
+
+                        val needleFrac = if (isPlaying && isStreamActive) {
                             (0.5f + (telemetry.rightVu - telemetry.leftVu) * 0.35f).coerceIn(0.12f, 0.88f)
                         } else {
                             dialDrift
                         }
                         val nx = needleFrac * size.width
                         drawLine(Color(0x55FF4D6D), Offset(nx, 4f), Offset(nx, size.height - 4f), strokeWidth = 12f)
-                        drawLine(Color(0xFFFF4D6D), Offset(nx, 4f), Offset(nx, size.height - 4f), strokeWidth = 4f)
+                        drawLine(Color(0xFFFF4D6D), Offset(nx, 4f), Offset(nx, size.height - 4f), strokeWidth = 4f, cap = StrokeCap.Round)
+                        drawCircle(Color(0xFFCCFF00), radius = 5.dp.toPx(), center = Offset(nx, 10.dp.toPx()))
                     }
 
-                    // Hard-Shadow Search Input + FIND Button
+                    // Hard-Shadow Search Input + FIND + RANDOM Buttons
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -829,7 +1225,7 @@ private fun LiveWebRadioScreen(
                             shadowOffset = 3.dp,
                             cornerRadius = 12.dp,
                             modifier = Modifier.height(46.dp).testTag("radio_find_btn"),
-                            contentPadding = PaddingValues(horizontal = 14.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp)
                         ) {
                             Text(
                                 text = "FIND",
@@ -842,20 +1238,39 @@ private fun LiveWebRadioScreen(
                                 softWrap = false
                             )
                         }
+
+                        BrutalMechanicalButton(
+                            onClick = {
+                                val pick = stations.randomOrNull()
+                                if (pick != null) {
+                                    onPlayRadioStream(pick.name, pick.streamUrl, pick.genre.ifBlank { selectedGenre })
+                                } else {
+                                    loadStations(selectedGenre, "")
+                                }
+                            },
+                            containerColor = Color(0xFFFF9DE2),
+                            shadowOffset = 3.dp,
+                            cornerRadius = 12.dp,
+                            modifier = Modifier.size(46.dp).testTag("radio_random_btn"),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Icon(Icons.Rounded.Shuffle, contentDescription = "Random Station", tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
+                        }
                     }
 
-                    // Genre Preset Chips
+                    // All 12 Curated Genre Packs from BounzeOnlineService
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        genres.forEach { (g, col) ->
-                            val active = selectedGenre == g && searchQuery.isBlank()
+                        genrePacks.forEach { pack ->
+                            val active = selectedGenre == pack.tag && searchQuery.isBlank()
+                            val packCol = Color(pack.accentHex)
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(9.dp))
-                                    .background(if (active) col else Color(0xFF232531))
+                                    .background(if (active) packCol else Color(0xFF232531))
                                     .border(
                                         width = if (active) 2.2.dp else 1.4.dp,
                                         color = if (active) Color(0xFF111111) else Color(0xFF3E4255),
@@ -863,16 +1278,16 @@ private fun LiveWebRadioScreen(
                                     )
                                     .bouncyClick {
                                         searchQuery = ""
-                                        selectedGenre = g
+                                        selectedGenre = pack.tag
                                     }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
-                                    text = g.uppercase(),
+                                    text = pack.label.uppercase(),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black,
-                                        fontSize = 9.5.sp
+                                        fontSize = 9.sp
                                     ),
                                     color = if (active) Color(0xFF111111) else Color.White,
                                     maxLines = 1,
@@ -885,7 +1300,7 @@ private fun LiveWebRadioScreen(
             }
         }
 
-        // 2. DIRECT STREAM URL DECK
+        // 2. DIRECT STREAM URL DECK (.mp3 / .aac / .m3u8 / .mpd)
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                 Box(
@@ -915,7 +1330,7 @@ private fun LiveWebRadioScreen(
                     ) {
                         if (customStreamUrl.isEmpty()) {
                             Text(
-                                text = "Paste .mp3 / .aac / .m3u8 stream URL...",
+                                text = "Paste .mp3 / .aac / .m3u8 / .mpd stream URL...",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = tokens.palette.inkMuted,
                                 maxLines = 1,
@@ -938,7 +1353,7 @@ private fun LiveWebRadioScreen(
                         onClick = {
                             val url = customStreamUrl.trim()
                             if (url.startsWith("http://") || url.startsWith("https://")) {
-                                onPlayRadioStream("Custom Web Stream", url, "Live Stream")
+                                onPlayRadioStream("Custom Native Stream", url, "Live Stream")
                             } else {
                                 onShowToast("Enter a valid http:// or https:// audio stream URL")
                             }
@@ -996,13 +1411,29 @@ private fun LiveWebRadioScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = tokens.palette.inkMuted
                             )
+                            BrutalMechanicalButton(
+                                onClick = { loadStations(selectedGenre, searchQuery) },
+                                containerColor = Color(0xFFCCFF00),
+                                shadowOffset = 2.dp,
+                                cornerRadius = 8.dp,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(14.dp))
+                                    Text(
+                                        "RETRY",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                        color = Color(0xFF111111)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         } else {
             items(stations, key = { it.id }) { station ->
-                val isActive = currentStreamTitle == station.name
+                val isActive = currentStreamUrl == station.streamUrl || currentStreamTitle == station.name
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                     Box(
                         modifier = Modifier
