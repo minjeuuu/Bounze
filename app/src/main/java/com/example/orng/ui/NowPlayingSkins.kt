@@ -257,11 +257,6 @@ private fun BrutalFramedCoverSkin(
     onTogglePlay: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    val pulseScale by animateFloatAsState(
-        targetValue = if (isPlaying && !reducedMotion) 1f + telemetry.beatPulse * 0.032f else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
-        label = "brutal_cover_pulse"
-    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -272,10 +267,6 @@ private fun BrutalFramedCoverSkin(
             containerColor = tokens.palette.surface,
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = pulseScale
-                    scaleY = pulseScale
-                }
                 .bouncyClick { onTogglePlay() }
         ) {
             Column(
@@ -483,7 +474,7 @@ private fun StationeryCardSkin(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = track?.artist ?: "Bounze Hi-Res",
+                            text = track?.artist ?: "BOUNZE! Audio",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                             color = deepPlum.copy(alpha = 0.78f),
                             maxLines = 1,
@@ -626,7 +617,7 @@ private fun NeobrutalCreamSkin(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = track?.artist ?: "Bounze Audio",
+                            text = track?.artist ?: "BOUNZE! Audio",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = ink.copy(alpha = 0.78f),
                             maxLines = 1,
@@ -821,8 +812,9 @@ private fun CoverflowVinylSkin(
 }
 
 /**
- * AUTHENTIC, FULL-SCALE UNCROPPED iPOD CLASSIC (6th/7th Gen Proportions)
- * Scales proportionally to fill the available stage height without clipping the Click Wheel.
+ * AUTHENTIC, FULL-SCALE iPOD CLASSIC (6th/7th Gen Anodized Aluminum Proportions)
+ * Brushed chassis gradient, recessed glossy LCD with classic status bar & battery nub,
+ * subtle cover reflection, and authentic Click Wheel with rotary volume & Cover Flow scrubbing.
  */
 @Composable
 private fun IpodClassicSkin(
@@ -846,46 +838,48 @@ private fun IpodClassicSkin(
     val progressFrac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val trackIdx = (queue.indexOfFirst { it.id == track?.id }.coerceAtLeast(0) + 1)
     val isDarkShell = tokens.palette.isDark
-    val chassisTop = if (isDarkShell) Color(0xFF2B2E36) else Color(0xFFE8EAEE)
-    val chassisBottom = if (isDarkShell) Color(0xFF1A1C22) else Color(0xFFD5D8DF)
-    val wheelBg = if (isDarkShell) Color(0xFF16181D) else Color(0xFFFDFDFE)
-    val wheelInk = if (isDarkShell) Color(0xFFD8DCE6) else Color(0xFF6B7280)
-    val centerBtnBg = if (isDarkShell) Color(0xFF2D313B) else Color(0xFFE2E5EC)
+    val chassisTop = if (isDarkShell) Color(0xFF2F323B) else Color(0xFFECEEF2)
+    val chassisMid = if (isDarkShell) Color(0xFF23262E) else Color(0xFFE0E3E9)
+    val chassisBottom = if (isDarkShell) Color(0xFF171920) else Color(0xFFD0D4DC)
+    val wheelBg = if (isDarkShell) Color(0xFF14161B) else Color(0xFFFAFAFC)
+    val wheelRing = if (isDarkShell) Color(0xFF3E424E) else Color(0xFFC2C7D1)
+    val wheelInk = if (isDarkShell) Color(0xFFD8DCE6) else Color(0xFF7B8291)
+    val centerBtnBg = if (isDarkShell) Color(0xFF2B2F39) else Color(0xFFE2E5EC)
     val bezelInk = Color(0xFF111111)
 
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize().padding(vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
-        val podHeight = (maxHeight - 8.dp).coerceAtLeast(280.dp)
-        val podWidth = minOf(maxWidth - 12.dp, (podHeight * 0.66f).coerceAtLeast(220.dp))
-        val screenHeight = (podHeight * 0.42f).coerceIn(118.dp, 188.dp)
-        val wheelDiameter = minOf(podWidth * 0.72f, (podHeight - screenHeight - 36.dp).coerceAtLeast(124.dp))
-        val centerDiameter = wheelDiameter * 0.36f
-        val artSide = (screenHeight * 0.56f).coerceIn(56.dp, 92.dp)
+        val podHeight = (maxHeight - 6.dp).coerceAtLeast(300.dp)
+        val podWidth = minOf(maxWidth - 10.dp, (podHeight * 0.64f).coerceAtLeast(224.dp))
+        val screenHeight = (podHeight * 0.43f).coerceIn(124.dp, 200.dp)
+        val wheelDiameter = minOf(podWidth * 0.74f, (podHeight - screenHeight - 36.dp).coerceAtLeast(128.dp))
+        val centerDiameter = wheelDiameter * 0.34f
+        val artSide = (screenHeight * 0.54f).coerceIn(58.dp, 96.dp)
 
         Box(
             modifier = Modifier
                 .width(podWidth)
                 .height(podHeight)
-                .padding(end = 5.dp, bottom = 5.dp)
+                .padding(end = 6.dp, bottom = 6.dp)
         ) {
-            // Hard neo-brutalist offset shadow
+            // Crisp Neo-Brutalist Hard Shadow
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .offset(x = 5.dp, y = 5.dp)
-                    .background(bezelInk, RoundedCornerShape(28.dp))
+                    .offset(x = 6.dp, y = 6.dp)
+                    .background(bezelInk, RoundedCornerShape(30.dp))
             )
 
-            // Anodized Aluminum / Polycarbonate iPod Classic Chassis
+            // Brushed Anodized Aluminum iPod Classic Body
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(Brush.verticalGradient(listOf(chassisTop, chassisBottom)))
-                    .border(2.6.dp, bezelInk, RoundedCornerShape(28.dp))
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(Brush.verticalGradient(listOf(chassisTop, chassisMid, chassisBottom)))
+                    .border(2.8.dp, bezelInk, RoundedCornerShape(30.dp))
+                    .padding(horizontal = 15.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
@@ -895,23 +889,27 @@ private fun IpodClassicSkin(
                         .fillMaxWidth()
                         .height(screenHeight)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF14161A))
-                        .border(2.4.dp, bezelInk, RoundedCornerShape(10.dp))
-                        .padding(3.dp)
+                        .background(Color(0xFF0E1014))
+                        .border(2.6.dp, bezelInk, RoundedCornerShape(10.dp))
+                        .padding(3.5.dp)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(RoundedCornerShape(7.dp))
-                            .background(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFEAF2FA)))),
+                            .background(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE7EFF8)))),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Classic iPod Top Status Bar
+                        // Authentic iPod Glossy Top Title Bar
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Brush.verticalGradient(listOf(Color(0xFFF4F6FA), Color(0xFFD5DCE8))))
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xFFF7F9FC), Color(0xFFDDE4EE), Color(0xFFC9D2DF))
+                                    )
+                                )
+                                .padding(horizontal = 8.dp, vertical = 3.5.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -937,17 +935,32 @@ private fun IpodClassicSkin(
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
                                     color = Color(0xFF1D6CE0)
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .width(18.dp)
-                                        .height(9.dp)
-                                        .border(1.2.dp, Color(0xFF3A4150), RoundedCornerShape(2.dp))
-                                        .padding(1.2.dp)
-                                ) {
-                                    Box(Modifier.fillMaxWidth(0.82f).fillMaxHeight().background(Color(0xFF34C759)))
+                                // Classic iPod Battery Icon with Terminal Nub
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(18.dp)
+                                            .height(9.dp)
+                                            .border(1.2.dp, Color(0xFF3A4150), RoundedCornerShape(1.5.dp))
+                                            .padding(1.2.dp)
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth(0.84f)
+                                                .fillMaxHeight()
+                                                .background(Brush.verticalGradient(listOf(Color(0xFF6FE87A), Color(0xFF28B446))))
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.dp)
+                                            .height(4.dp)
+                                            .background(Color(0xFF3A4150))
+                                    )
                                 }
                             }
                         }
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFA6B0C0)))
 
                         // LCD Main Body
                         when (menuMode) {
@@ -984,6 +997,7 @@ private fun IpodClassicSkin(
                                             }
                                         }
                                     }
+                                    Spacer(Modifier.height(3.dp))
                                     Text(
                                         text = centerTrack?.title ?: "No Track",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 10.sp),
@@ -996,7 +1010,7 @@ private fun IpodClassicSkin(
 
                             "VOLUME" -> {
                                 Column(
-                                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp),
+                                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 14.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {
@@ -1018,7 +1032,7 @@ private fun IpodClassicSkin(
                                             modifier = Modifier
                                                 .fillMaxWidth(volume.coerceIn(0f, 1f))
                                                 .fillMaxHeight()
-                                                .background(Brush.horizontalGradient(listOf(Color(0xFF2E8BFF), Color(0xFF56C2FF))))
+                                                .background(Brush.horizontalGradient(listOf(Color(0xFF1D74F5), Color(0xFF56C2FF))))
                                         )
                                     }
                                 }
@@ -1029,17 +1043,31 @@ private fun IpodClassicSkin(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f)
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(artSide)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .border(1.2.dp, Color(0xFF9BA4B5), RoundedCornerShape(4.dp))
-                                    ) {
-                                        GenerativeAlbumCover(track, size = artSide, cornerRadius = 4.dp)
+                                    // Slightly tilted album cover with subtle glossy reflection bar
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(artSide)
+                                                .graphicsLayer { rotationY = 12f; cameraDistance = 12f * density }
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .border(1.2.dp, Color(0xFF8D97A8), RoundedCornerShape(4.dp))
+                                        ) {
+                                            GenerativeAlbumCover(track, size = artSide, cornerRadius = 4.dp)
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .width(artSide * 0.9f)
+                                                .height(4.dp)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(Color(0x33111111), Color.Transparent)
+                                                    )
+                                                )
+                                        )
                                     }
                                     Column(
                                         modifier = Modifier.weight(1f),
@@ -1047,13 +1075,13 @@ private fun IpodClassicSkin(
                                     ) {
                                         Text(
                                             text = track?.title ?: "No Track Loaded",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black, fontSize = 12.sp),
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black, fontSize = 12.5.sp),
                                             color = Color(0xFF11141A),
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = track?.artist ?: "Bounze Pod",
+                                            text = track?.artist ?: "BOUNZE! Pod",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
                                             color = Color(0xFF475063),
                                             maxLines = 1,
@@ -1072,20 +1100,20 @@ private fun IpodClassicSkin(
                         }
 
                         // Classic Blue Glossy iPod Scrubber Bar
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 4.dp)) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(7.dp)
+                                    .height(7.5.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(Color(0xFFD5DCE8))
+                                    .background(Brush.verticalGradient(listOf(Color(0xFFC8D0DE), Color(0xFFE3E8F0))))
                                     .border(1.dp, Color(0xFF9EA9BC), RoundedCornerShape(4.dp))
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth(progressFrac)
                                         .fillMaxHeight()
-                                        .background(Brush.horizontalGradient(listOf(Color(0xFF1D74F5), Color(0xFF56C2FF))))
+                                        .background(Brush.verticalGradient(listOf(Color(0xFF66B9FF), Color(0xFF1A6FE8))))
                                 )
                             }
                             Row(
@@ -1100,13 +1128,15 @@ private fun IpodClassicSkin(
                     }
                 }
 
-                // 2. ICONIC CIRCULAR CLICK WHEEL (Proportionally Scaled, Never Cropped)
+                // 2. ICONIC CIRCULAR CLICK WHEEL
                 Box(
                     modifier = Modifier
                         .size(wheelDiameter)
                         .clip(CircleShape)
                         .background(wheelBg)
-                        .border(2.2.dp, bezelInk, CircleShape)
+                        .border(2.2.dp, wheelRing, CircleShape)
+                        .padding(1.dp)
+                        .border(1.6.dp, bezelInk, CircleShape)
                         .testTag("ipod_click_wheel")
                         .pointerInput(menuMode, volume, queue.size) {
                             detectDragGestures(
@@ -1142,12 +1172,12 @@ private fun IpodClassicSkin(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
                             fontSize = 10.sp,
-                            letterSpacing = 0.8.sp
+                            letterSpacing = 1.sp
                         ),
                         color = wheelInk,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = 10.dp)
+                            .padding(top = 12.dp)
                             .clickable {
                                 menuMode = when (menuMode) {
                                     "NOW_PLAYING" -> "COVER_FLOW"
@@ -1158,19 +1188,19 @@ private fun IpodClassicSkin(
                     )
                     IconButton(
                         onClick = onPrev,
-                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 2.dp)
+                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp)
                     ) {
                         Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = wheelInk, modifier = Modifier.size(20.dp))
                     }
                     IconButton(
                         onClick = onNext,
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp)
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)
                     ) {
                         Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = wheelInk, modifier = Modifier.size(20.dp))
                     }
                     IconButton(
                         onClick = onTogglePlay,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
                     ) {
                         Icon(
                             if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -1180,12 +1210,12 @@ private fun IpodClassicSkin(
                         )
                     }
 
-                    // Concave Center Select Button
+                    // Recessed Center Select Button
                     Box(
                         modifier = Modifier
                             .size(centerDiameter)
                             .clip(CircleShape)
-                            .background(Brush.radialGradient(listOf(chassisTop, centerBtnBg)))
+                            .background(Brush.verticalGradient(listOf(chassisBottom, centerBtnBg, chassisTop)))
                             .border(2.dp, bezelInk, CircleShape)
                             .clickable {
                                 if (menuMode == "COVER_FLOW") {
@@ -1485,7 +1515,7 @@ private fun CassetteDeckSkin(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${track?.artist ?: "Bounze"} · DOLBY NR · ${(frac * 100).toInt()}%",
+                                text = "${track?.artist ?: "BOUNZE!"} · DOLBY NR · ${(frac * 100).toInt()}%",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
                                 color = Color(0xFF474352),
                                 maxLines = 1,
@@ -1629,6 +1659,9 @@ private fun CassetteDeckSkin(
     }
 }
 
+/**
+ * CD DISCMAN — Opening the lid automatically pauses playback & stops disc spin!
+ */
 @Composable
 private fun CdDiscmanSkin(
     track: TrackEntity?,
@@ -1646,14 +1679,15 @@ private fun CdDiscmanSkin(
         animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing)),
         label = "cd_deg"
     )
-    val activeDeg = if (isPlaying && !reducedMotion) deg else 0f
+    // Disc only spins when playing AND lid is closed
+    val activeDeg = if (isPlaying && !lidOpen && !reducedMotion) deg else 0f
     val lidRotationX by animateFloatAsState(
         targetValue = if (lidOpen) -112f else 0f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessLow),
         label = "cd_lid_hinge"
     )
     val laserPulse by animateFloatAsState(
-        targetValue = if (isPlaying) 0.5f + telemetry.beatPulse * 0.5f else 0.15f,
+        targetValue = if (isPlaying && !lidOpen) 0.5f + telemetry.beatPulse * 0.5f else 0.12f,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "cd_laser_pulse"
     )
@@ -1677,18 +1711,27 @@ private fun CdDiscmanSkin(
                         modifier = Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF00E5FF).copy(alpha = laserPulse))
+                            .background(
+                                if (lidOpen) Color(0xFFFF6B57)
+                                else Color(0xFF00E5FF).copy(alpha = laserPulse)
+                            )
                             .border(1.4.dp, Color(0xFF111111), CircleShape)
                     )
                     OrngPillBadge(
-                        text = if (lidOpen) "LID OPEN · BAY" else "CD-DA · ESP 45S",
-                        bgColor = Color(0xFFC7B8FF),
+                        text = if (lidOpen) "LID OPEN · PAUSED" else "CD-DA · ESP 45S",
+                        bgColor = if (lidOpen) Color(0xFFFFD84D) else Color(0xFFC7B8FF),
                         contentColor = Color(0xFF111111),
                         useMono = true
                     )
                 }
                 BrutalMechanicalButton(
-                    onClick = { lidOpen = !lidOpen },
+                    onClick = {
+                        val opening = !lidOpen
+                        lidOpen = opening
+                        if (opening && isPlaying) {
+                            onTogglePlay() // Auto-pause when CD lid opens
+                        }
+                    },
                     containerColor = if (lidOpen) Color(0xFFFFD84D) else Color(0xFFCCFF00),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
@@ -1725,7 +1768,13 @@ private fun CdDiscmanSkin(
                         .clip(CircleShape)
                         .background(if (tokens.palette.isDark) Color(0xFF1A1D26) else Color(0xFFDCD7C9))
                         .border(3.dp, Color(0xFF111111), CircleShape)
-                        .bouncyClick { onTogglePlay() },
+                        .bouncyClick {
+                            if (lidOpen) {
+                                lidOpen = false
+                            } else {
+                                onTogglePlay()
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1737,7 +1786,7 @@ private fun CdDiscmanSkin(
                             cap = StrokeCap.Round
                         )
                         drawCircle(
-                            color = if (isPlaying) Color(0xFFFF2E55).copy(alpha = laserPulse) else Color(0xFF444444),
+                            color = if (isPlaying && !lidOpen) Color(0xFFFF2E55).copy(alpha = laserPulse) else Color(0xFF444444),
                             radius = 6f,
                             center = Offset(size.width * 0.70f, size.height * 0.62f)
                         )
@@ -2056,6 +2105,11 @@ private fun MiniDiscSkin(
     }
 }
 
+/**
+ * PHOTOBOOK SPREAD — Two genuinely distinct spreads when turning the page!
+ * Spread 1: Album Cover + Interactive Tracklist
+ * Spread 2: Release Credits & Hi-Res Technical Specs + Live Lyric / Liner Note Pull-Quote
+ */
 @Composable
 private fun BookSpreadSkin(
     track: TrackEntity?,
@@ -2066,11 +2120,13 @@ private fun BookSpreadSkin(
     val tokens = LocalOrngTokens.current
     var pageTurned by remember { mutableStateOf(false) }
     val rotY by animateFloatAsState(
-        if (pageTurned) 180f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (pageTurned) 180f else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "book_flip"
     )
+    val showBackSpread = rotY > 90f
     val pageBg = if (tokens.palette.isDark) tokens.palette.surface2 else Color(0xFFF6EFE0)
+    val backPageBg = if (tokens.palette.isDark) Color(0xFF201D2A) else Color(0xFFFFF4DC)
     val cardBg = if (tokens.palette.isDark) tokens.palette.surface else Color(0xFFFDF8EE)
     val ink = tokens.palette.ink
 
@@ -2084,8 +2140,8 @@ private fun BookSpreadSkin(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Icon(Icons.Rounded.Bookmark, contentDescription = null, tint = Color(0xFFFF6B57), modifier = Modifier.size(18.dp))
                     Text(
-                        "BOOKLET CH. ${track?.trackNumber ?: 1}",
-                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                        text = if (showBackSpread) "PG. 03-04 · LINER & CREDITS" else "PG. 01-02 · COVER SPREAD",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                         color = ink,
                         maxLines = 1,
                         softWrap = false
@@ -2093,11 +2149,11 @@ private fun BookSpreadSkin(
                 }
                 BrutalMechanicalButton(
                     onClick = { pageTurned = !pageTurned },
-                    containerColor = Color(0xFFFFD84D),
+                    containerColor = if (pageTurned) Color(0xFF7CD4FF) else Color(0xFFFFD84D),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        if (pageTurned) "COVER SPREAD" else "TURN PAGE",
+                        text = if (pageTurned) "◀ COVER" else "CREDITS ▶",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 10.sp),
                         color = Color(0xFF111111),
                         maxLines = 1,
@@ -2105,64 +2161,57 @@ private fun BookSpreadSkin(
                     )
                 }
             }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(192.dp)
                     .graphicsLayer {
-                        rotationY = if (rotY > 90f) rotY - 180f else rotY
+                        rotationY = if (showBackSpread) rotY - 180f else rotY
                         cameraDistance = 12f * density
-                    },
+                    }
+                    .clickable { pageTurned = !pageTurned },
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(pageBg, RoundedCornerShape(10.dp))
-                        .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
-                        .padding(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
+                if (!showBackSpread) {
+                    // SPREAD 1 LEFT: Full Album Cover + Edition Stamp
+                    Column(
                         modifier = Modifier
-                            .size(106.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(pageBg, RoundedCornerShape(10.dp))
+                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        GenerativeAlbumCover(track, size = 106.dp, cornerRadius = 8.dp)
-                    }
-                    Text(
-                        text = track?.linerNotes?.ifBlank {
-                            listOfNotNull(
-                                track.distributor.takeIf { it.isNotBlank() },
-                                track.producer.takeIf { it.isNotBlank() }?.let { "Prod. $it" }
-                            ).joinToString(" · ").ifBlank { "Collector photobook insert." }
-                        } ?: "",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = tokens.palette.inkMuted,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(pageBg, RoundedCornerShape(10.dp))
-                        .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    if (pageTurned && activeLyricLine.isNotBlank()) {
-                        OrngPillBadge(text = "LYRIC NOTE", bgColor = Color(0xFFFF9DE2), contentColor = Color(0xFF111111), useMono = true)
+                        Box(
+                            modifier = Modifier
+                                .size(116.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                        ) {
+                            GenerativeAlbumCover(track, size = 116.dp, cornerRadius = 8.dp)
+                        }
                         Text(
-                            activeLyricLine,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
-                            color = ink,
-                            maxLines = 5,
+                            text = "${track?.album?.ifBlank { "SINGLE" } ?: "EDITION"} · ${track?.year ?: 2026}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                            color = tokens.palette.inkMuted,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    } else {
+                    }
+
+                    // SPREAD 1 RIGHT: Interactive Tracklist
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(pageBg, RoundedCornerShape(10.dp))
+                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         OrngPillBadge(text = "TRACKLIST", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
                         queue.take(5).forEachIndexed { idx, item ->
                             Text(
@@ -2170,12 +2219,85 @@ private fun BookSpreadSkin(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (item.id == track?.id) FontWeight.Black else FontWeight.SemiBold
                                 ),
-                                color = if (item.id == track?.id) Color(0xFFFF6B57) else ink,
+                                color = if (item.id == track?.id) Color(0xFFFF4D9E) else ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.clickable { onSelectTrack(item) }
                             )
                         }
+                    }
+                } else {
+                    // SPREAD 2 LEFT: Studio Credits & Audio Specs
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(backPageBg, RoundedCornerShape(10.dp))
+                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        OrngPillBadge(text = "CREDITS & SPEC", bgColor = Color(0xFF7CD4FF), contentColor = Color(0xFF111111), useMono = true)
+                        Text(
+                            text = "ARTIST: ${track?.artist ?: "—"}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                            color = ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "LABEL: ${track?.distributor?.ifBlank { "Independent" } ?: "—"}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
+                            color = tokens.palette.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "PROD: ${track?.producer?.ifBlank { "Studio Master" } ?: "—"}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
+                            color = tokens.palette.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "${track?.codec ?: "FLAC"} · ${track?.bitDepth ?: 24}-BIT · ${track?.bpm ?: 120} BPM",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                            color = tokens.palette.accent,
+                            maxLines = 1
+                        )
+                    }
+
+                    // SPREAD 2 RIGHT: Live Lyric Pull-Quote or Liner Notes
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(backPageBg, RoundedCornerShape(10.dp))
+                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OrngPillBadge(
+                            text = if (activeLyricLine.isNotBlank()) "LIVE LYRIC" else "LINER NOTES",
+                            bgColor = Color(0xFFFF9DE2),
+                            contentColor = Color(0xFF111111),
+                            useMono = true
+                        )
+                        Text(
+                            text = activeLyricLine.ifBlank {
+                                track?.linerNotes?.ifBlank {
+                                    "\"${track.title}\" — ${track.genre.ifBlank { "Hi-Res" }} edition preserved in your BOUNZE! photobook."
+                                } ?: "Tap any track to view its collector booklet."
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = ink,
+                            maxLines = 6,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
