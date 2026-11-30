@@ -1,7 +1,13 @@
 package com.example.orng.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,27 +25,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Leaderboard
-import androidx.compose.material.icons.rounded.OndemandVideo
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +73,7 @@ import com.example.orng.online.YouTubeMusicService
 import com.example.orng.online.YtMusicItem
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private data class Quad<A, B, C, D>(
     val first: A,
@@ -77,8 +83,8 @@ private data class Quad<A, B, C, D>(
 )
 
 /**
- * Account-Free YouTube Music, Charts, Curated Mixes & Ad-Free HD Video Hub.
- * Zero sign-in gates, zero horizontal scrolling, audio-first streaming.
+ * Audio-First Neo-Brutalist Online Music, Charts & Curated Mixes Hub.
+ * Zero sign-in gates, zero horizontal scrolling, streams directly into Now Playing with metadata & lyrics.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -131,7 +137,7 @@ fun YouTubeMusicHubScreen(
     val chartPacks = remember {
         listOf(
             Quad("Global Top 50", "WORLD", "global top 50 songs official audio 2026", Color(0xFFCCFF00)),
-            Quad("K-Pop Hits", "SEOUL", "kpop top hits official audio mv 2026", Color(0xFFFF9DE2)),
+            Quad("K-Pop Hits", "SEOUL", "kpop top hits official audio 2026", Color(0xFFFF9DE2)),
             Quad("Eurovision", "STAGE", "eurovision song contest official audio", Color(0xFF7CD4FF)),
             Quad("J-Pop & Anime", "TOKYO", "jpop anime opening hits official audio", Color(0xFFFFD84D)),
             Quad("T-Pop & Asian", "BKK", "tpop asian pop hits official audio", Color(0xFFC7B8FF)),
@@ -191,7 +197,7 @@ fun YouTubeMusicHubScreen(
                         ?: "curated music mix official audio"
                     YouTubeMusicService.searchMusic(q, videosOnly = false)
                 }
-                "NEW_VIDEOS" -> YouTubeMusicService.fetchNewMusicVideos()
+                "TRENDING" -> YouTubeMusicService.searchMusic("new music releases official audio 2026", videosOnly = false)
                 "RADIO" -> YouTubeMusicService.fetchGenreRadio(selectedRadioGenre)
                 "SEARCH" -> {
                     val q = searchQuery.trim()
@@ -232,14 +238,27 @@ fun YouTubeMusicHubScreen(
             .fillMaxSize()
             .brutalElasticOverscroll()
             .testTag("youtube_music_hub"),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 156.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 156.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 1. NEO-BRUTALIST AUDIO-FIRST STREAM CONSOLE HEADER
         item {
-            OrngCard(containerColor = tokens.palette.surface) {
+            Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .offset(x = 4.dp, y = 4.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(tokens.palette.ink)
+                )
                 Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(tokens.palette.surface)
+                        .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -247,21 +266,32 @@ fun YouTubeMusicHubScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            OrngPillBadge(
-                                text = "AUDIO FIRST · NO ADS",
-                                bgColor = Color(0xFFCCFF00),
-                                contentColor = Color(0xFF111111),
-                                useMono = true
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OrngPillBadge(
+                                    text = "AUDIO FIRST",
+                                    bgColor = Color(0xFFCCFF00),
+                                    contentColor = Color(0xFF111111),
+                                    useMono = true
+                                )
+                                OrngPillBadge(
+                                    text = "LYRICS + ART",
+                                    bgColor = Color(0xFFFF9DE2),
+                                    contentColor = Color(0xFF111111),
+                                    useMono = true
+                                )
+                            }
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = when (section) {
                                     "CHARTS" -> "TOP CHARTS"
                                     "CURATED" -> "CURATED LAB"
-                                    "NEW_VIDEOS" -> "MUSIC VIDEOS"
+                                    "TRENDING" -> "NEW DROPS"
                                     "RADIO" -> "RADIO MIXES"
-                                    "SEARCH" -> "YT SEARCH"
-                                    else -> "YOUTUBE STREAM"
+                                    "SEARCH" -> "STREAM SEARCH"
+                                    else -> "ONLINE STREAM"
                                 },
                                 style = MaterialTheme.typography.headlineSmall.copy(
                                     fontFamily = tokens.displayFont,
@@ -272,14 +302,10 @@ fun YouTubeMusicHubScreen(
                             )
                         }
 
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(tokens.palette.cardHighlight)
-                                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
-                                .bouncyClick { loadFeed() },
-                            contentAlignment = Alignment.Center
+                        NeoBrutalCircleButton(
+                            onClick = { loadFeed() },
+                            bgColor = Color(0xFFFFD84D),
+                            size = 44.dp
                         ) {
                             Icon(
                                 Icons.Rounded.Refresh,
@@ -291,12 +317,12 @@ fun YouTubeMusicHubScreen(
                     }
 
                     val tabs = listOf(
-                        Triple("HOME", Icons.Rounded.Home, "MOODS"),
-                        Triple("CHARTS", Icons.Rounded.Leaderboard, "CHARTS"),
-                        Triple("CURATED", Icons.Rounded.AutoAwesome, "MIXES"),
-                        Triple("NEW_VIDEOS", Icons.Rounded.OndemandVideo, "VIDEOS"),
-                        Triple("RADIO", Icons.Rounded.Radio, "RADIO"),
-                        Triple("SEARCH", Icons.Rounded.Search, "SEARCH")
+                        Quad("HOME", Icons.Rounded.Home, "MOODS", Color(0xFFCCFF00)),
+                        Quad("CHARTS", Icons.Rounded.Leaderboard, "CHARTS", Color(0xFFFF9DE2)),
+                        Quad("CURATED", Icons.Rounded.AutoAwesome, "MIXES", Color(0xFFC7B8FF)),
+                        Quad("TRENDING", Icons.Rounded.LocalFireDepartment, "DROPS", Color(0xFFFFD84D)),
+                        Quad("RADIO", Icons.Rounded.Radio, "RADIO", Color(0xFF7CD4FF)),
+                        Quad("SEARCH", Icons.Rounded.Search, "SEARCH", Color(0xFF8CFF9B))
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         tabs.chunked(3).forEach { rowTabs ->
@@ -304,36 +330,41 @@ fun YouTubeMusicHubScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                rowTabs.forEach { (key, icon, label) ->
-                                    val active = section == key
+                                rowTabs.forEach { tab ->
+                                    val active = section == tab.first
                                     Row(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(if (active) Color(0xFFCCFF00) else tokens.palette.surface2)
-                                            .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
-                                            .bouncyClick { section = key }
-                                            .padding(horizontal = 8.dp, vertical = 9.dp)
-                                            .testTag("yt_tab_${key.lowercase()}"),
+                                            .background(if (active) tab.fourth else tokens.palette.surface2)
+                                            .border(
+                                                width = if (active) 2.4.dp else 1.6.dp,
+                                                color = if (active) Color(0xFF111111) else tokens.palette.borderColor,
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            .bouncyClick { section = tab.first }
+                                            .padding(horizontal = 6.dp, vertical = 9.dp)
+                                            .testTag("yt_tab_${tab.first.lowercase()}"),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
-                                            icon,
-                                            contentDescription = label,
+                                            tab.second,
+                                            contentDescription = tab.third,
                                             tint = if (active) Color(0xFF111111) else tokens.palette.ink,
-                                            modifier = Modifier.size(17.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
-                                        Spacer(Modifier.size(5.dp))
+                                        Spacer(Modifier.size(4.dp))
                                         Text(
-                                            text = label,
+                                            text = tab.third,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = tokens.monoFont,
                                                 fontWeight = FontWeight.Black,
                                                 fontSize = 9.sp
                                             ),
                                             color = if (active) Color(0xFF111111) else tokens.palette.ink,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -344,275 +375,320 @@ fun YouTubeMusicHubScreen(
             }
         }
 
+        // 2. ANIMATED SECTION SELECTOR
         item {
-            when (section) {
-                "HOME" -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "PICK YOUR MOOD MIX (${moodCards.size})",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp
-                            ),
-                            color = tokens.palette.inkMuted
-                        )
-                        moodCards.chunked(3).forEach { row ->
-                            Row(
+            AnimatedContent(
+                targetState = section,
+                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                label = "stream_section_selector"
+            ) { curSec ->
+                when (curSec) {
+                    "HOME" -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "PICK YOUR MOOD MIX (${moodCards.size})",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 1.sp
+                                ),
+                                color = tokens.palette.inkMuted
+                            )
+                            moodCards.chunked(3).forEach { row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    row.forEach { (mood, tag, col) ->
+                                        val selected = selectedMood == mood
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = if (selected) 2.dp else 0.dp, bottom = if (selected) 2.dp else 0.dp)
+                                        ) {
+                                            if (selected) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .matchParentSize()
+                                                        .offset(x = 2.dp, y = 2.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(Color(0xFF111111))
+                                                )
+                                            }
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(if (selected) col else tokens.palette.surface)
+                                                    .border(
+                                                        width = if (selected) 2.4.dp else 1.6.dp,
+                                                        color = if (selected) Color(0xFF111111) else tokens.palette.borderColor,
+                                                        shape = RoundedCornerShape(10.dp)
+                                                    )
+                                                    .bouncyClick { selectedMood = mood }
+                                                    .padding(horizontal = 8.dp, vertical = 9.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = tag,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = tokens.monoFont,
+                                                        fontWeight = FontWeight.Black,
+                                                        fontSize = 8.sp
+                                                    ),
+                                                    color = if (selected) Color(0xFF282433) else tokens.palette.inkMuted
+                                                )
+                                                Text(
+                                                    text = mood,
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                                    color = if (selected) Color(0xFF111111) else tokens.palette.ink,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    "CHARTS" -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "GLOBAL & SCENE CHARTS (${chartPacks.size})",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 1.sp
+                                ),
+                                color = tokens.palette.inkMuted
+                            )
+                            chartPacks.chunked(2).forEach { row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    row.forEach { pack ->
+                                        val selected = selectedChart == pack.first
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (selected) pack.fourth else tokens.palette.surface)
+                                                .border(
+                                                    width = if (selected) 2.4.dp else 1.8.dp,
+                                                    color = if (selected) Color(0xFF111111) else tokens.palette.borderColor,
+                                                    shape = RoundedCornerShape(10.dp)
+                                                )
+                                                .bouncyClick { selectedChart = pack.first }
+                                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = pack.first,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                                color = if (selected) Color(0xFF111111) else tokens.palette.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = pack.second,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.sp),
+                                                color = if (selected) Color(0xFF111111) else tokens.palette.inkMuted
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    "CURATED" -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "CURATED AESTHETIC MIXES (${curatedMixes.size})",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 1.sp
+                                ),
+                                color = tokens.palette.inkMuted
+                            )
+                            curatedMixes.chunked(3).forEach { row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    row.forEach { mix ->
+                                        val selected = selectedCurated == mix.first
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (selected) mix.fourth else tokens.palette.surface)
+                                                .border(
+                                                    width = if (selected) 2.4.dp else 1.8.dp,
+                                                    color = if (selected) Color(0xFF111111) else tokens.palette.borderColor,
+                                                    shape = RoundedCornerShape(10.dp)
+                                                )
+                                                .bouncyClick { selectedCurated = mix.first }
+                                                .padding(horizontal = 8.dp, vertical = 9.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = mix.second,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.sp),
+                                                color = if (selected) Color(0xFF282433) else tokens.palette.inkMuted
+                                            )
+                                            Text(
+                                                text = mix.first,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                                color = if (selected) Color(0xFF111111) else tokens.palette.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    "RADIO" -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "GENRE RADIO STATIONS (${radioGenres.size})",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 1.sp
+                                ),
+                                color = tokens.palette.inkMuted
+                            )
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                row.forEach { (mood, tag, col) ->
-                                    val selected = selectedMood == mood
-                                    Column(
+                                radioGenres.forEach { (genre, col) ->
+                                    val selected = selectedRadioGenre == genre
+                                    Box(
                                         modifier = Modifier
-                                            .weight(1f)
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(if (selected) col else tokens.palette.surface)
                                             .border(
-                                                width = if (selected) 2.6.dp else 1.8.dp,
+                                                width = if (selected) 2.4.dp else 1.8.dp,
                                                 color = if (selected) Color(0xFF111111) else tokens.palette.borderColor,
                                                 shape = RoundedCornerShape(10.dp)
                                             )
-                                            .bouncyClick { selectedMood = mood }
-                                            .padding(horizontal = 8.dp, vertical = 9.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            .bouncyClick { selectedRadioGenre = genre }
+                                            .padding(horizontal = 11.dp, vertical = 7.dp)
                                     ) {
                                         Text(
-                                            text = tag,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = tokens.monoFont,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = 8.sp
-                                            ),
-                                            color = if (selected) Color(0xFF282433) else tokens.palette.inkMuted
-                                        )
-                                        Text(
-                                            text = mood,
+                                            text = genre,
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                                            color = if (selected) Color(0xFF111111) else tokens.palette.ink,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            color = if (selected) Color(0xFF111111) else tokens.palette.ink
                                         )
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                "CHARTS" -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "GLOBAL & SCENE CHARTS (${chartPacks.size})",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp
-                            ),
-                            color = tokens.palette.inkMuted
-                        )
-                        chartPacks.chunked(2).forEach { row ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                row.forEach { pack ->
-                                    val title = pack.first
-                                    val tag = pack.second
-                                    val col = pack.fourth
-                                    val selected = selectedChart == title
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (selected) col else tokens.palette.surface)
-                                            .border(
-                                                width = if (selected) 2.6.dp else 1.8.dp,
-                                                color = if (selected) Color(0xFF111111) else tokens.palette.borderColor,
-                                                shape = RoundedCornerShape(10.dp)
-                                            )
-                                            .bouncyClick { selectedChart = title }
-                                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = title,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                                            color = if (selected) Color(0xFF111111) else tokens.palette.ink,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = tag,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.sp),
-                                            color = if (selected) Color(0xFF111111) else tokens.palette.inkMuted
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                "CURATED" -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "CURATED AESTHETIC MIXES (${curatedMixes.size})",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp
-                            ),
-                            color = tokens.palette.inkMuted
-                        )
-                        curatedMixes.chunked(3).forEach { row ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                row.forEach { mix ->
-                                    val title = mix.first
-                                    val badge = mix.second
-                                    val col = mix.fourth
-                                    val selected = selectedCurated == title
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (selected) col else tokens.palette.surface)
-                                            .border(
-                                                width = if (selected) 2.6.dp else 1.8.dp,
-                                                color = if (selected) Color(0xFF111111) else tokens.palette.borderColor,
-                                                shape = RoundedCornerShape(10.dp)
-                                            )
-                                            .bouncyClick { selectedCurated = title }
-                                            .padding(horizontal = 8.dp, vertical = 9.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = badge,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.sp),
-                                            color = if (selected) Color(0xFF282433) else tokens.palette.inkMuted
-                                        )
-                                        Text(
-                                            text = title,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                                            color = if (selected) Color(0xFF111111) else tokens.palette.ink,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                "RADIO" -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "GENRE RADIO STATIONS (${radioGenres.size})",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp
-                            ),
-                            color = tokens.palette.inkMuted
-                        )
-                        FlowRow(
+                    "SEARCH" -> {
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            radioGenres.forEach { (genre, col) ->
-                                val selected = selectedRadioGenre == genre
+                            Box(modifier = Modifier.weight(1f).padding(end = 3.dp, bottom = 3.dp)) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selected) col else tokens.palette.surface)
-                                        .border(
-                                            width = if (selected) 2.4.dp else 1.8.dp,
-                                            color = if (selected) Color(0xFF111111) else tokens.palette.borderColor,
-                                            shape = RoundedCornerShape(10.dp)
-                                        )
-                                        .bouncyClick { selectedRadioGenre = genre }
-                                        .padding(horizontal = 11.dp, vertical = 7.dp)
+                                        .matchParentSize()
+                                        .offset(x = 3.dp, y = 3.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(tokens.palette.ink)
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(tokens.palette.surface)
+                                        .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 12.dp, vertical = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = genre,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                                        color = if (selected) Color(0xFF111111) else tokens.palette.ink
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                "SEARCH" -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            modifier = Modifier.weight(1f).testTag("yt_search_field"),
-                            placeholder = { Text("Search song, artist, or paste YT URL / playlist...") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { loadFeed() }),
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = ""; items = emptyList() }) {
-                                        Icon(Icons.Rounded.Clear, contentDescription = "Clear")
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        if (searchQuery.isEmpty()) {
+                                            Text(
+                                                text = "Search song, artist, or playlist URL...",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = tokens.palette.inkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = searchQuery,
+                                            onValueChange = { searchQuery = it },
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                color = tokens.palette.ink,
+                                                fontWeight = FontWeight.Black
+                                            ),
+                                            cursorBrush = SolidColor(tokens.palette.accent),
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                            keyboardActions = KeyboardActions(onSearch = { loadFeed() }),
+                                            modifier = Modifier.fillMaxWidth().testTag("yt_search_field")
+                                        )
+                                    }
+                                    if (searchQuery.isNotEmpty()) {
+                                        Icon(
+                                            Icons.Rounded.Close,
+                                            contentDescription = "Clear",
+                                            tint = tokens.palette.ink,
+                                            modifier = Modifier.size(18.dp).clickable {
+                                                searchQuery = ""
+                                                items = emptyList()
+                                            }
+                                        )
                                     }
                                 }
                             }
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFCCFF00))
-                                .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
-                                .bouncyClick { loadFeed() }
-                                .testTag("yt_search_go"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Search, contentDescription = "Search", tint = Color(0xFF111111))
+                            BrutalMechanicalButton(
+                                onClick = { loadFeed() },
+                                containerColor = Color(0xFFCCFF00),
+                                shadowOffset = 3.dp,
+                                cornerRadius = 12.dp,
+                                modifier = Modifier.size(50.dp).testTag("yt_search_go"),
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = Color(0xFF111111))
+                            }
                         }
                     }
-                }
 
-                else -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFFFD84D))
-                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                        Text(
-                            "Ad-free audio-first streaming with 1-tap HD music video toggle.",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                            color = Color(0xFF111111)
+                    else -> {
+                        NeoBrutalTickerBar(
+                            items = listOf(
+                                "AUDIO-FIRST STREAMING",
+                                "CLEAN TRACK METADATA",
+                                "AUTO SYNCED LYRICS",
+                                "10-BAND DSP ACTIVE"
+                            )
                         )
                     }
                 }
             }
         }
 
+        // 3. PLAY ALL / RANDOM / QUICK FILTER BAR
         if (!isLoading && items.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -624,14 +700,16 @@ fun YouTubeMusicHubScreen(
                             onClick = { displayedItems.firstOrNull()?.let(onPlayAudio) },
                             containerColor = Color(0xFFCCFF00),
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 9.dp)
+                            contentPadding = PaddingValues(vertical = 10.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
                                 Text(
                                     "PLAY TOP (${displayedItems.size})",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                    color = Color(0xFF111111)
+                                    color = Color(0xFF111111),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -639,45 +717,71 @@ fun YouTubeMusicHubScreen(
                             onClick = { displayedItems.randomOrNull()?.let(onPlayAudio) },
                             containerColor = Color(0xFFFF9DE2),
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 9.dp)
+                            contentPadding = PaddingValues(vertical = 10.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
                                 Text(
                                     "RANDOM PICK",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                    color = Color(0xFF111111)
+                                    color = Color(0xFF111111),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
                     }
+
                     if (section != "SEARCH") {
-                        OutlinedTextField(
-                            value = quickFilter,
-                            onValueChange = { quickFilter = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Filter ${items.size} tracks in this list...") },
-                            singleLine = true,
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            trailingIcon = {
-                                if (quickFilter.isNotEmpty()) {
-                                    IconButton(onClick = { quickFilter = "" }) {
-                                        Icon(Icons.Rounded.Clear, contentDescription = "Clear filter", modifier = Modifier.size(18.dp))
-                                    }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(tokens.palette.surface)
+                                .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.inkMuted, modifier = Modifier.size(18.dp))
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (quickFilter.isEmpty()) {
+                                    Text(
+                                        text = "Filter ${items.size} tracks in this list...",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.palette.inkMuted
+                                    )
                                 }
+                                BasicTextField(
+                                    value = quickFilter,
+                                    onValueChange = { quickFilter = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodySmall.copy(color = tokens.palette.ink, fontWeight = FontWeight.Bold),
+                                    cursorBrush = SolidColor(tokens.palette.accent),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
-                        )
+                            if (quickFilter.isNotEmpty()) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Clear filter",
+                                    tint = tokens.palette.ink,
+                                    modifier = Modifier.size(16.dp).clickable { quickFilter = "" }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
+        // 4. RESULTS LIST / LOADING / MASCOT EMPTY STATE
         if (isLoading) {
             item {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 32.dp),
+                        .padding(vertical = 36.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator(color = tokens.palette.accent, strokeWidth = 3.dp)
@@ -686,20 +790,47 @@ fun YouTubeMusicHubScreen(
         } else if (displayedItems.isEmpty()) {
             item {
                 OrngCard(containerColor = tokens.palette.surface) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 14.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Icon(Icons.Rounded.Headphones, contentDescription = null, tint = tokens.palette.accent, modifier = Modifier.size(30.dp))
-                        Text(
-                            text = if (section == "SEARCH") "Search any song, artist, or YouTube URL" else "No matching tracks — tap Retry",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                            color = tokens.palette.ink
-                        )
-                        if (section != "SEARCH") {
-                            OutlinedButton(onClick = { loadFeed() }) {
-                                Text("Retry Feed")
+                        NeoBrutalWinkingMascot(size = 66.dp, isWinking = true, beatPulse = 0.25f)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = if (section == "SEARCH") "SEARCH AUDIO CATALOG" else "NO TRACKS LOADED",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = tokens.palette.ink
+                            )
+                            Text(
+                                text = if (section == "SEARCH") {
+                                    "Type any song, artist, or playlist URL to stream audio with synced lyrics."
+                                } else {
+                                    "Check connection or tap Retry to refresh this audio feed."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.palette.inkMuted
+                            )
+                            if (section != "SEARCH") {
+                                BrutalMechanicalButton(
+                                    onClick = { loadFeed() },
+                                    containerColor = Color(0xFFCCFF00),
+                                    shadowOffset = 2.dp,
+                                    cornerRadius = 8.dp,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        "RETRY FEED",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                        color = Color(0xFF111111)
+                                    )
+                                }
                             }
                         }
                     }
@@ -708,15 +839,14 @@ fun YouTubeMusicHubScreen(
         } else {
             itemsIndexed(displayedItems, key = { idx, yt -> "${yt.videoId}_${idx}" }) { idx, ytItem ->
                 YouTubeMusicTrackCard(
-                    item = ytItem.copy(
-                        viewsText = listOfNotNull(
-                            "#${idx + 1}",
-                            ytItem.viewsText.takeIf { it.isNotBlank() }
-                        ).joinToString(" · ")
-                    ),
+                    item = ytItem,
+                    rankIndex = idx + 1,
                     onPlayAudio = { onPlayAudio(ytItem) },
                     onWatchVideo = { onWatchVideo(ytItem) },
-                    onSave = { onSaveToLibrary(ytItem) }
+                    onSave = {
+                        onSaveToLibrary(ytItem)
+                        onShowToast("Saved \"${ytItem.title}\" to Library")
+                    }
                 )
             }
         }
@@ -729,6 +859,7 @@ fun YouTubeMusicTrackCard(
     onPlayAudio: () -> Unit,
     onWatchVideo: () -> Unit,
     onSave: () -> Unit = {},
+    rankIndex: Int? = null,
     activeAudioTask: DownloadTaskProgress? = null,
     activeVideoTask: DownloadTaskProgress? = null,
     isAudioDownloaded: Boolean = false,
@@ -738,20 +869,20 @@ fun YouTubeMusicTrackCard(
     onDownloadVideo: (() -> Unit)? = null
 ) {
     val tokens = LocalOrngTokens.current
-    Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .offset(x = 3.dp, y = 3.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .offset(x = 4.dp, y = 4.dp)
+                .clip(RoundedCornerShape(14.dp))
                 .background(tokens.palette.ink)
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(tokens.palette.surface)
-                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
                 .bouncyClick { onPlayAudio() }
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -759,10 +890,10 @@ fun YouTubeMusicTrackCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(tokens.palette.surface2)
-                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(9.dp))
+                    .size(58.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF14151C))
+                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
             ) {
                 if (item.thumbnailUrl.isNotBlank()) {
                     AsyncImage(
@@ -772,11 +903,33 @@ fun YouTubeMusicTrackCard(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+                if (rankIndex != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .background(Color(0xFF111111))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, "%02d", rankIndex),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 8.5.sp
+                            ),
+                            color = Color(0xFFCCFF00)
+                        )
+                    }
+                }
             }
+
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = item.title,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black
+                    ),
                     color = tokens.palette.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -784,35 +937,46 @@ fun YouTubeMusicTrackCard(
                 Text(
                     text = buildString {
                         append(item.artist)
-                        if (item.viewsText.isNotBlank()) append(" · ${item.viewsText}")
+                        if (item.durationSec > 0L) {
+                            append(" · ${formatDurationMs(item.durationSec * 1000L)}")
+                        }
                     },
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                     color = tokens.palette.inkMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+
+            // Primary Audio-First Play Button
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFFCCFF00))
-                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
                     .bouncyClick { onPlayAudio() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Audio", tint = Color(0xFF111111), modifier = Modifier.size(21.dp))
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Audio", tint = Color(0xFF111111), modifier = Modifier.size(22.dp))
             }
+
+            // Secondary Save / Delete Button
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(Color(0xFFFF9DE2))
-                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
-                    .bouncyClick { onWatchVideo() },
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (saveIconIsDelete) Color(0xFFFF6B6B) else Color(0xFFFFD84D))
+                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                    .bouncyClick { onSave() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.OndemandVideo, contentDescription = "Watch Video", tint = Color(0xFF111111), modifier = Modifier.size(19.dp))
+                Icon(
+                    imageVector = if (saveIconIsDelete) Icons.Rounded.Delete else Icons.Rounded.BookmarkAdd,
+                    contentDescription = if (saveIconIsDelete) "Remove" else "Save to Library",
+                    tint = Color(0xFF111111),
+                    modifier = Modifier.size(19.dp)
+                )
             }
         }
     }
