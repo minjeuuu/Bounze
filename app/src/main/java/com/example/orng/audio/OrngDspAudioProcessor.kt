@@ -2,7 +2,6 @@ package com.example.orng.audio
 
 import androidx.annotation.OptIn
 import androidx.media3.common.C
-import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -53,7 +52,18 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
     private val z1R = FloatArray(10)
     private val z2R = FloatArray(10)
 
-    // Simple Schroeder comb delay buffers
+    // Band-split Mid-channel filters for Karaoke Vocal Cancellation
+    // Low-pass @ 180 Hz (preserves center kick & bass)
+    private var lpB0 = 0f; private var lpB1 = 0f; private var lpB2 = 0f
+    private var lpA1 = 0f; private var lpA2 = 0f
+    private var lpZ1 = 0f; private var lpZ2 = 0f
+
+    // High-pass @ 6500 Hz (preserves center cymbals & air)
+    private var hpB0 = 0f; private var hpB1 = 0f; private var hpB2 = 0f
+    private var hpA1 = 0f; private var hpA2 = 0f
+    private var hpZ1 = 0f; private var hpZ2 = 0f
+
+    // Schroeder comb delay buffers
     private val combDelays = intArrayOf(1557, 1617, 1491, 1422)
     private val combBufL = Array(4) { FloatArray(2400) }
     private val combBufR = Array(4) { FloatArray(2400) }
@@ -86,6 +96,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         channelCount = inputAudioFormat.channelCount.coerceIn(1, 2)
         publishIntervalFrames = (sampleRate / 60f).toInt().coerceIn(256, 2048)
         recalculateBiquads()
+        recalculateKaraokeCrossovers()
         return inputAudioFormat
     }
 
@@ -94,6 +105,8 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         z2L.fill(0f)
         z1R.fill(0f)
         z2R.fill(0f)
+        lpZ1 = 0f; lpZ2 = 0f
+        hpZ1 = 0f; hpZ2 = 0f
         combBufL.forEach { it.fill(0f) }
         combBufR.forEach { it.fill(0f) }
         combIdx.fill(0)
@@ -107,6 +120,35 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
 
     override fun onReset() {
         onFlush()
+    }
+
+    private fun recalculateKaraokeCrossovers() {
+        val sr = sampleRate
+        val q = 0.7071f
+
+        // 180 Hz 2nd-order Butterworth Low-Pass for center bass preservation
+        val lpFreq = 180f.coerceAtMost(sr * 0.45f)
+        val w0Lp = (2.0 * PI * lpFreq / sr).toFloat()
+        val cosLp = cos(w0Lp)
+        val alphaLp = sin(w0Lp) / (2f * q)
+        val a0Lp = 1f + alphaLp
+        lpB0 = ((1f - cosLp) * 0.5f) / a0Lp
+        lpB1 = (1f - cosLp) / a0Lp
+        lpB2 = ((1f - cosLp) * 0.5f) / a0Lp
+        lpA1 = (-2f * cosLp) / a0Lp
+        lpA2 = (1f - alphaLp) / a0Lp
+
+        // 6500 Hz 2nd-order Butterworth High-Pass for center air/hi-hat preservation
+        val hpFreq = 6500f.coerceAtMost(sr * 0.45f)
+        val w0Hp = (2.0 * PI * hpFreq / sr).toFloat()
+        val cosHp = cos(w0Hp)
+        val alphaHp = sin(w0Hp) / (2f * q)
+        val a0Hp = 1f + alphaHp
+        hpB0 = ((1f + cosHp) * 0.5f) / a0Hp
+        hpB1 = (-(1f + cosHp)) / a0Hp
+        hpB2 = ((1f + cosHp) * 0.5f) / a0Hp
+        hpA1 = (-2f * cosHp) / a0Hp
+        hpA2 = (1f - alphaHp) / a0Hp
     }
 
     private fun recalculateBiquads() {
@@ -149,14 +191,17 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         val bypassAll = cfg.eqBypassAB
         val preampGain = if (bypassAll) 1f else 10.0.pow((cfg.preampDb + cfg.loudnessGainDb) / 20.0).toFloat()
         val widthGain = 0.5f + cfg.stereoWidth.coerceIn(0f, 1.5f)
-        val reverbFeedback = when (cfg.reverbPreset) {
-            "Small Room" -> 0.52f
-            "Concert Hall" -> 0.72f
-            "Cathedral" -> 0.84f
-            "Dreamy Cloud" -> 0.80f
+        val karaoke = cfg.karaokeStrength.coerceIn(0f, 1f)
+
+        val reverbKey = cfg.reverbPreset.trim().uppercase()
+        val reverbFeedback = when (reverbKey) {
+            "SMALL ROOM", "SMALL_ROOM" -> 0.54f
+            "CONCERT HALL", "LARGE_HALL", "HALL" -> 0.74f
+            "CATHEDRAL" -> 0.84f
+            "DREAMY CLOUD", "DREAMY_CLOUD" -> 0.80f
             else -> 0f
         }
-        val reverbWet = if (cfg.reverbPreset == "Off" || bypassAll) 0f else cfg.reverbWet.coerceIn(0f, 0.85f)
+        val reverbWet = if (reverbFeedback <= 0f || bypassAll) 0f else cfg.reverbWet.coerceIn(0f, 0.85f)
 
         var peakL = 0f
         var peakR = 0f
@@ -189,11 +234,35 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
                     }
                 }
 
-                // Mid/Side Karaoke cancellation & Stereo Widener
-                val mid = (l + r) * 0.5f * (1f - cfg.karaokeStrength.coerceIn(0f, 1f) * 0.92f)
-                val side = (l - r) * 0.5f * widthGain
-                l = mid + side
-                r = mid - side
+                // Band-Split Mid/Side Karaoke Vocal Cancellation & Stereo Widener
+                val rawMid = (l + r) * 0.5f
+                val rawSide = (l - r) * 0.5f
+
+                val processedMid = if (karaoke > 0.01f && channelCount == 2) {
+                    // Extract center sub-bass (<180 Hz) so kick/bass stays punchy
+                    val midLow = lpB0 * rawMid + lpZ1
+                    lpZ1 = lpB1 * rawMid - lpA1 * midLow + lpZ2
+                    lpZ2 = lpB2 * rawMid - lpA2 * midLow
+
+                    // Extract center air (>6500 Hz) so hi-hats stay crisp
+                    val midHigh = hpB0 * rawMid + hpZ1
+                    hpZ1 = hpB1 * rawMid - hpA1 * midHigh + hpZ2
+                    hpZ2 = hpB2 * rawMid - hpA2 * midHigh
+
+                    // Vocal band (180 Hz – 6500 Hz) cancelled cleanly down to 0.0f at 100%
+                    val midVocal = rawMid - midLow - midHigh
+                    val vocalKeep = (1f - karaoke).coerceIn(0f, 1f)
+                    val airKeep = (1f - karaoke * 0.45f).coerceIn(0f, 1f)
+                    midLow + midVocal * vocalKeep + midHigh * airKeep
+                } else {
+                    rawMid
+                }
+
+                // Compensate stereo side gain slightly when karaoke is active
+                val karaokeSideBoost = 1f + karaoke * 0.35f
+                val side = rawSide * widthGain * karaokeSideBoost
+                l = processedMid + side
+                r = processedMid - side
 
                 if (cfg.monoDownmix) {
                     val m = (l + r) * 0.5f
@@ -252,7 +321,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             fftWindow[fftWriteIdx] = (l + r) * 0.5f
             fftWriteIdx = (fftWriteIdx + 1) % fftSize
             sampleCounter++
-            if (sampleCounter >= publishIntervalFrames) { // Adaptive ~60 Hz publish rate for any sample rate
+            if (sampleCounter >= publishIntervalFrames) {
                 val count = max(1, windowFrames)
                 val rmsL = sqrt(sumSqL / count).toFloat().coerceIn(0f, 1f)
                 val rmsR = sqrt(sumSqR / count).toFloat().coerceIn(0f, 1f)
