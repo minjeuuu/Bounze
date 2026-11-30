@@ -1,8 +1,6 @@
 package com.example.orng.visualizer
 
-import android.annotation.SuppressLint
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -19,32 +17,38 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.example.orng.audio.AudioTelemetry
 import com.example.orng.ui.bouncyClick
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.delay
-import java.util.Locale
-
-private fun Color.toHexCss(): String = String.format(Locale.US, "#%06X", 0xFFFFFF and this.toArgb())
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * Retro D3.js Visualizer Module reacting in real-time to playback telemetry
- * with bold Neo-Brutalist borders, hard shadows, and automatic offline SVG fallback.
+ * Native 60fps Retro D3-style Visualizer reacting directly to live AudioTelemetry.
+ * Zero WebView/CDN dependency — works 100% offline with crisp Neo-Brutalist borders & hard shadows.
  */
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun RetroD3VisualizerStage(
     telemetry: AudioTelemetry,
@@ -54,176 +58,58 @@ fun RetroD3VisualizerStage(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
-    var visMode by remember { mutableStateOf("BARS") } // BARS, WAVE, RADIAL
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var visMode by remember { mutableStateOf("BARS") } // BARS, WAVE, RADIAL, RADAR
+    val smoothedBins = remember { mutableStateListOf<Float>().apply { repeat(16) { add(0.08f) } } }
+    var energyPhase by remember { mutableFloatStateOf(0f) }
 
-    val bgHex = tokens.palette.surface.toHexCss()
-    val inkHex = tokens.palette.ink.toHexCss()
-    val accentHex = tokens.palette.accent.toHexCss()
-    val accent2Hex = tokens.palette.accent2.toHexCss()
-    val highlightHex = tokens.palette.cardHighlight.toHexCss()
-    val isDark = tokens.palette.isDark
+    LaunchedEffect(isPlaying, telemetry) {
+        while (true) {
+            val bass = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
+            val mid = if (isPlaying) telemetry.midEnergy.coerceIn(0f, 1f) else 0f
+            val treble = if (isPlaying) telemetry.trebleEnergy.coerceIn(0f, 1f) else 0f
+            val overall = if (isPlaying) telemetry.overallEnergy.coerceIn(0f, 1f) else 0f
+            val beat = if (isPlaying) telemetry.beatPulse.coerceIn(0f, 1f) else 0f
+            val left = if (isPlaying) telemetry.leftVu.coerceIn(0f, 1f) else 0f
+            val right = if (isPlaying) telemetry.rightVu.coerceIn(0f, 1f) else 0f
 
-    val html = remember(bgHex, inkHex, accentHex, accent2Hex, highlightHex, isDark) {
-        """
-        <!doctype html>
-        <html>
-        <head>
-          <meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no"/>
-          <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
-          <style>
-            * { box-sizing: border-box; margin: 0; padding: 0; }
-            html, body {
-              width: 100%; height: 100%; overflow: hidden;
-              background: $bgHex;
-              background-image:
-                linear-gradient(to right, ${if (isDark) "rgba(255,255,255,0.09)" else "rgba(17,17,17,0.08)"} 1px, transparent 1px),
-                linear-gradient(to bottom, ${if (isDark) "rgba(255,255,255,0.09)" else "rgba(17,17,17,0.08)"} 1px, transparent 1px);
-              background-size: 22px 22px;
-            }
-            svg { width: 100%; height: 100%; display: block; }
-          </style>
-        </head>
-        <body>
-          <svg id="viz"></svg>
-          <script>
-            const ink = "$inkHex";
-            const palette = ["$accentHex", "$highlightHex", "#FF9DE2", "$accent2Hex", "#FFD84D", "#7CD4FF"];
-            let mode = "BARS";
-            let state = { bass: 0.25, mid: 0.22, treble: 0.2, energy: 0.24, beat: 0.1, playing: false };
-            let tick = 0;
-
-            window.setVisMode = function(m) { mode = m; };
-            window.pushTelemetry = function(b, m, t, e, p, playing) {
-              state.bass = b; state.mid = m; state.treble = t;
-              state.energy = e; state.beat = p; state.playing = !!playing;
-            };
-
-            function computeBins(count) {
-              const out = [];
-              for (let i = 0; i < count; i++) {
-                const norm = i / (count - 1);
-                const band = norm < 0.33 ? state.bass : (norm < 0.66 ? state.mid : state.treble);
-                const wave = Math.abs(Math.sin(tick * 0.11 + i * 0.55));
-                const base = state.playing ? (0.14 + band * 0.72 + wave * (0.16 + state.energy * 0.34)) : (0.10 + 0.08 * wave);
-                out.push(Math.max(0.08, Math.min(1.0, base + state.beat * 0.14 * (1 - Math.abs(norm - 0.5)))));
-              }
-              return out;
+            if (isPlaying) {
+                energyPhase += 0.04f + overall * 0.22f + beat * 0.14f
             }
 
-            function drawFrame() {
-              tick++;
-              const svgEl = document.getElementById('viz');
-              const W = svgEl.clientWidth || 320;
-              const H = svgEl.clientHeight || 320;
-              const bins = computeBins(16);
-
-              if (typeof d3 !== 'undefined') {
-                const svg = d3.select('#viz').attr('viewBox', [0, 0, W, H]);
-                svg.selectAll('*').remove();
-                if (mode === "BARS") {
-                  const pad = 18;
-                  const x = d3.scaleBand().domain(d3.range(bins.length)).range([pad, W - pad]).padding(0.24);
-                  const maxH = H - pad * 2 - 14;
-                  const baseY = H - pad - 4;
-                  svg.append('line').attr('x1', pad).attr('x2', W - pad).attr('y1', baseY + 2).attr('y2', baseY + 2)
-                    .attr('stroke', ink).attr('stroke-width', 3);
-                  svg.selectAll('.sh').data(bins).join('rect')
-                    .attr('x', (_, i) => x(i) + 3.5)
-                    .attr('y', d => baseY - d * maxH + 3.5)
-                    .attr('width', x.bandwidth()).attr('height', d => d * maxH)
-                    .attr('rx', 4).attr('fill', ink);
-                  svg.selectAll('.bar').data(bins).join('rect')
-                    .attr('x', (_, i) => x(i))
-                    .attr('y', d => baseY - d * maxH)
-                    .attr('width', x.bandwidth()).attr('height', d => d * maxH)
-                    .attr('rx', 4)
-                    .attr('fill', (_, i) => palette[i % palette.length])
-                    .attr('stroke', ink).attr('stroke-width', 2.2);
-                } else if (mode === "WAVE") {
-                  const pad = 22;
-                  const pts = bins.map((d, i) => [
-                    pad + (i / (bins.length - 1)) * (W - pad * 2),
-                    H * 0.5 + Math.sin(tick * 0.14 + i * 0.65) * (H * 0.34 * d)
-                  ]);
-                  const line = d3.line().curve(d3.curveCatmullRom);
-                  svg.append('path').attr('d', line(pts.map(p => [p[0] + 4, p[1] + 4])))
-                    .attr('fill', 'none').attr('stroke', ink).attr('stroke-width', 5);
-                  svg.append('path').attr('d', line(pts))
-                    .attr('fill', 'none').attr('stroke', palette[0]).attr('stroke-width', 4.5);
-                  svg.selectAll('.pt').data(pts).join('rect')
-                    .attr('x', p => p[0] - 5).attr('y', p => p[1] - 5)
-                    .attr('width', 10).attr('height', 10).attr('rx', 2)
-                    .attr('fill', palette[1]).attr('stroke', ink).attr('stroke-width', 2);
-                } else {
-                  const cx = W / 2, cy = H / 2;
-                  const baseR = Math.min(W, H) * 0.20;
-                  const maxExt = Math.min(W, H) * 0.24;
-                  const g = svg.append('g').attr('transform', 'translate('+cx+','+cy+')');
-                  bins.forEach((d, i) => {
-                    const ang = (i / bins.length) * Math.PI * 2 + tick * 0.015;
-                    const r2 = baseR + d * maxExt;
-                    g.append('line')
-                      .attr('x1', Math.cos(ang) * baseR).attr('y1', Math.sin(ang) * baseR)
-                      .attr('x2', Math.cos(ang) * r2).attr('y2', Math.sin(ang) * r2)
-                      .attr('stroke', ink).attr('stroke-width', 10).attr('stroke-linecap', 'round');
-                    g.append('line')
-                      .attr('x1', Math.cos(ang) * baseR).attr('y1', Math.sin(ang) * baseR)
-                      .attr('x2', Math.cos(ang) * r2).attr('y2', Math.sin(ang) * r2)
-                      .attr('stroke', palette[i % palette.length]).attr('stroke-width', 6).attr('stroke-linecap', 'round');
-                  });
-                  g.append('circle').attr('cx', 4).attr('cy', 4).attr('r', baseR * (0.92 + state.beat * 0.14)).attr('fill', ink);
-                  g.append('circle').attr('r', baseR * (0.92 + state.beat * 0.14))
-                    .attr('fill', palette[1]).attr('stroke', ink).attr('stroke-width', 3);
+            for (i in 0 until 16) {
+                val norm = i / 15f
+                val band = when {
+                    norm < 0.30f -> bass * (1.1f - norm * 0.4f)
+                    norm < 0.68f -> mid * (0.95f + 0.15f * sin(energyPhase + i * 0.5f))
+                    else -> treble * (0.95f + 0.2f * cos(energyPhase * 1.3f + i * 0.7f))
                 }
-              } else {
-                // Zero-dependency offline SVG fallback
-                const pad = 18;
-                const step = (W - pad * 2) / bins.length;
-                const bw = step * 0.72;
-                const maxH = H - pad * 2 - 12;
-                const baseY = H - pad - 4;
-                let out = '<line x1="'+pad+'" y1="'+(baseY+2)+'" x2="'+(W-pad)+'" y2="'+(baseY+2)+'" stroke="'+ink+'" stroke-width="3" />';
-                bins.forEach((d, i) => {
-                  const x = pad + i * step;
-                  const h = d * maxH;
-                  const y = baseY - h;
-                  const c = palette[i % palette.length];
-                  out += '<rect x="'+(x+3)+'" y="'+(y+3)+'" width="'+bw+'" height="'+h+'" rx="4" fill="'+ink+'" />';
-                  out += '<rect x="'+x+'" y="'+y+'" width="'+bw+'" height="'+h+'" rx="4" fill="'+c+'" stroke="'+ink+'" stroke-width="2.2" />';
-                });
-                svgEl.innerHTML = out;
-              }
-              requestAnimationFrame(drawFrame);
+                val stereoBias = if (i < 8) left else right
+                val target = if (isPlaying) {
+                    (0.06f + band * 0.68f + stereoBias * 0.22f + beat * 0.18f * (1f - abs(norm - 0.5f))).coerceIn(0.06f, 1f)
+                } else {
+                    0.06f
+                }
+                val cur = smoothedBins[i]
+                // Fast attack, smooth decay so it tracks real kicks/snares tightly
+                val alpha = if (target > cur) 0.55f else 0.18f
+                smoothedBins[i] = cur + (target - cur) * alpha
             }
-            requestAnimationFrame(drawFrame);
-          </script>
-        </body>
-        </html>
-        """.trimIndent()
-    }
-
-    LaunchedEffect(visMode, webViewRef) {
-        webViewRef?.evaluateJavascript("window.setVisMode && window.setVisMode('$visMode');", null)
-    }
-
-    LaunchedEffect(telemetry, isPlaying, webViewRef) {
-        val wv = webViewRef ?: return@LaunchedEffect
-        val js = String.format(
-            Locale.US,
-            "window.pushTelemetry && window.pushTelemetry(%.3f,%.3f,%.3f,%.3f,%.3f,%s);",
-            telemetry.bassEnergy,
-            telemetry.midEnergy,
-            telemetry.trebleEnergy,
-            telemetry.overallEnergy,
-            telemetry.beatPulse,
-            if (isPlaying) "true" else "false"
-        )
-        wv.evaluateJavascript(js, null)
-        delay(50L)
+            delay(16L)
+        }
     }
 
     val shape = RoundedCornerShape(tokens.cardRadius)
+    val palette = listOf(
+        tokens.palette.accent,
+        tokens.palette.cardHighlight,
+        Color(0xFFFF9DE2),
+        tokens.palette.accent2,
+        Color(0xFFFFD84D),
+        Color(0xFF7CD4FF)
+    )
+    val ink = tokens.palette.ink
+    val gridColor = if (tokens.palette.isDark) Color.White.copy(alpha = 0.09f) else Color(0xFF111111).copy(alpha = 0.08f)
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -262,7 +148,7 @@ fun RetroD3VisualizerStage(
                     color = Color(0xFF111111)
                 )
                 Text(
-                    text = if (isPlaying) "LIVE FFT" else "STANDBY",
+                    text = if (isPlaying) "LIVE AUDIO" else "STANDBY",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = tokens.monoFont,
                         fontWeight = FontWeight.Black,
@@ -271,41 +157,127 @@ fun RetroD3VisualizerStage(
                     color = Color(0xFF111111)
                 )
             }
-            Box(
+
+            Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .background(tokens.palette.surface)
             ) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            webViewClient = WebViewClient()
-                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                            webViewRef = this
-                        }
-                    },
-                    update = { wv ->
-                        webViewRef = wv
-                        if (wv.tag != html) {
-                            wv.tag = html
-                            wv.loadDataWithBaseURL("https://cdn.jsdelivr.net/", html, "text/html", "utf-8", null)
+                // Graph paper background
+                val gridStep = 22.dp.toPx()
+                var gx = 0f
+                while (gx < size.width) {
+                    drawLine(gridColor, Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1.2f)
+                    gx += gridStep
+                }
+                var gy = 0f
+                while (gy < size.height) {
+                    drawLine(gridColor, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1.2f)
+                    gy += gridStep
+                }
+
+                val bins = smoothedBins.toList()
+                val pad = 20.dp.toPx()
+
+                when (visMode) {
+                    "BARS" -> {
+                        val availW = size.width - pad * 2f
+                        val step = availW / bins.size
+                        val bw = step * 0.74f
+                        val maxH = size.height - pad * 2f - 8f
+                        val baseY = size.height - pad
+                        drawLine(ink, Offset(pad, baseY + 3f), Offset(size.width - pad, baseY + 3f), strokeWidth = 4f)
+                        bins.forEachIndexed { i, d ->
+                            val x = pad + i * step + (step - bw) / 2f
+                            val h = (d * maxH).coerceAtLeast(8f)
+                            val y = baseY - h
+                            drawRoundRect(ink, Offset(x + 4f, y + 4f), Size(bw, h), CornerRadius(5f, 5f))
+                            drawRoundRect(palette[i % palette.size], Offset(x, y), Size(bw, h), CornerRadius(5f, 5f))
+                            drawRoundRect(ink, Offset(x, y), Size(bw, h), CornerRadius(5f, 5f), style = Stroke(2.4f))
                         }
                     }
-                )
+
+                    "WAVE" -> {
+                        val availW = size.width - pad * 2f
+                        val cy = size.height * 0.5f
+                        val shadowPath = Path()
+                        val mainPath = Path()
+                        val pts = bins.mapIndexed { i, d ->
+                            val x = pad + (i / (bins.size - 1f)) * availW
+                            val dir = if (i % 2 == 0) -1f else 1f
+                            val y = cy + dir * (d * size.height * 0.36f)
+                            Offset(x, y)
+                        }
+                        pts.forEachIndexed { i, p ->
+                            if (i == 0) {
+                                shadowPath.moveTo(p.x + 4f, p.y + 4f)
+                                mainPath.moveTo(p.x, p.y)
+                            } else {
+                                shadowPath.lineTo(p.x + 4f, p.y + 4f)
+                                mainPath.lineTo(p.x, p.y)
+                            }
+                        }
+                        drawPath(shadowPath, ink, style = Stroke(width = 7f, cap = StrokeCap.Round))
+                        drawPath(mainPath, palette[0], style = Stroke(width = 5.5f, cap = StrokeCap.Round))
+                        pts.forEachIndexed { i, p ->
+                            drawRect(palette[i % palette.size], Offset(p.x - 6f, p.y - 6f), Size(12f, 12f))
+                            drawRect(ink, Offset(p.x - 6f, p.y - 6f), Size(12f, 12f), style = Stroke(2.2f))
+                        }
+                    }
+
+                    "RADIAL" -> {
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val baseR = size.minDimension * 0.19f
+                        val maxExt = size.minDimension * 0.26f
+                        bins.forEachIndexed { i, d ->
+                            val ang = (i / bins.size.toFloat()) * (2f * PI.toFloat()) + energyPhase * 0.15f
+                            val r2 = baseR + d * maxExt
+                            val p1 = Offset(cx + cos(ang) * baseR, cy + sin(ang) * baseR)
+                            val p2 = Offset(cx + cos(ang) * r2, cy + sin(ang) * r2)
+                            drawLine(ink, p1, p2, strokeWidth = 11f, cap = StrokeCap.Round)
+                            drawLine(palette[i % palette.size], p1, p2, strokeWidth = 6.5f, cap = StrokeCap.Round)
+                        }
+                        val coreR = baseR * (0.90f + (if (isPlaying) telemetry.beatPulse * 0.18f else 0f))
+                        drawCircle(ink, coreR, Offset(cx + 4f, cy + 4f))
+                        drawCircle(palette[1], coreR, Offset(cx, cy))
+                        drawCircle(ink, coreR, Offset(cx, cy), style = Stroke(3.2f))
+                    }
+
+                    else -> {
+                        // RADAR POLYGON
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val maxR = size.minDimension * 0.40f
+                        for (ring in 1..3) {
+                            drawCircle(ink.copy(alpha = 0.25f), maxR * (ring / 3f), Offset(cx, cy), style = Stroke(2f))
+                        }
+                        val poly = Path()
+                        bins.forEachIndexed { i, d ->
+                            val ang = (i / bins.size.toFloat()) * (2f * PI.toFloat()) - (PI / 2.0).toFloat()
+                            val rr = maxR * (0.22f + d * 0.78f)
+                            val px = cx + cos(ang) * rr
+                            val py = cy + sin(ang) * rr
+                            if (i == 0) poly.moveTo(px, py) else poly.lineTo(px, py)
+                        }
+                        poly.close()
+                        drawPath(poly, palette[2].copy(alpha = 0.45f))
+                        drawPath(poly, ink, style = Stroke(width = 4f))
+                    }
+                }
             }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(tokens.palette.surface)
                     .border(1.5.dp, tokens.palette.borderColor)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("BARS" to "SPECTRUM", "WAVE" to "CRT WAVE", "RADIAL" to "SUNBURST").forEach { (id, lbl) ->
+                listOf("BARS" to "SPECTRUM", "WAVE" to "CRT WAVE", "RADIAL" to "SUNBURST", "RADAR" to "RADAR").forEach { (id, lbl) ->
                     val sel = visMode == id
                     Box(
                         modifier = Modifier
@@ -323,7 +295,7 @@ fun RetroD3VisualizerStage(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 10.sp
+                                fontSize = 9.5.sp
                             ),
                             color = if (sel) tokens.palette.onAccent else tokens.palette.ink
                         )
