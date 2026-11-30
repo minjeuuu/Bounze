@@ -3,7 +3,6 @@ package com.example
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
@@ -36,8 +35,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -292,7 +293,7 @@ private fun RetroMuseRootApp(
     LaunchedEffect(volumePulse?.first) {
         if (volumePulse != null) {
             showCenteredVolumeHud = true
-            delay(1450L)
+            delay(1650L)
             showCenteredVolumeHud = false
         }
     }
@@ -436,7 +437,7 @@ private fun RetroMuseRootApp(
                     context.contentResolver.openInputStream(uri)?.use { inp ->
                         outFile.outputStream().use { inp.copyTo(it) }
                     }
-                    Uri.fromFile(outFile).toString()
+                    android.net.Uri.fromFile(outFile).toString()
                 }.getOrNull()
                 if (savedUri != null) {
                     withContext(Dispatchers.Main) {
@@ -940,6 +941,7 @@ private fun RetroMuseRootApp(
                     }
                 }
 
+                // Bottom MiniPlayer & Capsule Dock: strictly hidden during walkthrough & splash
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -948,7 +950,12 @@ private fun RetroMuseRootApp(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     AnimatedVisibility(
-                        visible = !isNowPlayingOpen && !showSettingsDialog && !showQueueManager && playback.currentTrack != null,
+                        visible = settings.walkthroughCompleted &&
+                            !showSplash &&
+                            !isNowPlayingOpen &&
+                            !showSettingsDialog &&
+                            !showQueueManager &&
+                            playback.currentTrack != null,
                         enter = slideInVertically(tween(200)) { it } + fadeIn(tween(180)),
                         exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140))
                     ) {
@@ -976,7 +983,9 @@ private fun RetroMuseRootApp(
                         )
                     }
                     AnimatedVisibility(
-                        visible = isCompact &&
+                        visible = settings.walkthroughCompleted &&
+                            !showSplash &&
+                            isCompact &&
                             !isNowPlayingOpen &&
                             !showSettingsDialog &&
                             !showQueueManager &&
@@ -1322,7 +1331,7 @@ private fun RetroMuseRootApp(
                             vm.playYouTubeUrl(url, openVideo = false) { isVid ->
                                 nowPlayingInitialMode = if (isVid) "VIDEO" else "DECK"
                                 isNowPlayingOpen = true
-                                triggerSlapStamp("YT STREAM!", Color(0xFFFF785A))
+                                triggerSlapStamp("STREAM!", Color(0xFFFF785A))
                             }
                         },
                         onDismiss = { showCommandPalette = false }
@@ -1337,7 +1346,12 @@ private fun RetroMuseRootApp(
                 ) {
                     CenteredVolumeHud(
                         volume = if (playback.isMuted) 0f else playback.volume,
-                        isMuted = playback.isMuted
+                        isMuted = playback.isMuted,
+                        onVolumeChange = { v ->
+                            if (playback.isMuted && v > 0f) vm.toggleMute()
+                            vm.setVolume(v)
+                        },
+                        onToggleMute = { vm.toggleMute() }
                     )
                 }
 
@@ -1402,71 +1416,121 @@ private fun RetroMuseRootApp(
 @Composable
 private fun CenteredVolumeHud(
     volume: Float,
-    isMuted: Boolean
+    isMuted: Boolean,
+    onVolumeChange: (Float) -> Unit,
+    onToggleMute: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    val pct = ((if (isMuted) 0f else volume).coerceIn(0f, 1f) * 100).toInt()
+    val clamped = (if (isMuted) 0f else volume).coerceIn(0f, 1f)
+    val pct = (clamped * 100).toInt()
     val segments = 16
     val activeSegs = ((pct / 100f) * segments).toInt().coerceIn(0, segments)
     val cardShape = RoundedCornerShape(22.dp)
+    val levelAccent = when {
+        isMuted || pct == 0 -> Color(0xFFFF6B6B)
+        pct >= 82 -> Color(0xFFFF4D9E)
+        pct >= 55 -> Color(0xFFFFD84D)
+        else -> Color(0xFFCCFF00)
+    }
 
-    Box(modifier = Modifier.padding(end = 5.dp, bottom = 5.dp)) {
+    Box(modifier = Modifier.padding(end = 6.dp, bottom = 6.dp)) {
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .offset(x = 5.dp, y = 5.dp)
+                .offset(x = 6.dp, y = 6.dp)
                 .clip(cardShape)
                 .background(Color(0xFF111111))
         )
         Column(
             modifier = Modifier
-                .widthIn(min = 210.dp, max = 260.dp)
+                .widthIn(min = 240.dp, max = 286.dp)
                 .clip(cardShape)
-                .background(Color(0xFF15161D))
-                .border(2.8.dp, Color(0xFFCCFF00), cardShape)
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+                .background(Color(0xFF14151D))
+                .border(3.dp, levelAccent, cardShape)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isMuted || pct == 0) Color(0xFFFF6B6B) else Color(0xFFCCFF00))
-                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp)),
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(levelAccent)
+                        .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                        .clickable { onToggleMute() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isMuted || pct == 0) Icons.Rounded.VolumeMute else Icons.Rounded.VolumeUp,
-                        contentDescription = "Volume",
+                        contentDescription = "Toggle Mute",
                         tint = Color(0xFF111111),
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
+
                 Text(
-                    text = if (isMuted) "MUTED" else "$pct%",
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontFamily = tokens.monoFont,
-                        fontWeight = FontWeight.Black
+                    text = if (isMuted) "MUTE" else "$pct%",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp
                     ),
                     color = Color.White
                 )
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF232533))
+                        .border(1.6.dp, levelAccent, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = if (isMuted) "0 dB" else "${((clamped - 1f) * 36f).toInt()} dB",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 9.5.sp
+                        ),
+                        color = levelAccent
+                    )
+                }
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth().height(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color(0xFF0A0B10))
+                    .border(2.dp, Color(0xFF2E3142), RoundedCornerShape(9.dp))
+                    .pointerInput(Unit) {
+                        detectTapGestures { pos ->
+                            val f = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            onVolumeChange(f)
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures { change, _ ->
+                            change.consume()
+                            val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            onVolumeChange(f)
+                        }
+                    }
+                    .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 for (i in 0 until segments) {
                     val lit = i < activeSegs
                     val segColor = when {
-                        !lit -> Color(0xFF282A38)
-                        i >= 13 -> Color(0xFFFF4D8D)
+                        !lit -> Color(0xFF222431)
+                        i >= 13 -> Color(0xFFFF4D9E)
                         i >= 10 -> Color(0xFFFFD84D)
                         else -> Color(0xFFCCFF00)
                     }
@@ -1479,16 +1543,6 @@ private fun CenteredVolumeHud(
                     )
                 }
             }
-
-            Text(
-                text = "BOUNZE VOLUME",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.2.sp
-                ),
-                color = Color(0xFFCCFF00)
-            )
         }
     }
 }
