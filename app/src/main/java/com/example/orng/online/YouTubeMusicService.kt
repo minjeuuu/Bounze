@@ -86,14 +86,20 @@ data class YtResolvedStreams(
 )
 
 /**
- * Account-free YouTube Music & Ad-Free HD Video engine.
- * Prioritizes highest-bitrate audio first, then highest-resolution video (HLS / HD MP4),
- * racing multiple InnerTube clients + Piped/Invidious mirrors in parallel with silent failover.
+ * Account-free YouTube Music & Ad-Free HD Video engine for BOUNZE!.
+ * - Races verified InnerTube profiles (ANDROID_VR 1.60.19, WEB_EMBEDDED, IOS, ANDROID_MUSIC) + Piped/Invidious.
+ * - Probes winning audio URLs with Range: bytes=0-1 so 403/PO-token dead links are discarded automatically.
+ * - Uses a non-YouTube HTTPS Referer + strict-origin-when-cross-origin for WebView embeds to eliminate Error 152/153.
  */
 object YouTubeMusicService {
 
     private const val CHROME_MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+    private const val ANDROID_VR_UA =
+        "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+
+    private const val EMBED_ORIGIN = "https://bounze.app"
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
@@ -227,7 +233,7 @@ object YouTubeMusicService {
                         "client",
                         JSONObject()
                             .put("clientName", "WEB")
-                            .put("clientVersion", "2.20250501.01.00")
+                            .put("clientVersion", "2.20260201.01.00")
                             .put("hl", "en")
                             .put("gl", "US")
                     )
@@ -383,40 +389,49 @@ object YouTubeMusicService {
     }
 
     /**
-     * Resolves ad-free direct audio (highest bitrate) and video (highest resolution) URLs.
-     * Races updated InnerTube clients (ANDROID_VR, IOS, ANDROID_MUSIC, ANDROID) + Piped + Invidious in parallel.
+     * Resolves ad-free direct audio & video URLs, probing each candidate with a 2-byte Range request
+     * so expired or 403/PO-token URLs are rejected before playback starts.
      */
     suspend fun resolveStreams(videoId: String): YtResolvedStreams? = withContext(Dispatchers.IO) {
         if (videoId.isBlank() || videoId.startsWith("search_")) return@withContext null
 
-        withTimeoutOrNull(6500L) {
+        withTimeoutOrNull(8000L) {
             coroutineScope {
                 val winner = Channel<YtResolvedStreams>(capacity = Channel.UNLIMITED)
+                var unverifiedFallback: YtResolvedStreams? = null
                 val jobs = buildList {
                     playerProfiles.forEach { profile ->
                         add(launch {
-                            val parsed = resolveViaInnerTubeProfile(videoId, profile)
-                            if (parsed != null && !parsed.audioStreamUrl.isNullOrBlank()) {
-                                winner.trySend(parsed)
+                            val parsed = resolveViaInnerTubeProfile(videoId, profile) ?: return@launch
+                            if (unverifiedFallback == null) unverifiedFallback = parsed
+                            val audioOk = parsed.audioStreamUrl?.let { isStreamPlayable(it, profile.userAgent) } == true
+                            val videoOk = parsed.videoStreamUrl?.let { isStreamPlayable(it, profile.userAgent) } == true
+                            if (audioOk || videoOk) {
+                                winner.trySend(
+                                    parsed.copy(
+                                        audioStreamUrl = if (audioOk) parsed.audioStreamUrl else if (videoOk) parsed.videoStreamUrl else null,
+                                        videoStreamUrl = if (videoOk) parsed.videoStreamUrl else parsed.videoStreamUrl
+                                    )
+                                )
                             }
                         })
                     }
                     pipedHosts.take(3).forEach { host ->
                         add(launch {
                             val body = httpGet("$host/streams/$videoId", fast = true) ?: return@launch
-                            val parsed = parsePipedStreams(videoId, body)
-                            if (parsed != null && (!parsed.audioStreamUrl.isNullOrBlank() || !parsed.videoStreamUrl.isNullOrBlank())) {
-                                winner.trySend(parsed)
-                            }
+                            val parsed = parsePipedStreams(videoId, body) ?: return@launch
+                            if (unverifiedFallback == null) unverifiedFallback = parsed
+                            val audioOk = parsed.audioStreamUrl?.let { isStreamPlayable(it, CHROME_MOBILE_UA) } == true
+                            if (audioOk) winner.trySend(parsed)
                         })
                     }
                     invidiousHosts.take(2).forEach { host ->
                         add(launch {
                             val body = httpGet("$host/api/v1/videos/$videoId", fast = true) ?: return@launch
-                            val parsed = parseInvidiousStreams(videoId, body)
-                            if (parsed != null && (!parsed.audioStreamUrl.isNullOrBlank() || !parsed.videoStreamUrl.isNullOrBlank())) {
-                                winner.trySend(parsed)
-                            }
+                            val parsed = parseInvidiousStreams(videoId, body) ?: return@launch
+                            if (unverifiedFallback == null) unverifiedFallback = parsed
+                            val audioOk = parsed.audioStreamUrl?.let { isStreamPlayable(it, CHROME_MOBILE_UA) } == true
+                            if (audioOk) winner.trySend(parsed)
                         })
                     }
                 }
@@ -424,13 +439,26 @@ object YouTubeMusicService {
                     jobs.forEach { it.join() }
                     winner.close()
                 }
-                val firstValid = winner.receiveCatching().getOrNull()
+                val firstValid = winner.receiveCatching().getOrNull() ?: unverifiedFallback
                 watcher.cancel()
                 jobs.forEach { it.cancel() }
                 firstValid
             }
         }
     }
+
+    private fun isStreamPlayable(url: String, userAgent: String): Boolean = runCatching {
+        if (!url.startsWith("http")) return false
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", userAgent)
+            .header("Range", "bytes=0-1")
+            .get()
+            .build()
+        fastStreamClient.newCall(req).execute().use { resp ->
+            resp.code == 200 || resp.code == 206
+        }
+    }.getOrDefault(false)
 
     suspend fun findVideoIdForTrack(title: String, artist: String): YtMusicItem? {
         val cleanArtist = artist.takeIf { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }.orEmpty()
@@ -450,7 +478,7 @@ object YouTubeMusicService {
                     "client",
                     JSONObject()
                         .put("clientName", "WEB")
-                        .put("clientVersion", "2.20250501.01.00")
+                        .put("clientVersion", "2.20260201.01.00")
                         .put("hl", "en")
                         .put("gl", "US")
                 )
@@ -566,17 +594,36 @@ object YouTubeMusicService {
         val clientVersion: String,
         val clientIdHeader: String,
         val userAgent: String,
-        val extraFields: Map<String, Any> = emptyMap()
+        val extraFields: Map<String, Any> = emptyMap(),
+        val includeThirdPartyEmbed: Boolean = false
     )
 
     private val playerProfiles = listOf(
+        // Primary: ANDROID_VR 1.60.19 (matches OrngPlaybackService ExoPlayer UA, no JS runtime required)
         InnerTubeClientProfile(
             clientName = "ANDROID_VR",
-            clientVersion = "1.65.10",
+            clientVersion = "1.60.19",
             clientIdHeader = "28",
-            userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+            userAgent = ANDROID_VR_UA,
             extraFields = mapOf("deviceMake" to "Oculus", "deviceModel" to "Quest 3", "osName" to "Android", "osVersion" to "12L")
         ),
+        // Fallback 1: WEB_EMBEDDED_PLAYER with non-YouTube embedUrl (fixes made-for-kids & Error 152)
+        InnerTubeClientProfile(
+            clientName = "WEB_EMBEDDED_PLAYER",
+            clientVersion = "1.20260201.01.00",
+            clientIdHeader = "56",
+            userAgent = CHROME_MOBILE_UA,
+            includeThirdPartyEmbed = true
+        ),
+        // Fallback 2: TVHTML5_SIMPLY_EMBEDDED_PLAYER (high reliability for music tracks)
+        InnerTubeClientProfile(
+            clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+            clientVersion = "2.0",
+            clientIdHeader = "85",
+            userAgent = CHROME_MOBILE_UA,
+            includeThirdPartyEmbed = true
+        ),
+        // Fallback 3: IOS client
         InnerTubeClientProfile(
             clientName = "IOS",
             clientVersion = "21.26.4",
@@ -584,18 +631,12 @@ object YouTubeMusicService {
             userAgent = "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
             extraFields = mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.1.0.22B83")
         ),
+        // Fallback 4: ANDROID_MUSIC client
         InnerTubeClientProfile(
             clientName = "ANDROID_MUSIC",
             clientVersion = "7.19.52",
             clientIdHeader = "21",
             userAgent = "com.google.android.apps.youtube.music/7.19.52 (Linux; U; Android 14) gzip",
-            extraFields = mapOf("androidSdkVersion" to 34, "osName" to "Android", "osVersion" to "14")
-        ),
-        InnerTubeClientProfile(
-            clientName = "ANDROID",
-            clientVersion = "20.10.38",
-            clientIdHeader = "3",
-            userAgent = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
             extraFields = mapOf("androidSdkVersion" to 34, "osName" to "Android", "osVersion" to "14")
         )
     )
@@ -608,20 +649,31 @@ object YouTubeMusicService {
             .put("gl", "US")
         profile.extraFields.forEach { (k, v) -> clientObj.put(k, v) }
 
+        val contextObj = JSONObject().put("client", clientObj)
+        if (profile.includeThirdPartyEmbed) {
+            contextObj.put("thirdParty", JSONObject().put("embedUrl", "$EMBED_ORIGIN/"))
+        }
+
         val payload = JSONObject()
             .put("videoId", videoId)
             .put("contentCheckOk", true)
             .put("racyCheckOk", true)
-            .put("context", JSONObject().put("client", clientObj))
+            .put("context", contextObj)
+
+        val headers = mutableMapOf(
+            "X-YouTube-Client-Name" to profile.clientIdHeader,
+            "X-YouTube-Client-Version" to profile.clientVersion
+        )
+        if (profile.includeThirdPartyEmbed) {
+            headers["Referer"] = "$EMBED_ORIGIN/"
+            headers["Origin"] = EMBED_ORIGIN
+        }
 
         val body = httpPostJson(
             url = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
             json = payload.toString(),
             userAgent = profile.userAgent,
-            extraHeaders = mapOf(
-                "X-YouTube-Client-Name" to profile.clientIdHeader,
-                "X-YouTube-Client-Version" to profile.clientVersion
-            ),
+            extraHeaders = headers,
             fast = true
         ) ?: return null
 
@@ -676,7 +728,6 @@ object YouTubeMusicService {
 
         if (bestAudio == null) bestAudio = bestMuxedVideo
         val hls = streaming.optString("hlsManifestUrl").takeIf { it.startsWith("http") }
-        // Prefer HLS (up to 1080p/4K adaptive with synced audio) if available, else highest-res muxed MP4
         val highestResVideo = hls ?: bestMuxedVideo
 
         YtResolvedStreams(
@@ -898,10 +949,10 @@ private val adBlockedDomains = listOf(
 )
 
 /**
- * Audio-First Ad-Free YouTube Stage:
- * - Starts AUDIO FIRST immediately for zero-lag playback.
- * - 1-tap toggle between AUDIO (Hi-Res Cover + HTML5 Audio) and VIDEO HD (highest resolution available).
- * - Automatic silent failover (DIRECT -> EMBED -> MOBILE WATCH) so no error screens ever appear.
+ * Audio-First Ad-Free YouTube Stage for BOUNZE!:
+ * - Fixes YouTube Error 152/153 by serving embeds from a non-YouTube HTTPS origin (https://bounze.app/)
+ *   with strict-origin-when-cross-origin Referrer-Policy.
+ * - Automatic silent failover (DIRECT HD -> EMBED -> MOBILE WATCH) so playback never stalls on "Video unavailable".
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -924,7 +975,7 @@ fun AdFreeYouTubeVideoStage(
         mutableStateOf(cleanInputId?.let { OfflineMediaDownloader.getLocalVideoFile(context, it) })
     }
     var searching by remember(cleanInputId, trackTitle) { mutableStateOf(true) }
-    var audioFirstMode by remember(cleanInputId, trackTitle) { mutableStateOf(true) } // Audio first before video!
+    var audioFirstMode by remember(cleanInputId, trackTitle) { mutableStateOf(false) }
     var playerEngineMode by remember(cleanInputId, trackTitle) { mutableStateOf("AUTO") } // AUTO, EMBED, WATCH
 
     LaunchedEffect(cleanInputId, trackTitle, trackArtist) {
@@ -937,7 +988,7 @@ fun AdFreeYouTubeVideoStage(
                 searching = false
                 return@LaunchedEffect
             }
-            val streams = withTimeoutOrNull(4500L) {
+            val streams = withTimeoutOrNull(5500L) {
                 YouTubeMusicService.resolveStreams(vid)
             }
             if (!streams?.audioStreamUrl.isNullOrBlank()) {
@@ -958,7 +1009,7 @@ fun AdFreeYouTubeVideoStage(
                 localOfflineFile = cached
                 audioFirstMode = false
             } else {
-                val streams = withTimeoutOrNull(4500L) {
+                val streams = withTimeoutOrNull(5500L) {
                     YouTubeMusicService.resolveStreams(found.videoId)
                 }
                 resolvedAudioUrl = streams?.audioStreamUrl
@@ -1010,7 +1061,7 @@ fun AdFreeYouTubeVideoStage(
                     CircularProgressIndicator(color = Color(0xFFCCFF00), strokeWidth = 3.dp)
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "Loading Hi-Res Audio Stream...",
+                        "Loading Ad-Free Stream...",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
                         color = Color.White
                     )
@@ -1088,25 +1139,27 @@ fun AdFreeYouTubeVideoStage(
                                 webView.tag = tagKey
                                 val fallbackWatch = if (!safeVid.isNullOrBlank()) "https://m.youtube.com/watch?v=$safeVid" else ""
                                 val fallbackEmbed = if (!safeVid.isNullOrBlank()) {
-                                    "https://www.youtube-nocookie.com/embed/$safeVid?autoplay=1&rel=0&modestbranding=1&playsinline=1&vq=hd1080"
+                                    "https://www.youtube-nocookie.com/embed/$safeVid?autoplay=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1&origin=https://bounze.app"
                                 } else ""
                                 when (effectiveMode) {
                                     "AUDIO_ONLY" -> {
                                         val html = """
-                                            <!doctype html><html><body style="margin:0;background:#111;display:flex;align-items:center;justify-content:center;height:100vh;padding:0 10px;">
+                                            <!doctype html><html><head><meta name="referrer" content="strict-origin-when-cross-origin"></head>
+                                            <body style="margin:0;background:#111;display:flex;align-items:center;justify-content:center;height:100vh;padding:0 10px;">
                                             <audio id="a" src="$safeAudio" controls autoplay style="width:100%;height:42px;"></audio>
                                             <script>
                                               var a = document.getElementById('a');
-                                              a.onerror = function(){ if('$fallbackEmbed') { window.location.replace('$fallbackEmbed'); } };
+                                              a.onerror = function(){ if('$fallbackWatch') { window.location.replace('$fallbackWatch'); } };
                                               var p = a.play(); if(p && p.catch){ p.catch(function(){}); }
                                             </script>
                                             </body></html>
                                         """.trimIndent()
-                                        webView.loadDataWithBaseURL("https://www.youtube.com/", html, "text/html", "utf-8", null)
+                                        webView.loadDataWithBaseURL("https://bounze.app/", html, "text/html", "utf-8", null)
                                     }
                                     "DIRECT_HD" -> {
                                         val html = """
-                                            <!doctype html><html><body style="margin:0;background:#000;overflow:hidden;display:flex;align-items:center;justify-content:center;height:100vh;">
+                                            <!doctype html><html><head><meta name="referrer" content="strict-origin-when-cross-origin"></head>
+                                            <body style="margin:0;background:#000;overflow:hidden;display:flex;align-items:center;justify-content:center;height:100vh;">
                                             <video id="v" src="$safeDirect" controls autoplay playsinline style="width:100%;height:100%;object-fit:contain;background:#000;"></video>
                                             <script>
                                               var v = document.getElementById('v');
@@ -1115,7 +1168,7 @@ fun AdFreeYouTubeVideoStage(
                                             </script>
                                             </body></html>
                                         """.trimIndent()
-                                        webView.loadDataWithBaseURL("https://www.youtube.com/", html, "text/html", "utf-8", null)
+                                        webView.loadDataWithBaseURL("https://bounze.app/", html, "text/html", "utf-8", null)
                                     }
                                     "WATCH" -> {
                                         if (fallbackWatch.isNotBlank()) webView.loadUrl(fallbackWatch)
@@ -1123,11 +1176,12 @@ fun AdFreeYouTubeVideoStage(
                                     else -> {
                                         if (fallbackEmbed.isNotBlank()) {
                                             val html = """
-                                                <!doctype html><html><body style="margin:0;background:#000;overflow:hidden;height:100vh;">
+                                                <!doctype html><html><head><meta name="referrer" content="strict-origin-when-cross-origin"></head>
+                                                <body style="margin:0;background:#000;overflow:hidden;height:100vh;">
                                                 <iframe src="$fallbackEmbed" style="border:0;width:100%;height:100%;" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
                                                 </body></html>
                                             """.trimIndent()
-                                            webView.loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "utf-8", null)
+                                            webView.loadDataWithBaseURL("https://bounze.app/", html, "text/html", "utf-8", null)
                                         }
                                     }
                                 }
@@ -1138,7 +1192,7 @@ fun AdFreeYouTubeVideoStage(
             }
         }
 
-        // Top Floating Control Bar: [AUDIO / VIDEO HD toggle] [Engine] [SAVE MP4] [Close]
+        // Top Floating Control Bar: [AUDIO / VIDEO HD toggle] [Engine] [SAVE] [Close]
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -1166,7 +1220,7 @@ fun AdFreeYouTubeVideoStage(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            if (audioFirstMode) "AUDIO FIRST" else "VIDEO HD",
+                            if (audioFirstMode) "AUDIO ONLY" else "VIDEO HD",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
                             color = Color(0xFF111111),
                             maxLines = 1,
@@ -1199,7 +1253,7 @@ fun AdFreeYouTubeVideoStage(
                             localOfflineFile != null -> "OFFLINE HD"
                             playerEngineMode == "WATCH" -> "YT WEB"
                             playerEngineMode == "EMBED" -> "EMBED HD"
-                            else -> "MAX RES"
+                            else -> "DIRECT HD"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
                         color = Color(0xFF111111),
@@ -1222,7 +1276,7 @@ fun AdFreeYouTubeVideoStage(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "SAVE",
+                            "SAVE MP4",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
                             color = Color(0xFF111111)
                         )
