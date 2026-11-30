@@ -1,5 +1,6 @@
 package com.example.orng.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,9 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +52,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -81,11 +83,15 @@ val blockBlastCatalog: List<BlockShape> = listOf(
     BlockShape("t_4", listOf(0 to 0, 0 to 1, 0 to 2, 1 to 1), 2),
     BlockShape("line_4h", listOf(0 to 0, 0 to 1, 0 to 2, 0 to 3), 3),
     BlockShape("line_4v", listOf(0 to 0, 1 to 0, 2 to 0, 3 to 0), 4),
-    BlockShape("sq_3x3", listOf(
-        0 to 0, 0 to 1, 0 to 2,
-        1 to 0, 1 to 1, 1 to 2,
-        2 to 0, 2 to 1, 2 to 2
-    ), 5)
+    BlockShape(
+        "sq_3x3",
+        listOf(
+            0 to 0, 0 to 1, 0 to 2,
+            1 to 0, 1 to 1, 1 to 2,
+            2 to 0, 2 to 1, 2 to 2
+        ),
+        5
+    )
 )
 
 fun canPlaceBlockBlast(
@@ -169,7 +175,38 @@ fun clearTetrisFullRows(board: List<List<Int>>): Pair<List<List<Int>>, Int> {
     return (emptyRows + remaining) to cleared
 }
 
-// --- 6. BLOCK BLAST 8x8 ---
+@Composable
+private fun ExtraGamePill(
+    text: String,
+    bgColor: Color,
+    textColor: Color = Color(0xFF111111)
+) {
+    val tokens = LocalOrngTokens.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(bgColor)
+            .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+            .padding(horizontal = 9.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = tokens.monoFont,
+                fontWeight = FontWeight.Black,
+                fontSize = 10.sp
+            ),
+            color = textColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+// =========================================================================
+// 6. BLOCK BLAST 8x8 (Pure Drag-and-Drop Neo-Brutalist Grid)
+// =========================================================================
 
 @Composable
 fun BlockBlastGame(
@@ -199,7 +236,7 @@ fun BlockBlastGame(
     var combo by remember { mutableIntStateOf(0) }
     var clearedLinesTotal by remember { mutableIntStateOf(0) }
     var blastBanner by remember { mutableStateOf<String?>(null) }
-    var statusText by remember { mutableStateOf("Drag any block onto the 8×8 board — clear full rows & columns!") }
+    var statusText by remember { mutableStateOf("Drag any block onto the 8×8 board to blast lines!") }
     var gameOver by remember { mutableStateOf(false) }
 
     var containerBounds by remember { mutableStateOf(Rect.Zero) }
@@ -245,7 +282,7 @@ fun BlockBlastGame(
         score += pts
         if (cleared > 0) {
             blastBanner = when {
-                cleared >= 3 -> "BOUNZE BLAST x$cleared!"
+                cleared >= 3 -> "BOUNZE! BLAST x$cleared"
                 cleared == 2 -> "DOUBLE BLAST! +$pts"
                 combo >= 2 -> "COMBO ${combo}x! +$pts"
                 else -> "LINE CLEAR! +$pts"
@@ -286,7 +323,7 @@ fun BlockBlastGame(
         bestCombo = 0
         clearedLinesTotal = 0
         blastBanner = null
-        statusText = "Drag any block onto the 8×8 board — clear full rows & columns!"
+        statusText = "Drag any block onto the 8×8 board to blast lines!"
         gameOver = false
     }
 
@@ -323,32 +360,26 @@ fun BlockBlastGame(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "BLOCK BLAST 8×8",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = tokens.displayFont,
-                        fontWeight = FontWeight.Black
-                    ),
-                    color = tokens.palette.ink
-                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = ::resetGame) { Text("Reset") }
-                    OutlinedButton(onClick = onExit) { Text("Exit") }
+                    ExtraGamePill("PTS $score", Color(0xFFFFD84D))
+                    ExtraGamePill("LINES $clearedLinesTotal", Color(0xFF00E5FF))
+                    if (combo > 0) ExtraGamePill("${combo}x", Color(0xFFFF4D9E))
                 }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OrngPillBadge(text = "PTS $score", useMono = true, bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111))
-                OrngPillBadge(text = "LINES $clearedLinesTotal", useMono = true, bgColor = Color(0xFF00E5FF), contentColor = Color(0xFF111111))
-                if (combo > 0) {
-                    OrngPillBadge(text = "COMBO ${combo}x", useMono = true, bgColor = Color(0xFFFF4D9E), contentColor = Color(0xFF111111))
+                BrutalMechanicalButton(
+                    onClick = ::resetGame,
+                    containerColor = tokens.palette.surface2,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text("RESET", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, softWrap = false)
                 }
             }
 
             Text(
                 text = statusText,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = tokens.palette.ink
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
+                color = tokens.palette.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
             if (gameOver) {
@@ -357,16 +388,32 @@ fun BlockBlastGame(
                         Text(
                             "NO MOVES LEFT!",
                             style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                            color = Color(0xFF111111)
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
                         )
                         Text(
-                            "SCORE: $score · LINES: $clearedLinesTotal · BEST COMBO: ${bestCombo}x",
-                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
+                            "SCORE $score · LINES $clearedLinesTotal · BEST ${bestCombo}x",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                             color = Color(0xFF111111)
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = ::resetGame) { Text("Play Again") }
-                            OutlinedButton(onClick = onExit) { Text("Back to Arcade") }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BrutalMechanicalButton(
+                                onClick = ::resetGame,
+                                containerColor = Color(0xFF111111),
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(vertical = 12.dp)
+                            ) {
+                                Text("PLAY AGAIN", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFFCCFF00), maxLines = 1, softWrap = false)
+                            }
+                            BrutalMechanicalButton(
+                                onClick = onExit,
+                                containerColor = Color.White,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(vertical = 12.dp)
+                            ) {
+                                Text("ARCADE", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }
@@ -449,7 +496,7 @@ fun BlockBlastGame(
                             }
                         }
 
-                        androidx.compose.animation.AnimatedVisibility(
+                        AnimatedVisibility(
                             visible = blastBanner != null,
                             enter = scaleIn(spring(dampingRatio = 0.45f)) + fadeIn(),
                             exit = scaleOut() + fadeOut(),
@@ -468,7 +515,9 @@ fun BlockBlastGame(
                                         fontFamily = tokens.displayFont,
                                         fontWeight = FontWeight.Black
                                     ),
-                                    color = Color(0xFF111111)
+                                    color = Color(0xFF111111),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -536,8 +585,10 @@ fun BlockBlastGame(
                             if (shape == null) {
                                 Text(
                                     "PLACED",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                                    color = tokens.palette.inkMuted
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = tokens.palette.inkMuted,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             } else if (!isDraggingThis) {
                                 val maxR = (shape.cells.maxOfOrNull { it.first } ?: 0) + 1
@@ -626,7 +677,9 @@ fun BlockBlastGame(
     }
 }
 
-// --- 7. PASTEL TETRIS (10x18) ---
+// =========================================================================
+// 7. PASTEL TETRIS (10x18 — PURE TOUCH & SWIPE, ZERO CONTROLLER BUTTONS!)
+// =========================================================================
 
 private data class TetrisPiece(val cells: List<Pair<Int, Int>>, val colorIdx: Int)
 
@@ -646,14 +699,14 @@ fun PastelTetrisGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    val blockColors = remember(tokens.folderPastels, tokens.palette.accent, tokens.palette.accent2) {
+    val blockColors = remember {
         listOf(
-            tokens.palette.accent,
-            tokens.palette.accent2,
-            tokens.folderPastels.getOrElse(0) { Color(0xFFDCF874) },
-            tokens.folderPastels.getOrElse(1) { Color(0xFFCBB2FF) },
-            tokens.folderPastels.getOrElse(2) { Color(0xFFFFBC8A) },
-            tokens.folderPastels.getOrElse(3) { Color(0xFFC5F2DA) }
+            Color(0xFF00E5FF),
+            Color(0xFFFFD84D),
+            Color(0xFFC7B8FF),
+            Color(0xFFCCFF00),
+            Color(0xFFFF4D9E),
+            Color(0xFFFF9F68)
         )
     }
 
@@ -682,7 +735,7 @@ fun PastelTetrisGame(
                 score >= 250 -> "B"
                 else -> "C"
             }
-            onFinish(score, (lines / 12f).coerceIn(0.4f, 1f), grade, (score / 30).coerceIn(5, 25))
+            onFinish(score, (lines / 12f).coerceIn(0.4f, 1f), grade, 0)
         }
     }
 
@@ -769,81 +822,137 @@ fun PastelTetrisGame(
         ghostRow++
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "PASTEL TETRIS",
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.pixelDisplayFont, fontWeight = FontWeight.Bold),
-                color = tokens.palette.ink
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { paused = !paused }) { Text(if (paused) "Resume" else "Pause") }
-                OutlinedButton(onClick = onExit) { Text("Exit") }
+                ExtraGamePill("PTS $score", Color(0xFFFFD84D))
+                ExtraGamePill("L$level · ${lines}LN", Color(0xFF00E5FF))
             }
-        }
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OrngPillBadge(text = "PTS $score", useMono = true, bgColor = tokens.palette.cardHighlight)
-                OrngPillBadge(text = "L$level · ${lines}LN", useMono = true)
-            }
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(tokens.palette.surface2)
-                    .border(1.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text("NEXT", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.arcadeFont, fontSize = 7.sp), color = tokens.palette.inkMuted)
-                Canvas(modifier = Modifier.size(26.dp)) {
-                    val cPx = size.minDimension / 4f
-                    val col = blockColors[nextPiece.colorIdx % blockColors.size]
-                    nextPiece.cells.forEach { (dr, dc) ->
-                        drawRoundRect(
-                            color = col,
-                            topLeft = Offset(dc * cPx, dr * cPx),
-                            size = Size(cPx - 1.5f, cPx - 1.5f),
-                            cornerRadius = CornerRadius(2f, 2f)
-                        )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF14151E))
+                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text("NEXT", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.sp), color = Color(0xFFCCFF00), maxLines = 1, softWrap = false)
+                    Canvas(modifier = Modifier.size(22.dp)) {
+                        val cPx = size.minDimension / 4f
+                        val col = blockColors[nextPiece.colorIdx % blockColors.size]
+                        nextPiece.cells.forEach { (dr, dc) ->
+                            drawRoundRect(
+                                color = col,
+                                topLeft = Offset(dc * cPx, dr * cPx),
+                                size = Size(cPx - 1.5f, cPx - 1.5f),
+                                cornerRadius = CornerRadius(2f, 2f)
+                            )
+                        }
                     }
+                }
+                BrutalMechanicalButton(
+                    onClick = { paused = !paused },
+                    containerColor = Color(0xFFFF9DE2),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp)
+                ) {
+                    Text(if (paused) "GO" else "II", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
                 }
             }
         }
 
         if (gameOver) {
-            OrngCard(containerColor = tokens.palette.cardHighlight) {
+            OrngCard(containerColor = Color(0xFFC7B8FF)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("STACK OVERFLOW!", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.arcadeFont, fontSize = 13.sp))
-                    Text("SCORE: $score · LINES: $lines", style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.retroLcdFont, fontSize = 19.sp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = ::resetGame) { Text("Play Again") }
-                        OutlinedButton(onClick = onExit) { Text("Back to Arcade") }
+                    Text("STACK OVERFLOW!", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                    Text("SCORE $score · LINES $lines · LEVEL $level", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BrutalMechanicalButton(
+                            onClick = ::resetGame,
+                            containerColor = Color(0xFF111111),
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(vertical = 12.dp)
+                        ) {
+                            Text("PLAY AGAIN", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFFCCFF00), maxLines = 1, softWrap = false)
+                        }
+                        BrutalMechanicalButton(
+                            onClick = onExit,
+                            containerColor = Color.White,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(vertical = 12.dp)
+                        ) {
+                            Text("ARCADE", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }
         } else {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
+            Box(modifier = Modifier.padding(end = 4.dp, bottom = 4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .offset(x = 4.dp, y = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF111111))
+                )
                 Canvas(
                     modifier = Modifier
-                        .width(220.dp)
-                        .height(340.dp)
+                        .width(240.dp)
+                        .height(388.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(tokens.palette.surface2)
-                        .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
+                        .background(Color(0xFF12131C))
+                        .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { rotateWithWallKick() })
+                        }
+                        .pointerInput(Unit) {
+                            var accumX = 0f
+                            var accumY = 0f
+                            var slammed = false
+                            detectDragGestures(
+                                onDragStart = { accumX = 0f; accumY = 0f; slammed = false },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    if (paused || gameOver || slammed) return@detectDragGestures
+                                    accumX += amount.x
+                                    accumY += amount.y
+                                    val stepPx = (size.width / 10f).coerceAtLeast(18f)
+                                    while (accumX >= stepPx) {
+                                        if (canPlaceTetrisPiece(board, currentPiece.cells, pieceRow, pieceCol + 1)) {
+                                            pieceCol++
+                                        }
+                                        accumX -= stepPx
+                                    }
+                                    while (accumX <= -stepPx) {
+                                        if (canPlaceTetrisPiece(board, currentPiece.cells, pieceRow, pieceCol - 1)) {
+                                            pieceCol--
+                                        }
+                                        accumX += stepPx
+                                    }
+                                    if (accumY > stepPx * 3.4f && abs(accumY) > abs(accumX) * 1.5f) {
+                                        slammed = true
+                                        hardDrop()
+                                    } else if (accumY > stepPx * 1.15f) {
+                                        stepDown()
+                                        accumY = 0f
+                                    }
+                                }
+                            )
+                        }
                 ) {
                     val cellW = size.width / 10f
                     val cellH = size.height / 18f
 
                     for (r in 1 until 18) {
-                        drawLine(tokens.palette.borderColor.copy(alpha = 0.2f), Offset(0f, r * cellH), Offset(size.width, r * cellH), 1f)
+                        drawLine(Color(0x18FFFFFF), Offset(0f, r * cellH), Offset(size.width, r * cellH), 1f)
                     }
                     for (c in 1 until 10) {
-                        drawLine(tokens.palette.borderColor.copy(alpha = 0.2f), Offset(c * cellW, 0f), Offset(c * cellW, size.height), 1f)
+                        drawLine(Color(0x18FFFFFF), Offset(c * cellW, 0f), Offset(c * cellW, size.height), 1f)
                     }
 
                     for (r in 0 until 18) {
@@ -858,11 +967,11 @@ fun PastelTetrisGame(
                                     cornerRadius = CornerRadius(5f, 5f)
                                 )
                                 drawRoundRect(
-                                    color = tokens.palette.ink.copy(alpha = 0.7f),
+                                    color = Color(0xFF111111),
                                     topLeft = Offset(c * cellW + 1.5f, r * cellH + 1.5f),
                                     size = Size(cellW - 3f, cellH - 3f),
                                     cornerRadius = CornerRadius(5f, 5f),
-                                    style = Stroke(1.4f)
+                                    style = Stroke(1.8f)
                                 )
                             }
                         }
@@ -874,11 +983,11 @@ fun PastelTetrisGame(
                         val c = pieceCol + dc
                         if (r in 0 until 18 && c in 0 until 10) {
                             drawRoundRect(
-                                color = activeColor.copy(alpha = 0.32f),
+                                color = activeColor.copy(alpha = 0.34f),
                                 topLeft = Offset(c * cellW + 2f, r * cellH + 2f),
                                 size = Size(cellW - 4f, cellH - 4f),
                                 cornerRadius = CornerRadius(5f, 5f),
-                                style = Stroke(1.8f)
+                                style = Stroke(2f)
                             )
                         }
                     }
@@ -894,60 +1003,29 @@ fun PastelTetrisGame(
                                 cornerRadius = CornerRadius(5f, 5f)
                             )
                             drawRoundRect(
-                                color = tokens.palette.ink,
+                                color = Color(0xFF111111),
                                 topLeft = Offset(c * cellW + 1.5f, r * cellH + 1.5f),
                                 size = Size(cellW - 3f, cellH - 3f),
                                 cornerRadius = CornerRadius(5f, 5f),
-                                style = Stroke(1.8f)
+                                style = Stroke(2f)
                             )
                         }
                     }
                 }
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Button(
-                    onClick = {
-                        if (!paused && canPlaceTetrisPiece(board, currentPiece.cells, pieceRow, pieceCol - 1)) {
-                            pieceCol--
-                        }
-                    },
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.weight(1f).height(50.dp)
-                ) { Text("◀") }
-                Button(
-                    onClick = ::rotateWithWallKick,
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.weight(1f).height(50.dp)
-                ) { Text("↻") }
-                Button(
-                    onClick = ::stepDown,
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.weight(1f).height(50.dp)
-                ) { Text("▼") }
-                Button(
-                    onClick = ::hardDrop,
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.weight(1f).height(50.dp)
-                ) { Text("SLAM", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.arcadeFont, fontSize = 8.sp)) }
-                Button(
-                    onClick = {
-                        if (!paused && canPlaceTetrisPiece(board, currentPiece.cells, pieceRow, pieceCol + 1)) {
-                            pieceCol++
-                        }
-                    },
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.weight(1f).height(50.dp)
-                ) { Text("▶") }
-            }
+            Text(
+                text = "TAP TO ROTATE · DRAG LEFT/RIGHT · SWIPE DOWN TO SLAM",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                color = tokens.palette.inkMuted,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
 
-// --- 8. BEAT BRICK BREAKER ---
+// =========================================================================
+// 8. BEAT BRICK BREAKER (Pure Drag Neon Arena — Zero Coin Text!)
+// =========================================================================
 
 @Composable
 fun BeatBrickBreakerGame(
@@ -956,13 +1034,13 @@ fun BeatBrickBreakerGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    val brickColors = remember(tokens.folderPastels, tokens.palette.accent, tokens.palette.accent2) {
+    val brickColors = remember {
         listOf(
-            tokens.palette.accent,
-            tokens.palette.accent2,
-            tokens.folderPastels.getOrElse(0) { Color(0xFFDCF874) },
-            tokens.folderPastels.getOrElse(1) { Color(0xFFCBB2FF) },
-            tokens.folderPastels.getOrElse(2) { Color(0xFFFFBC8A) }
+            Color(0xFFCCFF00),
+            Color(0xFFFF4D9E),
+            Color(0xFF00E5FF),
+            Color(0xFFFFD84D),
+            Color(0xFFC7B8FF)
         )
     }
 
@@ -1116,7 +1194,7 @@ fun BeatBrickBreakerGame(
                     } else {
                         ended = true
                         won = false
-                        onFinish(score, 0.7f, if (score >= 700) "A" else "B", (score / 45).coerceIn(4, 25))
+                        onFinish(score, 0.7f, if (score >= 700) "A" else "B", 0)
                     }
                 }
             }
@@ -1126,129 +1204,166 @@ fun BeatBrickBreakerGame(
                 won = true
                 val bonus = score + lives * 150
                 score = bonus
-                onFinish(bonus, 1f, "S", (bonus / 40).coerceIn(10, 25))
+                onFinish(bonus, 1f, "S", 0)
             }
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "BEAT BRICK BREAKER",
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.pixelDisplayFont, fontWeight = FontWeight.Bold),
-                color = tokens.palette.ink
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = ::resetBrickGame) { Text("Reset") }
-                OutlinedButton(onClick = onExit) { Text("Exit") }
+                ExtraGamePill("PTS $score", Color(0xFFFFD84D))
+                ExtraGamePill("HP $lives", Color(0xFFFF4D9E))
+                if (shieldActive) ExtraGamePill("SHIELD", Color(0xFF00E5FF))
+                if (wideTicks > 0) ExtraGamePill("WIDE", Color(0xFFCCFF00))
+            }
+            BrutalMechanicalButton(
+                onClick = ::resetBrickGame,
+                containerColor = tokens.palette.surface2,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text("RESET", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, softWrap = false)
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OrngPillBadge(text = "PTS $score", useMono = true, bgColor = tokens.palette.cardHighlight)
-            OrngPillBadge(text = "LIVES $lives", useMono = true)
-            if (shieldActive) OrngPillBadge(text = "SHIELD", useMono = true, bgColor = tokens.palette.success.copy(alpha = 0.35f))
-            if (wideTicks > 0) OrngPillBadge(text = "WIDE", useMono = true, bgColor = tokens.palette.accent2.copy(alpha = 0.6f))
-        }
-
         if (ended) {
-            OrngCard(containerColor = tokens.palette.cardHighlight) {
+            OrngCard(containerColor = if (won) Color(0xFFCCFF00) else Color(0xFFFF9DE2)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = if (won) "ALL BRICKS CLEARED!" else "GAME OVER!",
-                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.arcadeFont, fontSize = 13.sp)
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                        color = Color(0xFF111111),
+                        maxLines = 1,
+                        softWrap = false
                     )
-                    Text("FINAL SCORE: $score", style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.retroLcdFont, fontSize = 20.sp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = ::resetBrickGame) { Text("Play Again") }
-                        OutlinedButton(onClick = onExit) { Text("Collect Coins") }
+                    Text(
+                        text = "FINAL SCORE: $score",
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                        color = Color(0xFF111111)
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BrutalMechanicalButton(
+                            onClick = ::resetBrickGame,
+                            containerColor = Color(0xFF111111),
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(vertical = 12.dp)
+                        ) {
+                            Text("PLAY AGAIN", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFFCCFF00), maxLines = 1, softWrap = false)
+                        }
+                        BrutalMechanicalButton(
+                            onClick = onExit,
+                            containerColor = Color.White,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(vertical = 12.dp)
+                        ) {
+                            Text("ARCADE", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }
         } else {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(290.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(tokens.palette.surface2)
-                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, _ ->
-                            paddleX = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0.11f, 0.89f)
+            Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .offset(x = 4.dp, y = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF111111))
+                )
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(320.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF12131C))
+                        .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, _ ->
+                                paddleX = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0.11f, 0.89f)
+                            }
                         }
+                ) {
+                    val brickW = size.width / cols
+                    val brickH = size.height * 0.068f
+                    val topOff = size.height * 0.08f
+
+                    if (shieldActive) {
+                        drawLine(
+                            color = Color(0xFF00E5FF),
+                            start = Offset(0f, size.height * 0.965f),
+                            end = Offset(size.width, size.height * 0.965f),
+                            strokeWidth = 6f
+                        )
                     }
-            ) {
-                val brickW = size.width / cols
-                val brickH = size.height * 0.068f
-                val topOff = size.height * 0.08f
 
-                if (shieldActive) {
-                    drawLine(
-                        color = tokens.palette.success,
-                        start = Offset(0f, size.height * 0.965f),
-                        end = Offset(size.width, size.height * 0.965f),
-                        strokeWidth = 6f
-                    )
-                }
-
-                bricks.forEach { br ->
-                    val x = br.col * brickW + 4f
-                    val y = topOff + br.row * brickH + 3f
-                    val w = brickW - 8f
-                    val h = brickH - 6f
-                    val col = brickColors[br.colorIdx % brickColors.size]
-                    drawRoundRect(
-                        color = col,
-                        topLeft = Offset(x, y),
-                        size = Size(w, h),
-                        cornerRadius = CornerRadius(8f, 8f)
-                    )
-                    drawRoundRect(
-                        color = tokens.palette.ink,
-                        topLeft = Offset(x, y),
-                        size = Size(w, h),
-                        cornerRadius = CornerRadius(8f, 8f),
-                        style = Stroke(if (br.hp > 1) 3f else 1.5f)
-                    )
-                }
-
-                powerups.forEach { p ->
-                    val col = when (p.kind) {
-                        "WIDE" -> tokens.palette.accent2
-                        "SHIELD" -> tokens.palette.success
-                        else -> tokens.palette.accent
+                    bricks.forEach { br ->
+                        val x = br.col * brickW + 4f
+                        val y = topOff + br.row * brickH + 3f
+                        val w = brickW - 8f
+                        val h = brickH - 6f
+                        val col = brickColors[br.colorIdx % brickColors.size]
+                        drawRoundRect(
+                            color = col,
+                            topLeft = Offset(x, y),
+                            size = Size(w, h),
+                            cornerRadius = CornerRadius(7f, 7f)
+                        )
+                        drawRoundRect(
+                            color = if (br.hp > 1) Color.White else Color(0xFF111111),
+                            topLeft = Offset(x, y),
+                            size = Size(w, h),
+                            cornerRadius = CornerRadius(7f, 7f),
+                            style = Stroke(if (br.hp > 1) 3f else 2f)
+                        )
                     }
-                    drawCircle(col, radius = 10f, center = Offset(p.x * size.width, p.y * size.height))
-                    drawCircle(tokens.palette.ink, radius = 10f, center = Offset(p.x * size.width, p.y * size.height), style = Stroke(2f))
-                }
 
-                balls.forEach { b ->
-                    val cx = b.x * size.width
-                    val cy = b.y * size.height
-                    drawCircle(tokens.palette.accent.copy(alpha = 0.28f), radius = 14f, center = Offset(cx, cy))
-                    drawCircle(tokens.palette.ink, radius = 8.5f, center = Offset(cx, cy))
-                    drawCircle(Color.White, radius = 3.5f, center = Offset(cx - 2f, cy - 2f))
-                }
+                    powerups.forEach { p ->
+                        val col = when (p.kind) {
+                            "WIDE" -> Color(0xFFCCFF00)
+                            "SHIELD" -> Color(0xFF00E5FF)
+                            else -> Color(0xFFFF4D9E)
+                        }
+                        drawCircle(col, radius = 11f, center = Offset(p.x * size.width, p.y * size.height))
+                        drawCircle(Color(0xFF111111), radius = 11f, center = Offset(p.x * size.width, p.y * size.height), style = Stroke(2.2f))
+                    }
 
-                val pHalfW = (if (wideTicks > 0) 0.17f else 0.115f) * size.width
-                val px = paddleX * size.width
-                val py = size.height * 0.89f
-                drawRoundRect(
-                    color = tokens.palette.cardHighlight,
-                    topLeft = Offset(px - pHalfW, py - 9f),
-                    size = Size(pHalfW * 2f, 18f),
-                    cornerRadius = CornerRadius(12f, 12f)
-                )
-                drawRoundRect(
-                    color = tokens.palette.ink,
-                    topLeft = Offset(px - pHalfW, py - 9f),
-                    size = Size(pHalfW * 2f, 18f),
-                    cornerRadius = CornerRadius(12f, 12f),
-                    style = Stroke(2.4f)
-                )
+                    balls.forEach { b ->
+                        val cx = b.x * size.width
+                        val cy = b.y * size.height
+                        drawCircle(Color(0x55CCFF00), radius = 15f, center = Offset(cx, cy))
+                        drawCircle(Color.White, radius = 9f, center = Offset(cx, cy))
+                        drawCircle(Color(0xFF111111), radius = 9f, center = Offset(cx, cy), style = Stroke(2f))
+                    }
+
+                    val pHalfW = (if (wideTicks > 0) 0.17f else 0.115f) * size.width
+                    val px = paddleX * size.width
+                    val py = size.height * 0.89f
+                    drawRoundRect(
+                        color = Color(0xFFCCFF00),
+                        topLeft = Offset(px - pHalfW, py - 9f),
+                        size = Size(pHalfW * 2f, 18f),
+                        cornerRadius = CornerRadius(10f, 10f)
+                    )
+                    drawRoundRect(
+                        color = Color(0xFF111111),
+                        topLeft = Offset(px - pHalfW, py - 9f),
+                        size = Size(pHalfW * 2f, 18f),
+                        cornerRadius = CornerRadius(10f, 10f),
+                        style = Stroke(2.6f)
+                    )
+                }
             }
-            Text("Drag paddle left/right · Catch power-ups & smash pastel bricks!", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+            Text(
+                text = "DRAG PADDLE LEFT / RIGHT · CATCH DROPS & SMASH BRICKS",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                color = tokens.palette.inkMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
