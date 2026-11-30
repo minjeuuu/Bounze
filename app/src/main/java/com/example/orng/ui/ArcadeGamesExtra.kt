@@ -204,6 +204,47 @@ private fun ExtraGamePill(
     }
 }
 
+/**
+ * Banner pop-up for Block Blast.
+ *
+ * Lives in its own top-level composable on purpose: when AnimatedVisibility is called directly
+ * inside BlockBlastGame's nested Box/Column tree, Kotlin picks ColumnScope.AnimatedVisibility via
+ * the outer Column's implicit receiver and fails with DSL_SCOPE_VIOLATION. Here there are no
+ * implicit receivers, so the plain AnimatedVisibility is used.
+ */
+@Composable
+private fun BlastBannerPop(
+    text: String?,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalOrngTokens.current
+    AnimatedVisibility(
+        visible = text != null,
+        enter = scaleIn(spring(dampingRatio = 0.45f)) + fadeIn(),
+        exit = scaleOut() + fadeOut(),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFFCCFF00))
+                .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = text.orEmpty(),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = tokens.displayFont,
+                    fontWeight = FontWeight.Black
+                ),
+                color = Color(0xFF111111),
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
 // =========================================================================
 // 6. BLOCK BLAST 8x8 (Pure Drag-and-Drop Neo-Brutalist Grid)
 // =========================================================================
@@ -496,31 +537,10 @@ fun BlockBlastGame(
                             }
                         }
 
-                        AnimatedVisibility(
-                            visible = blastBanner != null,
-                            enter = scaleIn(spring(dampingRatio = 0.45f)) + fadeIn(),
-                            exit = scaleOut() + fadeOut(),
+                        BlastBannerPop(
+                            text = blastBanner,
                             modifier = Modifier.align(Alignment.Center)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFCCFF00))
-                                    .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = blastBanner.orEmpty(),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = tokens.displayFont,
-                                        fontWeight = FontWeight.Black
-                                    ),
-                                    color = Color(0xFF111111),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
+                        )
                     }
                 }
 
