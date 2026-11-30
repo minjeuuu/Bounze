@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,13 +43,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -86,10 +91,10 @@ data class YtResolvedStreams(
 )
 
 /**
- * Account-free YouTube Music & Ad-Free HD Video engine for BOUNZE!.
- * - Races verified InnerTube profiles (ANDROID_VR 1.60.19, WEB_EMBEDDED, IOS, ANDROID_MUSIC) + Piped/Invidious.
- * - Probes winning audio URLs with Range: bytes=0-1 so 403/PO-token dead links are discarded automatically.
- * - Uses a non-YouTube HTTPS Referer + strict-origin-when-cross-origin for WebView embeds to eliminate Error 152/153.
+ * Audio-First Online Streaming Engine for BOUNZE!:
+ * - Cleans YouTube titles & channel names for accurate synced lyrics and square album art lookup.
+ * - Races verified InnerTube profiles + Piped/Invidious and probes audio URLs with Range: bytes=0-1.
+ * - Enriches resolved tracks with high-res square album art when available.
  */
 object YouTubeMusicService {
 
@@ -140,12 +145,52 @@ object YouTubeMusicService {
         "Relax" to "lofi chill beats acoustic relaxing music",
         "Workout" to "high energy workout phonk edm hype mix",
         "Focus" to "instrumental ambient focus study music",
-        "Party" to "club party dance remix official music video"
+        "Party" to "club party dance remix official audio"
     )
 
     private val ytUrlRegex = Regex(
         """(?:youtu\.be/|youtube\.com/(?:watch\?.*v=|embed/|shorts/|live/)|music\.youtube\.com/watch\?.*v=)([A-Za-z0-9_-]{11})"""
     )
+
+    private val titleNoiseRegex = Regex(
+        """(?i)\s*[\[(]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer|mv|m/v)|lyric\s*video|lyrics|audio|hd|4k|hq|full\s*audio|color\s*coded\s*lyrics)\s*[\])]"""
+    )
+    private val trailingPipeNoiseRegex = Regex(
+        """(?i)\s*[|｜]\s*(?:official\s*(?:music\s*)?(?:video|audio|mv)|lyrics|audio).*$"""
+    )
+    private val artistNoiseRegex = Regex(
+        """(?i)\s*(?:-\s*topic|vevo|official\s*channel|official)$"""
+    )
+
+    /**
+     * Strips YouTube video/channel noise so lyrics providers and album art fetchers match accurately.
+     */
+    fun cleanTrackMetadata(rawTitle: String, rawArtist: String): Pair<String, String> {
+        var artist = rawArtist.replace(artistNoiseRegex, "").trim()
+        var title = rawTitle
+            .replace(titleNoiseRegex, "")
+            .replace(trailingPipeNoiseRegex, "")
+            .trim()
+
+        // If title is formatted as "Artist - Song Title", split cleanly
+        val dashParts = title.split(" - ", " — ", " – ", limit = 2)
+        if (dashParts.size == 2) {
+            val left = dashParts[0].trim()
+            val right = dashParts[1].trim()
+            if (left.isNotBlank() && right.isNotBlank()) {
+                if (artist.isBlank() || artist.equals("YouTube Music", ignoreCase = true) ||
+                    left.equals(artist, ignoreCase = true) || artist.contains(left, ignoreCase = true)
+                ) {
+                    artist = left
+                    title = right
+                }
+            }
+        }
+
+        val finalTitle = title.ifBlank { rawTitle.trim().ifBlank { "Untitled Track" } }
+        val finalArtist = artist.ifBlank { rawArtist.trim().ifBlank { "YouTube Music" } }
+        return finalTitle to finalArtist
+    }
 
     fun extractYouTubeVideoId(input: String): String? {
         val trimmed = input.trim()
@@ -162,11 +207,15 @@ object YouTubeMusicService {
 
         extractYouTubeVideoId(clean)?.let { directId ->
             val info = resolveStreams(directId)
+            val (cTitle, cArtist) = cleanTrackMetadata(
+                info?.title?.ifBlank { "YouTube Track ($directId)" } ?: "YouTube Track ($directId)",
+                info?.artist?.ifBlank { "YouTube Music" } ?: "YouTube Music"
+            )
             return@withContext listOf(
                 YtMusicItem(
                     videoId = directId,
-                    title = info?.title?.ifBlank { "YouTube Track ($directId)" } ?: "YouTube Track ($directId)",
-                    artist = info?.artist?.ifBlank { "YouTube Music" } ?: "YouTube Music",
+                    title = cTitle,
+                    artist = cArtist,
                     album = if (videosOnly) "Music Video" else "YouTube Music",
                     durationSec = info?.durationSec ?: 210L,
                     thumbnailUrl = info?.thumbnailUrl?.ifBlank { "https://i.ytimg.com/vi/$directId/hqdefault.jpg" }
@@ -270,11 +319,15 @@ object YouTubeMusicService {
                         val url = o.optString("url")
                         val vid = url.substringAfter("v=", "").substringBefore("&").ifBlank { url.substringAfterLast("/") }
                         if (vid.length !in 8..16) continue
+                        val (cTitle, cArtist) = cleanTrackMetadata(
+                            o.optString("title").ifBlank { "YouTube Track" },
+                            o.optString("uploaderName").ifBlank { "YouTube Music" }
+                        )
                         add(
                             YtMusicItem(
                                 videoId = vid,
-                                title = o.optString("title").ifBlank { "YouTube Track" },
-                                artist = o.optString("uploaderName").ifBlank { "YouTube Music" },
+                                title = cTitle,
+                                artist = cArtist,
                                 album = title,
                                 durationSec = o.optLong("duration", 200L),
                                 thumbnailUrl = o.optString("thumbnail").ifBlank { "https://i.ytimg.com/vi/$vid/hqdefault.jpg" },
@@ -303,19 +356,20 @@ object YouTubeMusicService {
                 if (vr != null) {
                     val vid = vr.optString("videoId").trim()
                     if (vid.length == 11 && seenIds.add(vid)) {
-                        val title = extractYtText(vr.optJSONObject("title")).trim()
-                        if (title.isNotBlank()) {
-                            val artist = extractYtText(vr.optJSONObject("shortBylineText"))
+                        val rawTitle = extractYtText(vr.optJSONObject("title")).trim()
+                        if (rawTitle.isNotBlank()) {
+                            val rawArtist = extractYtText(vr.optJSONObject("shortBylineText"))
                                 .ifBlank { extractYtText(vr.optJSONObject("ownerText")) }
                                 .ifBlank { "YouTube Music" }
+                            val (cTitle, cArtist) = cleanTrackMetadata(rawTitle, rawArtist)
                             val durText = extractYtText(vr.optJSONObject("lengthText"))
                             val thumb = extractBestThumbnail(vr.optJSONObject("thumbnail"))
                                 .ifBlank { "https://i.ytimg.com/vi/$vid/hqdefault.jpg" }
                             out.add(
                                 YtMusicItem(
                                     videoId = vid,
-                                    title = title,
-                                    artist = artist,
+                                    title = cTitle,
+                                    artist = cArtist,
                                     album = "YouTube Playlist",
                                     durationSec = parseDurationTextToSec(durText),
                                     thumbnailUrl = thumb,
@@ -381,7 +435,7 @@ object YouTubeMusicService {
     }
 
     suspend fun fetchNewMusicVideos(): List<YtMusicItem> {
-        return searchMusic("official music video 2026 pop hits", videosOnly = true)
+        return searchMusic("official audio 2026 pop hits", videosOnly = false)
     }
 
     suspend fun fetchGenreRadio(genre: String): List<YtMusicItem> {
@@ -389,13 +443,13 @@ object YouTubeMusicService {
     }
 
     /**
-     * Resolves ad-free direct audio & video URLs, probing each candidate with a 2-byte Range request
-     * so expired or 403/PO-token URLs are rejected before playback starts.
+     * Resolves ad-free direct audio & video URLs, probes each candidate with a 2-byte Range request,
+     * cleans track metadata, and upgrades to square album artwork when available.
      */
     suspend fun resolveStreams(videoId: String): YtResolvedStreams? = withContext(Dispatchers.IO) {
         if (videoId.isBlank() || videoId.startsWith("search_")) return@withContext null
 
-        withTimeoutOrNull(8000L) {
+        val resolved = withTimeoutOrNull(8000L) {
             coroutineScope {
                 val winner = Channel<YtResolvedStreams>(capacity = Channel.UNLIMITED)
                 var unverifiedFallback: YtResolvedStreams? = null
@@ -444,7 +498,24 @@ object YouTubeMusicService {
                 jobs.forEach { it.cancel() }
                 firstValid
             }
+        } ?: return@withContext null
+
+        val (cTitle, cArtist) = cleanTrackMetadata(resolved.title, resolved.artist)
+
+        // Upgrade letterboxed YouTube thumbnail to best square album cover if available (fast 1.8s cap)
+        val bestSquareArt = withTimeoutOrNull(1800L) {
+            runCatching {
+                BounzeOnlineService.searchOnlineArtworkAndTags(cTitle, cArtist)
+                    .firstOrNull { it.artworkUrl.startsWith("http") }
+                    ?.artworkUrl
+            }.getOrNull()
         }
+
+        resolved.copy(
+            title = cTitle,
+            artist = cArtist,
+            thumbnailUrl = bestSquareArt ?: resolved.thumbnailUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }
+        )
     }
 
     private fun isStreamPlayable(url: String, userAgent: String): Boolean = runCatching {
@@ -512,11 +583,12 @@ object YouTubeMusicService {
                 if (vr != null) {
                     val vid = vr.optString("videoId").trim()
                     if (vid.length == 11 && seenIds.add(vid)) {
-                        val title = extractYtText(vr.optJSONObject("title")).trim()
-                        if (title.isNotBlank()) {
-                            val artist = extractYtText(vr.optJSONObject("ownerText"))
+                        val rawTitle = extractYtText(vr.optJSONObject("title")).trim()
+                        if (rawTitle.isNotBlank()) {
+                            val rawArtist = extractYtText(vr.optJSONObject("ownerText"))
                                 .ifBlank { extractYtText(vr.optJSONObject("longBylineText")) }
                                 .ifBlank { "YouTube Music" }
+                            val (cTitle, cArtist) = cleanTrackMetadata(rawTitle, rawArtist)
                             val durText = extractYtText(vr.optJSONObject("lengthText"))
                             val viewsText = extractYtText(vr.optJSONObject("shortViewCountText"))
                                 .ifBlank { extractYtText(vr.optJSONObject("viewCountText")) }
@@ -525,8 +597,8 @@ object YouTubeMusicService {
                             out.add(
                                 YtMusicItem(
                                     videoId = vid,
-                                    title = title,
-                                    artist = artist,
+                                    title = cTitle,
+                                    artist = cArtist,
                                     album = if (videosOnly) "Music Video" else "YouTube Music",
                                     durationSec = parseDurationTextToSec(durText),
                                     thumbnailUrl = thumb,
@@ -599,7 +671,6 @@ object YouTubeMusicService {
     )
 
     private val playerProfiles = listOf(
-        // Primary: ANDROID_VR 1.60.19 (matches OrngPlaybackService ExoPlayer UA, no JS runtime required)
         InnerTubeClientProfile(
             clientName = "ANDROID_VR",
             clientVersion = "1.60.19",
@@ -607,7 +678,6 @@ object YouTubeMusicService {
             userAgent = ANDROID_VR_UA,
             extraFields = mapOf("deviceMake" to "Oculus", "deviceModel" to "Quest 3", "osName" to "Android", "osVersion" to "12L")
         ),
-        // Fallback 1: WEB_EMBEDDED_PLAYER with non-YouTube embedUrl (fixes made-for-kids & Error 152)
         InnerTubeClientProfile(
             clientName = "WEB_EMBEDDED_PLAYER",
             clientVersion = "1.20260201.01.00",
@@ -615,7 +685,6 @@ object YouTubeMusicService {
             userAgent = CHROME_MOBILE_UA,
             includeThirdPartyEmbed = true
         ),
-        // Fallback 2: TVHTML5_SIMPLY_EMBEDDED_PLAYER (high reliability for music tracks)
         InnerTubeClientProfile(
             clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
             clientVersion = "2.0",
@@ -623,7 +692,6 @@ object YouTubeMusicService {
             userAgent = CHROME_MOBILE_UA,
             includeThirdPartyEmbed = true
         ),
-        // Fallback 3: IOS client
         InnerTubeClientProfile(
             clientName = "IOS",
             clientVersion = "21.26.4",
@@ -631,7 +699,6 @@ object YouTubeMusicService {
             userAgent = "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
             extraFields = mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.1.0.22B83")
         ),
-        // Fallback 4: ANDROID_MUSIC client
         InnerTubeClientProfile(
             clientName = "ANDROID_MUSIC",
             clientVersion = "7.19.52",
@@ -736,7 +803,7 @@ object YouTubeMusicService {
             videoStreamUrl = highestResVideo,
             title = details?.optString("title").orEmpty(),
             artist = details?.optString("author").orEmpty(),
-            thumbnailUrl = "https://i.ytimg.com/vi/$videoId/maxresdefault.jpg",
+            thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
             durationSec = details?.optString("lengthSeconds")?.toLongOrNull() ?: 0L
         )
     }.getOrNull()
@@ -751,9 +818,10 @@ object YouTubeMusicService {
                 val vid = url.substringAfter("v=", "").substringBefore("&")
                     .ifBlank { url.substringAfterLast("/") }
                 if (vid.length !in 8..16) continue
-                val title = o.optString("title").trim()
-                if (title.isBlank()) continue
-                val artist = o.optString("uploaderName").trim().ifBlank { "YouTube Music" }
+                val rawTitle = o.optString("title").trim()
+                if (rawTitle.isBlank()) continue
+                val rawArtist = o.optString("uploaderName").trim().ifBlank { "YouTube Music" }
+                val (cTitle, cArtist) = cleanTrackMetadata(rawTitle, rawArtist)
                 val dur = o.optLong("duration", 0L).coerceAtLeast(0L)
                 val thumb = o.optString("thumbnail").trim()
                     .ifBlank { "https://i.ytimg.com/vi/$vid/hqdefault.jpg" }
@@ -761,8 +829,8 @@ object YouTubeMusicService {
                 add(
                     YtMusicItem(
                         videoId = vid,
-                        title = title,
-                        artist = artist,
+                        title = cTitle,
+                        artist = cArtist,
                         album = if (videosOnly) "Music Video" else "YouTube Music",
                         durationSec = dur,
                         thumbnailUrl = thumb,
@@ -781,16 +849,17 @@ object YouTubeMusicService {
                 val o = arr.optJSONObject(i) ?: continue
                 val vid = o.optString("videoId").trim()
                 if (vid.length !in 8..16) continue
-                val title = o.optString("title").trim()
-                if (title.isBlank()) continue
-                val artist = o.optString("author").trim().ifBlank { "YouTube Music" }
+                val rawTitle = o.optString("title").trim()
+                if (rawTitle.isBlank()) continue
+                val rawArtist = o.optString("author").trim().ifBlank { "YouTube Music" }
+                val (cTitle, cArtist) = cleanTrackMetadata(rawTitle, rawArtist)
                 val dur = o.optLong("lengthSeconds", 0L).coerceAtLeast(0L)
                 val views = o.optLong("viewCount", -1L)
                 add(
                     YtMusicItem(
                         videoId = vid,
-                        title = title,
-                        artist = artist,
+                        title = cTitle,
+                        artist = cArtist,
                         album = if (videosOnly) "Music Video" else "YouTube Music",
                         durationSec = dur,
                         thumbnailUrl = "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
@@ -949,10 +1018,9 @@ private val adBlockedDomains = listOf(
 )
 
 /**
- * Audio-First Ad-Free YouTube Stage for BOUNZE!:
- * - Fixes YouTube Error 152/153 by serving embeds from a non-YouTube HTTPS origin (https://bounze.app/)
- *   with strict-origin-when-cross-origin Referrer-Policy.
- * - Automatic silent failover (DIRECT HD -> EMBED -> MOBILE WATCH) so playback never stalls on "Video unavailable".
+ * Audio-First Neo-Brutalist Stream Stage for BOUNZE!:
+ * - Defaults to AUDIO ONLY mode with high-res square album art & clean metadata (never blank black video).
+ * - Optional 1-tap toggle to VIDEO HD with automatic failover (DIRECT HD -> EMBED -> MOBILE WATCH).
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -966,17 +1034,23 @@ fun AdFreeYouTubeVideoStage(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val cleanInputId = videoId?.takeIf { it.isNotBlank() && !it.startsWith("search_") }
     var resolvedVideoId by remember(cleanInputId, trackTitle, trackArtist) { mutableStateOf(cleanInputId) }
     var resolvedAudioUrl by remember(cleanInputId) { mutableStateOf<String?>(null) }
     var resolvedDirectUrl by remember(directVideoUrl, cleanInputId) { mutableStateOf(directVideoUrl) }
+    var resolvedBestCover by remember(cleanInputId, trackTitle) { mutableStateOf("") }
     var localOfflineFile by remember(cleanInputId) {
         mutableStateOf(cleanInputId?.let { OfflineMediaDownloader.getLocalVideoFile(context, it) })
     }
     var searching by remember(cleanInputId, trackTitle) { mutableStateOf(true) }
-    var audioFirstMode by remember(cleanInputId, trackTitle) { mutableStateOf(false) }
-    var playerEngineMode by remember(cleanInputId, trackTitle) { mutableStateOf("AUTO") } // AUTO, EMBED, WATCH
+    // Audio-first by default so it never opens a blank black video frame
+    var audioFirstMode by remember(cleanInputId, trackTitle) { mutableStateOf(true) }
+    var playerEngineMode by remember(cleanInputId, trackTitle) { mutableStateOf("AUTO") }
+
+    val (cleanTitle, cleanArtist) = remember(trackTitle, trackArtist) {
+        YouTubeMusicService.cleanTrackMetadata(trackTitle, trackArtist)
+    }
 
     LaunchedEffect(cleanInputId, trackTitle, trackArtist) {
         val vid = resolvedVideoId
@@ -991,17 +1065,16 @@ fun AdFreeYouTubeVideoStage(
             val streams = withTimeoutOrNull(5500L) {
                 YouTubeMusicService.resolveStreams(vid)
             }
-            if (!streams?.audioStreamUrl.isNullOrBlank()) {
-                resolvedAudioUrl = streams?.audioStreamUrl
-            }
-            if (!streams?.videoStreamUrl.isNullOrBlank()) {
-                resolvedDirectUrl = streams?.videoStreamUrl
+            if (streams != null) {
+                resolvedAudioUrl = streams.audioStreamUrl
+                resolvedDirectUrl = streams.videoStreamUrl
+                resolvedBestCover = streams.thumbnailUrl
             }
             searching = false
             return@LaunchedEffect
         }
         searching = true
-        val found = YouTubeMusicService.findVideoIdForTrack(trackTitle, trackArtist)
+        val found = YouTubeMusicService.findVideoIdForTrack(cleanTitle, cleanArtist)
         if (found != null) {
             resolvedVideoId = found.videoId
             val cached = OfflineMediaDownloader.getLocalVideoFile(context, found.videoId)
@@ -1014,6 +1087,7 @@ fun AdFreeYouTubeVideoStage(
                 }
                 resolvedAudioUrl = streams?.audioStreamUrl
                 resolvedDirectUrl = streams?.videoStreamUrl
+                resolvedBestCover = streams?.thumbnailUrl ?: found.thumbnailUrl
             }
         }
         searching = false
@@ -1022,9 +1096,9 @@ fun AdFreeYouTubeVideoStage(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF0B0B0F))
-            .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF101118))
+            .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
     ) {
         when {
             localOfflineFile != null -> {
@@ -1061,9 +1135,12 @@ fun AdFreeYouTubeVideoStage(
                     CircularProgressIndicator(color = Color(0xFFCCFF00), strokeWidth = 3.dp)
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "Loading Ad-Free Stream...",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                        color = Color.White
+                        "RESOLVING AUDIO & ARTWORK...",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = Color(0xFFCCFF00)
                     )
                 }
             }
@@ -1071,35 +1148,83 @@ fun AdFreeYouTubeVideoStage(
                 val safeAudio = resolvedAudioUrl
                 val safeDirect = resolvedDirectUrl
                 val safeVid = resolvedVideoId
-                val thumbUrl = safeVid?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }.orEmpty()
+                val coverUrl = resolvedBestCover.ifBlank {
+                    safeVid?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }.orEmpty()
+                }
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (audioFirstMode && !safeAudio.isNullOrBlank()) {
-                        AsyncImage(
-                            model = thumbUrl,
-                            contentDescription = trackTitle,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
+                    if (audioFirstMode) {
+                        // Neo-Brutalist Audio-First Album Art & Metadata Deck
+                        Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color(0x66000000))
-                        )
+                                .padding(start = 18.dp, end = 18.dp, top = 52.dp, bottom = 74.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Box(modifier = Modifier.size(180.dp).padding(end = 5.dp, bottom = 5.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .offset(x = 5.dp, y = 5.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFFCCFF00))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF1A1C26))
+                                        .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                                ) {
+                                    if (coverUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = coverUrl,
+                                            contentDescription = cleanTitle,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                text = cleanTitle,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = cleanArtist,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = Color(0xFFCCFF00),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
 
                     AndroidView(
-                        modifier = if (audioFirstMode && !safeAudio.isNullOrBlank()) {
+                        modifier = if (audioFirstMode) {
                             Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .height(64.dp)
+                                .height(62.dp)
                         } else {
                             Modifier.fillMaxSize()
                         },
                         factory = { ctx ->
                             WebView(ctx).apply {
-                                setBackgroundColor(android.graphics.Color.BLACK)
+                                setBackgroundColor(android.graphics.Color.parseColor("#101118"))
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
                                 settings.databaseEnabled = true
@@ -1145,11 +1270,10 @@ fun AdFreeYouTubeVideoStage(
                                     "AUDIO_ONLY" -> {
                                         val html = """
                                             <!doctype html><html><head><meta name="referrer" content="strict-origin-when-cross-origin"></head>
-                                            <body style="margin:0;background:#111;display:flex;align-items:center;justify-content:center;height:100vh;padding:0 10px;">
+                                            <body style="margin:0;background:#101118;display:flex;align-items:center;justify-content:center;height:100vh;padding:0 12px;">
                                             <audio id="a" src="$safeAudio" controls autoplay style="width:100%;height:42px;"></audio>
                                             <script>
                                               var a = document.getElementById('a');
-                                              a.onerror = function(){ if('$fallbackWatch') { window.location.replace('$fallbackWatch'); } };
                                               var p = a.play(); if(p && p.catch){ p.catch(function(){}); }
                                             </script>
                                             </body></html>
@@ -1192,7 +1316,7 @@ fun AdFreeYouTubeVideoStage(
             }
         }
 
-        // Top Floating Control Bar: [AUDIO / VIDEO HD toggle] [Engine] [SAVE] [Close]
+        // Top Floating Control Bar: [AUDIO FIRST / VIDEO HD toggle] [Engine] [Close]
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -1220,78 +1344,66 @@ fun AdFreeYouTubeVideoStage(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            if (audioFirstMode) "AUDIO ONLY" else "VIDEO HD",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                            if (audioFirstMode) "AUDIO FIRST" else "VIDEO HD",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 9.5.sp
+                            ),
                             color = Color(0xFF111111),
                             maxLines = 1,
                             softWrap = false
                         )
                     }
                 }
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (localOfflineFile != null) Color(0xFFC7B8FF) else Color(0xFFFFD84D))
-                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                        .clickable {
-                            if (localOfflineFile == null && !resolvedVideoId.isNullOrBlank()) {
-                                audioFirstMode = false
-                                playerEngineMode = when (playerEngineMode) {
-                                    "AUTO" -> "EMBED"
-                                    "EMBED" -> "WATCH"
-                                    else -> "AUTO"
-                                }
-                            }
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(13.dp))
-                    Text(
-                        when {
-                            localOfflineFile != null -> "OFFLINE HD"
-                            playerEngineMode == "WATCH" -> "YT WEB"
-                            playerEngineMode == "EMBED" -> "EMBED HD"
-                            else -> "DIRECT HD"
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                        color = Color(0xFF111111),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                val vidForDl = resolvedVideoId
-                if (localOfflineFile == null && onDownloadVideo != null && !vidForDl.isNullOrBlank() && !vidForDl.startsWith("search_")) {
+                if (!audioFirstMode && localOfflineFile == null) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFFF9DE2))
+                            .background(Color(0xFFFFD84D))
                             .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                            .clickable { onDownloadVideo(vidForDl) }
+                            .clickable {
+                                if (!resolvedVideoId.isNullOrBlank()) {
+                                    playerEngineMode = when (playerEngineMode) {
+                                        "AUTO" -> "EMBED"
+                                        "EMBED" -> "WATCH"
+                                        else -> "AUTO"
+                                    }
+                                }
+                            }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(13.dp))
                         Text(
-                            "SAVE MP4",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                            color = Color(0xFF111111)
+                            when (playerEngineMode) {
+                                "WATCH" -> "YT WEB"
+                                "EMBED" -> "EMBED HD"
+                                else -> "DIRECT HD"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 9.5.sp
+                            ),
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
-                IconButton(
-                    onClick = onCloseVideo,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xCC111111))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Back to Cover", tint = Color.White, modifier = Modifier.size(18.dp))
-                }
+            }
+
+            IconButton(
+                onClick = onCloseVideo,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xCC111111))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Back to Cover", tint = Color.White, modifier = Modifier.size(18.dp))
             }
         }
     }
