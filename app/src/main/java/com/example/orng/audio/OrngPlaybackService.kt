@@ -98,19 +98,18 @@ class OrngPlaybackService : MediaSessionService() {
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 18_000,
-                /* maxBufferMs = */ 60_000,
-                /* bufferForPlaybackMs = */ 1_000,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_200
+                18_000,
+                60_000,
+                1_000,
+                2_200
             )
             .setBackBuffer(
-                /* backBufferDurationMs = */ 8_000,
-                /* retainBackBufferFromKeyframe = */ true
+                8_000,
+                true
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        // HTTP/2 connection-pooled OkHttp client with full cross-protocol redirects & ICY metadata headers
         streamOkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(18, TimeUnit.SECONDS)
@@ -139,7 +138,7 @@ class OrngPlaybackService : MediaSessionService() {
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                     .setUsage(C.USAGE_MEDIA)
                     .build(),
-                /* handleAudioFocus = */ true
+                true
             )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -207,7 +206,6 @@ class OrngPlaybackService : MediaSessionService() {
             }
 
             override fun onMetadata(metadata: Metadata) {
-                // Capture inline Shoutcast/Icecast live "Now Airing" titles directly from active radio streams
                 for (i in 0 until metadata.length()) {
                     val entry = metadata.get(i)
                     if (entry is IcyInfo) {
@@ -248,14 +246,12 @@ class OrngPlaybackService : MediaSessionService() {
                         player.playWhenReady = true
                     }
                 } else {
-                    // Stay paused on the current item so OrngViewModel can run CDN URL refresh
                     player.playWhenReady = false
                     syncWidgets(isPlaying = false)
                 }
             }
         })
 
-        // Keep DSP & skip silence synced with DataStore preferences
         val prefs = OrngPreferences(applicationContext)
         serviceScope.launch {
             prefs.settingsFlow.collectLatest { settings ->
@@ -270,6 +266,7 @@ class OrngPlaybackService : MediaSessionService() {
                         balanceLr = settings.balanceLr,
                         monoDownmix = settings.monoDownmix,
                         karaokeStrength = settings.karaokeStrength,
+                        karaokeMode = settings.lyricsStyleMode.ifBlank { "Full" },
                         reverbPreset = settings.reverbPreset,
                         reverbWet = settings.reverbWet,
                         loudnessGainDb = if (settings.loudnessNormalize) 2.5f else 0f
