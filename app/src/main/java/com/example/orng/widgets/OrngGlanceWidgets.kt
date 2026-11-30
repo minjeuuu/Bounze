@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas as AndroidCanvas
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
@@ -14,6 +15,7 @@ import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
@@ -134,7 +136,7 @@ object WidgetSyncManager {
         artUri: String?
     ): String = runCatching {
         val outFile = File(context.cacheDir, "widget_cover_active.png")
-        val size = 280
+        val size = 300
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(bmp)
         var decoded: Bitmap? = null
@@ -166,18 +168,23 @@ object WidgetSyncManager {
             val accentCol = seedColors[(hash / 7) % seedColors.size]
             canvas.drawColor(bgCol)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentCol }
-            canvas.drawRoundRect(RectF(26f, 26f, size - 26f, size - 26f), 28f, 28f, paint)
+            canvas.drawRoundRect(RectF(28f, 28f, size - 28f, size - 28f), 30f, 30f, paint)
             val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.parseColor("#111111")
                 style = Paint.Style.STROKE
                 strokeWidth = 10f
             }
-            canvas.drawRoundRect(RectF(26f, 26f, size - 26f, size - 26f), 28f, 28f, inkPaint)
-            canvas.drawCircle(size / 2f, size / 2f, 56f, inkPaint)
-            canvas.drawCircle(size / 2f, size / 2f, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#111111") })
+            canvas.drawRoundRect(RectF(28f, 28f, size - 28f, size - 28f), 30f, 30f, inkPaint)
+            canvas.drawCircle(size / 2f, size / 2f, 58f, inkPaint)
+            canvas.drawCircle(
+                size / 2f,
+                size / 2f,
+                16f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#111111") }
+            )
         }
         FileOutputStream(outFile).use { fos ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 92, fos)
+            bmp.compress(Bitmap.CompressFormat.PNG, 94, fos)
         }
         bmp.recycle()
         outFile.absolutePath
@@ -360,76 +367,86 @@ private fun readWidgetColors(prefs: Preferences): WidgetPalette {
 }
 
 // =========================================================================
-// HIGH-DPI PROCEDURAL NEO-BRUTALIST GRAPHICS RENDERERS FOR GLANCE
+// HIGH-DPI PROCEDURAL NEO-BRUTALIST HARDWARE & GRAPHICS RENDERERS
 // =========================================================================
 
-private fun renderFramedCoverBitmap(artPath: String?, borderArgb: Int = android.graphics.Color.parseColor("#111111")): Bitmap? {
+private fun renderFramedCoverBitmap(
+    artPath: String?,
+    borderArgb: Int = android.graphics.Color.parseColor("#111111")
+): Bitmap? {
     if (artPath.isNullOrBlank()) return null
     val f = File(artPath)
     if (!f.exists()) return null
     val src = runCatching { BitmapFactory.decodeFile(artPath) }.getOrNull() ?: return null
-    val size = 240
+    val size = 260
     val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(out)
-    val scaled = Bitmap.createScaledBitmap(src, size - 16, size - 16, true)
+    val scaled = Bitmap.createScaledBitmap(src, size - 18, size - 18, true)
     if (scaled !== src) src.recycle()
 
-    // Hard offset shadow
-    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderArgb }
-    c.drawRoundRect(RectF(12f, 12f, size.toFloat(), size.toFloat()), 26f, 26f, shadowPaint)
+    // Hard Neo-Brutalist offset shadow
+    c.drawRoundRect(
+        RectF(14f, 14f, size.toFloat(), size.toFloat()),
+        28f, 28f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderArgb }
+    )
 
-    // Rounded album artwork
-    val artRect = RectF(4f, 4f, (size - 12).toFloat(), (size - 12).toFloat())
+    // Rounded album cover
+    val artRect = RectF(4f, 4f, (size - 14).toFloat(), (size - 14).toFloat())
     val shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     val matrix = Matrix().apply { setTranslate(4f, 4f) }
     shader.setLocalMatrix(matrix)
-    val artPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader }
-    c.drawRoundRect(artRect, 24f, 24f, artPaint)
+    c.drawRoundRect(artRect, 26f, 26f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader })
 
-    // Crisp Neo-Brutalist border
-    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = borderArgb
-        style = Paint.Style.STROKE
-        strokeWidth = 7f
-    }
-    c.drawRoundRect(artRect, 24f, 24f, strokePaint)
+    // Thick black Neo-Brutalist outline
+    c.drawRoundRect(
+        artRect, 26f, 26f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = borderArgb
+            style = Paint.Style.STROKE
+            strokeWidth = 8f
+        }
+    )
     scaled.recycle()
     return out
 }
 
 private fun renderVinylDiscBitmap(artPath: String?, labelFallbackArgb: Int): Bitmap {
-    val size = 260
+    val size = 280
     val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(out)
     val cx = size / 2f
     val cy = size / 2f
-    val outerR = size * 0.46f
+    val outerR = size * 0.45f
 
-    // Vinyl base disc
+    // Offset hard shadow behind disc
+    c.drawCircle(cx + 8f, cy + 8f, outerR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#111111") })
+
+    // Vinyl base
     c.drawCircle(cx, cy, outerR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#141418") })
 
     // Concentric micro-grooves
     val groovePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.parseColor("#2A2A34")
+        color = android.graphics.Color.parseColor("#2D2D38")
         style = Paint.Style.STROKE
-        strokeWidth = 2f
+        strokeWidth = 2.2f
     }
-    for (i in 1..9) {
-        c.drawCircle(cx, cy, outerR * (0.48f + i * 0.05f), groovePaint)
+    for (i in 1..10) {
+        c.drawCircle(cx, cy, outerR * (0.46f + i * 0.048f), groovePaint)
     }
 
-    // Subtle specular sheen arcs
+    // Specular light sheen arcs
     val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.argb(42, 255, 255, 255)
+        color = android.graphics.Color.argb(52, 255, 255, 255)
         style = Paint.Style.STROKE
-        strokeWidth = 14f
+        strokeWidth = 16f
     }
-    val sheenOval = RectF(cx - outerR * 0.78f, cy - outerR * 0.78f, cx + outerR * 0.78f, cy + outerR * 0.78f)
-    c.drawArc(sheenOval, -48f, 34f, false, sheenPaint)
-    c.drawArc(sheenOval, 132f, 34f, false, sheenPaint)
+    val sheenOval = RectF(cx - outerR * 0.76f, cy - outerR * 0.76f, cx + outerR * 0.76f, cy + outerR * 0.76f)
+    c.drawArc(sheenOval, -48f, 36f, false, sheenPaint)
+    c.drawArc(sheenOval, 132f, 36f, false, sheenPaint)
 
     // Center label (album art or fallback color)
-    val labelR = outerR * 0.42f
+    val labelR = outerR * 0.43f
     val src = if (!artPath.isNullOrBlank() && File(artPath).exists()) {
         runCatching { BitmapFactory.decodeFile(artPath) }.getOrNull()
     } else null
@@ -450,21 +467,77 @@ private fun renderVinylDiscBitmap(artPath: String?, labelFallbackArgb: Int): Bit
     c.drawCircle(cx, cy, labelR, Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.parseColor("#111111")
         style = Paint.Style.STROKE
-        strokeWidth = 5f
+        strokeWidth = 5.5f
     })
     c.drawCircle(cx, cy, outerR * 0.11f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#FAF1E4") })
     c.drawCircle(cx, cy, outerR * 0.11f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.parseColor("#111111")
         style = Paint.Style.STROKE
-        strokeWidth = 4f
+        strokeWidth = 4.5f
     })
 
     // Outer rim stroke
     c.drawCircle(cx, cy, outerR, Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.parseColor("#111111")
         style = Paint.Style.STROKE
+        strokeWidth = 6.5f
+    })
+    return out
+}
+
+private fun renderIpodWheelBitmap(centerColorArgb: Int): Bitmap {
+    val size = 240
+    val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = AndroidCanvas(out)
+    val cx = size / 2f
+    val cy = size / 2f
+    val r = size * 0.45f
+
+    // Hard offset shadow
+    c.drawCircle(cx + 6f, cy + 6f, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#111111") })
+    // White wheel body
+    c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#FFFFFF") })
+    c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor("#111111")
+        style = Paint.Style.STROKE
+        strokeWidth = 7f
+    })
+    // Concave center button
+    val innerR = r * 0.38f
+    c.drawCircle(cx, cy, innerR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = centerColorArgb })
+    c.drawCircle(cx, cy, innerR, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor("#111111")
+        style = Paint.Style.STROKE
         strokeWidth = 6f
     })
+    return out
+}
+
+private fun renderBrutalButtonBitmap(
+    faceColor: Color,
+    borderColor: Color = Color(0xFF111111),
+    cornerRadius: Float = 26f
+): Bitmap {
+    val w = 240
+    val h = 92
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val c = AndroidCanvas(out)
+    val shadow = 8f
+    c.drawRoundRect(
+        RectF(shadow, shadow, w.toFloat(), h.toFloat()),
+        cornerRadius, cornerRadius,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor.toArgb() }
+    )
+    val face = RectF(3f, 3f, w - shadow, h - shadow)
+    c.drawRoundRect(face, cornerRadius, cornerRadius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = faceColor.toArgb() })
+    c.drawRoundRect(
+        face, cornerRadius, cornerRadius,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = borderColor.toArgb()
+            style = Paint.Style.STROKE
+            strokeWidth = 6.5f
+        }
+    )
     return out
 }
 
@@ -475,12 +548,12 @@ private fun renderBrutalCardBackdrop(
     headerColor: Color? = null,
     headerHeightRatio: Float = 0.24f
 ): Bitmap {
-    val w = 600
-    val h = 360
+    val w = 640
+    val h = 380
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(out)
-    val shadowOff = 14f
-    val corner = 40f
+    val shadowOff = 15f
+    val corner = 42f
 
     // Hard offset shadow
     c.drawRoundRect(
@@ -501,37 +574,43 @@ private fun renderBrutalCardBackdrop(
         val headerH = faceRect.height() * headerHeightRatio
         val hdrRect = RectF(faceRect.left, faceRect.top, faceRect.right, faceRect.top + headerH)
         c.drawRoundRect(hdrRect, corner, corner, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = headerColor.toArgb() })
-        c.drawRect(RectF(faceRect.left, faceRect.top + headerH * 0.5f, faceRect.right, faceRect.top + headerH), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = headerColor.toArgb() })
-        c.drawLine(faceRect.left, faceRect.top + headerH, faceRect.right, faceRect.top + headerH, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = borderColor.toArgb()
-            strokeWidth = 7f
-        })
+        c.drawRect(
+            RectF(faceRect.left, faceRect.top + headerH * 0.5f, faceRect.right, faceRect.top + headerH),
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = headerColor.toArgb() }
+        )
+        c.drawLine(
+            faceRect.left, faceRect.top + headerH, faceRect.right, faceRect.top + headerH,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = borderColor.toArgb()
+                strokeWidth = 7.5f
+            }
+        )
     }
 
     // Subtle Neo-Brutalist dot-grid texture
     if (dotPattern) {
         val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(24, 17, 17, 17)
+            color = android.graphics.Color.argb(26, 17, 17, 17)
         }
         val startY = if (headerColor != null) (faceRect.top + faceRect.height() * headerHeightRatio + 22f) else 28f
         var y = startY
         while (y < faceRect.bottom - 20f) {
             var x = 28f
             while (x < faceRect.right - 20f) {
-                c.drawCircle(x, y, 2.4f, dotPaint)
+                c.drawCircle(x, y, 2.5f, dotPaint)
                 x += 28f
             }
             y += 28f
         }
     }
 
-    // Thick Neo-Brutalist border
+    // Thick Neo-Brutalist outline
     c.drawRoundRect(
         faceRect, corner, corner,
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = borderColor.toArgb()
             style = Paint.Style.STROKE
-            strokeWidth = 8f
+            strokeWidth = 8.5f
         }
     )
     return out
@@ -577,17 +656,55 @@ private fun BrutalGraphicFrame(
 }
 
 @Composable
+private fun BrutalWidgetButton(
+    text: String,
+    faceColor: Color,
+    textColor: Color,
+    borderColor: Color = Color(0xFF111111),
+    fontSizeSp: Float = 10.5f,
+    heightDp: Dp = 32.dp,
+    modifier: GlanceModifier = GlanceModifier,
+    onClick: Action
+) {
+    val bmp = renderBrutalButtonBitmap(faceColor = faceColor, borderColor = borderColor)
+    Box(
+        modifier = modifier
+            .height(heightDp)
+            .clickable(onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            provider = ImageProvider(bmp),
+            contentDescription = text,
+            contentScale = ContentScale.FillBounds,
+            modifier = GlanceModifier.fillMaxSize()
+        )
+        Text(
+            text = text,
+            maxLines = 1,
+            modifier = GlanceModifier.padding(end = 3.dp, bottom = 2.dp),
+            style = TextStyle(
+                color = ColorProvider(textColor),
+                fontSize = fontSizeSp.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+        )
+    }
+}
+
+@Composable
 private fun SignalMeterStrip(
     isPlaying: Boolean,
     activeColor: Color,
     idleColor: Color
 ) {
     Row(
-        modifier = GlanceModifier.fillMaxWidth().height(6.dp),
+        modifier = GlanceModifier.fillMaxWidth().height(7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        for (idx in 0 until 10) {
-            val lit = isPlaying && idx < 7
+        for (idx in 0 until 12) {
+            val lit = isPlaying && idx < 8
             Box(
                 modifier = GlanceModifier
                     .defaultWeight()
@@ -595,7 +712,7 @@ private fun SignalMeterStrip(
                     .background(if (lit) activeColor else idleColor)
                     .cornerRadius(3.dp)
             ) {}
-            if (idx < 9) Spacer(GlanceModifier.width(3.dp))
+            if (idx < 11) Spacer(GlanceModifier.width(3.dp))
         }
     }
 }
@@ -632,7 +749,7 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
                             provider = ImageProvider(coverBmp),
                             contentDescription = title,
                             contentScale = ContentScale.Fit,
-                            modifier = GlanceModifier.size(64.dp)
+                            modifier = GlanceModifier.size(66.dp)
                         )
                         Spacer(GlanceModifier.width(10.dp))
                     }
@@ -662,38 +779,29 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = GlanceModifier
-                            .background(Color(0xFFEDE7D3))
-                            .cornerRadius(10.dp)
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                            .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV")))
-                    ) {
-                        Text("◀◀", style = TextStyle(color = ColorProvider(ink), fontSize = 12.sp, fontWeight = FontWeight.Bold))
-                    }
-                    Spacer(GlanceModifier.width(10.dp))
-                    Box(
-                        modifier = GlanceModifier
-                            .background(ink)
-                            .cornerRadius(12.dp)
-                            .padding(horizontal = 22.dp, vertical = 6.dp)
-                            .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY")))
-                    ) {
-                        Text(
-                            text = if (isPlaying) "II  PAUSE" else "▶  PLAY",
-                            style = TextStyle(color = ColorProvider(acidLime), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        )
-                    }
-                    Spacer(GlanceModifier.width(10.dp))
-                    Box(
-                        modifier = GlanceModifier
-                            .background(Color(0xFFEDE7D3))
-                            .cornerRadius(10.dp)
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                            .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT")))
-                    ) {
-                        Text("▶▶", style = TextStyle(color = ColorProvider(ink), fontSize = 12.sp, fontWeight = FontWeight.Bold))
-                    }
+                    BrutalWidgetButton(
+                        text = "◀◀",
+                        faceColor = Color(0xFFFFD84D),
+                        textColor = ink,
+                        modifier = GlanceModifier.width(56.dp),
+                        onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV"))
+                    )
+                    Spacer(GlanceModifier.width(8.dp))
+                    BrutalWidgetButton(
+                        text = if (isPlaying) "II PAUSE" else "▶ PLAY",
+                        faceColor = acidLime,
+                        textColor = ink,
+                        modifier = GlanceModifier.defaultWeight(),
+                        onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))
+                    )
+                    Spacer(GlanceModifier.width(8.dp))
+                    BrutalWidgetButton(
+                        text = "▶▶",
+                        faceColor = Color(0xFFFF9DE2),
+                        textColor = ink,
+                        modifier = GlanceModifier.width(56.dp),
+                        onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT"))
+                    )
                 }
             }
         }
@@ -701,7 +809,7 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 2. IPOD CLASSIC VERTICAL DECK
+// 2. IPOD CLASSIC VERTICAL DECK (HARDWARE WHEEL BITMAP)
 // =========================================================================
 
 class IpodClassicGlanceWidget : GlanceAppWidget() {
@@ -714,8 +822,9 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
             val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE!"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
             val coverBmp = renderFramedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH])
+            val wheelBmp = renderIpodWheelBitmap(android.graphics.Color.parseColor("#CCFF00"))
 
-            val shell = Color(0xFFF2F3F7)
+            val shell = Color(0xFFECEEF3)
             val lcd = Color(0xFFDCEBF7)
             val ink = Color(0xFF14151C)
 
@@ -734,7 +843,7 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
                             .fillMaxWidth()
                             .background(ink)
                             .cornerRadius(12.dp)
-                            .padding(2.dp)
+                            .padding(2.5.dp)
                     ) {
                         Column(
                             modifier = GlanceModifier
@@ -746,7 +855,7 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
                             Row(modifier = GlanceModifier.fillMaxWidth()) {
                                 Text("BOUNZE! POD", style = TextStyle(color = ColorProvider(ink), fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
                                 Spacer(GlanceModifier.defaultWeight())
-                                Text(if (isPlaying) "▶ PLAY" else "II STOP", style = TextStyle(color = ColorProvider(Color(0xFF3300FF)), fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
+                                Text(if (isPlaying) "▶ PLAY" else "II STOP", style = TextStyle(color = ColorProvider(Color(0xFF1D6CE0)), fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
                             }
                             Spacer(GlanceModifier.height(5.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -767,21 +876,18 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
                         }
                     }
                     Spacer(GlanceModifier.height(10.dp))
-                    Column(
-                        modifier = GlanceModifier
-                            .size(116.dp)
-                            .background(ink)
-                            .cornerRadius(58.dp)
-                            .padding(2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalAlignment = Alignment.CenterVertically
+                    Box(
+                        modifier = GlanceModifier.size(118.dp),
+                        contentAlignment = Alignment.Center
                     ) {
+                        Image(
+                            provider = ImageProvider(wheelBmp),
+                            contentDescription = "Click Wheel",
+                            contentScale = ContentScale.Fit,
+                            modifier = GlanceModifier.fillMaxSize()
+                        )
                         Column(
-                            modifier = GlanceModifier
-                                .fillMaxSize()
-                                .background(Color.White)
-                                .cornerRadius(56.dp)
-                                .padding(6.dp),
+                            modifier = GlanceModifier.fillMaxSize().padding(8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -799,18 +905,16 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
                                         .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV"))),
                                     style = TextStyle(color = ColorProvider(ink), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 )
-                                Spacer(GlanceModifier.width(6.dp))
+                                Spacer(GlanceModifier.width(8.dp))
                                 Box(
                                     modifier = GlanceModifier
-                                        .size(38.dp)
-                                        .background(Color(0xFFCCFF00))
-                                        .cornerRadius(19.dp)
+                                        .size(34.dp)
                                         .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(if (isPlaying) "II" else "▶", style = TextStyle(color = ColorProvider(ink), fontSize = 11.sp, fontWeight = FontWeight.Bold))
                                 }
-                                Spacer(GlanceModifier.width(6.dp))
+                                Spacer(GlanceModifier.width(8.dp))
                                 Text(
                                     text = "▶▶",
                                     modifier = GlanceModifier
@@ -847,6 +951,7 @@ class IpodMediumGlanceWidget : GlanceAppWidget() {
             val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE!"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
             val coverBmp = renderFramedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH])
+            val wheelBmp = renderIpodWheelBitmap(android.graphics.Color.parseColor("#CCFF00"))
             val shell = Color(0xFFE7E2F7)
             val lcd = Color(0xFFFFFDF5)
             val ink = Color(0xFF14151C)
@@ -891,37 +996,42 @@ class IpodMediumGlanceWidget : GlanceAppWidget() {
                         }
                     }
                     Spacer(GlanceModifier.width(8.dp))
-                    Column(
-                        modifier = GlanceModifier
-                            .size(86.dp)
-                            .background(Color.White)
-                            .cornerRadius(43.dp)
-                            .padding(6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalAlignment = Alignment.CenterVertically
+                    Box(
+                        modifier = GlanceModifier.size(88.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("MENU", style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.6f)), fontSize = 7.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "◀",
-                                modifier = GlanceModifier.padding(4.dp).clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV"))),
-                                style = TextStyle(color = ColorProvider(ink), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            )
-                            Box(
-                                modifier = GlanceModifier
-                                    .size(32.dp)
-                                    .background(Color(0xFFCCFF00))
-                                    .cornerRadius(16.dp)
-                                    .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(if (isPlaying) "II" else "▶", style = TextStyle(color = ColorProvider(ink), fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                        Image(
+                            provider = ImageProvider(wheelBmp),
+                            contentDescription = "Click Wheel",
+                            contentScale = ContentScale.Fit,
+                            modifier = GlanceModifier.fillMaxSize()
+                        )
+                        Column(
+                            modifier = GlanceModifier.fillMaxSize().padding(6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("MENU", style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.65f)), fontSize = 7.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "◀",
+                                    modifier = GlanceModifier.padding(4.dp).clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV"))),
+                                    style = TextStyle(color = ColorProvider(ink), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                )
+                                Box(
+                                    modifier = GlanceModifier
+                                        .size(28.dp)
+                                        .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(if (isPlaying) "II" else "▶", style = TextStyle(color = ColorProvider(ink), fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                                }
+                                Text(
+                                    text = "▶",
+                                    modifier = GlanceModifier.padding(4.dp).clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT"))),
+                                    style = TextStyle(color = ColorProvider(ink), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                )
                             }
-                            Text(
-                                text = "▶",
-                                modifier = GlanceModifier.padding(4.dp).clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT"))),
-                                style = TextStyle(color = ColorProvider(ink), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            )
                         }
                     }
                 }
@@ -931,7 +1041,7 @@ class IpodMediumGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 4. VINYL TURNTABLE WIDE DECK (REALISTIC GROOVED DISC + ALBUM LABEL)
+// 4. VINYL TURNTABLE WIDE DECK
 // =========================================================================
 
 class VinylRecordGlanceWidget : GlanceAppWidget() {
@@ -963,7 +1073,7 @@ class VinylRecordGlanceWidget : GlanceAppWidget() {
                         contentDescription = "Vinyl record",
                         contentScale = ContentScale.Fit,
                         modifier = GlanceModifier
-                            .size(90.dp)
+                            .size(94.dp)
                             .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY")))
                     )
                     Spacer(GlanceModifier.width(12.dp))
@@ -977,24 +1087,31 @@ class VinylRecordGlanceWidget : GlanceAppWidget() {
                         Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.68f)), fontSize = 11.sp))
                         Spacer(GlanceModifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
+                            BrutalWidgetButton(
                                 text = "◀◀",
-                                modifier = GlanceModifier.padding(end = 10.dp).clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV"))),
-                                style = TextStyle(color = ColorProvider(ink), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                faceColor = Color(0xFFFFD84D),
+                                textColor = ink,
+                                heightDp = 28.dp,
+                                modifier = GlanceModifier.width(44.dp),
+                                onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV"))
                             )
-                            Box(
-                                modifier = GlanceModifier
-                                    .background(ink)
-                                    .cornerRadius(10.dp)
-                                    .padding(horizontal = 14.dp, vertical = 5.dp)
-                                    .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY")))
-                            ) {
-                                Text(if (isPlaying) "STOP" else "SPIN", style = TextStyle(color = ColorProvider(Color(0xFFCCFF00)), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                            }
-                            Text(
+                            Spacer(GlanceModifier.width(6.dp))
+                            BrutalWidgetButton(
+                                text = if (isPlaying) "STOP" else "SPIN",
+                                faceColor = Color(0xFFCCFF00),
+                                textColor = ink,
+                                heightDp = 28.dp,
+                                modifier = GlanceModifier.defaultWeight(),
+                                onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))
+                            )
+                            Spacer(GlanceModifier.width(6.dp))
+                            BrutalWidgetButton(
                                 text = "▶▶",
-                                modifier = GlanceModifier.padding(start = 10.dp).clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT"))),
-                                style = TextStyle(color = ColorProvider(ink), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                faceColor = Color(0xFFFF9DE2),
+                                textColor = ink,
+                                heightDp = 28.dp,
+                                modifier = GlanceModifier.width(44.dp),
+                                onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT"))
                             )
                         }
                     }
@@ -1035,7 +1152,7 @@ class CompactVinylGlanceWidget : GlanceAppWidget() {
                         contentDescription = title,
                         contentScale = ContentScale.Fit,
                         modifier = GlanceModifier
-                            .size(76.dp)
+                            .size(78.dp)
                             .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY")))
                     )
                     Spacer(GlanceModifier.height(6.dp))
@@ -1105,24 +1222,34 @@ class Y2kWindowGlanceWidget : GlanceAppWidget() {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
+                    BrutalWidgetButton(
                         text = "◀◀",
-                        modifier = GlanceModifier.padding(horizontal = 10.dp).clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV"))),
-                        style = TextStyle(color = ColorProvider(deepPlum), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        faceColor = headerLilac,
+                        textColor = deepPlum,
+                        borderColor = deepPlum,
+                        heightDp = 28.dp,
+                        modifier = GlanceModifier.width(48.dp),
+                        onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV"))
                     )
-                    Box(
-                        modifier = GlanceModifier
-                            .background(bubblePink)
-                            .cornerRadius(8.dp)
-                            .padding(horizontal = 16.dp, vertical = 5.dp)
-                            .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY")))
-                    ) {
-                        Text(if (isPlaying) "PAUSE" else "PLAY", style = TextStyle(color = ColorProvider(creamBody), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                    }
-                    Text(
+                    Spacer(GlanceModifier.width(8.dp))
+                    BrutalWidgetButton(
+                        text = if (isPlaying) "PAUSE" else "PLAY",
+                        faceColor = bubblePink,
+                        textColor = creamBody,
+                        borderColor = deepPlum,
+                        heightDp = 28.dp,
+                        modifier = GlanceModifier.defaultWeight(),
+                        onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))
+                    )
+                    Spacer(GlanceModifier.width(8.dp))
+                    BrutalWidgetButton(
                         text = "▶▶",
-                        modifier = GlanceModifier.padding(horizontal = 10.dp).clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT"))),
-                        style = TextStyle(color = ColorProvider(deepPlum), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        faceColor = headerLilac,
+                        textColor = deepPlum,
+                        borderColor = deepPlum,
+                        heightDp = 28.dp,
+                        modifier = GlanceModifier.width(48.dp),
+                        onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT"))
                     )
                 }
             }
@@ -1173,37 +1300,38 @@ class TechTelemetryGlanceWidget : GlanceAppWidget() {
                 SignalMeterStrip(isPlaying = isPlaying, activeColor = signalLime, idleColor = Color(0xFF252834))
                 Spacer(GlanceModifier.height(8.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = GlanceModifier
-                            .background(Color(0xFF20222A))
-                            .cornerRadius(6.dp)
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                            .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV")))
-                    ) {
-                        Text("PREV", style = TextStyle(color = ColorProvider(paper), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                    }
+                    BrutalWidgetButton(
+                        text = "PREV",
+                        faceColor = Color(0xFF20222A),
+                        textColor = paper,
+                        borderColor = signalLime,
+                        heightDp = 28.dp,
+                        fontSizeSp = 9.5f,
+                        modifier = GlanceModifier.width(58.dp),
+                        onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV"))
+                    )
                     Spacer(GlanceModifier.width(6.dp))
-                    Box(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .background(signalLime)
-                            .cornerRadius(6.dp)
-                            .padding(vertical = 5.dp)
-                            .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(if (isPlaying) "HOLD // PAUSE" else "ENGAGE // PLAY", style = TextStyle(color = ColorProvider(obsidian), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                    }
+                    BrutalWidgetButton(
+                        text = if (isPlaying) "PAUSE" else "ENGAGE",
+                        faceColor = signalLime,
+                        textColor = obsidian,
+                        borderColor = paper,
+                        heightDp = 28.dp,
+                        fontSizeSp = 9.5f,
+                        modifier = GlanceModifier.defaultWeight(),
+                        onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))
+                    )
                     Spacer(GlanceModifier.width(6.dp))
-                    Box(
-                        modifier = GlanceModifier
-                            .background(Color(0xFF20222A))
-                            .cornerRadius(6.dp)
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                            .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT")))
-                    ) {
-                        Text("NEXT", style = TextStyle(color = ColorProvider(paper), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                    }
+                    BrutalWidgetButton(
+                        text = "NEXT",
+                        faceColor = Color(0xFF20222A),
+                        textColor = paper,
+                        borderColor = signalLime,
+                        heightDp = 28.dp,
+                        fontSizeSp = 9.5f,
+                        modifier = GlanceModifier.width(58.dp),
+                        onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT"))
+                    )
                 }
             }
         }
@@ -1269,25 +1397,23 @@ class CandyBentoGlanceWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.width(8.dp))
                     Column(
                         modifier = GlanceModifier
-                            .width(82.dp)
+                            .width(86.dp)
                             .fillMaxHeight()
                             .background(acidLime)
                             .cornerRadius(12.dp)
-                            .padding(8.dp),
+                            .padding(6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = GlanceModifier
-                                .fillMaxWidth()
-                                .background(ink)
-                                .cornerRadius(10.dp)
-                                .padding(vertical = 8.dp)
-                                .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(if (isPlaying) "PAUSE" else "PLAY", style = TextStyle(color = ColorProvider(acidLime), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                        }
+                        BrutalWidgetButton(
+                            text = if (isPlaying) "PAUSE" else "PLAY",
+                            faceColor = ink,
+                            textColor = acidLime,
+                            heightDp = 30.dp,
+                            fontSizeSp = 9.5f,
+                            modifier = GlanceModifier.fillMaxWidth(),
+                            onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))
+                        )
                         Spacer(GlanceModifier.height(6.dp))
                         Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
@@ -1360,22 +1486,14 @@ class CompanionTimerGlanceWidget : GlanceAppWidget() {
                         )
                     }
                     Spacer(GlanceModifier.defaultWeight())
-                    Box(
-                        modifier = GlanceModifier
-                            .background(Color(0xFF111111))
-                            .cornerRadius(10.dp)
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                            .clickable(
-                                actionRunCallback<WidgetControlActionCallback>(
-                                    actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_TIMER")
-                                )
-                            )
-                    ) {
-                        Text(
-                            text = if (timerRunning) "PAUSE" else "FOCUS",
-                            style = TextStyle(color = ColorProvider(Color(0xFFCCFF00)), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        )
-                    }
+                    BrutalWidgetButton(
+                        text = if (timerRunning) "PAUSE" else "FOCUS",
+                        faceColor = Color(0xFFCCFF00),
+                        textColor = Color(0xFF111111),
+                        heightDp = 34.dp,
+                        modifier = GlanceModifier.width(74.dp),
+                        onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_TIMER"))
+                    )
                 }
             }
         }
@@ -1410,28 +1528,20 @@ class MiniBookshelfGlanceWidget : GlanceAppWidget() {
                 Spacer(GlanceModifier.height(8.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth()) {
                     albums.forEachIndexed { idx, album ->
-                        Box(
-                            modifier = GlanceModifier
-                                .defaultWeight()
-                                .background(pastels[idx % pastels.size])
-                                .cornerRadius(10.dp)
-                                .padding(8.dp)
-                                .clickable(
-                                    actionRunCallback<WidgetControlActionCallback>(
-                                        actionParametersOf(
-                                            WidgetControlActionCallback.KEY_CMD to "PLAY_ALBUM",
-                                            WidgetControlActionCallback.KEY_ARG to album
-                                        )
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = album.take(12),
-                                maxLines = 2,
-                                style = TextStyle(color = ColorProvider(Color(0xFF111111)), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        BrutalWidgetButton(
+                            text = album.take(9),
+                            faceColor = pastels[idx % pastels.size],
+                            textColor = Color(0xFF111111),
+                            heightDp = 42.dp,
+                            fontSizeSp = 10f,
+                            modifier = GlanceModifier.defaultWeight(),
+                            onClick = actionRunCallback<WidgetControlActionCallback>(
+                                actionParametersOf(
+                                    WidgetControlActionCallback.KEY_CMD to "PLAY_ALBUM",
+                                    WidgetControlActionCallback.KEY_ARG to album
+                                )
                             )
-                        }
+                        )
                         if (idx < albums.lastIndex) Spacer(GlanceModifier.width(6.dp))
                     }
                 }
