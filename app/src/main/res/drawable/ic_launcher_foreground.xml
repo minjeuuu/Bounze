@@ -3,64 +3,98 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Hard Offset Neo-Brutalist Shadow -->
-    <path
-        android:fillColor="#111111"
-        android:pathData="M34,34h44a14,14 0 0,1 14,14v24a14,14 0 0,1 -14,14h-44a14,14 0 0,1 -14,-14v-24a14,14 0 0,1 14,-14z" />
 
-    <!-- Headphone Band -->
+    <!-- All elements strictly inside 25..83 safe zone (zero zoom/cropping on circle or squircle icons) -->
+
+    <!-- Headphone Arch (Heavy Ink Outer + Acid Lime Inner) -->
     <path
         android:strokeColor="#111111"
-        android:strokeWidth="4.5"
+        android:strokeWidth="5.4"
         android:strokeLineCap="round"
-        android:pathData="M28,50 C28,28 80,28 80,50" />
-    <!-- Left & Right Headphone Cups -->
+        android:pathData="M33,51 C33,33 75,33 75,51" />
+    <path
+        android:strokeColor="#CCFF00"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:pathData="M34.5,49 C35.5,35 72.5,35 73.5,49" />
+
+    <!-- Left Earcup (Hot Pink) -->
     <path
         android:fillColor="#FF4D9E"
         android:strokeColor="#111111"
-        android:strokeWidth="2.8"
-        android:pathData="M22,47h7a3,3 0 0,1 3,3v14a3,3 0 0,1 -3,3h-7a3,3 0 0,1 -3,-3v-14a3,3 0 0,1 3,-3z" />
+        android:strokeWidth="2.4"
+        android:pathData="M28.5,49h5.5a2.5,2.5 0 0,1 2.5,2.5v11a2.5,2.5 0 0,1 -2.5,2.5h-5.5a2.5,2.5 0 0,1 -2.5,-2.5v-11a2.5,2.5 0 0,1 2.5,-2.5z" />
+    <path
+        android:strokeColor="#111111"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round"
+        android:pathData="M28.5,54h4.5 M28.5,57.5h4.5 M28.5,61h4.5" />
+
+    <!-- Right Earcup (Electric Cyan) -->
     <path
         android:fillColor="#7CD4FF"
         android:strokeColor="#111111"
-        android:strokeWidth="2.8"
-        android:pathData="M79,47h7a3,3 0 0,1 3,3v14a3,3 0 0,1 -3,3h-7a3,3 0 0,1 -3,-3v-14a3,3 0 0,1 3,-3z" />
+        android:strokeWidth="2.4"
+        android:pathData="M74,49h5.5a2.5,2.5 0 0,1 2.5,2.5v11a2.5,2.5 0 0,1 -2.5,2.5h-5.5a2.5,2.5 0 0,1 -2.5,-2.5v-11a2.5,2.5 0 0,1 2.5,-2.5z" />
+    <path
+        android:strokeColor="#111111"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round"
+        android:pathData="M75,54h4.5 M75,57.5h4.5 M75,61h4.5" />
 
-    <!-- Chunky Cream Mascot Body (Safe Zone 28..80) -->
+    <!-- Hard Offset Neo-Brutalist Drop Shadow -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M41,41h31a10,10 0 0,1 10,10v17a10,10 0 0,1 -10,10h-31a10,10 0 0,1 -10,-10v-17a10,10 0 0,1 10,-10z" />
+
+    <!-- Main Cream Mascot Body -->
     <path
         android:fillColor="#FFFBF0"
         android:strokeColor="#111111"
-        android:strokeWidth="3.5"
-        android:pathData="M31,32h44a13,13 0 0,1 13,13v23a13,13 0 0,1 -13,13h-44a13,13 0 0,1 -13,-13v-23a13,13 0 0,1 13,-13z" />
+        android:strokeWidth="3.0"
+        android:pathData="M38.5,38.5h31a10,10 0 0,1 10,10v17a10,10 0 0,1 -10,10h-31a10,10 0 0,1 -10,-10v-17a10,10 0 0,1 10,-10z" />
 
-    <!-- Left Open Eye -->
+    <!-- Top Specular Slash + Mini Yellow Rivet Dot -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M43,43.5 L53,43.5" />
+    <path
+        android:fillColor="#FFD84D"
+        android:strokeColor="#111111"
+        android:strokeWidth="1.2"
+        android:pathData="M67.5,44m-1.8,0a1.8,1.8 0 1,0 3.6,0a1.8,1.8 0 1,0 -3.6,0" />
+
+    <!-- Left Open Eye + Double Highlight -->
     <path
         android:fillColor="#111111"
-        android:pathData="M43,53m-4.2,0a4.2,4.2 0 1,0 8.4,0a4.2,4.2 0 1,0 -8.4,0" />
+        android:pathData="M46,55m-3.6,0a3.6,3.6 0 1,0 7.2,0a3.6,3.6 0 1,0 -7.2,0" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M41.5,51.2m-1.5,0a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0" />
+        android:pathData="M47.2,53.6m-1.3,0a1.3,1.3 0 1,0 2.6,0a1.3,1.3 0 1,0 -2.6,0" />
 
     <!-- Right Winking Eye (> chevron) -->
     <path
         android:strokeColor="#111111"
-        android:strokeWidth="3.4"
+        android:strokeWidth="2.9"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M60,49 L68,53 L60,57" />
+        android:pathData="M58.5,51.8 L65,55 L58.5,58.2" />
 
-    <!-- Blush Cheeks -->
+    <!-- Graphic Blush Pills -->
     <path
         android:fillColor="#FF9DE2"
-        android:pathData="M36,61m-3.2,0a3.2,3.2 0 1,0 6.4,0a3.2,3.2 0 1,0 -6.4,0" />
+        android:pathData="M40.5,60h4.8a1.4,1.4 0 0,1 1.4,1.4v0.6a1.4,1.4 0 0,1 -1.4,1.4h-4.8a1.4,1.4 0 0,1 -1.4,-1.4v-0.6a1.4,1.4 0 0,1 1.4,-1.4z" />
     <path
         android:fillColor="#FF9DE2"
-        android:pathData="M71,61m-3.2,0a3.2,3.2 0 1,0 6.4,0a3.2,3.2 0 1,0 -6.4,0" />
+        android:pathData="M62.5,60h4.8a1.4,1.4 0 0,1 1.4,1.4v0.6a1.4,1.4 0 0,1 -1.4,1.4h-4.8a1.4,1.4 0 0,1 -1.4,-1.4v-0.6a1.4,1.4 0 0,1 1.4,-1.4z" />
 
-    <!-- Happy Smile -->
+    <!-- Open-Mouth Neo-Brutal Grin -->
     <path
-        android:strokeColor="#111111"
-        android:strokeWidth="3.2"
-        android:strokeLineCap="round"
-        android:pathData="M47,63 Q53.5,70 60,63" />
+        android:fillColor="#111111"
+        android:pathData="M47.5,62.5 L60.5,62.5 Q54,71.5 47.5,62.5 Z" />
+    <path
+        android:fillColor="#FF4D9E"
+        android:pathData="M51,66.2 Q54,69.5 57,66.2 Q54,64.8 51,66.2 Z" />
 </vector>
