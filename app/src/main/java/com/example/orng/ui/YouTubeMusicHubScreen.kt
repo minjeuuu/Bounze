@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -33,14 +35,19 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.OfflinePin
+import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -83,8 +91,10 @@ private data class Quad<A, B, C, D>(
 )
 
 /**
- * Audio-First Neo-Brutalist Online Music, Charts & Curated Mixes Hub.
- * Zero sign-in gates, zero horizontal scrolling, streams directly into Now Playing with metadata & lyrics.
+ * Redesigned Neo-Brutalist Native Stream Hub for BOUNZE!:
+ * - Zero WebView: streams directly into Bounze's Native ExoPlayer (Audio Deck & Fullscreen Video HD).
+ * - Featured #1 Hero Spotlight with 1-tap Audio, Watch Native HD, and Offline Download.
+ * - Includes Moods, Charts, Curated Mixes, Drops, Radio, Smart Search/URL paste, and Offline Vault.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -113,9 +123,17 @@ fun YouTubeMusicHubScreen(
     var selectedCurated by remember { mutableStateOf("Midnight Drive") }
     var selectedRadioGenre by remember { mutableStateOf("Pop Hits") }
     var searchQuery by remember { mutableStateOf("") }
+    var searchVideosMode by remember { mutableStateOf(false) }
     var quickFilter by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<YtMusicItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
+
+    val downloadedAudioIds = remember(offlineDownloads) {
+        offlineDownloads.filter { !it.isVideo }.map { it.videoId }.toSet()
+    }
+    val downloadedVideoIds = remember(offlineDownloads) {
+        offlineDownloads.filter { it.isVideo }.map { it.videoId }.toSet()
+    }
 
     val moodCards = remember {
         listOf(
@@ -183,6 +201,7 @@ fun YouTubeMusicHubScreen(
 
     fun loadFeed() {
         scope.launch {
+            if (section == "VAULT") return@launch
             isLoading = true
             quickFilter = ""
             items = when (section) {
@@ -197,7 +216,7 @@ fun YouTubeMusicHubScreen(
                         ?: "curated music mix official audio"
                     YouTubeMusicService.searchMusic(q, videosOnly = false)
                 }
-                "TRENDING" -> YouTubeMusicService.searchMusic("new music releases official audio 2026", videosOnly = false)
+                "TRENDING" -> YouTubeMusicService.fetchNewMusicVideos()
                 "RADIO" -> YouTubeMusicService.fetchGenreRadio(selectedRadioGenre)
                 "SEARCH" -> {
                     val q = searchQuery.trim()
@@ -208,7 +227,7 @@ fun YouTubeMusicHubScreen(
                             if (plItems.isNotEmpty()) onShowToast("Loaded playlist: $title (${plItems.size})")
                             plItems
                         }
-                        else -> YouTubeMusicService.searchMusic(q, videosOnly = false)
+                        else -> YouTubeMusicService.searchMusic(q, videosOnly = searchVideosMode)
                     }
                 }
                 else -> items
@@ -218,9 +237,9 @@ fun YouTubeMusicHubScreen(
     }
 
     LaunchedEffect(section, selectedMood, selectedChart, selectedCurated, selectedRadioGenre) {
-        if (section != "SEARCH") {
+        if (section != "SEARCH" && section != "VAULT") {
             loadFeed()
-        } else if (searchQuery.isBlank()) {
+        } else if (section == "SEARCH" && searchQuery.isBlank()) {
             items = emptyList()
         }
     }
@@ -233,6 +252,14 @@ fun YouTubeMusicHubScreen(
         }
     }
 
+    val heroSpotlight = remember(displayedItems, section) {
+        if (section == "VAULT" || displayedItems.isEmpty()) null else displayedItems.first()
+    }
+
+    val listItems = remember(displayedItems, heroSpotlight) {
+        if (heroSpotlight != null && displayedItems.size > 1) displayedItems.drop(1) else displayedItems
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -241,22 +268,22 @@ fun YouTubeMusicHubScreen(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 156.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. NEO-BRUTALIST AUDIO-FIRST STREAM CONSOLE HEADER
+        // 1. REDESIGNED NATIVE STREAM STUDIO CONSOLE HEADER
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
                         .offset(x = 4.dp, y = 4.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(tokens.palette.ink)
                 )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(tokens.palette.surface)
-                        .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
+                        .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(20.dp))
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -271,27 +298,36 @@ fun YouTubeMusicHubScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 OrngPillBadge(
-                                    text = "AUDIO FIRST",
+                                    text = "NATIVE EXO",
                                     bgColor = Color(0xFFCCFF00),
                                     contentColor = Color(0xFF111111),
                                     useMono = true
                                 )
                                 OrngPillBadge(
-                                    text = "LYRICS + ART",
-                                    bgColor = Color(0xFFFF9DE2),
+                                    text = "FULLSCREEN HD",
+                                    bgColor = Color(0xFF7CD4FF),
                                     contentColor = Color(0xFF111111),
                                     useMono = true
                                 )
+                                if (offlineDownloads.isNotEmpty()) {
+                                    OrngPillBadge(
+                                        text = "${offlineDownloads.size} SAVED",
+                                        bgColor = Color(0xFFFF9DE2),
+                                        contentColor = Color(0xFF111111),
+                                        useMono = true
+                                    )
+                                }
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = when (section) {
                                     "CHARTS" -> "TOP CHARTS"
                                     "CURATED" -> "CURATED LAB"
-                                    "TRENDING" -> "NEW DROPS"
+                                    "TRENDING" -> "VIDEO DROPS"
                                     "RADIO" -> "RADIO MIXES"
                                     "SEARCH" -> "STREAM SEARCH"
-                                    else -> "ONLINE STREAM"
+                                    "VAULT" -> "OFFLINE VAULT"
+                                    else -> "BOUNZE STREAM"
                                 },
                                 style = MaterialTheme.typography.headlineSmall.copy(
                                     fontFamily = tokens.displayFont,
@@ -302,17 +338,38 @@ fun YouTubeMusicHubScreen(
                             )
                         }
 
-                        NeoBrutalCircleButton(
-                            onClick = { loadFeed() },
-                            bgColor = Color(0xFFFFD84D),
-                            size = 44.dp
-                        ) {
-                            Icon(
-                                Icons.Rounded.Refresh,
-                                contentDescription = "Refresh feed",
-                                tint = Color(0xFF111111),
-                                modifier = Modifier.size(21.dp)
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            // Vault Quick Toggle
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (section == "VAULT") Color(0xFFFF9DE2) else tokens.palette.surface2)
+                                    .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                    .bouncyClick { section = if (section == "VAULT") "HOME" else "VAULT" }
+                                    .testTag("yt_tab_vault"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.OfflinePin,
+                                    contentDescription = "Offline Vault",
+                                    tint = if (section == "VAULT") Color(0xFF111111) else tokens.palette.ink,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+
+                            NeoBrutalCircleButton(
+                                onClick = { loadFeed() },
+                                bgColor = Color(0xFFFFD84D),
+                                size = 44.dp
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Refresh,
+                                    contentDescription = "Refresh feed",
+                                    tint = Color(0xFF111111),
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
                         }
                     }
 
@@ -320,8 +377,8 @@ fun YouTubeMusicHubScreen(
                         Quad("HOME", Icons.Rounded.Home, "MOODS", Color(0xFFCCFF00)),
                         Quad("CHARTS", Icons.Rounded.Leaderboard, "CHARTS", Color(0xFFFF9DE2)),
                         Quad("CURATED", Icons.Rounded.AutoAwesome, "MIXES", Color(0xFFC7B8FF)),
-                        Quad("TRENDING", Icons.Rounded.LocalFireDepartment, "DROPS", Color(0xFFFFD84D)),
-                        Quad("RADIO", Icons.Rounded.Radio, "RADIO", Color(0xFF7CD4FF)),
+                        Quad("TRENDING", Icons.Rounded.LocalFireDepartment, "VIDEOS", Color(0xFF7CD4FF)),
+                        Quad("RADIO", Icons.Rounded.Radio, "RADIO", Color(0xFFFFD84D)),
                         Quad("SEARCH", Icons.Rounded.Search, "SEARCH", Color(0xFF8CFF9B))
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -375,7 +432,7 @@ fun YouTubeMusicHubScreen(
             }
         }
 
-        // 2. ANIMATED SECTION SELECTOR
+        // 2. SECTION SELECTOR / SEARCH / VAULT CONTROLS
         item {
             AnimatedContent(
                 targetState = section,
@@ -497,7 +554,11 @@ fun YouTubeMusicHubScreen(
                                             )
                                             Text(
                                                 text = pack.second,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.sp),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = tokens.monoFont,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 8.sp
+                                                ),
                                                 color = if (selected) Color(0xFF111111) else tokens.palette.inkMuted
                                             )
                                         }
@@ -542,7 +603,11 @@ fun YouTubeMusicHubScreen(
                                         ) {
                                             Text(
                                                 text = mix.second,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.sp),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = tokens.monoFont,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 8.sp
+                                                ),
                                                 color = if (selected) Color(0xFF282433) else tokens.palette.inkMuted
                                             )
                                             Text(
@@ -601,85 +666,135 @@ fun YouTubeMusicHubScreen(
                     }
 
                     "SEARCH" -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(modifier = Modifier.weight(1f).padding(end = 3.dp, bottom = 3.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .offset(x = 3.dp, y = 3.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(tokens.palette.ink)
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(tokens.palette.surface)
-                                        .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
-                                        .padding(horizontal = 12.dp, vertical = 13.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        if (searchQuery.isEmpty()) {
-                                            Text(
-                                                text = "Search song, artist, or playlist URL...",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = tokens.palette.inkMuted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = Modifier.weight(1f).padding(end = 3.dp, bottom = 3.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .offset(x = 3.dp, y = 3.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(tokens.palette.ink)
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(tokens.palette.surface)
+                                            .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                            .padding(horizontal = 12.dp, vertical = 13.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            if (searchQuery.isEmpty()) {
+                                                Text(
+                                                    text = "Search song, video, or paste YouTube URL...",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = tokens.palette.inkMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            BasicTextField(
+                                                value = searchQuery,
+                                                onValueChange = { searchQuery = it },
+                                                singleLine = true,
+                                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                    color = tokens.palette.ink,
+                                                    fontWeight = FontWeight.Black
+                                                ),
+                                                cursorBrush = SolidColor(tokens.palette.accent),
+                                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                                keyboardActions = KeyboardActions(onSearch = { loadFeed() }),
+                                                modifier = Modifier.fillMaxWidth().testTag("yt_search_field")
                                             )
                                         }
-                                        BasicTextField(
-                                            value = searchQuery,
-                                            onValueChange = { searchQuery = it },
-                                            singleLine = true,
-                                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                                color = tokens.palette.ink,
-                                                fontWeight = FontWeight.Black
-                                            ),
-                                            cursorBrush = SolidColor(tokens.palette.accent),
-                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                            keyboardActions = KeyboardActions(onSearch = { loadFeed() }),
-                                            modifier = Modifier.fillMaxWidth().testTag("yt_search_field")
-                                        )
+                                        if (searchQuery.isNotEmpty()) {
+                                            Icon(
+                                                Icons.Rounded.Close,
+                                                contentDescription = "Clear",
+                                                tint = tokens.palette.ink,
+                                                modifier = Modifier.size(18.dp).clickable {
+                                                    searchQuery = ""
+                                                    items = emptyList()
+                                                }
+                                            )
+                                        }
                                     }
-                                    if (searchQuery.isNotEmpty()) {
-                                        Icon(
-                                            Icons.Rounded.Close,
-                                            contentDescription = "Clear",
-                                            tint = tokens.palette.ink,
-                                            modifier = Modifier.size(18.dp).clickable {
-                                                searchQuery = ""
-                                                items = emptyList()
+                                }
+                                BrutalMechanicalButton(
+                                    onClick = { loadFeed() },
+                                    containerColor = Color(0xFFCCFF00),
+                                    shadowOffset = 3.dp,
+                                    cornerRadius = 12.dp,
+                                    modifier = Modifier.size(50.dp).testTag("yt_search_go"),
+                                    contentPadding = PaddingValues(0.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Search, contentDescription = "Search", tint = Color(0xFF111111))
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(false to "AUDIO TRACKS", true to "MUSIC VIDEOS").forEach { (isVid, label) ->
+                                    val active = searchVideosMode == isVid
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (active) (if (isVid) Color(0xFF7CD4FF) else Color(0xFFCCFF00)) else tokens.palette.surface)
+                                            .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                                            .bouncyClick {
+                                                searchVideosMode = isVid
+                                                if (searchQuery.isNotBlank()) loadFeed()
                                             }
+                                            .padding(vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            if (isVid) Icons.Rounded.OndemandVideo else Icons.Rounded.Headphones,
+                                            contentDescription = null,
+                                            tint = if (active) Color(0xFF111111) else tokens.palette.ink,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 9.5.sp
+                                            ),
+                                            color = if (active) Color(0xFF111111) else tokens.palette.ink
                                         )
                                     }
                                 }
                             }
-                            BrutalMechanicalButton(
-                                onClick = { loadFeed() },
-                                containerColor = Color(0xFFCCFF00),
-                                shadowOffset = 3.dp,
-                                cornerRadius = 12.dp,
-                                modifier = Modifier.size(50.dp).testTag("yt_search_go"),
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = Color(0xFF111111))
-                            }
                         }
+                    }
+
+                    "VAULT" -> {
+                        NeoBrutalTickerBar(
+                            items = listOf(
+                                "${offlineDownloads.size} OFFLINE FILES",
+                                "ZERO BUFFER PLAYBACK",
+                                "NATIVE FULLSCREEN MP4",
+                                "LOCAL AUDIO VAULT"
+                            )
+                        )
                     }
 
                     else -> {
                         NeoBrutalTickerBar(
                             items = listOf(
-                                "AUDIO-FIRST STREAMING",
-                                "CLEAN TRACK METADATA",
-                                "AUTO SYNCED LYRICS",
+                                "NATIVE EXOPLAYER ENGINE",
+                                "FULLSCREEN HD + GESTURES",
+                                "ZERO WEBVIEW LATENCY",
                                 "10-BAND DSP ACTIVE"
                             )
                         )
@@ -688,166 +803,518 @@ fun YouTubeMusicHubScreen(
             }
         }
 
-        // 3. PLAY ALL / RANDOM / QUICK FILTER BAR
-        if (!isLoading && items.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        BrutalMechanicalButton(
-                            onClick = { displayedItems.firstOrNull()?.let(onPlayAudio) },
-                            containerColor = Color(0xFFCCFF00),
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 10.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                                Text(
-                                    "PLAY TOP (${displayedItems.size})",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                    color = Color(0xFF111111),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                        BrutalMechanicalButton(
-                            onClick = { displayedItems.randomOrNull()?.let(onPlayAudio) },
-                            containerColor = Color(0xFFFF9DE2),
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 10.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
-                                Text(
-                                    "RANDOM PICK",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                    color = Color(0xFF111111),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-
-                    if (section != "SEARCH") {
+        // 3. OFFLINE VAULT VIEW
+        if (section == "VAULT") {
+            if (offlineDownloads.isEmpty()) {
+                item {
+                    OrngCard(containerColor = tokens.palette.surface) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(tokens.palette.surface)
-                                .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.inkMuted, modifier = Modifier.size(18.dp))
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (quickFilter.isEmpty()) {
-                                    Text(
-                                        text = "Filter ${items.size} tracks in this list...",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = tokens.palette.inkMuted
-                                    )
-                                }
-                                BasicTextField(
-                                    value = quickFilter,
-                                    onValueChange = { quickFilter = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodySmall.copy(color = tokens.palette.ink, fontWeight = FontWeight.Bold),
-                                    cursorBrush = SolidColor(tokens.palette.accent),
-                                    modifier = Modifier.fillMaxWidth()
+                            NeoBrutalWinkingMascot(size = 64.dp, isWinking = false, beatPulse = 0.2f)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "OFFLINE VAULT IS EMPTY",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink
                                 )
-                            }
-                            if (quickFilter.isNotEmpty()) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Clear filter",
-                                    tint = tokens.palette.ink,
-                                    modifier = Modifier.size(16.dp).clickable { quickFilter = "" }
+                                Text(
+                                    "Tap the Download button on any stream card or inside the native fullscreen player to save audio/video offline.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.palette.inkMuted
                                 )
                             }
                         }
                     }
                 }
-            }
-        }
-
-        // 4. RESULTS LIST / LOADING / MASCOT EMPTY STATE
-        if (isLoading) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 36.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = tokens.palette.accent, strokeWidth = 3.dp)
-                }
-            }
-        } else if (displayedItems.isEmpty()) {
-            item {
-                OrngCard(containerColor = tokens.palette.surface) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        NeoBrutalWinkingMascot(size = 66.dp, isWinking = true, beatPulse = 0.25f)
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = if (section == "SEARCH") "SEARCH AUDIO CATALOG" else "NO TRACKS LOADED",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = tokens.palette.ink
-                            )
-                            Text(
-                                text = if (section == "SEARCH") {
-                                    "Type any song, artist, or playlist URL to stream audio with synced lyrics."
-                                } else {
-                                    "Check connection or tap Retry to refresh this audio feed."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.palette.inkMuted
-                            )
-                            if (section != "SEARCH") {
-                                BrutalMechanicalButton(
-                                    onClick = { loadFeed() },
-                                    containerColor = Color(0xFFCCFF00),
-                                    shadowOffset = 2.dp,
-                                    cornerRadius = 8.dp,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-                                ) {
-                                    Text(
-                                        "RETRY FEED",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                        color = Color(0xFF111111)
-                                    )
-                                }
-                            }
-                        }
-                    }
+            } else {
+                items(offlineDownloads, key = { "${it.videoId}_${it.isVideo}" }) { dl ->
+                    OfflineVaultStreamCard(
+                        item = dl,
+                        onPlay = { onPlayOfflineDownload(dl) },
+                        onDelete = { onDeleteOfflineDownload(dl) }
+                    )
                 }
             }
         } else {
-            itemsIndexed(displayedItems, key = { idx, yt -> "${yt.videoId}_${idx}" }) { idx, ytItem ->
-                YouTubeMusicTrackCard(
-                    item = ytItem,
-                    rankIndex = idx + 1,
-                    onPlayAudio = { onPlayAudio(ytItem) },
-                    onWatchVideo = { onWatchVideo(ytItem) },
-                    onSave = {
-                        onSaveToLibrary(ytItem)
-                        onShowToast("Saved \"${ytItem.title}\" to Library")
+            // 4. FEATURED #1 HERO SPOTLIGHT CARD
+            if (!isLoading && heroSpotlight != null) {
+                item(key = "hero_${heroSpotlight.videoId}") {
+                    FeaturedStreamHeroCard(
+                        item = heroSpotlight,
+                        isDownloading = activeDownloads.containsKey(heroSpotlight.videoId),
+                        onPlayAudio = { onPlayAudio(heroSpotlight) },
+                        onWatchVideo = { onWatchVideo(heroSpotlight) },
+                        onDownloadVideo = {
+                            onDownloadMedia(heroSpotlight, true)
+                            onShowToast("Saving HD video: ${heroSpotlight.title}")
+                        },
+                        onSave = {
+                            onSaveToLibrary(heroSpotlight)
+                            onShowToast("Saved \"${heroSpotlight.title}\" to Library")
+                        }
+                    )
+                }
+            }
+
+            // 5. PLAY ALL / RANDOM / QUICK FILTER BAR
+            if (!isLoading && items.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BrutalMechanicalButton(
+                                onClick = { displayedItems.firstOrNull()?.let(onPlayAudio) },
+                                containerColor = Color(0xFFCCFF00),
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(vertical = 10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                                    Text(
+                                        "PLAY TOP (${displayedItems.size})",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                        color = Color(0xFF111111),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                            BrutalMechanicalButton(
+                                onClick = { displayedItems.randomOrNull()?.let(onWatchVideo) },
+                                containerColor = Color(0xFF7CD4FF),
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(vertical = 10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Rounded.OndemandVideo, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
+                                    Text(
+                                        "RANDOM VIDEO",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                        color = Color(0xFF111111),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+
+                        if (section != "SEARCH") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(tokens.palette.surface)
+                                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.inkMuted, modifier = Modifier.size(18.dp))
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (quickFilter.isEmpty()) {
+                                        Text(
+                                            text = "Filter ${items.size} streams in this list...",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = tokens.palette.inkMuted
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = quickFilter,
+                                        onValueChange = { quickFilter = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(color = tokens.palette.ink, fontWeight = FontWeight.Bold),
+                                        cursorBrush = SolidColor(tokens.palette.accent),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                if (quickFilter.isNotEmpty()) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Clear filter",
+                                        tint = tokens.palette.ink,
+                                        modifier = Modifier.size(16.dp).clickable { quickFilter = "" }
+                                    )
+                                }
+                            }
+                        }
                     }
+                }
+            }
+
+            // 6. RESULTS LIST / LOADING / EMPTY STATE
+            if (isLoading) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 36.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = tokens.palette.accent, strokeWidth = 3.dp)
+                    }
+                }
+            } else if (displayedItems.isEmpty()) {
+                item {
+                    OrngCard(containerColor = tokens.palette.surface) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            NeoBrutalWinkingMascot(size = 66.dp, isWinking = true, beatPulse = 0.25f)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (section == "SEARCH") "SEARCH NATIVE CATALOG" else "NO STREAMS LOADED",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink
+                                )
+                                Text(
+                                    text = if (section == "SEARCH") {
+                                        "Type any song, artist, or paste a YouTube / Playlist URL to play natively in HD."
+                                    } else {
+                                        "Check your connection or tap Retry to refresh this feed."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.palette.inkMuted
+                                )
+                                if (section != "SEARCH") {
+                                    BrutalMechanicalButton(
+                                        onClick = { loadFeed() },
+                                        containerColor = Color(0xFFCCFF00),
+                                        shadowOffset = 2.dp,
+                                        cornerRadius = 8.dp,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            "RETRY FEED",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                            color = Color(0xFF111111)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                val rankOffset = if (heroSpotlight != null && displayedItems.size > 1) 2 else 1
+                itemsIndexed(listItems, key = { idx, yt -> "${yt.videoId}_${idx}" }) { idx, ytItem ->
+                    YouTubeMusicTrackCard(
+                        item = ytItem,
+                        rankIndex = idx + rankOffset,
+                        onPlayAudio = { onPlayAudio(ytItem) },
+                        onWatchVideo = { onWatchVideo(ytItem) },
+                        onSave = {
+                            onSaveToLibrary(ytItem)
+                            onShowToast("Saved \"${ytItem.title}\" to Library")
+                        },
+                        activeAudioTask = activeDownloads[ytItem.videoId],
+                        isAudioDownloaded = downloadedAudioIds.contains(ytItem.videoId),
+                        isVideoDownloaded = downloadedVideoIds.contains(ytItem.videoId),
+                        onDownloadAudio = { onDownloadMedia(ytItem, false) },
+                        onDownloadVideo = { onDownloadMedia(ytItem, true) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeaturedStreamHeroCard(
+    item: YtMusicItem,
+    isDownloading: Boolean,
+    onPlayAudio: () -> Unit,
+    onWatchVideo: () -> Unit,
+    onDownloadVideo: () -> Unit,
+    onSave: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 5.dp, y = 5.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(tokens.palette.ink)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF12141E))
+                .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(166.dp)
+                    .clickable { onWatchVideo() }
+            ) {
+                if (item.thumbnailUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = item.thumbnailUrl,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color(0x550A0B10),
+                                0.5f to Color(0x330A0B10),
+                                1.0f to Color(0xF012141E)
+                            )
+                        )
                 )
+
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OrngPillBadge(
+                        text = "#01 SPOTLIGHT",
+                        bgColor = Color(0xFFCCFF00),
+                        contentColor = Color(0xFF111111),
+                        useMono = true
+                    )
+                    if (item.durationSec > 0L) {
+                        OrngPillBadge(
+                            text = formatDurationMs(item.durationSec * 1000L),
+                            bgColor = Color(0xFF141620),
+                            contentColor = Color.White,
+                            useMono = true
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = buildString {
+                            append(item.artist)
+                            if (item.viewsText.isNotBlank()) append(" · ${item.viewsText}")
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color(0xFFCCFF00),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFCCFF00))
+                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                        .bouncyClick { onPlayAudio() }
+                        .padding(vertical = 9.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        "PLAY AUDIO",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 10.sp
+                        ),
+                        color = Color(0xFF111111)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF7CD4FF))
+                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                        .bouncyClick { onWatchVideo() }
+                        .padding(vertical = 9.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.OndemandVideo, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        "WATCH HD",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 10.sp
+                        ),
+                        color = Color(0xFF111111)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isDownloading) Color(0xFFFF9DE2) else Color(0xFFFFD84D))
+                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                        .bouncyClick { onDownloadVideo() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = "Download HD", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFC7B8FF))
+                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                        .bouncyClick { onSave() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineVaultStreamCard(
+    item: OfflineDownloadItem,
+    onPlay: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 4.dp, y = 4.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(tokens.palette.ink)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(tokens.palette.surface)
+                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
+                .bouncyClick { onPlay() }
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (item.isVideo) Color(0xFF7CD4FF) else Color(0xFFCCFF00))
+                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!item.coverLocalPath.isNullOrBlank()) {
+                    AsyncImage(
+                        model = item.coverLocalPath,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        if (item.isVideo) Icons.Rounded.VideoLibrary else Icons.Rounded.Headphones,
+                        contentDescription = null,
+                        tint = Color(0xFF111111),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black
+                    ),
+                    color = tokens.palette.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${item.artist} · ${if (item.isVideo) "OFFLINE MP4" else "OFFLINE M4A"}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                    color = tokens.palette.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (item.isVideo) Color(0xFF7CD4FF) else Color(0xFFCCFF00))
+                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                    .bouncyClick { onPlay() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Offline", tint = Color(0xFF111111), modifier = Modifier.size(22.dp))
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFFFF6B6B))
+                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                    .bouncyClick { onDelete() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -886,7 +1353,7 @@ fun YouTubeMusicTrackCard(
                 .bouncyClick { onPlayAudio() }
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -921,6 +1388,21 @@ fun YouTubeMusicTrackCard(
                         )
                     }
                 }
+                if (isAudioDownloaded || isVideoDownloaded) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .background(Color(0xFFCCFF00))
+                            .padding(2.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.OfflinePin,
+                            contentDescription = "Downloaded",
+                            tint = Color(0xFF111111),
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+                }
             }
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -948,34 +1430,57 @@ fun YouTubeMusicTrackCard(
                 )
             }
 
-            // Primary Audio-First Play Button
+            // Primary Audio Play Button
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(38.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFFCCFF00))
                     .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
                     .bouncyClick { onPlayAudio() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Audio", tint = Color(0xFF111111), modifier = Modifier.size(22.dp))
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Audio", tint = Color(0xFF111111), modifier = Modifier.size(21.dp))
             }
 
-            // Secondary Save / Delete Button
+            // Native HD Video Button (Opens Native ExoPlayer + Fullscreen Stage)
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(38.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (saveIconIsDelete) Color(0xFFFF6B6B) else Color(0xFFFFD84D))
+                    .background(Color(0xFF7CD4FF))
                     .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                    .bouncyClick { onSave() },
+                    .bouncyClick { onWatchVideo() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.OndemandVideo, contentDescription = "Watch Native HD", tint = Color(0xFF111111), modifier = Modifier.size(19.dp))
+            }
+
+            // Save / Download / Delete Button
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        when {
+                            saveIconIsDelete -> Color(0xFFFF6B6B)
+                            activeAudioTask != null || activeVideoTask != null -> Color(0xFFFF9DE2)
+                            else -> Color(0xFFFFD84D)
+                        }
+                    )
+                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                    .bouncyClick {
+                        if (saveIconIsDelete) onSave()
+                        else if (onDownloadVideo != null && !isVideoDownloaded && item.isVideo) onDownloadVideo()
+                        else onSave()
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (saveIconIsDelete) Icons.Rounded.Delete else Icons.Rounded.BookmarkAdd,
                     contentDescription = if (saveIconIsDelete) "Remove" else "Save to Library",
                     tint = Color(0xFF111111),
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
