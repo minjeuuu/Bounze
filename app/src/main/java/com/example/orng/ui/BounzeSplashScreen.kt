@@ -62,6 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 /**
@@ -78,7 +79,7 @@ fun NeoBrutalWinkingMascot(
         val w = this.size.width
         val h = this.size.height
         val strokeW = (w * 0.042f).coerceAtLeast(3f)
-        val earBump = beatPulse * (w * 0.025f)
+        val earBump = beatPulse.coerceIn(0f, 1f) * (w * 0.028f)
 
         // Headphone Arch
         drawArc(
@@ -91,7 +92,7 @@ fun NeoBrutalWinkingMascot(
             style = Stroke(width = strokeW * 1.45f, cap = StrokeCap.Round)
         )
 
-        // Left & Right Earcups (Hot Pink, pulsing slightly on beat)
+        // Left Earcup (Hot Pink, pulsing on beat)
         drawRoundRect(
             color = Color(0xFFFF4D9E),
             topLeft = Offset(w * 0.04f - earBump, h * 0.36f),
@@ -105,8 +106,10 @@ fun NeoBrutalWinkingMascot(
             cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
             style = Stroke(width = strokeW)
         )
+
+        // Right Earcup (Sky Cyan, pulsing on beat)
         drawRoundRect(
-            color = Color(0xFFFF4D9E),
+            color = Color(0xFF7CD4FF),
             topLeft = Offset(w * 0.82f, h * 0.36f),
             size = Size(w * 0.14f + earBump, h * 0.28f),
             cornerRadius = CornerRadius(w * 0.06f, w * 0.06f)
@@ -185,6 +188,11 @@ fun NeoBrutalWinkingMascot(
             radius = w * 0.04f,
             center = Offset(w * 0.27f, h * 0.56f)
         )
+        drawCircle(
+            color = Color(0xFFFF9DE2),
+            radius = w * 0.036f,
+            center = Offset(w * 0.69f, h * 0.56f)
+        )
 
         // Bold Grin
         val smile = Path().apply {
@@ -199,6 +207,60 @@ fun NeoBrutalWinkingMascot(
     }
 }
 
+/**
+ * Custom Canvas-drawn Neo-Brutalist beamed eighth-note (zero plain text "♪" glyph).
+ */
+@Composable
+private fun NeoBrutalVectorMusicNote(
+    size: Dp = 20.dp,
+    tint: Color = Color(0xFF111111),
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = (w * 0.13f).coerceAtLeast(2.2f)
+
+        // Left & right noteheads (tilted ovals)
+        drawOval(
+            color = tint,
+            topLeft = Offset(w * 0.08f, h * 0.68f),
+            size = Size(w * 0.34f, h * 0.25f)
+        )
+        drawOval(
+            color = tint,
+            topLeft = Offset(w * 0.54f, h * 0.60f),
+            size = Size(w * 0.34f, h * 0.25f)
+        )
+
+        // Stems
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.38f, h * 0.78f),
+            end = Offset(w * 0.38f, h * 0.22f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.84f, h * 0.70f),
+            end = Offset(w * 0.84f, h * 0.14f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+
+        // Bold angled top beam
+        val beam = Path().apply {
+            moveTo(w * 0.35f, h * 0.22f)
+            lineTo(w * 0.87f, h * 0.13f)
+            lineTo(w * 0.87f, h * 0.27f)
+            lineTo(w * 0.35f, h * 0.36f)
+            close()
+        }
+        drawPath(beam, color = tint)
+    }
+}
+
 @Composable
 fun BounzeSplashScreen(
     visible: Boolean,
@@ -206,7 +268,7 @@ fun BounzeSplashScreen(
 ) {
     val tokens = LocalOrngTokens.current
     val progress = remember { Animatable(0f) }
-    val heroScale = remember { Animatable(0.50f) }
+    val heroScale = remember { Animatable(0.46f) }
     val heroRotation = remember { Animatable(-12f) }
     var statusLabel by remember { mutableStateOf("BOOTING AUDIO ENGINE...") }
     var isWinking by remember { mutableStateOf(false) }
@@ -220,7 +282,7 @@ fun BounzeSplashScreen(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 540, easing = LinearEasing),
+            animation = tween(durationMillis = 520, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "beat_phase"
@@ -246,21 +308,31 @@ fun BounzeSplashScreen(
         label = "ring_expand"
     )
 
+    val starSpin by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "star_spin"
+    )
+
     val stickerTilt by inf.animateFloat(
         initialValue = -7f,
         targetValue = 7f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 760, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 740, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "sticker_tilt"
     )
 
     val arc = abs(sin(beatPhase * PI)).toFloat()
-    val mascotHopDp = -24f * arc
-    val squashX = 1f + (1f - arc) * 0.15f - arc * 0.06f
-    val squashY = 1f - (1f - arc) * 0.14f + arc * 0.09f
-    val groundShadowScale = 0.60f + (1f - arc) * 0.40f
+    val mascotHopDp = -26f * arc
+    val squashX = 1f + (1f - arc) * 0.16f - arc * 0.06f
+    val squashY = 1f - (1f - arc) * 0.15f + arc * 0.10f
+    val groundShadowScale = 0.58f + (1f - arc) * 0.42f
     val liveBeatPulse = (1f - arc).coerceIn(0.15f, 1f)
 
     LaunchedEffect(visible) {
@@ -288,17 +360,17 @@ fun BounzeSplashScreen(
 
         // Playful wink choreography
         launch {
-            delay(520L)
+            delay(500L)
             isWinking = true
-            delay(650L)
+            delay(680L)
             isWinking = false
-            delay(450L)
+            delay(480L)
             isWinking = true
         }
 
         // Staggered spring pop for each letter in BOUNZE!
         launch {
-            delay(160L)
+            delay(150L)
             letterScales.forEachIndexed { idx, anim ->
                 launch {
                     delay(idx * 55L)
@@ -313,21 +385,21 @@ fun BounzeSplashScreen(
             }
         }
 
-        // Extended smooth boot progression (~2.35s total)
-        progress.animateTo(0.28f, tween(520, easing = FastOutSlowInEasing))
+        // Extended smooth boot progression (~2.7s total)
+        progress.animateTo(0.26f, tween(560, easing = FastOutSlowInEasing))
         statusLabel = "MOUNTING MUSIC LIBRARY..."
-        progress.animateTo(0.62f, tween(580, easing = FastOutSlowInEasing))
+        progress.animateTo(0.58f, tween(640, easing = FastOutSlowInEasing))
         statusLabel = "CALIBRATING VISUALIZERS..."
-        progress.animateTo(0.90f, tween(540, easing = FastOutSlowInEasing))
+        progress.animateTo(0.88f, tween(620, easing = FastOutSlowInEasing))
         statusLabel = "READY TO BOUNZE!"
-        progress.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
-        delay(380L)
+        progress.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+        delay(480L)
         onFinished()
     }
 
     AnimatedVisibility(
         visible = visible,
-        exit = slideOutVertically(tween(360, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(280))
+        exit = slideOutVertically(tween(380, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(280))
     ) {
         Box(
             modifier = Modifier
@@ -428,9 +500,34 @@ fun BounzeSplashScreen(
                     }
                 ) {
                     Box(
-                        modifier = Modifier.size(220.dp),
+                        modifier = Modifier.size(226.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        // Subtle spinning Neo-Brutalist starburst behind the frame
+                        Canvas(
+                            modifier = Modifier
+                                .size(222.dp)
+                                .graphicsLayer { rotationZ = starSpin }
+                        ) {
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val outerR = size.minDimension * 0.49f
+                            val innerR = size.minDimension * 0.40f
+                            val path = Path()
+                            val pts = 14
+                            for (i in 0 until pts * 2) {
+                                val ang = (i * PI / pts).toFloat()
+                                val r = if (i % 2 == 0) outerR else innerR
+                                val px = cx + cos(ang) * r
+                                val py = cy + sin(ang) * r
+                                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                            }
+                            path.close()
+                            drawPath(path, Color(0xFFFFD84D))
+                            drawPath(path, Color(0xFF111111), style = Stroke(2.4.dp.toPx()))
+                        }
+
+                        // Hard Offset Shadow for Hero Card
                         Box(
                             modifier = Modifier
                                 .size(186.dp)
@@ -439,6 +536,7 @@ fun BounzeSplashScreen(
                                 .background(Color(0xFF111111))
                         )
 
+                        // Cream Hero Mascot Stage
                         Box(
                             modifier = Modifier
                                 .size(186.dp)
@@ -499,23 +597,19 @@ fun BounzeSplashScreen(
                             )
                         }
 
-                        // Floating Bottom-Left Music Note Spark
+                        // Floating Bottom-Left Vector Music Note Badge (zero plain text glyph)
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .offset(x = 2.dp, y = (-8).dp + (sin(beatPhase * 2 * PI) * 5f).toFloat().dp)
                                 .graphicsLayer { rotationZ = -stickerTilt }
-                                .size(38.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
                                 .background(Color(0xFF7CD4FF))
-                                .border(2.4.dp, Color(0xFF111111), CircleShape),
+                                .border(2.6.dp, Color(0xFF111111), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "♪",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                                color = Color(0xFF111111)
-                            )
+                            NeoBrutalVectorMusicNote(size = 20.dp, tint = Color(0xFF111111))
                         }
                     }
 
@@ -598,7 +692,7 @@ fun BounzeSplashScreen(
                     }
                 }
 
-                // Bottom Mechanical Segmented Boot Bar
+                // Bottom Mechanical Segmented Boot Bar (clean, no creator credit in splash)
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -666,6 +760,58 @@ fun BounzeSplashScreen(
                     }
                     Spacer(Modifier.height(4.dp))
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Creator Signature Card for Settings and Studio Hub.
+ */
+@Composable
+fun BounzeCreatorSignatureCard(modifier: Modifier = Modifier) {
+    val tokens = LocalOrngTokens.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(end = 4.dp, bottom = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 4.dp, y = 4.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF111111))
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFFFFD84D))
+                .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            NeoBrutalWinkingMascot(size = 46.dp, isWinking = true, beatPulse = 0.2f)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "MADE BY MATTHEW CORPUZ",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = Color(0xFF111111)
+                )
+                Text(
+                    text = "BOUNZE!",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = Color(0xFF282433)
+                )
             }
         }
     }
