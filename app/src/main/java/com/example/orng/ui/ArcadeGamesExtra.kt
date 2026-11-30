@@ -1,6 +1,5 @@
 package com.example.orng.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -450,7 +449,7 @@ fun BlockBlastGame(
                             }
                         }
 
-                        AnimatedVisibility(
+                        androidx.compose.animation.AnimatedVisibility(
                             visible = blastBanner != null,
                             enter = scaleIn(spring(dampingRatio = 0.45f)) + fadeIn(),
                             exit = scaleOut() + fadeOut(),
