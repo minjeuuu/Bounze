@@ -1,5 +1,12 @@
 package com.example.orng.ui
 
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,7 +23,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -27,7 +38,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,6 +51,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,7 +64,10 @@ import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
+import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 
 @Composable
 private fun GameStatPill(
@@ -85,7 +99,7 @@ private fun GameStatPill(
 }
 
 // =========================================================================
-// 1. RHYTHM TAP (60/120 FPS 4-Lane Neon Neo-Brutalist Beat Chart)
+// 1. RHYTHM TAP (60/120 FPS 4-Lane Neon Neo-Brutalist Beat Chart + Haptics)
 // =========================================================================
 
 @Composable
@@ -101,6 +115,7 @@ fun RhythmTapGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val laneColors = remember {
         listOf(Color(0xFFCCFF00), Color(0xFFFF4D9E), Color(0xFF00E5FF), Color(0xFFFFD84D))
     }
@@ -239,7 +254,10 @@ fun RhythmTapGame(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(vertical = 14.dp)
             ) {
-                Text("START CHART ▶", style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
+                    Text("START CHART", style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                }
             }
         } else if (finished) {
             val accPct = if (totalJudged > 0) ((hits.toFloat() / totalJudged) * 100).toInt() else 100
@@ -284,7 +302,7 @@ fun RhythmTapGame(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp)
+                        .height(310.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF12131C))
                         .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
@@ -293,9 +311,9 @@ fun RhythmTapGame(
                     if (tick < 0L) return@Canvas
                     val laneW = size.width / 4f
                     val hitY = size.height * 0.84f
-                    val noteH = 18.dp.toPx()
+                    val noteH = 20.dp.toPx()
                     val noteCorner = 8.dp.toPx()
-                    val strokeW = 2.dp.toPx()
+                    val strokeW = 2.2.dp.toPx()
 
                     for (l in 0..3) {
                         val flash = laneFlashes[l]
@@ -318,18 +336,18 @@ fun RhythmTapGame(
                             val dt = n.targetMs - simMs
                             if (dt in -260L..1600L) {
                                 val y = hitY - (dt / 1600f) * (hitY - noteH)
-                                val x = n.lane * laneW + laneW * 0.10f
+                                val x = n.lane * laneW + laneW * 0.09f
                                 val noteColor = laneColors[n.lane % 4]
                                 drawRoundRect(
                                     color = noteColor,
                                     topLeft = Offset(x, y - noteH / 2f),
-                                    size = Size(laneW * 0.80f, noteH),
+                                    size = Size(laneW * 0.82f, noteH),
                                     cornerRadius = CornerRadius(noteCorner, noteCorner)
                                 )
                                 drawRoundRect(
                                     color = Color(0xFF111111),
                                     topLeft = Offset(x, y - noteH / 2f),
-                                    size = Size(laneW * 0.80f, noteH),
+                                    size = Size(laneW * 0.82f, noteH),
                                     cornerRadius = CornerRadius(noteCorner, noteCorner),
                                     style = Stroke(strokeW)
                                 )
@@ -347,6 +365,7 @@ fun RhythmTapGame(
                             laneFlashes[lane] = 1f
                             val hit = notes.firstOrNull { note -> !note.judged && note.lane == lane && abs(note.targetMs - simMs) <= 260L }
                             if (hit != null) {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                 hit.judged = true
                                 totalJudged++
                                 hits++
@@ -380,7 +399,7 @@ fun RhythmTapGame(
 }
 
 // =========================================================================
-// 2. GUESS THE TRACK
+// 2. GUESS THE TRACK (100% Spoiler-Free Full-Screen Mystery Wave Deck)
 // =========================================================================
 
 @Composable
@@ -392,6 +411,7 @@ fun GuessTheTrackGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     var round by remember { mutableIntStateOf(0) }
     var score by remember { mutableIntStateOf(0) }
     var correctCount by remember { mutableIntStateOf(0) }
@@ -400,6 +420,14 @@ fun GuessTheTrackGame(
     var currentTarget by remember { mutableStateOf<TrackEntity?>(null) }
     var options by remember { mutableStateOf<List<TrackEntity>>(emptyList()) }
     var statusText by remember { mutableStateOf("Pick clip length & tap Play Snippet!") }
+
+    val waveAnim = rememberInfiniteTransition(label = "guess_wave")
+    val wavePhase by waveAnim.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
+        label = "guess_phase"
+    )
 
     fun nextRound() {
         val target = tracks.randomOrNull() ?: return
@@ -418,7 +446,7 @@ fun GuessTheTrackGame(
                 timeLeft--
             }
             onPauseAudio()
-            statusText = "Snippet ended — make your guess!"
+            statusText = "Snippet ended — lock in your guess!"
         }
     }
 
@@ -438,6 +466,38 @@ fun GuessTheTrackGame(
             GameStatPill("PTS $score", Color(0xFFFFD84D))
             GameStatPill("${timeLeft}S", Color(0xFFFF9DE2))
         }
+
+        // Mystery Spoiler-Free Audio Wave Card
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF14151D))
+                .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            val bars = 22
+            val gap = 4.dp.toPx()
+            val bw = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(3f)
+            val active = currentTarget != null && timeLeft > 0
+            for (i in 0 until bars) {
+                val amp = if (active) (0.24f + 0.72f * abs(sin(wavePhase + i * 0.55f))).coerceIn(0.18f, 1f) else 0.16f
+                val bh = size.height * amp
+                val col = when (i % 3) {
+                    0 -> Color(0xFFCCFF00)
+                    1 -> Color(0xFFFF9DE2)
+                    else -> Color(0xFF7CD4FF)
+                }
+                drawRoundRect(
+                    color = col,
+                    topLeft = Offset(i * (bw + gap), (size.height - bh) / 2f),
+                    size = Size(bw, bh),
+                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                )
+            }
+        }
+
         Text(
             text = statusText,
             style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
@@ -459,7 +519,10 @@ fun GuessTheTrackGame(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(vertical = 14.dp)
             ) {
-                Text("PLAY SNIPPET ▶", style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
+                    Text("PLAY SNIPPET", style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                }
             }
         } else {
             options.forEach { opt ->
@@ -468,10 +531,12 @@ fun GuessTheTrackGame(
                         onPauseAudio()
                         val isCorrect = opt.id == currentTarget?.id
                         if (isCorrect) {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             correctCount++
                             score += 120 + timeLeft * 15
                             statusText = "Correct! It was ${opt.title}"
                         } else {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                             statusText = "Oops! It was ${currentTarget?.title}"
                         }
                         if (round >= 5) {
@@ -515,6 +580,7 @@ fun LyricFillBlankGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val questions = remember(lyrics, tracks) {
         lyrics.flatMap { le ->
             val parsed = LrcParser.parse(le.lrcText)
@@ -600,6 +666,7 @@ fun LyricFillBlankGame(
                 )
                 BrutalMechanicalButton(
                     onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         val ok = typed.trim().equals(answer, ignoreCase = true)
                         if (ok) { correct++; score += 150 }
                         typed = ""
@@ -619,6 +686,7 @@ fun LyricFillBlankGame(
                     pair.forEach { ch ->
                         BrutalMechanicalButton(
                             onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                 if (ch.equals(answer, true)) { correct++; score += 100 }
                                 typed = ""
                                 qIdx++
@@ -631,7 +699,7 @@ fun LyricFillBlankGame(
                             contentPadding = PaddingValues(vertical = 12.dp, horizontal = 8.dp)
                         ) {
                             Text(
-                                text = ch.uppercase(),
+                                text = ch.uppercase(Locale.US),
                                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                 color = tokens.palette.ink,
                                 maxLines = 1,
@@ -647,7 +715,7 @@ fun LyricFillBlankGame(
 }
 
 // =========================================================================
-// 4. BEAT CATCHER (60/120 FPS Vsync + Chunky DPI-Scaled Neo-Brutalist Arena)
+// 4. BEAT CATCHER (60/120 FPS Vsync + Chunky 96dp Catcher Pod + Haptics)
 // =========================================================================
 
 @Composable
@@ -657,6 +725,7 @@ fun BeatCatcherGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     data class FallingDrop(val id: Int, val xFrac: Float, var yFrac: Float, val isGlitch: Boolean, val isShield: Boolean)
 
     val drops = remember { mutableListOf<FallingDrop>() }
@@ -701,8 +770,8 @@ fun BeatCatcherGame(
                     drops.add(
                         FallingDrop(
                             id = nextId++,
-                            xFrac = (((nextId * 73) % 80) + 10) / 100f,
-                            yFrac = -0.04f,
+                            xFrac = (((nextId * 73) % 78) + 11) / 100f,
+                            yFrac = -0.05f,
                             isGlitch = r in 7..8,
                             isShield = r == 9
                         )
@@ -712,15 +781,18 @@ fun BeatCatcherGame(
                 val it = drops.listIterator()
                 while (it.hasNext()) {
                     val d = it.next()
-                    d.yFrac += dt * 0.62f
-                    if (d.yFrac in 0.78f..0.93f && abs(d.xFrac - playerX) < 0.16f) {
+                    d.yFrac += dt * 0.60f
+                    if (d.yFrac in 0.77f..0.94f && abs(d.xFrac - playerX) < 0.18f) {
                         if (d.isGlitch) {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                             if (shieldActive) shieldActive = false else lives--
                         } else if (d.isShield) {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             shieldActive = true
                             score += 75
                             catchFlash = 1f
                         } else {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             score += 50
                             catchFlash = 1f
                         }
@@ -782,35 +854,34 @@ fun BeatCatcherGame(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp)
+                        .height(370.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF12131C))
                         .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
                         .pointerInput(Unit) {
                             detectTapGestures { pos ->
-                                playerX = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0.12f, 0.88f)
+                                playerX = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0.14f, 0.86f)
                             }
                         }
                         .pointerInput(Unit) {
                             detectDragGestures { change, _ ->
                                 change.consume()
-                                playerX = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0.12f, 0.88f)
+                                playerX = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0.14f, 0.86f)
                             }
                         }
                 ) {
                     val tick = frameTick
                     if (tick < 0L) return@Canvas
 
-                    // Subtle vertical lane guides
                     val gridStep = size.width / 5f
                     for (i in 1..4) {
                         drawLine(Color(0x16FFFFFF), Offset(i * gridStep, 0f), Offset(i * gridStep, size.height), 1.dp.toPx())
                     }
 
-                    // Chunky DPI-scaled falling beat drops
-                    val dropR = 14.dp.toPx()
-                    val strokeW = 2.4.dp.toPx()
-                    val shadowOff = 3.dp.toPx()
+                    // Large, chunky DPI-scaled falling beat drops
+                    val dropR = 16.dp.toPx()
+                    val strokeW = 2.6.dp.toPx()
+                    val shadowOff = 3.5.dp.toPx()
                     drops.forEach { d ->
                         val cx = d.xFrac * size.width
                         val cy = d.yFrac * size.height
@@ -822,18 +893,18 @@ fun BeatCatcherGame(
                         drawCircle(Color(0xFF000000), radius = dropR, center = Offset(cx + shadowOff, cy + shadowOff))
                         drawCircle(c, radius = dropR, center = Offset(cx, cy))
                         drawCircle(Color(0xFF111111), radius = dropR, center = Offset(cx, cy), style = Stroke(strokeW))
-                        drawCircle(Color.White.copy(alpha = 0.65f), radius = dropR * 0.28f, center = Offset(cx - dropR * 0.28f, cy - dropR * 0.28f))
+                        drawCircle(Color.White.copy(alpha = 0.7f), radius = dropR * 0.28f, center = Offset(cx - dropR * 0.28f, cy - dropR * 0.28f))
                     }
 
-                    // Chunky Neo-Brutalist Catcher Pod
+                    // Chunky 96dp Neo-Brutalist Catcher Pod
                     val px = playerX * size.width
                     val py = size.height * 0.88f
-                    val podW = 86.dp.toPx()
-                    val podH = 28.dp.toPx()
-                    val podCorner = 12.dp.toPx()
+                    val podW = 96.dp.toPx()
+                    val podH = 30.dp.toPx()
+                    val podCorner = 13.dp.toPx()
 
                     if (catchFlash > 0f) {
-                        drawCircle(Color(0xFFFF9DE2).copy(alpha = catchFlash * 0.45f), radius = 48.dp.toPx(), center = Offset(px, py))
+                        drawCircle(Color(0xFFFF9DE2).copy(alpha = catchFlash * 0.45f), radius = 52.dp.toPx(), center = Offset(px, py))
                     }
                     drawRoundRect(
                         color = Color(0xFF000000),
@@ -852,12 +923,11 @@ fun BeatCatcherGame(
                         topLeft = Offset(px - podW / 2f, py - podH / 2f),
                         size = Size(podW, podH),
                         cornerRadius = CornerRadius(podCorner, podCorner),
-                        style = Stroke(2.6.dp.toPx())
+                        style = Stroke(2.8.dp.toPx())
                     )
-                    // Mascot eyes on the catcher pod
-                    val eyeR = 3.2.dp.toPx()
-                    drawCircle(Color(0xFF111111), radius = eyeR, center = Offset(px - 12.dp.toPx(), py))
-                    drawCircle(Color(0xFF111111), radius = eyeR, center = Offset(px + 12.dp.toPx(), py))
+                    val eyeR = 3.5.dp.toPx()
+                    drawCircle(Color(0xFF111111), radius = eyeR, center = Offset(px - 14.dp.toPx(), py))
+                    drawCircle(Color(0xFF111111), radius = eyeR, center = Offset(px + 14.dp.toPx(), py))
                 }
             }
             Text(
@@ -882,6 +952,7 @@ fun AlbumMemoryMatchGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     var gridPreset by remember { mutableStateOf("3x4") }
     val pairCount = when (gridPreset) {
         "4x4" -> 8
@@ -928,6 +999,7 @@ fun AlbumMemoryMatchGame(
             delay(560L)
             val list = cards.toMutableList()
             if (list[a].label == list[b].label) {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 list[a] = list[a].copy(matched = true)
                 list[b] = list[b].copy(matched = true)
             } else {
@@ -1000,6 +1072,7 @@ fun AlbumMemoryMatchGame(
                             )
                             .bouncyClick {
                                 if (!isUp && secondIdx == null) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                     val next = cards.toMutableList()
                                     next[globalIdx] = next[globalIdx].copy(revealed = true)
                                     cards = next
