@@ -9,12 +9,17 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+// Every generated APK/AAB is named BOUNZE!-debug.apk / BOUNZE!-release.apk
+base {
+  archivesName.set("BOUNZE!")
+}
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.orng.kmpqxz"
+    applicationId = "com.bounze.music"
     minSdk = 24
     targetSdk = 36
     versionCode = 1
@@ -64,11 +69,27 @@ android {
     compose = true
     buildConfig = true
   }
+  // Avoids duplicate-file build failures from overlapping dependency license files.
+  packaging {
+    resources {
+      excludes += setOf(
+        "/META-INF/{AL2.0,LGPL2.1}",
+        "/META-INF/LICENSE*",
+        "/META-INF/NOTICE*",
+        "/META-INF/DEPENDENCIES"
+      )
+    }
+  }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
   }
+}
+
+// Room: export schemas so database migrations can be tracked and tested.
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
