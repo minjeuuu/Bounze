@@ -112,9 +112,10 @@ fun NowPlayingSkinDeck(
     var swipeAccumX by remember { mutableFloatStateOf(0f) }
     var swipeAccumY by remember { mutableFloatStateOf(0f) }
     val swipeModifier = if (skin == NowPlayingSkin.IPOD_CLASSIC) {
-        Modifier
+        Modifier.fillMaxSize()
     } else {
         Modifier
+            .fillMaxSize()
             .pointerInput(skin) {
                 detectHorizontalDragGestures(
                     onDragStart = { swipeAccumX = 0f },
@@ -137,10 +138,12 @@ fun NowPlayingSkinDeck(
                 )
             }
     }
-    Box(modifier = swipeModifier) {
+    Box(modifier = swipeModifier, contentAlignment = Alignment.Center) {
         when (skin) {
             NowPlayingSkin.SOFT_M3,
-            NowPlayingSkin.POWERAMP_PRO -> BrutalFramedCoverSkin(
+            NowPlayingSkin.POWERAMP_PRO,
+            NowPlayingSkin.HYBRID_POWER_APPLE,
+            NowPlayingSkin.APPLE_GLASS -> BrutalFramedCoverSkin(
                 track = track,
                 isPlaying = isPlaying,
                 telemetry = telemetry,
@@ -239,16 +242,6 @@ fun NowPlayingSkinDeck(
                 isPlaying = isPlaying,
                 telemetry = telemetry,
                 activeLyric = activeLyricLine,
-                onTogglePlay = onTogglePlay
-            )
-            NowPlayingSkin.HYBRID_POWER_APPLE,
-            NowPlayingSkin.APPLE_GLASS -> AppleLiquidGlassSkin(
-                track = track,
-                isPlaying = isPlaying,
-                telemetry = telemetry,
-                reducedMotion = reducedMotion,
-                companionBuddyId = companionBuddyId,
-                moodState = moodState,
                 onTogglePlay = onTogglePlay
             )
         }
@@ -360,7 +353,6 @@ private fun BrutalFramedCoverSkin(
                     }
                 }
 
-                // Loudness-reactive mini-EQ strip (completely frozen when paused)
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -828,6 +820,10 @@ private fun CoverflowVinylSkin(
     }
 }
 
+/**
+ * AUTHENTIC, FULL-SCALE UNCROPPED iPOD CLASSIC (6th/7th Gen Proportions)
+ * Scales proportionally to fill the available stage height without clipping the Click Wheel.
+ */
 @Composable
 private fun IpodClassicSkin(
     track: TrackEntity?,
@@ -846,227 +842,271 @@ private fun IpodClassicSkin(
     var menuMode by remember { mutableStateOf("NOW_PLAYING") }
     var coverIndex by remember { mutableIntStateOf(0) }
     var lastAngle by remember { mutableFloatStateOf(0f) }
-    val shellBg = if (tokens.palette.isDark) Color(0xFF1E222B) else Color(0xFFF3EFE3)
-    val hardOutline = Color(0xFF111111)
+
     val progressFrac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val trackIdx = (queue.indexOfFirst { it.id == track?.id }.coerceAtLeast(0) + 1)
+    val isDarkShell = tokens.palette.isDark
+    val chassisTop = if (isDarkShell) Color(0xFF2B2E36) else Color(0xFFE8EAEE)
+    val chassisBottom = if (isDarkShell) Color(0xFF1A1C22) else Color(0xFFD5D8DF)
+    val wheelBg = if (isDarkShell) Color(0xFF16181D) else Color(0xFFFDFDFE)
+    val wheelInk = if (isDarkShell) Color(0xFFD8DCE6) else Color(0xFF6B7280)
+    val centerBtnBg = if (isDarkShell) Color(0xFF2D313B) else Color(0xFFE2E5EC)
+    val bezelInk = Color(0xFF111111)
 
-    Box(modifier = Modifier.fillMaxWidth().padding(end = 6.dp, bottom = 6.dp)) {
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize().padding(vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        val podHeight = (maxHeight - 8.dp).coerceAtLeast(280.dp)
+        val podWidth = minOf(maxWidth - 12.dp, (podHeight * 0.66f).coerceAtLeast(220.dp))
+        val screenHeight = (podHeight * 0.42f).coerceIn(118.dp, 188.dp)
+        val wheelDiameter = minOf(podWidth * 0.72f, (podHeight - screenHeight - 36.dp).coerceAtLeast(124.dp))
+        val centerDiameter = wheelDiameter * 0.36f
+        val artSide = (screenHeight * 0.56f).coerceIn(56.dp, 92.dp)
+
         Box(
             modifier = Modifier
-                .matchParentSize()
-                .offset(x = 6.dp, y = 6.dp)
-                .background(hardOutline, RoundedCornerShape(26.dp))
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(shellBg)
-                .border(2.8.dp, hardOutline, RoundedCornerShape(26.dp))
-                .padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .width(podWidth)
+                .height(podHeight)
+                .padding(end = 5.dp, bottom = 5.dp)
         ) {
+            // Hard neo-brutalist offset shadow
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 5.dp, y = 5.dp)
+                    .background(bezelInk, RoundedCornerShape(28.dp))
+            )
+
+            // Anodized Aluminum / Polycarbonate iPod Classic Chassis
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(166.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFEDF7F2))
-                    .border(2.6.dp, hardOutline, RoundedCornerShape(14.dp))
-                    .padding(10.dp),
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Brush.verticalGradient(listOf(chassisTop, chassisBottom)))
+                    .border(2.6.dp, bezelInk, RoundedCornerShape(28.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
+                // 1. RECESSED GLOSSY 4:3 BACKLIT LCD SCREEN
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF111111), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .height(screenHeight)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF14161A))
+                        .border(2.4.dp, bezelInk, RoundedCornerShape(10.dp))
+                        .padding(3.dp)
                 ) {
-                    Text(
-                        text = when (menuMode) {
-                            "COVER_FLOW" -> "COVER FLOW"
-                            "VOLUME" -> "VOLUME WHEEL"
-                            else -> "BOUNZE POD · $trackIdx/${queue.size.coerceAtLeast(1)}"
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 10.sp
-                        ),
-                        color = Color(0xFFCCFF00),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = if (isPlaying) "PLAY" else "PAUSE",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 9.sp
-                            ),
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        // Retro Battery Indicator
-                        Box(
-                            modifier = Modifier
-                                .width(20.dp)
-                                .height(10.dp)
-                                .border(1.4.dp, Color.White, RoundedCornerShape(2.dp))
-                                .padding(1.5.dp)
-                        ) {
-                            Box(Modifier.fillMaxWidth(0.8f).fillMaxHeight().background(Color(0xFFCCFF00)))
-                        }
-                    }
-                }
-
-                when (menuMode) {
-                    "COVER_FLOW" -> {
-                        val safeList = queue.ifEmpty { listOfNotNull(track) }
-                        val centerIdx = coverIndex.coerceIn(0, (safeList.size - 1).coerceAtLeast(0))
-                        val centerTrack = safeList.getOrNull(centerIdx)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFEAF2FA)))),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        // Classic iPod Top Status Bar
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Brush.verticalGradient(listOf(Color(0xFFF4F6FA), Color(0xFFD5DCE8))))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            safeList.getOrNull(centerIdx - 1)?.let { leftT ->
-                                Box(modifier = Modifier.graphicsLayer { rotationY = 35f; scaleX = 0.78f; scaleY = 0.78f }) {
-                                    GenerativeAlbumCover(leftT, size = 62.dp, cornerRadius = 8.dp)
-                                }
-                            }
-                            centerTrack?.let {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(horizontal = 6.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .border(2.dp, hardOutline, RoundedCornerShape(8.dp))
-                                ) {
-                                    GenerativeAlbumCover(it, size = 80.dp, cornerRadius = 8.dp)
-                                }
-                            }
-                            safeList.getOrNull(centerIdx + 1)?.let { rightT ->
-                                Box(modifier = Modifier.graphicsLayer { rotationY = -35f; scaleX = 0.78f; scaleY = 0.78f }) {
-                                    GenerativeAlbumCover(rightT, size = 62.dp, cornerRadius = 8.dp)
-                                }
-                            }
-                        }
-                        Text(
-                            text = centerTrack?.title ?: "No Track",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-                            color = hardOutline,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.align(Alignment.CenterHorizontally)
-                        )
-                    }
-
-                    "VOLUME" -> {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
                             Text(
-                                "OUTPUT ${(volume * 100).toInt()}%",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black
+                                text = when (menuMode) {
+                                    "COVER_FLOW" -> "Cover Flow"
+                                    "VOLUME" -> "Volume"
+                                    else -> "Now Playing"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 10.sp
                                 ),
-                                color = hardOutline
+                                color = Color(0xFF1A1D24),
+                                maxLines = 1
                             )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.86f)
-                                    .height(16.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color.White)
-                                    .border(2.dp, hardOutline, RoundedCornerShape(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
+                                Text(
+                                    text = if (isPlaying) "▶" else "❚❚",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
+                                    color = Color(0xFF1D6CE0)
+                                )
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(volume.coerceIn(0f, 1f))
-                                        .fillMaxHeight()
-                                        .background(Color(0xFFCCFF00))
-                                )
+                                        .width(18.dp)
+                                        .height(9.dp)
+                                        .border(1.2.dp, Color(0xFF3A4150), RoundedCornerShape(2.dp))
+                                        .padding(1.2.dp)
+                                ) {
+                                    Box(Modifier.fillMaxWidth(0.82f).fillMaxHeight().background(Color(0xFF34C759)))
+                                }
                             }
                         }
-                    }
 
-                    else -> {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Box(
-                                modifier = Modifier
-                                    .size(84.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .border(2.dp, hardOutline, RoundedCornerShape(8.dp))
-                            ) {
-                                GenerativeAlbumCover(track, size = 84.dp, cornerRadius = 8.dp)
+                        // LCD Main Body
+                        when (menuMode) {
+                            "COVER_FLOW" -> {
+                                val safeList = queue.ifEmpty { listOfNotNull(track) }
+                                val centerIdx = coverIndex.coerceIn(0, (safeList.size - 1).coerceAtLeast(0))
+                                val centerTrack = safeList.getOrNull(centerIdx)
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        safeList.getOrNull(centerIdx - 1)?.let { leftT ->
+                                            Box(modifier = Modifier.graphicsLayer { rotationY = 38f; scaleX = 0.76f; scaleY = 0.76f }) {
+                                                GenerativeAlbumCover(leftT, size = artSide * 0.8f, cornerRadius = 4.dp)
+                                            }
+                                        }
+                                        centerTrack?.let {
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(horizontal = 4.dp)
+                                                    .border(1.5.dp, Color(0xFF1A1D24), RoundedCornerShape(4.dp))
+                                            ) {
+                                                GenerativeAlbumCover(it, size = artSide, cornerRadius = 4.dp)
+                                            }
+                                        }
+                                        safeList.getOrNull(centerIdx + 1)?.let { rightT ->
+                                            Box(modifier = Modifier.graphicsLayer { rotationY = -38f; scaleX = 0.76f; scaleY = 0.76f }) {
+                                                GenerativeAlbumCover(rightT, size = artSide * 0.8f, cornerRadius = 4.dp)
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = centerTrack?.title ?: "No Track",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 10.sp),
+                                        color = Color(0xFF14171F),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    track?.title ?: "No track loaded",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = tokens.displayFont,
-                                        fontWeight = FontWeight.Black
-                                    ),
-                                    color = hardOutline,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    track?.artist ?: "Import music to start",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFF3E4554),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Box(
+
+                            "VOLUME" -> {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        "Volume ${(volume * 100).toInt()}%",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                        color = Color(0xFF14171F)
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(12.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFFD5DCE8))
+                                            .border(1.2.dp, Color(0xFF8C97AB), RoundedCornerShape(6.dp))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(volume.coerceIn(0f, 1f))
+                                                .fillMaxHeight()
+                                                .background(Brush.horizontalGradient(listOf(Color(0xFF2E8BFF), Color(0xFF56C2FF))))
+                                        )
+                                    }
+                                }
+                            }
+
+                            else -> {
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(Color.White)
-                                        .border(1.5.dp, hardOutline, RoundedCornerShape(4.dp))
+                                        .weight(1f)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth(progressFrac)
-                                            .fillMaxHeight()
-                                            .background(Color(0xFFFF6B57))
-                                    )
+                                            .size(artSide)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .border(1.2.dp, Color(0xFF9BA4B5), RoundedCornerShape(4.dp))
+                                    ) {
+                                        GenerativeAlbumCover(track, size = artSide, cornerRadius = 4.dp)
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = track?.title ?: "No Track Loaded",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black, fontSize = 12.sp),
+                                            color = Color(0xFF11141A),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = track?.artist ?: "Bounze Pod",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                                            color = Color(0xFF475063),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = track?.album ?: "$trackIdx of ${queue.size.coerceAtLeast(1)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                            color = Color(0xFF6B758A),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(formatDurationMs(positionMs), style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = hardOutline)
-                                    Text(formatDurationMs(durationMs), style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = hardOutline)
-                                }
+                            }
+                        }
+
+                        // Classic Blue Glossy iPod Scrubber Bar
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFFD5DCE8))
+                                    .border(1.dp, Color(0xFF9EA9BC), RoundedCornerShape(4.dp))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(progressFrac)
+                                        .fillMaxHeight()
+                                        .background(Brush.horizontalGradient(listOf(Color(0xFF1D74F5), Color(0xFF56C2FF))))
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(formatDurationMs(positionMs), style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.5.sp, fontWeight = FontWeight.Bold), color = Color(0xFF2B3240))
+                                Text("$trackIdx of ${queue.size.coerceAtLeast(1)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.5.sp, fontWeight = FontWeight.Bold), color = Color(0xFF5D667A))
+                                Text("-${formatDurationMs((durationMs - positionMs).coerceAtLeast(0L))}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.5.sp, fontWeight = FontWeight.Bold), color = Color(0xFF2B3240))
                             }
                         }
                     }
                 }
-            }
 
-            Box(modifier = Modifier.size(194.dp).padding(end = 4.dp, bottom = 4.dp)) {
+                // 2. ICONIC CIRCULAR CLICK WHEEL (Proportionally Scaled, Never Cropped)
                 Box(
                     modifier = Modifier
-                        .matchParentSize()
-                        .offset(x = 4.dp, y = 4.dp)
-                        .background(hardOutline, CircleShape)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
+                        .size(wheelDiameter)
                         .clip(CircleShape)
-                        .background(Color(0xFFFFFFFF))
-                        .border(2.6.dp, hardOutline, CircleShape)
+                        .background(wheelBg)
+                        .border(2.2.dp, bezelInk, CircleShape)
                         .testTag("ipod_click_wheel")
                         .pointerInput(menuMode, volume, queue.size) {
                             detectDragGestures(
@@ -1100,12 +1140,14 @@ private fun IpodClassicSkin(
                         text = "MENU",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black
+                            fontWeight = FontWeight.Black,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.8.sp
                         ),
-                        color = hardOutline,
+                        color = wheelInk,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = 14.dp)
+                            .padding(top = 10.dp)
                             .clickable {
                                 menuMode = when (menuMode) {
                                     "NOW_PLAYING" -> "COVER_FLOW"
@@ -1116,33 +1158,35 @@ private fun IpodClassicSkin(
                     )
                     IconButton(
                         onClick = onPrev,
-                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp)
+                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 2.dp)
                     ) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = hardOutline)
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = wheelInk, modifier = Modifier.size(20.dp))
                     }
                     IconButton(
                         onClick = onNext,
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp)
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp)
                     ) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = hardOutline)
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = wheelInk, modifier = Modifier.size(20.dp))
                     }
                     IconButton(
                         onClick = onTogglePlay,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
                     ) {
                         Icon(
                             if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = "Play Pause",
-                            tint = hardOutline
+                            tint = wheelInk,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
+                    // Concave Center Select Button
                     Box(
                         modifier = Modifier
-                            .size(72.dp)
+                            .size(centerDiameter)
                             .clip(CircleShape)
-                            .background(Color(0xFFCCFF00))
-                            .border(2.4.dp, hardOutline, CircleShape)
+                            .background(Brush.radialGradient(listOf(chassisTop, centerBtnBg)))
+                            .border(2.dp, bezelInk, CircleShape)
                             .clickable {
                                 if (menuMode == "COVER_FLOW") {
                                     queue.getOrNull(coverIndex)?.let { onSelectTrack(it) }
@@ -1150,18 +1194,8 @@ private fun IpodClassicSkin(
                                 } else {
                                     menuMode = if (menuMode == "NOW_PLAYING") "COVER_FLOW" else "NOW_PLAYING"
                                 }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "OK",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = hardOutline
-                        )
-                    }
+                            }
+                    )
                 }
             }
         }
@@ -1269,7 +1303,6 @@ private fun VinylTurntableSkin(
                         val r = size.minDimension * 0.49f
                         val c = Offset(size.width * 0.5f, size.height * 0.5f)
                         rotate(activeSpin, pivot = c) {
-                            // Strobe dot platter rim
                             drawCircle(Color(0xFF2B2D38), radius = r, center = c)
                             for (d in 0 until 24) {
                                 val a = (d * 15f) * (PI / 180f).toFloat()
@@ -1322,7 +1355,6 @@ private fun VinylTurntableSkin(
                                 .border(1.8.dp, Color(0xFF141317), CircleShape)
                         )
                     }
-                    // Articulated metallic tonearm with counterweight
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val r = size.minDimension * 0.48f
                         val pivot = Offset(size.width * 0.94f, size.height * 0.14f)
@@ -1597,11 +1629,6 @@ private fun CassetteDeckSkin(
     }
 }
 
-/**
- * CD DISCMAN WITH REAL 3D HINGED ACRYLIC LID
- * Tap "OPEN LID" / "CLOSE LID" to swing the transparent hinged cover up in 3D,
- * exposing the spinning disc and optical laser sled underneath.
- */
 @Composable
 private fun CdDiscmanSkin(
     track: TrackEntity?,
@@ -1679,14 +1706,12 @@ private fun CdDiscmanSkin(
                 }
             }
 
-            // Discman Chassis Bay + Spinning Disc + 3D Hinged Acrylic Lid
             Box(
                 modifier = Modifier
                     .size(234.dp)
                     .padding(end = 5.dp, bottom = 5.dp),
                 contentAlignment = Alignment.Center
             ) {
-                // Hard Neo-Brutalist offset shadow
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -1694,7 +1719,6 @@ private fun CdDiscmanSkin(
                         .background(Color(0xFF111111), CircleShape)
                 )
 
-                // Discman Interior Bay
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1704,7 +1728,6 @@ private fun CdDiscmanSkin(
                         .bouncyClick { onTogglePlay() },
                     contentAlignment = Alignment.Center
                 ) {
-                    // Optical Laser Pickup Sled Rail underneath the disc
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawLine(
                             color = Color(0xFF555A68),
@@ -1720,7 +1743,6 @@ private fun CdDiscmanSkin(
                         )
                     }
 
-                    // Spinning Printed Album Cover CD
                     Box(
                         modifier = Modifier
                             .size(196.dp)
@@ -1757,7 +1779,6 @@ private fun CdDiscmanSkin(
                     }
                 }
 
-                // 3D HINGED CLEAR ACRYLIC LID (Anchored at Top Hinge)
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -1780,7 +1801,6 @@ private fun CdDiscmanSkin(
                         )
                         .border(4.dp, Color(0xFF111111), CircleShape)
                 ) {
-                    // Inner frosted lid bezel ring + glossy reflection streak
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawCircle(
                             color = Color.White.copy(alpha = 0.55f),
@@ -1800,7 +1820,6 @@ private fun CdDiscmanSkin(
                             cap = StrokeCap.Round
                         )
                     }
-                    // Bottom lid latch tab
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -1813,7 +1832,6 @@ private fun CdDiscmanSkin(
                     )
                 }
 
-                // Fixed Metallic Top Hinge Bracket
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -2253,74 +2271,6 @@ private fun EditorialGallerySkin(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AppleLiquidGlassSkin(
-    track: TrackEntity?,
-    isPlaying: Boolean,
-    telemetry: AudioTelemetry,
-    reducedMotion: Boolean,
-    companionBuddyId: String,
-    moodState: com.example.orng.companion.CompanionMoodState?,
-    onTogglePlay: () -> Unit
-) {
-    val tokens = LocalOrngTokens.current
-    val pulseScale by animateFloatAsState(
-        targetValue = if (isPlaying && !reducedMotion) 1f + telemetry.beatPulse * 0.04f else 0.96f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "apple_glass_art_scale"
-    )
-    val glassBg = Brush.verticalGradient(
-        listOf(
-            tokens.palette.accent.copy(alpha = 0.42f),
-            tokens.palette.surface.copy(alpha = 0.65f),
-            tokens.palette.accent2.copy(alpha = 0.24f)
-        )
-    )
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(30.dp))
-            .background(glassBg)
-            .border(1.2.dp, Color.White.copy(alpha = 0.34f), RoundedCornerShape(30.dp))
-            .padding(18.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OrngPillBadge(
-                    text = "Spatial · Lossless",
-                    bgColor = Color.White.copy(alpha = 0.20f),
-                    contentColor = Color.White,
-                    useMono = true
-                )
-                OrngPillBadge(
-                    text = "${track?.bpm ?: 96} BPM · ${track?.codec ?: "HI-RES"}",
-                    bgColor = Color.White.copy(alpha = 0.22f),
-                    contentColor = Color.White,
-                    useMono = true
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = pulseScale
-                        scaleY = pulseScale
-                    }
-                    .bouncyClick { onTogglePlay() }
-            ) {
-                GenerativeAlbumCover(track = track, size = 212.dp, cornerRadius = 26.dp)
             }
         }
     }
