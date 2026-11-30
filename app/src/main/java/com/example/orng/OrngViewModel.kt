@@ -1597,7 +1597,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
             val lrcPaired = importer.autoPairDeviceLrcFiles()
             _importProgress.value = null
-            _autoScanStatus.value = "Auto-synced · +$added audio, +${lrcPaired} .lrc"
+            _autoScanStatus.value = "Auto-synced · +$added audio, +$lrcPaired .lrc"
             showToast("Detected $added tracks & paired $lrcPaired .lrc files ($skipped existing)")
         }
     }
