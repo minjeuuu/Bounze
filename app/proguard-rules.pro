@@ -1,26 +1,67 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# BOUNZE! Release R8 / ProGuard Configuration
+# Preserves Media3 ExoPlayer (HLS, DASH, OkHttpDataSource, MediaSession),
+# Room Database, Kotlinx Serialization, OkHttp/Okio, Firebase, and Glance Widgets.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# --- Core Kotlin & Annotations ---
+-keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,AnnotationDefault
+-keep class kotlin.Metadata { *; }
+-keepclassmembers class * extends java.lang.Enum {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
-
+# --- Glance Home Screen Widgets ---
 -keep class * implements androidx.glance.appwidget.action.ActionCallback {
     public <init>();
 }
+-keep class com.example.orng.widgets.** { *; }
 
+# --- Media3 ExoPlayer, HLS, DASH, OkHttp DataSource & MediaSession ---
+-keep class androidx.media3.exoplayer.** { *; }
+-keep class androidx.media3.exoplayer.hls.** { *; }
+-keep class androidx.media3.exoplayer.dash.** { *; }
+-keep class androidx.media3.datasource.okhttp.** { *; }
+-keep class androidx.media3.session.** { *; }
+-keep class androidx.media3.extractor.metadata.icy.** { *; }
+-dontwarn androidx.media3.**
+
+# --- OkHttp & Okio (Native HTTP/2 Streaming & Downloads) ---
+-keep class okhttp3.** { *; }
+-keep interface okhttp3.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+
+# --- Kotlinx Serialization ---
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.example.orng.**$$serializer { *; }
+-keepclassmembers class com.example.orng.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.example.orng.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# --- Room Database Entities & DAOs ---
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep @androidx.room.Entity class * { *; }
+-keepclassmembers class * {
+    @androidx.room.* <methods>;
+}
+
+# --- Firebase & Google Auth ---
+-keep class com.google.firebase.** { *; }
+-dontwarn com.google.firebase.**
+-keepclassmembers class * {
+    @com.google.firebase.firestore.PropertyName *;
+}
