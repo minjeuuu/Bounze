@@ -34,8 +34,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -103,11 +101,6 @@ private val walkthroughDecks = listOf(
     Triple(NowPlayingSkin.IPOD_CLASSIC, "iPod Classic Wheel", "Retro LCD display & tactile click-wheel deck")
 )
 
-/**
- * Unskippable 4-step launch walkthrough allowing users to configure their exact visual world,
- * ink/border/accent style, default Now Playing layout, lyrics provider, and cartoon transitions
- * with real-time live preview across the walkthrough itself.
- */
 @Composable
 fun LaunchWalkthroughScreen(
     settings: OrngSettingsState,
@@ -134,7 +127,6 @@ fun LaunchWalkthroughScreen(
             .testTag("launch_walkthrough_root"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Top Brand + Unskippable 4-Step Progress Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -143,10 +135,10 @@ fun LaunchWalkthroughScreen(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(36.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(tokens.palette.accent)
-                        .border(tokens.borderWidth, tokens.palette.borderColor, RoundedCornerShape(10.dp)),
+                        .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -158,7 +150,7 @@ fun LaunchWalkthroughScreen(
                 }
                 Column {
                     Text(
-                        text = "BOUNZE SETUP",
+                        text = "BOUNZE! SETUP",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = tokens.displayFont,
                             fontWeight = FontWeight.Black,
@@ -168,31 +160,28 @@ fun LaunchWalkthroughScreen(
                     )
                     Text(
                         text = stepTitles[step],
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
                         color = tokens.palette.inkMuted
                     )
                 }
             }
-            OrngPillBadge(text = "STEP ${step + 1} OF 4", useMono = true, bgColor = tokens.palette.cardHighlight)
+            OrngPillBadge(text = "STEP ${step + 1} / 4", useMono = true, bgColor = tokens.palette.cardHighlight)
         }
 
-        // Chunky progress segments
+        // Chunky Neo-Brutalist progress segments
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (i in 0..3) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(10.dp)
+                        .height(11.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(
-                            if (i <= step) tokens.palette.accent else tokens.palette.surface2
-                        )
-                        .border(1.6.dp, tokens.palette.borderColor, RoundedCornerShape(50))
+                        .background(if (i <= step) tokens.palette.accent else tokens.palette.surface2)
+                        .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(50))
                 )
             }
         }
 
-        // Animated Step Body
         AnimatedContent(
             targetState = step,
             modifier = Modifier.weight(1f),
@@ -213,7 +202,7 @@ fun LaunchWalkthroughScreen(
                     0 -> {
                         Text(
                             text = "Choose how Bounze feels.",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont),
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                             color = tokens.palette.ink
                         )
                         Text(
@@ -297,12 +286,12 @@ fun LaunchWalkthroughScreen(
                     1 -> {
                         Text(
                             text = "Tune borders, accents & fonts.",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont),
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                             color = tokens.palette.ink
                         )
                         OrngCard {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Accent Color Pop", style = MaterialTheme.typography.titleMedium, color = tokens.palette.ink)
+                                Text("Accent Color Pop", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -338,14 +327,14 @@ fun LaunchWalkthroughScreen(
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 val borderVal = if (settings.borderThicknessOverrideDp < 0f) tokens.borderWidth.value else settings.borderThicknessOverrideDp
                                 val shadowVal = if (settings.shadowOffsetOverrideDp < 0f) tokens.shadowOffset.value else settings.shadowOffsetOverrideDp
-                                Text("Ink Border Weight: ${String.format("%.1f", borderVal)} dp", style = MaterialTheme.typography.labelLarge, color = tokens.palette.ink)
-                                Slider(
+                                Text("Ink Border Weight: ${String.format("%.1f", borderVal)} dp", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
+                                NeoBrutalSlider(
                                     value = borderVal.coerceIn(0f, 3.8f),
                                     onValueChange = { v -> onUpdateSettings { it.copy(borderThicknessOverrideDp = v) } },
                                     valueRange = 0f..3.8f
                                 )
-                                Text("Brutal Hard Shadow: ${String.format("%.1f", shadowVal)} dp", style = MaterialTheme.typography.labelLarge, color = tokens.palette.ink)
-                                Slider(
+                                Text("Brutal Hard Shadow: ${String.format("%.1f", shadowVal)} dp", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
+                                NeoBrutalSlider(
                                     value = shadowVal.coerceIn(0f, 7f),
                                     onValueChange = { v -> onUpdateSettings { it.copy(shadowOffsetOverrideDp = v) } },
                                     valueRange = 0f..7f
@@ -355,7 +344,7 @@ fun LaunchWalkthroughScreen(
 
                         OrngCard {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Paper & Grid Backdrop", style = MaterialTheme.typography.titleMedium, color = tokens.palette.ink)
+                                Text("Paper & Grid Backdrop", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
                                 listOf(
                                     "GRAPH_GRID" to "Graph Grid",
                                     "DOT_MATRIX" to "Dot Matrix",
@@ -384,7 +373,7 @@ fun LaunchWalkthroughScreen(
 
                         OrngCard {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Neo-Brutal Typography", style = MaterialTheme.typography.titleMedium, color = tokens.palette.ink)
+                                Text("Neo-Brutal Typography", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
                                 FontPairing.neoBrutalCurated.forEach { fp ->
                                     val sel = settings.fontPairingId == fp.id
                                     Row(
@@ -392,7 +381,7 @@ fun LaunchWalkthroughScreen(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(if (sel) tokens.palette.cardHighlight else tokens.palette.surface2)
-                                            .border(if (sel) 2.dp else 1.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
+                                            .border(if (sel) 2.2.dp else 1.2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
                                             .clickable {
                                                 onUpdateSettings {
                                                     it.copy(fontPairingId = fp.id, autoThemeFont = fp == FontPairing.AUTO_THEME)
@@ -403,7 +392,7 @@ fun LaunchWalkthroughScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(Modifier.weight(1f)) {
-                                            Text(fp.label, style = MaterialTheme.typography.titleSmall, color = tokens.palette.ink)
+                                            Text(fp.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
                                             Text(fp.subtitle, style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
                                         }
                                         if (sel) OrngPillBadge(text = "ON", useMono = true, bgColor = tokens.palette.accent, contentColor = tokens.palette.onAccent)
@@ -416,7 +405,7 @@ fun LaunchWalkthroughScreen(
                     2 -> {
                         Text(
                             text = "Pick your Now Playing deck.",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont),
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                             color = tokens.palette.ink
                         )
                         Text(
@@ -439,7 +428,7 @@ fun LaunchWalkthroughScreen(
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = title,
-                                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont),
+                                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                                             color = tokens.palette.ink
                                         )
                                         Text(
@@ -463,20 +452,20 @@ fun LaunchWalkthroughScreen(
                     else -> {
                         Text(
                             text = "Online Lyrics & Neo-Brutal Visuals.",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont),
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                             color = tokens.palette.ink
                         )
                         OrngCard {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Default Online Lyrics Source", style = MaterialTheme.typography.titleMedium, color = tokens.palette.ink)
+                                Text("Default Online Lyrics Source", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
                                 Text(
                                     "When a song lacks embedded or .lrc lyrics, Bounze fetches synced lyrics automatically.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = tokens.palette.inkMuted
                                 )
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Auto-Fetch Missing Lyrics", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.ink)
-                                    Switch(
+                                    Text("Auto-Fetch Missing Lyrics", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                                    NeoBrutalSwitch(
                                         checked = settings.autoFetchOnlineLyrics,
                                         onCheckedChange = { on -> onUpdateSettings { it.copy(autoFetchOnlineLyrics = on) } }
                                     )
@@ -485,23 +474,12 @@ fun LaunchWalkthroughScreen(
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         row.forEach { prov ->
                                             val sel = settings.preferredLyricsProviderId == prov.id
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(if (sel) tokens.palette.accent else tokens.palette.surface2)
-                                                    .border(if (sel) 2.dp else 1.2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
-                                                    .clickable { onUpdateSettings { it.copy(preferredLyricsProviderId = prov.id) } }
-                                                    .padding(vertical = 10.dp, horizontal = 8.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = prov.label,
-                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                                    color = if (sel) tokens.palette.onAccent else tokens.palette.ink,
-                                                    maxLines = 1
-                                                )
-                                            }
+                                            NeoBrutalOptionPill(
+                                                label = prov.label,
+                                                selected = sel,
+                                                onClick = { onUpdateSettings { it.copy(preferredLyricsProviderId = prov.id) } },
+                                                modifier = Modifier.weight(1f)
+                                            )
                                         }
                                         if (row.size == 1) Spacer(Modifier.weight(1f))
                                     }
@@ -511,17 +489,17 @@ fun LaunchWalkthroughScreen(
 
                         OrngCard {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Neo-Brutal Graphic Stamps", style = MaterialTheme.typography.titleMedium, color = tokens.palette.ink)
+                                Text("Neo-Brutal Graphic Stamps", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Animate Tab & Theme Wipes", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.ink)
-                                    Switch(
+                                    Text("Animate Tab & Theme Wipes", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                                    NeoBrutalSwitch(
                                         checked = settings.cartoonTransitionsEnabled,
                                         onCheckedChange = { on -> onUpdateSettings { it.copy(cartoonTransitionsEnabled = on) } }
                                     )
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Auto-Animate Visual Poster Boards", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.ink)
-                                    Switch(
+                                    Text("Auto-Animate Visual Poster Boards", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                                    NeoBrutalSwitch(
                                         checked = settings.cartoonTheaterAutoPlay,
                                         onCheckedChange = { on -> onUpdateSettings { it.copy(cartoonTheaterAutoPlay = on) } }
                                     )
@@ -545,7 +523,7 @@ fun LaunchWalkthroughScreen(
                                             accentColor = tokens.palette.accent
                                         )
                                         Column(Modifier.weight(1f)) {
-                                            Text(cast.label, style = MaterialTheme.typography.titleSmall, color = tokens.palette.ink)
+                                            Text(cast.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
                                             Text(cast.tagline, style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
                                         }
                                         if (sel) OrngPillBadge(text = "STAR", useMono = true, bgColor = tokens.palette.accent, contentColor = tokens.palette.onAccent)
@@ -572,7 +550,7 @@ fun LaunchWalkthroughScreen(
                         .height(54.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(tokens.palette.surface)
-                        .border(tokens.borderWidth, tokens.palette.borderColor, RoundedCornerShape(16.dp))
+                        .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
                         .bouncyClick { step -= 1 }
                         .testTag("walkthrough_back_btn"),
                     contentAlignment = Alignment.Center
@@ -617,7 +595,7 @@ fun LaunchWalkthroughScreen(
                         .fillMaxSize()
                         .clip(RoundedCornerShape(16.dp))
                         .background(tokens.palette.accent)
-                        .border(tokens.borderWidth, tokens.palette.borderColor, RoundedCornerShape(16.dp))
+                        .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
                         .bouncyClick {
                             if (step < 3) step += 1 else onFinishWalkthrough()
                         }
@@ -629,7 +607,7 @@ fun LaunchWalkthroughScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = if (step < 3) "CONTINUE" else "ENTER BOUNZE",
+                            text = if (step < 3) "CONTINUE" else "ENTER BOUNZE!",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = tokens.displayFont,
                                 fontWeight = FontWeight.Black,
@@ -683,7 +661,7 @@ private fun AccentSwatchChip(
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
             color = tokens.palette.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
