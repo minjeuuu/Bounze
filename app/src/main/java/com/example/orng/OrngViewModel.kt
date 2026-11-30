@@ -225,10 +225,10 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     val cartoonTransition: StateFlow<CartoonTransitionEvent?> = _cartoonTransition.asStateFlow()
 
     val offlineDownloads: StateFlow<List<OfflineDownloadItem>> = OfflineMediaDownloader.downloads
-    val activeDownloadTasks: StateFlow> = OfflineMediaDownloader.activeTasks
+    val activeDownloadTasks = OfflineMediaDownloader.activeTasks
 
-    private val _pronunciationByTrack: MutableStateFlow> = MutableStateFlow(emptyMap())
-    val pronunciationByTrack: StateFlow> = _pronunciationByTrack.asStateFlow()
+    private val _pronunciationByTrack = MutableStateFlow(emptyMap<String, String>())
+    val pronunciationByTrack = _pronunciationByTrack.asStateFlow()
 
     private val _youtubeFallbackEvent: MutableStateFlow<Pair<Long, String>?> = MutableStateFlow(null)
     val youtubeFallbackEvent: StateFlow<Pair<Long, String>?> = _youtubeFallbackEvent.asStateFlow()
