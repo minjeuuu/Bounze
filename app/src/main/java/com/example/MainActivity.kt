@@ -58,8 +58,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.VolumeMute
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -96,6 +98,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -103,11 +106,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import coil.compose.AsyncImage
 import com.example.orng.OrngViewModel
+import com.example.orng.auth.GoogleAccountSnapshot
+import com.example.orng.auth.GoogleAuthManager
 import com.example.orng.data.TrackEntity
 import com.example.orng.lyrics.LrcParser
 import com.example.orng.ui.AudioSignalInfoDialog
+import com.example.orng.ui.AuthSignInDialog
 import com.example.orng.ui.BounzeSplashScreen
 import com.example.orng.ui.BrutalSlapStampOverlay
 import com.example.orng.ui.BrutalistCommandPaletteOverlay
@@ -150,6 +159,21 @@ class MainActivity : ComponentActivity() {
     private val viewModel: OrngViewModel by viewModels()
     private val volumePulseTrigger = mutableStateOf<Pair<Long, Boolean>?>(null)
     private val isInPipModeState = mutableStateOf(false)
+    private val authAccountState = mutableStateOf(GoogleAccountSnapshot())
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        GoogleAuthManager.handleOAuthCallbackUri(
+            context = this,
+            uri = intent.data,
+            scope = lifecycleScope,
+            onAuthSuccess = { snap ->
+                authAccountState.value = snap
+                runCatching { viewModel.showToast("Signed in as ${snap.displayName}!") }
+            }
+        )
+    }
 
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean,
@@ -188,6 +212,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        // Handle cold-start OAuth callback deep link (bounze://auth/callback)
+        GoogleAuthManager.handleOAuthCallbackUri(
+            context = this,
+            uri = intent?.data,
+            scope = lifecycleScope,
+            onAuthSuccess = { snap ->
+                authAccountState.value = snap
+                runCatching { viewModel.showToast("Signed in as ${snap.displayName}!") }
+            }
+        )
+
         setContent {
             val vmResult = remember { runCatching { viewModel } }
             val vm = vmResult.getOrNull()
@@ -210,11 +246,14 @@ class MainActivity : ComponentActivity() {
                 val windowSizeClass = calculateWindowSizeClass(this)
                 val pulse by volumePulseTrigger
                 val inPip by isInPipModeState
+                val account by authAccountState
                 RetroMuseRootApp(
                     vm = vm,
                     widthSizeClass = windowSizeClass.widthSizeClass,
                     volumePulse = pulse,
-                    isInPipMode = inPip
+                    isInPipMode = inPip,
+                    account = account,
+                    onAccountChanged = { authAccountState.value = it }
                 )
             }
         }
@@ -226,12 +265,28 @@ private fun RetroMuseRootApp(
     vm: OrngViewModel,
     widthSizeClass: WindowWidthSizeClass,
     volumePulse: Pair<Long, Boolean>? = null,
-    isInPipMode: Boolean = false
+    isInPipMode: Boolean = false,
+    account: GoogleAccountSnapshot = GoogleAccountSnapshot(),
+    onAccountChanged: (GoogleAccountSnapshot) -> Unit = {}
 ) {
     val context = LocalContext.current
     val hostActivity = remember(context) { context as? Activity }
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    // Silent startup sign-in (restores Supabase / Google OIDC / microG session)
+    LaunchedEffect(Unit) {
+        if (!account.isSignedIn) {
+            GoogleAuthManager.attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = { snap -> onAccountChanged(snap) },
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
+    }
 
     val settings by vm.settings.collectAsStateWithLifecycle()
     val palette by vm.activePalette.collectAsStateWithLifecycle()
@@ -309,6 +364,7 @@ private fun RetroMuseRootApp(
     var showQuickJump by remember { mutableStateOf(false) }
     var showCommandPalette by remember { mutableStateOf(false) }
     var showCreativeStudio by remember { mutableStateOf(false) }
+    var showAuthDialog by remember { mutableStateOf(false) }
     var creativeStudioTab by remember { mutableStateOf("RECEIPT") }
     var slapStampEvent by remember { mutableStateOf<SlapStampEvent?>(null) }
     var editingTrack by remember { mutableStateOf<TrackEntity?>(null) }
@@ -528,7 +584,8 @@ private fun RetroMuseRootApp(
             !showSettingsDialog &&
             !showQueueManager &&
             !showCommandPalette &&
-            !showCreativeStudio
+            !showCreativeStudio &&
+            !showAuthDialog
     ) {
         isNowPlayingOpen = false
     }
@@ -540,6 +597,7 @@ private fun RetroMuseRootApp(
             !showQueueManager &&
             !showCommandPalette &&
             !showCreativeStudio &&
+            !showAuthDialog &&
             selectedTab != 0
     ) {
         selectedTab = 0
@@ -606,6 +664,38 @@ private fun RetroMuseRootApp(
                                         ),
                                         modifier = Modifier.testTag(dest.testTag)
                                     )
+                                }
+                                Spacer(Modifier.weight(1f))
+                                // Tablet NavigationRail Account / Sign-In Button
+                                Box(
+                                    modifier = Modifier
+                                        .padding(bottom = 14.dp)
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(if (account.isSignedIn) Color(0xFFCCFF00) else tokens.palette.surface2)
+                                        .border(2.dp, tokens.palette.ink, CircleShape)
+                                        .clickable {
+                                            playClickFeedback()
+                                            showAuthDialog = true
+                                        }
+                                        .testTag("rail_account_btn"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (!account.photoUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = account.photoUrl,
+                                            contentDescription = "Account",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AccountCircle,
+                                            contentDescription = if (account.isSignedIn) "Account" else "Sign In",
+                                            tint = if (account.isSignedIn) Color(0xFF111111) else tokens.palette.ink,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -998,6 +1088,7 @@ private fun RetroMuseRootApp(
                             !isNowPlayingOpen &&
                             !showSettingsDialog &&
                             !showQueueManager &&
+                            !showAuthDialog &&
                             playback.currentTrack != null,
                         enter = slideInVertically(tween(200)) { it } + fadeIn(tween(180)),
                         exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140))
@@ -1035,6 +1126,7 @@ private fun RetroMuseRootApp(
                             !showSettingsDialog &&
                             !showQueueManager &&
                             !showCreativeStudio &&
+                            !showAuthDialog &&
                             (!settings.hideNavOnScroll || isNavBarVisible),
                         enter = slideInVertically(
                             animationSpec = spring(
@@ -1047,7 +1139,12 @@ private fun RetroMuseRootApp(
                         RetroMuseCapsuleDock(
                             destinations = destinations,
                             selectedTab = selectedTab,
+                            account = account,
                             onSelectTab = { idx -> switchTab(idx) },
+                            onOpenAccount = {
+                                playClickFeedback()
+                                showAuthDialog = true
+                            },
                             onOpenCommandPalette = {
                                 playClickFeedback()
                                 showCommandPalette = true
@@ -1426,7 +1523,7 @@ private fun RetroMuseRootApp(
                         },
                         onApplyEqPreset = { presetName ->
                             vm.applyNamedEqPreset(presetName)
-                            triggerSlapStamp("EQ: ${presetName.uppercase()}", Color(0xFF7CD4FF))
+                            triggerSlapStamp("EQ: ${presetName.uppercase(Locale.US)}", Color(0xFF7CD4FF))
                         },
                         onStartSleepTimer = { mins ->
                             vm.startSleepTimer(mins)
@@ -1480,6 +1577,20 @@ private fun RetroMuseRootApp(
                 BounzeSplashScreen(
                     visible = showSplash,
                     onFinished = { showSplash = false }
+                )
+            }
+
+            if (showAuthDialog) {
+                AuthSignInDialog(
+                    account = account,
+                    onDismiss = { showAuthDialog = false },
+                    onAccountChanged = { snap ->
+                        onAccountChanged(snap)
+                        if (snap.isSignedIn) {
+                            triggerSlapStamp("SIGNED IN!", Color(0xFFCCFF00))
+                        }
+                    },
+                    onShowToast = { msg -> vm.showToast(msg) }
                 )
             }
 
@@ -1665,7 +1776,9 @@ private fun CenteredVolumeHud(
 private fun RetroMuseCapsuleDock(
     destinations: List<NavDest>,
     selectedTab: Int,
+    account: GoogleAccountSnapshot,
     onSelectTab: (Int) -> Unit,
+    onOpenAccount: () -> Unit = {},
     onOpenCommandPalette: () -> Unit = {},
     onDiceRoll: () -> Unit = {}
 ) {
@@ -1706,14 +1819,56 @@ private fun RetroMuseCapsuleDock(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Account / Sign-In Button
+        val acctShape = RoundedCornerShape(18.dp)
+        Box(modifier = Modifier.padding(end = shadowDp, bottom = shadowDp)) {
+            if (shadowDp > 0.dp) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .offset(x = shadowDp, y = shadowDp)
+                        .background(Color(0xFF000000), acctShape)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(acctShape)
+                    .background(if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF7CD4FF), acctShape)
+                    .border(2.4.dp, Color(0xFF111111), acctShape)
+                    .clickable {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        onOpenAccount()
+                    }
+                    .testTag("dock_account_signin_btn"),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!account.photoUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = account.photoUrl,
+                        contentDescription = "Account",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.AccountCircle,
+                        contentDescription = if (account.isSignedIn) "Account" else "Sign In",
+                        tint = Color(0xFF111111),
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+        }
+
         Box(
             modifier = Modifier
                 .weight(1f, fill = false)
-                .widthIn(max = 304.dp)
+                .widthIn(max = 280.dp)
                 .padding(end = shadowDp, bottom = shadowDp)
                 .pointerInput(Unit) {
                     var dragY = 0f
@@ -1747,8 +1902,8 @@ private fun RetroMuseCapsuleDock(
                     .clip(dockShape)
                     .background(dockBg, dockShape)
                     .border(dockBorderWidth, dockBorderColor, dockShape)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 destinations.forEachIndexed { idx, dest ->
@@ -1768,7 +1923,7 @@ private fun RetroMuseCapsuleDock(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .height(46.dp)
                             .graphicsLayer {
                                 scaleX = pillScale
                                 scaleY = pillScale
@@ -1797,7 +1952,7 @@ private fun RetroMuseCapsuleDock(
                             imageVector = dest.icon,
                             contentDescription = dest.label,
                             tint = fgCol,
-                            modifier = Modifier.size(23.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -1812,14 +1967,14 @@ private fun RetroMuseCapsuleDock(
             if (shadowDp > 0.dp) {
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(52.dp)
                         .offset(x = shadowDp, y = shadowDp)
                         .background(Color(0xFF000000), diceShape)
                 )
             }
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(52.dp)
                     .clip(diceShape)
                     .background(Color(0xFFFFD84D), diceShape)
                     .border(2.4.dp, Color(0xFF111111), diceShape)
@@ -1842,7 +1997,7 @@ private fun RetroMuseCapsuleDock(
                     contentDescription = "Roll Random Track Dice",
                     tint = Color(0xFF111111),
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(24.dp)
                         .graphicsLayer { rotationZ = diceRotation }
                 )
             }
