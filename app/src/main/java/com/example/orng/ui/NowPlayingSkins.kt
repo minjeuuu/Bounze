@@ -1,5 +1,6 @@
 package com.example.orng.ui
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -33,6 +34,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
@@ -66,6 +69,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -198,6 +202,8 @@ fun NowPlayingSkinDeck(
                 track = track,
                 isPlaying = isPlaying,
                 playbackSpeed = playbackSpeed,
+                positionMs = positionMs,
+                durationMs = durationMs,
                 telemetry = telemetry,
                 reducedMotion = reducedMotion,
                 onTogglePlay = onTogglePlay,
@@ -217,6 +223,8 @@ fun NowPlayingSkinDeck(
             NowPlayingSkin.CD_DISCMAN -> CdDiscmanSkin(
                 track = track,
                 isPlaying = isPlaying,
+                positionMs = positionMs,
+                durationMs = durationMs,
                 telemetry = telemetry,
                 reducedMotion = reducedMotion,
                 onTogglePlay = onTogglePlay
@@ -316,7 +324,7 @@ private fun BrutalFramedCoverSkin(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    val artSize = minOf(maxWidth - 8.dp, 224.dp)
+                    val artSize = minOf(maxWidth - 8.dp, 232.dp)
                     Box(
                         modifier = Modifier
                             .size(artSize)
@@ -812,9 +820,11 @@ private fun CoverflowVinylSkin(
 }
 
 /**
- * AUTHENTIC, FULL-SCALE iPOD CLASSIC (6th/7th Gen Anodized Aluminum Proportions)
- * Brushed chassis gradient, recessed glossy LCD with classic status bar & battery nub,
- * subtle cover reflection, and authentic Click Wheel with rotary volume & Cover Flow scrubbing.
+ * AUTHENTIC 6th/7th-GEN iPOD CLASSIC:
+ * - Brushed aluminum proportions capped gracefully for both phones and 12" tablets.
+ * - Vector status bar icons (zero text arrows), authentic battery terminal nub,
+ *   and 4-mode Click Wheel (Now Playing, Cover Flow, Scrollable Queue List, Volume)
+ *   with crisp tactile CLOCK_TICK haptics as you spin the wheel.
  */
 @Composable
 private fun IpodClassicSkin(
@@ -831,32 +841,34 @@ private fun IpodClassicSkin(
     onSelectTrack: (TrackEntity) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    var menuMode by remember { mutableStateOf("NOW_PLAYING") }
-    var coverIndex by remember { mutableIntStateOf(0) }
+    val view = LocalView.current
+    var menuMode by remember { mutableStateOf("NOW_PLAYING") } // NOW_PLAYING, COVER_FLOW, QUEUE_LIST, VOLUME
+    var wheelIndex by remember { mutableIntStateOf(0) }
     var lastAngle by remember { mutableFloatStateOf(0f) }
+    var tickAccum by remember { mutableFloatStateOf(0f) }
 
     val progressFrac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val trackIdx = (queue.indexOfFirst { it.id == track?.id }.coerceAtLeast(0) + 1)
     val isDarkShell = tokens.palette.isDark
-    val chassisTop = if (isDarkShell) Color(0xFF2F323B) else Color(0xFFECEEF2)
-    val chassisMid = if (isDarkShell) Color(0xFF23262E) else Color(0xFFE0E3E9)
-    val chassisBottom = if (isDarkShell) Color(0xFF171920) else Color(0xFFD0D4DC)
-    val wheelBg = if (isDarkShell) Color(0xFF14161B) else Color(0xFFFAFAFC)
+    val chassisTop = if (isDarkShell) Color(0xFF343844) else Color(0xFFF0F2F6)
+    val chassisMid = if (isDarkShell) Color(0xFF23262F) else Color(0xFFE0E4EC)
+    val chassisBottom = if (isDarkShell) Color(0xFF161820) else Color(0xFFCCD2DC)
+    val wheelBg = if (isDarkShell) Color(0xFF14161C) else Color(0xFFFAFAFC)
     val wheelRing = if (isDarkShell) Color(0xFF3E424E) else Color(0xFFC2C7D1)
-    val wheelInk = if (isDarkShell) Color(0xFFD8DCE6) else Color(0xFF7B8291)
-    val centerBtnBg = if (isDarkShell) Color(0xFF2B2F39) else Color(0xFFE2E5EC)
+    val wheelInk = if (isDarkShell) Color(0xFFDCE0EA) else Color(0xFF707786)
+    val centerBtnBg = if (isDarkShell) Color(0xFF2C303B) else Color(0xFFE2E6EE)
     val bezelInk = Color(0xFF111111)
 
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize().padding(vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
-        val podHeight = (maxHeight - 6.dp).coerceAtLeast(300.dp)
-        val podWidth = minOf(maxWidth - 10.dp, (podHeight * 0.64f).coerceAtLeast(224.dp))
-        val screenHeight = (podHeight * 0.43f).coerceIn(124.dp, 200.dp)
-        val wheelDiameter = minOf(podWidth * 0.74f, (podHeight - screenHeight - 36.dp).coerceAtLeast(128.dp))
+        val podHeight = (maxHeight - 6.dp).coerceIn(320.dp, 500.dp)
+        val podWidth = minOf(maxWidth - 10.dp, (podHeight * 0.62f).coerceIn(228.dp, 316.dp))
+        val screenHeight = (podHeight * 0.43f).coerceIn(132.dp, 206.dp)
+        val wheelDiameter = minOf(podWidth * 0.74f, (podHeight - screenHeight - 36.dp).coerceAtLeast(132.dp))
         val centerDiameter = wheelDiameter * 0.34f
-        val artSide = (screenHeight * 0.54f).coerceIn(58.dp, 96.dp)
+        val artSide = (screenHeight * 0.54f).coerceIn(60.dp, 98.dp)
 
         Box(
             modifier = Modifier
@@ -864,7 +876,6 @@ private fun IpodClassicSkin(
                 .height(podHeight)
                 .padding(end = 6.dp, bottom = 6.dp)
         ) {
-            // Crisp Neo-Brutalist Hard Shadow
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -872,7 +883,6 @@ private fun IpodClassicSkin(
                     .background(bezelInk, RoundedCornerShape(30.dp))
             )
 
-            // Brushed Anodized Aluminum iPod Classic Body
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -916,6 +926,7 @@ private fun IpodClassicSkin(
                             Text(
                                 text = when (menuMode) {
                                     "COVER_FLOW" -> "Cover Flow"
+                                    "QUEUE_LIST" -> "Up Next (${queue.size})"
                                     "VOLUME" -> "Volume"
                                     else -> "Now Playing"
                                 },
@@ -930,12 +941,12 @@ private fun IpodClassicSkin(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Text(
-                                    text = if (isPlaying) "▶" else "❚❚",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
-                                    color = Color(0xFF1D6CE0)
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                    contentDescription = null,
+                                    tint = Color(0xFF1D6CE0),
+                                    modifier = Modifier.size(12.dp)
                                 )
-                                // Classic iPod Battery Icon with Terminal Nub
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         modifier = Modifier
@@ -962,12 +973,12 @@ private fun IpodClassicSkin(
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFA6B0C0)))
 
-                        // LCD Main Body
+                        val safeList = queue.ifEmpty { listOfNotNull(track) }
+                        val selIdx = wheelIndex.coerceIn(0, (safeList.size - 1).coerceAtLeast(0))
+
                         when (menuMode) {
                             "COVER_FLOW" -> {
-                                val safeList = queue.ifEmpty { listOfNotNull(track) }
-                                val centerIdx = coverIndex.coerceIn(0, (safeList.size - 1).coerceAtLeast(0))
-                                val centerTrack = safeList.getOrNull(centerIdx)
+                                val centerTrack = safeList.getOrNull(selIdx)
                                 Column(
                                     modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 6.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -977,7 +988,7 @@ private fun IpodClassicSkin(
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        safeList.getOrNull(centerIdx - 1)?.let { leftT ->
+                                        safeList.getOrNull(selIdx - 1)?.let { leftT ->
                                             Box(modifier = Modifier.graphicsLayer { rotationY = 38f; scaleX = 0.76f; scaleY = 0.76f }) {
                                                 GenerativeAlbumCover(leftT, size = artSide * 0.8f, cornerRadius = 4.dp)
                                             }
@@ -991,7 +1002,7 @@ private fun IpodClassicSkin(
                                                 GenerativeAlbumCover(it, size = artSide, cornerRadius = 4.dp)
                                             }
                                         }
-                                        safeList.getOrNull(centerIdx + 1)?.let { rightT ->
+                                        safeList.getOrNull(selIdx + 1)?.let { rightT ->
                                             Box(modifier = Modifier.graphicsLayer { rotationY = -38f; scaleX = 0.76f; scaleY = 0.76f }) {
                                                 GenerativeAlbumCover(rightT, size = artSide * 0.8f, cornerRadius = 4.dp)
                                             }
@@ -1005,6 +1016,52 @@ private fun IpodClassicSkin(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                            }
+
+                            "QUEUE_LIST" -> {
+                                val windowStart = (selIdx - 1).coerceAtLeast(0)
+                                val visibleSlice = safeList.drop(windowStart).take(4)
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 3.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    visibleSlice.forEachIndexed { localIdx, item ->
+                                        val globalIdx = windowStart + localIdx
+                                        val highlighted = globalIdx == selIdx
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(
+                                                    if (highlighted) Brush.horizontalGradient(listOf(Color(0xFF287AF6), Color(0xFF145DD1)))
+                                                    else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                                )
+                                                .clickable {
+                                                    onSelectTrack(item)
+                                                    menuMode = "NOW_PLAYING"
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "${globalIdx + 1}. ${item.title}",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = if (highlighted) FontWeight.Black else FontWeight.SemiBold,
+                                                    fontSize = 10.sp
+                                                ),
+                                                color = if (highlighted) Color.White else Color(0xFF1A1D24),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = formatDurationMs(item.durationMs),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.5.sp),
+                                                color = if (highlighted) Color.White.copy(alpha = 0.9f) else Color(0xFF5D667A)
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -1047,7 +1104,6 @@ private fun IpodClassicSkin(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(9.dp)
                                 ) {
-                                    // Slightly tilted album cover with subtle glossy reflection bar
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Box(
                                             modifier = Modifier
@@ -1063,9 +1119,7 @@ private fun IpodClassicSkin(
                                                 .width(artSide * 0.9f)
                                                 .height(4.dp)
                                                 .background(
-                                                    Brush.verticalGradient(
-                                                        listOf(Color(0x33111111), Color.Transparent)
-                                                    )
+                                                    Brush.verticalGradient(listOf(Color(0x33111111), Color.Transparent))
                                                 )
                                         )
                                     }
@@ -1128,7 +1182,7 @@ private fun IpodClassicSkin(
                     }
                 }
 
-                // 2. ICONIC CIRCULAR CLICK WHEEL
+                // 2. ICONIC CIRCULAR CLICK WHEEL WITH HAPTIC TICK FEEDBACK
                 Box(
                     modifier = Modifier
                         .size(wheelDiameter)
@@ -1144,8 +1198,10 @@ private fun IpodClassicSkin(
                                     val cx = size.width / 2f
                                     val cy = size.height / 2f
                                     lastAngle = atan2(off.y - cy, off.x - cx)
+                                    tickAccum = 0f
                                 },
                                 onDrag = { change, _ ->
+                                    change.consume()
                                     val cx = size.width / 2f
                                     val cy = size.height / 2f
                                     val ang = atan2(change.position.y - cy, change.position.x - cx)
@@ -1153,12 +1209,24 @@ private fun IpodClassicSkin(
                                     if (delta > PI) delta -= (2f * PI).toFloat()
                                     if (delta < -PI) delta += (2f * PI).toFloat()
                                     lastAngle = ang
+                                    tickAccum += delta
 
-                                    if (menuMode == "COVER_FLOW" && queue.isNotEmpty()) {
-                                        if (delta > 0.25f) coverIndex = (coverIndex + 1) % queue.size
-                                        else if (delta < -0.25f) coverIndex = (coverIndex - 1 + queue.size) % queue.size
+                                    if ((menuMode == "COVER_FLOW" || menuMode == "QUEUE_LIST") && queue.isNotEmpty()) {
+                                        if (tickAccum > 0.26f) {
+                                            wheelIndex = (wheelIndex + 1) % queue.size
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            tickAccum = 0f
+                                        } else if (tickAccum < -0.26f) {
+                                            wheelIndex = (wheelIndex - 1 + queue.size) % queue.size
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            tickAccum = 0f
+                                        }
                                     } else {
                                         menuMode = "VOLUME"
+                                        if (abs(tickAccum) > 0.16f) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            tickAccum = 0f
+                                        }
                                         onVolumeChange((volume + delta * 0.22f).coerceIn(0f, 1f))
                                     }
                                 }
@@ -1179,27 +1247,38 @@ private fun IpodClassicSkin(
                             .align(Alignment.TopCenter)
                             .padding(top = 12.dp)
                             .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                 menuMode = when (menuMode) {
                                     "NOW_PLAYING" -> "COVER_FLOW"
-                                    "COVER_FLOW" -> "VOLUME"
+                                    "COVER_FLOW" -> "QUEUE_LIST"
+                                    "QUEUE_LIST" -> "VOLUME"
                                     else -> "NOW_PLAYING"
                                 }
                             }
                     )
                     IconButton(
-                        onClick = onPrev,
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            onPrev()
+                        },
                         modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp)
                     ) {
                         Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = wheelInk, modifier = Modifier.size(20.dp))
                     }
                     IconButton(
-                        onClick = onNext,
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            onNext()
+                        },
                         modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)
                     ) {
                         Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = wheelInk, modifier = Modifier.size(20.dp))
                     }
                     IconButton(
-                        onClick = onTogglePlay,
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            onTogglePlay()
+                        },
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
                     ) {
                         Icon(
@@ -1218,8 +1297,9 @@ private fun IpodClassicSkin(
                             .background(Brush.verticalGradient(listOf(chassisBottom, centerBtnBg, chassisTop)))
                             .border(2.dp, bezelInk, CircleShape)
                             .clickable {
-                                if (menuMode == "COVER_FLOW") {
-                                    queue.getOrNull(coverIndex)?.let { onSelectTrack(it) }
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                if (menuMode == "COVER_FLOW" || menuMode == "QUEUE_LIST") {
+                                    queue.getOrNull(wheelIndex)?.let { onSelectTrack(it) }
                                     menuMode = "NOW_PLAYING"
                                 } else {
                                     menuMode = if (menuMode == "NOW_PLAYING") "COVER_FLOW" else "NOW_PLAYING"
@@ -1237,6 +1317,8 @@ private fun VinylTurntableSkin(
     track: TrackEntity?,
     isPlaying: Boolean,
     playbackSpeed: Float,
+    positionMs: Long,
+    durationMs: Long,
     telemetry: AudioTelemetry,
     reducedMotion: Boolean,
     onTogglePlay: () -> Unit,
@@ -1250,8 +1332,9 @@ private fun VinylTurntableSkin(
         animationSpec = infiniteRepeatable(tween((3000 / playbackSpeed.coerceIn(0.5f, 2f)).toInt(), easing = LinearEasing)),
         label = "vinyl_deg"
     )
+    val playFrac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val tonearmAngle by animateFloatAsState(
-        targetValue = if (isPlaying) 24f else 4f,
+        targetValue = if (isPlaying) 20f + playFrac * 14f else 4f,
         animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = "tonearm"
     )
@@ -1660,17 +1743,21 @@ private fun CassetteDeckSkin(
 }
 
 /**
- * CD DISCMAN — Opening the lid automatically pauses playback & stops disc spin!
+ * CD DISCMAN — Opening the lid fires a tactile latch haptic, automatically pauses playback,
+ * stops disc spin, and reveals the moving optical laser sled tracking across the disc!
  */
 @Composable
 private fun CdDiscmanSkin(
     track: TrackEntity?,
     isPlaying: Boolean,
+    positionMs: Long,
+    durationMs: Long,
     telemetry: AudioTelemetry,
     reducedMotion: Boolean,
     onTogglePlay: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     var lidOpen by remember { mutableStateOf(false) }
     val inf = rememberInfiniteTransition(label = "cd_spin")
     val deg by inf.animateFloat(
@@ -1679,8 +1766,8 @@ private fun CdDiscmanSkin(
         animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing)),
         label = "cd_deg"
     )
-    // Disc only spins when playing AND lid is closed
     val activeDeg = if (isPlaying && !lidOpen && !reducedMotion) deg else 0f
+    val playFrac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val lidRotationX by animateFloatAsState(
         targetValue = if (lidOpen) -112f else 0f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessLow),
@@ -1726,10 +1813,11 @@ private fun CdDiscmanSkin(
                 }
                 BrutalMechanicalButton(
                     onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         val opening = !lidOpen
                         lidOpen = opening
                         if (opening && isPlaying) {
-                            onTogglePlay() // Auto-pause when CD lid opens
+                            onTogglePlay()
                         }
                     },
                     containerColor = if (lidOpen) Color(0xFFFFD84D) else Color(0xFFCCFF00),
@@ -1771,6 +1859,7 @@ private fun CdDiscmanSkin(
                         .bouncyClick {
                             if (lidOpen) {
                                 lidOpen = false
+                                if (!isPlaying) onTogglePlay()
                             } else {
                                 onTogglePlay()
                             }
@@ -1778,17 +1867,15 @@ private fun CdDiscmanSkin(
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawLine(
-                            color = Color(0xFF555A68),
-                            start = Offset(size.width * 0.5f, size.height * 0.5f),
-                            end = Offset(size.width * 0.86f, size.height * 0.72f),
-                            strokeWidth = 6f,
-                            cap = StrokeCap.Round
-                        )
+                        val sledStart = Offset(size.width * 0.56f, size.height * 0.54f)
+                        val sledEnd = Offset(size.width * 0.86f, size.height * 0.72f)
+                        drawLine(Color(0xFF555A68), sledStart, sledEnd, strokeWidth = 6f, cap = StrokeCap.Round)
+                        val lx = sledStart.x + (sledEnd.x - sledStart.x) * playFrac
+                        val ly = sledStart.y + (sledEnd.y - sledStart.y) * playFrac
                         drawCircle(
                             color = if (isPlaying && !lidOpen) Color(0xFFFF2E55).copy(alpha = laserPulse) else Color(0xFF444444),
                             radius = 6f,
-                            center = Offset(size.width * 0.70f, size.height * 0.62f)
+                            center = Offset(lx, ly)
                         )
                     }
 
@@ -2106,9 +2193,9 @@ private fun MiniDiscSkin(
 }
 
 /**
- * PHOTOBOOK SPREAD — Two genuinely distinct spreads when turning the page!
+ * PHOTOBOOK SPREAD — Two genuinely distinct spreads with center spine crease & vector icons:
  * Spread 1: Album Cover + Interactive Tracklist
- * Spread 2: Release Credits & Hi-Res Technical Specs + Live Lyric / Liner Note Pull-Quote
+ * Spread 2: Release Credits & Hi-Res Specs + Live Lyric / Liner Note Pull-Quote
  */
 @Composable
 private fun BookSpreadSkin(
@@ -2150,37 +2237,39 @@ private fun BookSpreadSkin(
                 BrutalMechanicalButton(
                     onClick = { pageTurned = !pageTurned },
                     containerColor = if (pageTurned) Color(0xFF7CD4FF) else Color(0xFFFFD84D),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Text(
-                        text = if (pageTurned) "◀ COVER" else "CREDITS ▶",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 10.sp),
-                        color = Color(0xFF111111),
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (pageTurned) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(13.dp))
+                            Text("COVER", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 10.sp), color = Color(0xFF111111))
+                        } else {
+                            Text("CREDITS", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 10.sp), color = Color(0xFF111111))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(13.dp))
+                        }
+                    }
                 }
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(192.dp)
+                    .height(194.dp)
                     .graphicsLayer {
                         rotationY = if (showBackSpread) rotY - 180f else rotY
                         cameraDistance = 12f * density
                     }
                     .clickable { pageTurned = !pageTurned },
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 if (!showBackSpread) {
-                    // SPREAD 1 LEFT: Full Album Cover + Edition Stamp
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .background(pageBg, RoundedCornerShape(10.dp))
-                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                            .background(pageBg, RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 3.dp, bottomEnd = 3.dp))
+                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 3.dp, bottomEnd = 3.dp))
                             .padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.SpaceBetween
@@ -2202,13 +2291,20 @@ private fun BookSpreadSkin(
                         )
                     }
 
-                    // SPREAD 1 RIGHT: Interactive Tracklist
+                    // Recessed center book spine crease
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .fillMaxHeight()
+                            .background(Brush.horizontalGradient(listOf(Color(0x44111111), Color(0x11111111), Color(0x44111111))))
+                    )
+
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .background(pageBg, RoundedCornerShape(10.dp))
-                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                            .background(pageBg, RoundedCornerShape(topStart = 3.dp, bottomStart = 3.dp, topEnd = 10.dp, bottomEnd = 10.dp))
+                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 3.dp, bottomStart = 3.dp, topEnd = 10.dp, bottomEnd = 10.dp))
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -2227,13 +2323,12 @@ private fun BookSpreadSkin(
                         }
                     }
                 } else {
-                    // SPREAD 2 LEFT: Studio Credits & Audio Specs
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .background(backPageBg, RoundedCornerShape(10.dp))
-                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                            .background(backPageBg, RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 3.dp, bottomEnd = 3.dp))
+                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 3.dp, bottomEnd = 3.dp))
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
@@ -2268,13 +2363,19 @@ private fun BookSpreadSkin(
                         )
                     }
 
-                    // SPREAD 2 RIGHT: Live Lyric Pull-Quote or Liner Notes
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .fillMaxHeight()
+                            .background(Brush.horizontalGradient(listOf(Color(0x44111111), Color(0x11111111), Color(0x44111111))))
+                    )
+
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .background(backPageBg, RoundedCornerShape(10.dp))
-                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                            .background(backPageBg, RoundedCornerShape(topStart = 3.dp, bottomStart = 3.dp, topEnd = 10.dp, bottomEnd = 10.dp))
+                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 3.dp, bottomStart = 3.dp, topEnd = 10.dp, bottomEnd = 10.dp))
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -2315,7 +2416,7 @@ private fun EditorialGallerySkin(
 ) {
     val tokens = LocalOrngTokens.current
     val pulse by animateFloatAsState(
-        targetValue = if (isPlaying) 1f + telemetry.beatPulse * 0.025f else 1f,
+        targetValue = if (isPlaying) 1f + telemetry.beatPulse * 0.022f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "editorial_pulse"
     )
