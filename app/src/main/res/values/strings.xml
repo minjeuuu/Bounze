@@ -1,5 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">BOUNZE!</string>
+
+    <!-- Home Screen Widget Descriptions -->
     <string name="widget_now_playing_desc">Cream Pill Neo-Brutal audio player controls</string>
     <string name="widget_companion_timer_desc">Aesthetic Study Focus Timer &amp; quick toggle</string>
     <string name="widget_bookshelf_desc">Mini Bookshelf quick-play album rack</string>
@@ -11,5 +14,11 @@
     <string name="widget_y2k_window_desc">Y2K Desktop Pop-Up Window player</string>
     <string name="widget_tech_telemetry_desc">Sector Tech Brutal Hi-Res audio HUD</string>
     <string name="widget_candy_bento_desc">Acid Lime &amp; Lavender Neo-Brutal Bento deck</string>
-    <string name="default_web_client_id">placeholder_web_client_id</string>
+
+    <!-- Supabase Public Client Config -->
+    <string name="supabase_url" translatable="false">https://ufqtcbcxewldpchxrhsi.supabase.co</string>
+    <string name="supabase_anon_key" translatable="false">sb_publishable_PG2zY0tpLhD6cGCgTXHAWg_uMyA_imM</string>
+
+    <!-- Optional: Paste your Google OAuth Web Client ID here if using native Credential Manager -->
+    <string name="default_web_client_id" translatable="false"></string>
 </resources>
