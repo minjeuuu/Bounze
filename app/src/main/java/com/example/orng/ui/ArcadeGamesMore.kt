@@ -1,8 +1,14 @@
 package com.example.orng.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -16,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -284,11 +290,11 @@ fun SimonBeatsGame(
                             val isLit = litPad == idx
                             val bg by animateColorAsState(
                                 targetValue = if (isLit) brightCol else dimCol,
-                                animationSpec = tween(110),
+                                animationSpec = tween(100),
                                 label = "simon_pad_bg_$idx"
                             )
                             val scale by animateFloatAsState(
-                                targetValue = if (isLit) 0.96f else 1f,
+                                targetValue = if (isLit) 0.94f else 1f,
                                 animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                                 label = "simon_pad_scale_$idx"
                             )
@@ -297,12 +303,12 @@ fun SimonBeatsGame(
                                     .weight(1f)
                                     .fillMaxSize()
                                     .graphicsLayer { scaleX = scale; scaleY = scale }
-                                    .padding(end = 4.dp, bottom = 4.dp)
+                                    .padding(end = 5.dp, bottom = 5.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .matchParentSize()
-                                        .offset(x = 4.dp, y = 4.dp)
+                                        .offset(x = 5.dp, y = 5.dp)
                                         .clip(RoundedCornerShape(18.dp))
                                         .background(Color(0xFF111111))
                                 )
@@ -311,7 +317,7 @@ fun SimonBeatsGame(
                                         .fillMaxSize()
                                         .clip(RoundedCornerShape(18.dp))
                                         .background(bg)
-                                        .border(3.dp, if (isLit) Color.White else Color(0xFF111111), RoundedCornerShape(18.dp))
+                                        .border(3.2.dp, if (isLit) Color.White else Color(0xFF111111), RoundedCornerShape(18.dp))
                                         .bouncyClick {
                                             if (showingSequence || gameOver) return@bouncyClick
                                             scope.launch {
@@ -364,7 +370,7 @@ fun SimonBeatsGame(
 }
 
 // =========================================================================
-// 10. BEAT 2048 (Pure Swipe 4x4 Neo-Brutalist Grid — Zero D-Pad!)
+// 10. BEAT 2048 (Pure Swipe 4x4 Neo-Brutalist Grid)
 // =========================================================================
 
 @Composable
@@ -547,7 +553,7 @@ fun Beat2048Game(
                                     change.consume()
                                     dragX += amount.x
                                     dragY += amount.y
-                                    if (!handled && (abs(dragX) > 48f || abs(dragY) > 48f)) {
+                                    if (!handled && (abs(dragX) > 44f || abs(dragY) > 44f)) {
                                         handled = true
                                         if (abs(dragX) > abs(dragY)) {
                                             applySwipe(if (dragX > 0) "RIGHT" else "LEFT")
@@ -572,27 +578,42 @@ fun Beat2048Game(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxSize()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(tileBg(v))
-                                        .border(if (v > 0) 2.4.dp else 1.2.dp, if (v > 0) Color(0xFF111111) else Color(0xFF333852), RoundedCornerShape(12.dp)),
-                                    contentAlignment = Alignment.Center
+                                        .padding(end = if (v > 0) 2.dp else 0.dp, bottom = if (v > 0) 2.dp else 0.dp)
                                 ) {
                                     if (v > 0) {
-                                        Text(
-                                            text = v.toString(),
-                                            style = MaterialTheme.typography.titleLarge.copy(
-                                                fontFamily = tokens.displayFont,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = when {
-                                                    v >= 1024 -> 18.sp
-                                                    v >= 128 -> 22.sp
-                                                    else -> 26.sp
-                                                }
-                                            ),
-                                            color = Color(0xFF111111),
-                                            maxLines = 1,
-                                            softWrap = false
+                                        Box(
+                                            modifier = Modifier
+                                                .matchParentSize()
+                                                .offset(x = 2.dp, y = 2.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(Color(0xFF0A0B10))
                                         )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(tileBg(v))
+                                            .border(if (v > 0) 2.4.dp else 1.2.dp, if (v > 0) Color(0xFF111111) else Color(0xFF333852), RoundedCornerShape(12.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (v > 0) {
+                                            Text(
+                                                text = v.toString(),
+                                                style = MaterialTheme.typography.titleLarge.copy(
+                                                    fontFamily = tokens.displayFont,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = when {
+                                                        v >= 1024 -> 18.sp
+                                                        v >= 128 -> 22.sp
+                                                        else -> 26.sp
+                                                    }
+                                                ),
+                                                color = Color(0xFF111111),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -612,7 +633,7 @@ fun Beat2048Game(
 }
 
 // =========================================================================
-// 11. SYNTH SNAKE (Pure Swipe 14x14 Neon CRT Arena — Zero D-Pad!)
+// 11. SYNTH SNAKE (DPI-Scaled Neo-Brutalist 14x14 Arena + Snake Head Eyes)
 // =========================================================================
 
 @Composable
@@ -628,6 +649,14 @@ fun SynthSnakeGame(
     var score by remember { mutableIntStateOf(0) }
     var paused by remember { mutableStateOf(false) }
     var gameOver by remember { mutableStateOf(false) }
+
+    val inf = rememberInfiniteTransition(label = "snake_food_pulse")
+    val foodPulse by inf.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.18f,
+        animationSpec = infiniteRepeatable(tween(480, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "food_pulse"
+    )
 
     fun spawnFood(body: List<Pair<Int, Int>>): Pair<Int, Int> {
         val occupied = body.toSet()
@@ -651,7 +680,7 @@ fun SynthSnakeGame(
 
     LaunchedEffect(paused, gameOver, score) {
         while (!paused && !gameOver) {
-            val tickMs = (165L - (score / 40) * 6L).coerceAtLeast(85L)
+            val tickMs = (160L - (score / 40) * 6L).coerceAtLeast(85L)
             delay(tickMs)
             val head = snake.first()
             val next = (head.first + dir.first) to (head.second + dir.second)
@@ -740,7 +769,7 @@ fun SynthSnakeGame(
                                     change.consume()
                                     dragX += amount.x
                                     dragY += amount.y
-                                    if (!turned && (abs(dragX) > 28f || abs(dragY) > 28f)) {
+                                    if (!turned && (abs(dragX) > 26f || abs(dragY) > 26f)) {
                                         turned = true
                                         val desired = if (abs(dragX) > abs(dragY)) {
                                             if (dragX > 0) (0 to 1) else (0 to -1)
@@ -756,37 +785,46 @@ fun SynthSnakeGame(
                         }
                 ) {
                     val cell = size.width / gridSize
+                    val pad = 1.6.dp.toPx()
+                    val corner = 5.dp.toPx()
+                    val strokeW = 1.8.dp.toPx()
+
                     for (i in 1 until gridSize) {
-                        drawLine(Color(0x18FFFFFF), Offset(i * cell, 0f), Offset(i * cell, size.height), 1f)
-                        drawLine(Color(0x18FFFFFF), Offset(0f, i * cell), Offset(size.width, i * cell), 1f)
+                        drawLine(Color(0x18FFFFFF), Offset(i * cell, 0f), Offset(i * cell, size.height), 1.dp.toPx())
+                        drawLine(Color(0x18FFFFFF), Offset(0f, i * cell), Offset(size.width, i * cell), 1.dp.toPx())
                     }
-                    // Hot-Pink Beat Food
-                    drawCircle(
-                        color = Color(0x55FF4D9E),
-                        radius = cell * 0.56f,
-                        center = Offset((food.second + 0.5f) * cell, (food.first + 0.5f) * cell)
-                    )
-                    drawCircle(
-                        color = Color(0xFFFF4D9E),
-                        radius = cell * 0.36f,
-                        center = Offset((food.second + 0.5f) * cell, (food.first + 0.5f) * cell)
-                    )
-                    // Acid-Lime Snake
+
+                    // Pulsing Hot-Pink Beat Food
+                    val foodCenter = Offset((food.second + 0.5f) * cell, (food.first + 0.5f) * cell)
+                    drawCircle(Color(0x44FF4D9E), radius = cell * 0.58f * foodPulse, center = foodCenter)
+                    drawCircle(Color(0xFFFF4D9E), radius = cell * 0.38f, center = foodCenter)
+                    drawCircle(Color(0xFF111111), radius = cell * 0.38f, center = foodCenter, style = Stroke(strokeW))
+
+                    // Chunky Neo-Brutalist Snake Body & Head with Eyes
                     snake.forEachIndexed { idx, (r, c) ->
-                        val col = if (idx == 0) Color(0xFFCCFF00) else Color(0xFF7CD4FF)
-                        drawRoundRect(
-                            color = col,
-                            topLeft = Offset(c * cell + 2.5f, r * cell + 2.5f),
-                            size = Size(cell - 5f, cell - 5f),
-                            cornerRadius = CornerRadius(6f, 6f)
-                        )
-                        drawRoundRect(
-                            color = Color(0xFF111111),
-                            topLeft = Offset(c * cell + 2.5f, r * cell + 2.5f),
-                            size = Size(cell - 5f, cell - 5f),
-                            cornerRadius = CornerRadius(6f, 6f),
-                            style = Stroke(2f)
-                        )
+                        val col = when {
+                            idx == 0 -> Color(0xFFCCFF00)
+                            idx % 2 == 0 -> Color(0xFF7CD4FF)
+                            else -> Color(0xFFC7B8FF)
+                        }
+                        val tl = Offset(c * cell + pad, r * cell + pad)
+                        val sz = Size(cell - pad * 2f, cell - pad * 2f)
+                        drawRoundRect(col, tl, sz, CornerRadius(corner, corner))
+                        drawRoundRect(Color(0xFF111111), tl, sz, CornerRadius(corner, corner), style = Stroke(strokeW))
+
+                        if (idx == 0) {
+                            val eyeR = (cell * 0.11f).coerceAtLeast(2.dp.toPx())
+                            val cx = (c + 0.5f) * cell
+                            val cy = (r + 0.5f) * cell
+                            val (e1, e2) = when (dir) {
+                                0 to 1 -> Offset(cx + cell * 0.16f, cy - cell * 0.16f) to Offset(cx + cell * 0.16f, cy + cell * 0.16f)
+                                0 to -1 -> Offset(cx - cell * 0.16f, cy - cell * 0.16f) to Offset(cx - cell * 0.16f, cy + cell * 0.16f)
+                                -1 to 0 -> Offset(cx - cell * 0.16f, cy - cell * 0.16f) to Offset(cx + cell * 0.16f, cy - cell * 0.16f)
+                                else -> Offset(cx - cell * 0.16f, cy + cell * 0.16f) to Offset(cx + cell * 0.16f, cy + cell * 0.16f)
+                            }
+                            drawCircle(Color(0xFF111111), eyeR, e1)
+                            drawCircle(Color(0xFF111111), eyeR, e2)
+                        }
                     }
                 }
             }
@@ -802,7 +840,7 @@ fun SynthSnakeGame(
 }
 
 // =========================================================================
-// 12. TEMPO TAPPER (Giant Tactile BPM Reflex Pad)
+// 12. TEMPO TAPPER (Shockwave Ring + Live BPM Accuracy Meter)
 // =========================================================================
 
 @Composable
@@ -812,6 +850,7 @@ fun TempoTapperGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val scope = rememberCoroutineScope()
     val safeTarget = targetBpm.coerceIn(70, 175)
     val tapTimes = remember { mutableStateListOf<Long>() }
     var measuredBpm by remember { mutableIntStateOf(0) }
@@ -819,9 +858,10 @@ fun TempoTapperGame(
     var finished by remember { mutableStateOf(false) }
     var finalScore by remember { mutableIntStateOf(0) }
     var finalGrade by remember { mutableStateOf("A") }
+    val shockwave = remember { Animatable(1f) }
 
     val padScale by animateFloatAsState(
-        targetValue = if (pulseKey % 2 == 0) 1f else 0.94f,
+        targetValue = if (pulseKey % 2 == 0) 1f else 0.93f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "tempo_pad_scale"
     )
@@ -833,7 +873,7 @@ fun TempoTapperGame(
         finalScore = 0
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -861,72 +901,112 @@ fun TempoTapperGame(
                 onExit = onExit
             )
         } else {
-            Spacer(Modifier.height(6.dp))
+            // Live Accuracy Meter Bar
+            val accuracyFrac = if (measuredBpm == 0) 0f else (1f - (abs(measuredBpm - safeTarget) / safeTarget.toFloat())).coerceIn(0.05f, 1f)
             Box(
                 modifier = Modifier
-                    .size(220.dp)
-                    .graphicsLayer { scaleX = padScale; scaleY = padScale }
-                    .padding(end = 6.dp, bottom = 6.dp)
+                    .fillMaxWidth()
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF14151C))
+                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                    .padding(2.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .matchParentSize()
-                        .offset(x = 6.dp, y = 6.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF111111))
+                        .fillMaxWidth(accuracyFrac)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (accuracyFrac > 0.9f) Color(0xFFCCFF00) else Color(0xFFFF9DE2))
                 )
+            }
+
+            Box(
+                modifier = Modifier.size(244.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                // Expanding Shockwave Ring on Tap
+                if (shockwave.value < 0.98f) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val r = size.minDimension * (0.38f + shockwave.value * 0.12f)
+                        drawCircle(
+                            color = Color(0xFFFF4D9E).copy(alpha = (1f - shockwave.value) * 0.85f),
+                            radius = r,
+                            style = Stroke(width = 4.dp.toPx())
+                        )
+                    }
+                }
+
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                        .background(Color(0xFFCCFF00))
-                        .border(3.5.dp, Color(0xFF111111), CircleShape)
-                        .bouncyClick {
-                            pulseKey++
-                            val now = System.currentTimeMillis()
-                            tapTimes.add(now)
-                            if (tapTimes.size >= 2) {
-                                val diffs = tapTimes.zipWithNext { a, b -> (b - a).coerceAtLeast(150L) }
-                                val avgMs = diffs.average()
-                                measuredBpm = (60_000.0 / avgMs).roundToInt().coerceIn(40, 240)
-                            }
-                            if (tapTimes.size >= 8) {
-                                val err = abs(measuredBpm - safeTarget)
-                                val acc = (1f - (err / safeTarget.toFloat())).coerceIn(0f, 1f)
-                                finalScore = (acc * 1000).roundToInt()
-                                finalGrade = when {
-                                    err <= 3 -> "S"
-                                    err <= 8 -> "A"
-                                    err <= 16 -> "B"
-                                    else -> "C"
-                                }
-                                finished = true
-                                onFinish(finalScore, acc, finalGrade, 0)
-                            }
-                        },
-                    contentAlignment = Alignment.Center
+                        .size(214.dp)
+                        .graphicsLayer { scaleX = padScale; scaleY = padScale }
+                        .padding(end = 6.dp, bottom = 6.dp)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = if (measuredBpm > 0) "$measuredBpm" else "TAP",
-                            style = MaterialTheme.typography.displayMedium.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = Color(0xFF111111),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        Text(
-                            text = if (measuredBpm > 0) "LIVE BPM" else "MATCH $safeTarget BPM",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = Color(0xFF111111),
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .offset(x = 6.dp, y = 6.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF111111))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(Color(0xFFCCFF00))
+                            .border(3.5.dp, Color(0xFF111111), CircleShape)
+                            .bouncyClick {
+                                pulseKey++
+                                scope.launch {
+                                    shockwave.snapTo(0f)
+                                    shockwave.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
+                                }
+                                val now = System.currentTimeMillis()
+                                tapTimes.add(now)
+                                if (tapTimes.size >= 2) {
+                                    val diffs = tapTimes.zipWithNext { a, b -> (b - a).coerceAtLeast(150L) }
+                                    val avgMs = diffs.average()
+                                    measuredBpm = (60_000.0 / avgMs).roundToInt().coerceIn(40, 240)
+                                }
+                                if (tapTimes.size >= 8) {
+                                    val err = abs(measuredBpm - safeTarget)
+                                    val acc = (1f - (err / safeTarget.toFloat())).coerceIn(0f, 1f)
+                                    finalScore = (acc * 1000).roundToInt()
+                                    finalGrade = when {
+                                        err <= 3 -> "S"
+                                        err <= 8 -> "A"
+                                        err <= 16 -> "B"
+                                        else -> "C"
+                                    }
+                                    finished = true
+                                    onFinish(finalScore, acc, finalGrade, 0)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = if (measuredBpm > 0) "$measuredBpm" else "TAP",
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFF111111),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = if (measuredBpm > 0) "LIVE BPM" else "MATCH $safeTarget BPM",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFF111111),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
