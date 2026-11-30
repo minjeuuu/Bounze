@@ -1,5 +1,6 @@
 package com.example.orng.ui
 
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -10,10 +11,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,6 +52,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
@@ -60,8 +65,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,7 +81,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,7 +102,11 @@ import com.example.ui.theme.LocalOrngTokens
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private val brutalBandColors = listOf(
     Color(0xFFFF785A), // 32 Hz - Hot Coral
@@ -153,7 +166,10 @@ fun DspAndToolsScreen(
 
     val bands = remember(settings.eqBandsJson) { parseFloatList(settings.eqBandsJson, 10) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isTablet = maxWidth >= 680.dp
+        val horizPad = if (isTablet) 22.dp else 14.dp
+
         Column(modifier = Modifier.fillMaxSize()) {
             // Solid Opaque 3-Tab Neo-Brutalist Top Mode Dock (Analytics removed from EQ tab)
             Column(
@@ -165,7 +181,7 @@ fun DspAndToolsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = horizPad, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -188,7 +204,7 @@ fun DspAndToolsScreen(
                                     shape = RoundedCornerShape(10.dp)
                                 )
                                 .bouncyClick { activeSection = key }
-                                .testTag("dsp_seg_${key.lowercase()}"),
+                                .testTag("dsp_seg_${key.lowercase(Locale.US)}"),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -225,7 +241,7 @@ fun DspAndToolsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .brutalElasticOverscroll(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 160.dp),
+                contentPadding = PaddingValues(start = horizPad, end = horizPad, top = 12.dp, bottom = 160.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (activeSection) {
@@ -258,7 +274,7 @@ fun DspAndToolsScreen(
                                                 color = Color(0xFF282828)
                                             )
                                             Text(
-                                                text = settings.eqPresetName.uppercase(),
+                                                text = settings.eqPresetName.uppercase(Locale.US),
                                                 style = MaterialTheme.typography.titleLarge.copy(
                                                     fontFamily = tokens.displayFont,
                                                     fontWeight = FontWeight.Black
@@ -273,8 +289,8 @@ fun DspAndToolsScreen(
                                             barColor = Color(0xFF111111),
                                             bgColor = Color(0xFFFFFFFF),
                                             modifier = Modifier
-                                                .width(82.dp)
-                                                .height(38.dp)
+                                                .width(86.dp)
+                                                .height(40.dp)
                                         )
                                     }
 
@@ -345,11 +361,11 @@ fun DspAndToolsScreen(
                             }
                         }
 
-                        // 2. 10-Band Vertical Fader Console + Smooth Rotary Bass/Treble Knobs
+                        // 2. 10-Band Vertical Fader Console + Precision Rotary Bass/Treble Knobs
                         item {
                             OrngCard(containerColor = tokens.palette.surface, windowTitle = "10-BAND DSP CONSOLE") {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                    modifier = Modifier.padding(horizontal = if (isTablet) 16.dp else 10.dp, vertical = 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     FlowRow(
@@ -398,11 +414,11 @@ fun DspAndToolsScreen(
                                         )
                                     }
 
-                                    // Smooth Spline Frequency Response Graph
+                                    // Smooth Spline Frequency Response Graph + Live Stereo Level Telemetry
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(78.dp)
+                                            .height(84.dp)
                                             .clip(RoundedCornerShape(14.dp))
                                             .background(Color(0xFF141418))
                                             .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
@@ -442,7 +458,7 @@ fun DspAndToolsScreen(
                                             }
                                         }
                                         Text(
-                                            text = if (telemetry.isClipping) "CLIP!" else "${settings.bitDepth}-BIT FLOAT",
+                                            text = if (telemetry.isClipping) "CLIP!" else "${settings.bitDepth}-BIT FLOAT · L${(telemetry.leftVu * 100).toInt()} R${(telemetry.rightVu * 100).toInt()}",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = tokens.monoFont,
                                                 fontWeight = FontWeight.Black,
@@ -456,7 +472,7 @@ fun DspAndToolsScreen(
                                     // Preamp + 10 Vertical Pill Faders
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(if (isTablet) 8.dp else 3.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         NeoBrutalVerticalFader(
@@ -474,7 +490,7 @@ fun DspAndToolsScreen(
                                         )
                                         bands.forEachIndexed { idx, db ->
                                             NeoBrutalVerticalFader(
-                                                label = EqPresets.bandLabels[idx].replace("Hz", "").uppercase(),
+                                                label = EqPresets.bandLabels[idx].replace("Hz", "").uppercase(Locale.US),
                                                 valueDb = db,
                                                 fillColor = brutalBandColors[idx % brutalBandColors.size],
                                                 onChange = { v -> onUpdateEqBand(idx, v) },
@@ -483,13 +499,13 @@ fun DspAndToolsScreen(
                                         }
                                     }
 
-                                    // Smooth Vertical-Drag Rotary Knobs (Drag up/down, tap to reset)
+                                    // Precision Rotary Tone Knobs (Scroll-Safe Drag + Fine +/- Step + Double-Tap Reset)
                                     Text(
-                                        text = "DRAG KNOBS UP / DOWN · TAP TO RESET",
+                                        text = "DRAG KNOBS SMOOTHLY · USE -/+ FOR FINE STEP · DOUBLE-TAP TO RESET",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = tokens.monoFont,
                                             fontWeight = FontWeight.Black,
-                                            fontSize = 9.sp
+                                            fontSize = 8.5.sp
                                         ),
                                         color = tokens.palette.inkMuted,
                                         modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -497,27 +513,23 @@ fun DspAndToolsScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(top = 2.dp),
+                                            .padding(top = 4.dp),
                                         horizontalArrangement = Arrangement.SpaceEvenly,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        BrutalRotaryKnob(
+                                        DspPrecisionToneKnob(
                                             label = "BASS",
-                                            valueText = "${(settings.bassBoostLevel * 100).toInt()}%",
                                             value = settings.bassBoostLevel.coerceIn(0f, 1f),
-                                            valueRange = 0f..1f,
+                                            accentColor = Color(0xFFFF785A),
                                             onValueChange = { v -> onUpdateSettings { it.copy(bassBoostLevel = v) } },
-                                            onReset = { onUpdateSettings { it.copy(bassBoostLevel = 0f) } },
-                                            accentColor = Color(0xFFFF785A)
+                                            onReset = { onUpdateSettings { it.copy(bassBoostLevel = 0f) } }
                                         )
-                                        BrutalRotaryKnob(
+                                        DspPrecisionToneKnob(
                                             label = "TREBLE",
-                                            valueText = "${(settings.trebleBoostLevel * 100).toInt()}%",
                                             value = settings.trebleBoostLevel.coerceIn(0f, 1f),
-                                            valueRange = 0f..1f,
+                                            accentColor = Color(0xFFC59BFF),
                                             onValueChange = { v -> onUpdateSettings { it.copy(trebleBoostLevel = v) } },
-                                            onReset = { onUpdateSettings { it.copy(trebleBoostLevel = 0f) } },
-                                            accentColor = Color(0xFFC59BFF)
+                                            onReset = { onUpdateSettings { it.copy(trebleBoostLevel = 0f) } }
                                         )
                                     }
 
@@ -617,105 +629,119 @@ fun DspAndToolsScreen(
 
                     "EFFECTS" -> {
                         item {
-                            OrngCard(windowTitle = "SPEED & VIBE PRESETS") {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text(
-                                        "Speed, Pitch & Vibe Presets",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                        color = tokens.palette.ink
-                                    )
-                                    FlowRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        EqPresets.vibePresets.forEach { vibe ->
-                                            NeoBrutalOptionPill(
-                                                label = vibe.name,
-                                                selected = abs(settings.playbackSpeed - vibe.speed) < 0.03f && settings.reverbPreset == vibe.reverbPreset,
-                                                onClick = { onApplyVibe(vibe.name) }
-                                            )
-                                        }
-                                    }
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Playback Speed", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                                        OrngPillBadge(text = String.format("%.2fx", settings.playbackSpeed), useMono = true, bgColor = tokens.palette.cardHighlight)
-                                    }
-                                    NeoBrutalSlider(
-                                        value = settings.playbackSpeed,
-                                        onValueChange = { sp -> onSpeedChange(sp, settings.pitchPreserve) },
-                                        valueRange = 0.25f..2.5f
-                                    )
-                                    DspToggleRow("Preserve Pitch", settings.pitchPreserve) { pp -> onSpeedChange(settings.playbackSpeed, pp) }
-                                    DspToggleRow("Skip Silence", settings.skipSilence) { ss -> onUpdateSettings { it.copy(skipSilence = ss) } }
-                                    DspToggleRow("Loudness Normalization", settings.loudnessNormalize) { ln -> onUpdateSettings { it.copy(loudnessNormalize = ln) } }
-                                    DspToggleRow("Gapless Playback", settings.gaplessPlayback) { gp -> onUpdateSettings { it.copy(gaplessPlayback = gp) } }
-
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Crossfade Transition", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                                        OrngPillBadge(text = "${settings.crossfadeSeconds.toInt()}s", useMono = true, bgColor = tokens.palette.cardHighlight)
-                                    }
-                                    NeoBrutalSlider(
-                                        value = settings.crossfadeSeconds,
-                                        onValueChange = { cf -> onUpdateSettings { it.copy(crossfadeSeconds = cf) } },
-                                        valueRange = 0f..12f
-                                    )
-                                }
-                            }
-                        }
-
-                        item {
-                            OrngCard(windowTitle = "SPATIAL & REVERB") {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.Mic, contentDescription = null, tint = tokens.palette.accent)
-                                        Spacer(Modifier.width(8.dp))
+                            val speedCard: @Composable () -> Unit = {
+                                OrngCard(windowTitle = "SPEED & VIBE PRESETS") {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text(
-                                            "Spatial, Karaoke & Reverb",
+                                            "Speed, Pitch & Vibe Presets",
                                             style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                                             color = tokens.palette.ink
                                         )
-                                    }
-                                    DspSliderRow("Karaoke Vocal Cancel", "${(settings.karaokeStrength * 100).toInt()}%", settings.karaokeStrength, 0f..1f) { v ->
-                                        onUpdateSettings { it.copy(karaokeStrength = v) }
-                                    }
-                                    DspSliderRow("Stereo Widener", "${(settings.stereoWidth * 100).toInt()}%", settings.stereoWidth, 0f..1.4f) { v ->
-                                        onUpdateSettings { it.copy(stereoWidth = v) }
-                                    }
-                                    DspSliderRow("8D Auto-Panner", String.format("%.1f Hz", settings.autoPan8dSpeed), settings.autoPan8dSpeed, 0f..2.5f) { v ->
-                                        onUpdateSettings { it.copy(autoPan8dSpeed = v) }
-                                    }
-                                    DspSliderRow("L / R Balance", String.format("%+.2f", settings.balanceLr), settings.balanceLr, -1f..1f) { v ->
-                                        onUpdateSettings { it.copy(balanceLr = v) }
-                                    }
-                                    DspToggleRow("Mono Downmix", settings.monoDownmix) { m -> onUpdateSettings { it.copy(monoDownmix = m) } }
+                                        FlowRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            EqPresets.vibePresets.forEach { vibe ->
+                                                NeoBrutalOptionPill(
+                                                    label = vibe.name,
+                                                    selected = abs(settings.playbackSpeed - vibe.speed) < 0.03f && settings.reverbPreset == vibe.reverbPreset,
+                                                    onClick = { onApplyVibe(vibe.name) }
+                                                )
+                                            }
+                                        }
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("Playback Speed", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                                            OrngPillBadge(text = String.format(Locale.US, "%.2fx", settings.playbackSpeed), useMono = true, bgColor = tokens.palette.cardHighlight)
+                                        }
+                                        NeoBrutalSlider(
+                                            value = settings.playbackSpeed,
+                                            onValueChange = { sp -> onSpeedChange(sp, settings.pitchPreserve) },
+                                            valueRange = 0.25f..2.5f
+                                        )
+                                        DspToggleRow("Preserve Pitch", settings.pitchPreserve) { pp -> onSpeedChange(settings.playbackSpeed, pp) }
+                                        DspToggleRow("Skip Silence", settings.skipSilence) { ss -> onUpdateSettings { it.copy(skipSilence = ss) } }
+                                        DspToggleRow("Loudness Normalization", settings.loudnessNormalize) { ln -> onUpdateSettings { it.copy(loudnessNormalize = ln) } }
+                                        DspToggleRow("Gapless Playback", settings.gaplessPlayback) { gp -> onUpdateSettings { it.copy(gaplessPlayback = gp) } }
 
-                                    Text("Reverb Environment", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                                    FlowRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        listOf("Off", "Small Room", "Concert Hall", "Cathedral", "Dreamy Cloud").forEach { rev ->
-                                            NeoBrutalOptionPill(
-                                                label = rev,
-                                                selected = settings.reverbPreset == rev,
-                                                onClick = {
-                                                    onUpdateSettings {
-                                                        it.copy(
-                                                            reverbPreset = rev,
-                                                            reverbWet = if (rev == "Off") 0f else it.reverbWet.coerceAtLeast(0.35f)
-                                                        )
-                                                    }
-                                                }
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("Crossfade Transition", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                                            OrngPillBadge(text = "${settings.crossfadeSeconds.toInt()}s", useMono = true, bgColor = tokens.palette.cardHighlight)
+                                        }
+                                        NeoBrutalSlider(
+                                            value = settings.crossfadeSeconds,
+                                            onValueChange = { cf -> onUpdateSettings { it.copy(crossfadeSeconds = cf) } },
+                                            valueRange = 0f..12f
+                                        )
+                                    }
+                                }
+                            }
+
+                            val spatialCard: @Composable () -> Unit = {
+                                OrngCard(windowTitle = "SPATIAL & REVERB") {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Rounded.Mic, contentDescription = null, tint = tokens.palette.accent)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                "Spatial, Karaoke & Reverb",
+                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                                color = tokens.palette.ink
                                             )
                                         }
-                                    }
-                                    if (settings.reverbPreset != "Off") {
-                                        DspSliderRow("Reverb Wet Mix", "${(settings.reverbWet * 100).toInt()}%", settings.reverbWet, 0f..1f) { v ->
-                                            onUpdateSettings { it.copy(reverbWet = v) }
+                                        DspSliderRow("Karaoke Vocal Cancel", "${(settings.karaokeStrength * 100).toInt()}%", settings.karaokeStrength, 0f..1f) { v ->
+                                            onUpdateSettings { it.copy(karaokeStrength = v) }
+                                        }
+                                        DspSliderRow("Stereo Widener", "${(settings.stereoWidth * 100).toInt()}%", settings.stereoWidth, 0f..1.4f) { v ->
+                                            onUpdateSettings { it.copy(stereoWidth = v) }
+                                        }
+                                        DspSliderRow("8D Auto-Panner", String.format(Locale.US, "%.1f Hz", settings.autoPan8dSpeed), settings.autoPan8dSpeed, 0f..2.5f) { v ->
+                                            onUpdateSettings { it.copy(autoPan8dSpeed = v) }
+                                        }
+                                        DspSliderRow("L / R Balance", String.format(Locale.US, "%+.2f", settings.balanceLr), settings.balanceLr, -1f..1f) { v ->
+                                            onUpdateSettings { it.copy(balanceLr = v) }
+                                        }
+                                        DspToggleRow("Mono Downmix", settings.monoDownmix) { m -> onUpdateSettings { it.copy(monoDownmix = m) } }
+
+                                        Text("Reverb Environment", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                                        FlowRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf("Off", "Small Room", "Concert Hall", "Cathedral", "Dreamy Cloud").forEach { rev ->
+                                                NeoBrutalOptionPill(
+                                                    label = rev,
+                                                    selected = settings.reverbPreset == rev,
+                                                    onClick = {
+                                                        onUpdateSettings {
+                                                            it.copy(
+                                                                reverbPreset = rev,
+                                                                reverbWet = if (rev == "Off") 0f else it.reverbWet.coerceAtLeast(0.35f)
+                                                            )
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        if (settings.reverbPreset != "Off") {
+                                            DspSliderRow("Reverb Wet Mix", "${(settings.reverbWet * 100).toInt()}%", settings.reverbWet, 0f..1f) { v ->
+                                                onUpdateSettings { it.copy(reverbWet = v) }
+                                            }
                                         }
                                     }
+                                }
+                            }
+
+                            if (isTablet) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Box(modifier = Modifier.weight(1f)) { speedCard() }
+                                    Box(modifier = Modifier.weight(1f)) { spatialCard() }
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    speedCard()
+                                    spatialCard()
                                 }
                             }
                         }
@@ -723,66 +749,80 @@ fun DspAndToolsScreen(
 
                     else -> {
                         item {
-                            OrngCard(windowTitle = "STUDY FOCUS TIMER") {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column {
-                                            Text(
-                                                text = if (playback.pomodoroRunning) "Focus Session Active" else "Study & Focus Timer",
-                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                                color = tokens.palette.ink
-                                            )
-                                            Text(
-                                                text = "Completed sessions: ${playback.pomodoroSessionsCompleted}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = tokens.palette.inkMuted
+                            val timerCard: @Composable () -> Unit = {
+                                OrngCard(windowTitle = "STUDY FOCUS TIMER") {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column {
+                                                Text(
+                                                    text = if (playback.pomodoroRunning) "Focus Session Active" else "Study & Focus Timer",
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                                    color = tokens.palette.ink
+                                                )
+                                                Text(
+                                                    text = "Completed sessions: ${playback.pomodoroSessionsCompleted}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = tokens.palette.inkMuted
+                                                )
+                                            }
+                                            OrngPillBadge(
+                                                text = if (playback.pomodoroRunning) "RUNNING" else "READY",
+                                                useMono = true,
+                                                bgColor = tokens.palette.cardHighlight
                                             )
                                         }
-                                        OrngPillBadge(
-                                            text = if (playback.pomodoroRunning) "RUNNING" else "READY",
-                                            useMono = true,
-                                            bgColor = tokens.palette.cardHighlight
+                                        Text(
+                                            text = String.format(Locale.US, "%02d:%02d", playback.pomodoroRemainingSec / 60, playback.pomodoroRemainingSec % 60),
+                                            style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp, fontFamily = tokens.monoFont),
+                                            color = tokens.palette.ink,
+                                            modifier = Modifier.testTag("pomodoro_clock")
                                         )
-                                    }
-                                    Text(
-                                        text = String.format("%02d:%02d", playback.pomodoroRemainingSec / 60, playback.pomodoroRemainingSec % 60),
-                                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp, fontFamily = tokens.monoFont),
-                                        color = tokens.palette.ink,
-                                        modifier = Modifier.testTag("pomodoro_clock")
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(onClick = onTogglePomodoro, modifier = Modifier.weight(1f).testTag("pomodoro_toggle")) {
-                                            Text(if (playback.pomodoroRunning) "Pause Focus" else "Start Focus")
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(onClick = onTogglePomodoro, modifier = Modifier.weight(1f).testTag("pomodoro_toggle")) {
+                                                Text(if (playback.pomodoroRunning) "Pause Focus" else "Start Focus")
+                                            }
+                                            OutlinedButton(onClick = { onResetPomodoro(25) }) { Text("25m") }
+                                            OutlinedButton(onClick = { onResetPomodoro(50) }) { Text("50m") }
                                         }
-                                        OutlinedButton(onClick = { onResetPomodoro(25) }) { Text("25m") }
-                                        OutlinedButton(onClick = { onResetPomodoro(50) }) { Text("50m") }
                                     }
                                 }
                             }
-                        }
 
-                        item {
-                            OrngCard(windowTitle = "AMBIENT MIXER") {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tokens.palette.accent)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            "Offline Ambient Sound Mixer",
-                                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                            color = tokens.palette.ink
-                                        )
+                            val ambientCard: @Composable () -> Unit = {
+                                OrngCard(windowTitle = "AMBIENT MIXER") {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tokens.palette.accent)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                "Offline Ambient Sound Mixer",
+                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                                color = tokens.palette.ink
+                                            )
+                                        }
+                                        DspSliderRow("Soft Rain", "${(settings.ambientRain * 100).toInt()}%", settings.ambientRain, 0f..1f) { v -> onUpdateSettings { it.copy(ambientRain = v) } }
+                                        DspSliderRow("Coffee Shop", "${(settings.ambientCafe * 100).toInt()}%", settings.ambientCafe, 0f..1f) { v -> onUpdateSettings { it.copy(ambientCafe = v) } }
+                                        DspSliderRow("Vinyl Crackle", "${(settings.ambientVinyl * 100).toInt()}%", settings.ambientVinyl, 0f..1f) { v -> onUpdateSettings { it.copy(ambientVinyl = v) } }
+                                        DspSliderRow("Ocean Waves", "${(settings.ambientOcean * 100).toInt()}%", settings.ambientOcean, 0f..1f) { v -> onUpdateSettings { it.copy(ambientOcean = v) } }
+                                        DspSliderRow("Fireplace", "${(settings.ambientFire * 100).toInt()}%", settings.ambientFire, 0f..1f) { v -> onUpdateSettings { it.copy(ambientFire = v) } }
+                                        DspSliderRow("Warm Brown Noise", "${(settings.ambientNoise * 100).toInt()}%", settings.ambientNoise, 0f..1f) { v -> onUpdateSettings { it.copy(ambientNoise = v) } }
                                     }
-                                    DspSliderRow("Soft Rain", "${(settings.ambientRain * 100).toInt()}%", settings.ambientRain, 0f..1f) { v -> onUpdateSettings { it.copy(ambientRain = v) } }
-                                    DspSliderRow("Coffee Shop", "${(settings.ambientCafe * 100).toInt()}%", settings.ambientCafe, 0f..1f) { v -> onUpdateSettings { it.copy(ambientCafe = v) } }
-                                    DspSliderRow("Vinyl Crackle", "${(settings.ambientVinyl * 100).toInt()}%", settings.ambientVinyl, 0f..1f) { v -> onUpdateSettings { it.copy(ambientVinyl = v) } }
-                                    DspSliderRow("Ocean Waves", "${(settings.ambientOcean * 100).toInt()}%", settings.ambientOcean, 0f..1f) { v -> onUpdateSettings { it.copy(ambientOcean = v) } }
-                                    DspSliderRow("Fireplace", "${(settings.ambientFire * 100).toInt()}%", settings.ambientFire, 0f..1f) { v -> onUpdateSettings { it.copy(ambientFire = v) } }
-                                    DspSliderRow("Warm Brown Noise", "${(settings.ambientNoise * 100).toInt()}%", settings.ambientNoise, 0f..1f) { v -> onUpdateSettings { it.copy(ambientNoise = v) } }
+                                }
+                            }
+
+                            if (isTablet) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Box(modifier = Modifier.weight(1f)) { timerCard() }
+                                    Box(modifier = Modifier.weight(1f)) { ambientCard() }
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    timerCard()
+                                    ambientCard()
                                 }
                             }
                         }
@@ -850,7 +890,7 @@ fun DspAndToolsScreen(
         var presetName by remember { mutableStateOf("") }
         BounzeFullBleedDialog(onDismissRequest = { showSaveEqDialog = false }) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
-                Column(modifier = Modifier.fillMaxSize().imePadding()) {
+                Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -931,6 +971,159 @@ fun DspAndToolsScreen(
     }
 }
 
+/**
+ * Scroll-Safe Precision Rotary Tone Knob for Bass & Treble:
+ * - Consumes pointer drag events cleanly so LazyColumn never steals vertical drags.
+ * - Supports both vertical and horizontal drag motion, haptic detent ticks every 5%,
+ *   fine -/+ step buttons, and double-tap to reset to 0%.
+ */
+@Composable
+private fun DspPrecisionToneKnob(
+    label: String,
+    value: Float,
+    accentColor: Color,
+    onValueChange: (Float) -> Unit,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalOrngTokens.current
+    val view = LocalView.current
+    val clamped = value.coerceIn(0f, 1f)
+    val latestValue by rememberUpdatedState(clamped)
+    val latestOnChange by rememberUpdatedState(onValueChange)
+    var lastHapticBucket by remember { mutableIntStateOf((clamped * 20f).roundToInt()) }
+
+    fun applyValue(next: Float) {
+        val c = next.coerceIn(0f, 1f)
+        val bucket = (c * 20f).roundToInt()
+        if (bucket != lastHapticBucket) {
+            lastHapticBucket = bucket
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        latestOnChange(c)
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(116.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            onReset()
+                        }
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        // Vertical up or horizontal right increases value smoothly
+                        val delta = (-dragAmount.y + dragAmount.x * 0.65f) / 220f
+                        applyValue(latestValue + delta)
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.5f
+                val outerR = size.minDimension * 0.45f
+                val knobR = size.minDimension * 0.34f
+
+                // Outer detent ticks
+                for (i in 0..16) {
+                    val f = i / 16f
+                    val angDeg = 135f + f * 270f
+                    val rad = angDeg * (PI.toFloat() / 180f)
+                    val p1 = Offset(cx + cos(rad) * (outerR - 4.5f), cy + sin(rad) * (outerR - 4.5f))
+                    val p2 = Offset(cx + cos(rad) * (outerR + 5.5f), cy + sin(rad) * (outerR + 5.5f))
+                    drawLine(
+                        color = if (f <= clamped) accentColor else tokens.palette.inkMuted.copy(alpha = 0.28f),
+                        start = p1,
+                        end = p2,
+                        strokeWidth = if (f <= clamped) 4.4f else 2.4f,
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Hard Offset Shadow
+                drawCircle(Color(0xFF111111), radius = knobR, center = Offset(cx + 3.5.dp.toPx(), cy + 3.5.dp.toPx()))
+                // Main Knob Chassis
+                drawCircle(tokens.palette.surface, radius = knobR, center = Offset(cx, cy))
+                drawCircle(Color(0xFF111111), radius = knobR, center = Offset(cx, cy), style = Stroke(2.6.dp.toPx()))
+
+                // Active Arc
+                drawArc(
+                    color = accentColor,
+                    startAngle = 135f,
+                    sweepAngle = clamped * 270f,
+                    useCenter = false,
+                    topLeft = Offset(cx - knobR * 0.76f, cy - knobR * 0.76f),
+                    size = Size(knobR * 1.52f, knobR * 1.52f),
+                    style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+
+                // Pointer Needle + Tip Dot
+                val needleAng = (135f + clamped * 270f) * (PI.toFloat() / 180f)
+                val tip = Offset(cx + cos(needleAng) * (knobR * 0.64f), cy + sin(needleAng) * (knobR * 0.64f))
+                drawLine(tokens.palette.ink, Offset(cx, cy), tip, strokeWidth = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(accentColor, radius = 5.dp.toPx(), center = tip)
+                drawCircle(Color(0xFF111111), radius = 5.dp.toPx(), center = tip, style = Stroke(1.6.dp.toPx()))
+            }
+        }
+
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = tokens.displayFont,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.8.sp
+            ),
+            color = tokens.palette.ink
+        )
+
+        // Fine - / + Step Controls + Live Percentage Badge
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(tokens.palette.surface2)
+                    .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(7.dp))
+                    .bouncyClick { applyValue(clamped - 0.05f) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Remove, contentDescription = "Decrease $label", tint = tokens.palette.ink, modifier = Modifier.size(15.dp))
+            }
+            OrngPillBadge(
+                text = "${(clamped * 100).roundToInt()}%",
+                useMono = true,
+                bgColor = accentColor,
+                contentColor = Color(0xFF111111)
+            )
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(tokens.palette.surface2)
+                    .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(7.dp))
+                    .bouncyClick { applyValue(clamped + 0.05f) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Increase $label", tint = tokens.palette.ink, modifier = Modifier.size(15.dp))
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EqPresetManagerOverlay(
@@ -952,12 +1145,12 @@ private fun EqPresetManagerOverlay(
     BackHandler(enabled = true) { onDismiss() }
 
     val filteredCustom = remember(customPresets, search) {
-        val q = search.trim().lowercase()
-        customPresets.filter { q.isEmpty() || it.name.lowercase().contains(q) }
+        val q = search.trim().lowercase(Locale.US)
+        customPresets.filter { q.isEmpty() || it.name.lowercase(Locale.US).contains(q) }
     }
     val filteredBuiltIn = remember(search) {
-        val q = search.trim().lowercase()
-        EqPresets.builtIn.filter { q.isEmpty() || it.name.lowercase().contains(q) }
+        val q = search.trim().lowercase(Locale.US)
+        EqPresets.builtIn.filter { q.isEmpty() || it.name.lowercase(Locale.US).contains(q) }
     }
 
     Box(
@@ -1173,7 +1366,7 @@ private fun EqPresetManagerOverlay(
                             val selected = activePresetName.equals(preset.name, ignoreCase = true)
                             NeoPresetRowCard(
                                 title = preset.name,
-                                badgeText = "CUSTOM · PRE ${String.format("%+.1f", preset.preampDb)} dB",
+                                badgeText = "CUSTOM · PRE ${String.format(Locale.US, "%+.1f", preset.preampDb)} dB",
                                 badgeColor = Color(0xFFC59BFF),
                                 bands = pBands,
                                 isSelected = selected,
@@ -1201,7 +1394,7 @@ private fun EqPresetManagerOverlay(
                         val selected = activePresetName.equals(spec.name, ignoreCase = true)
                         NeoPresetRowCard(
                             title = spec.name,
-                            badgeText = "STUDIO · PRE ${String.format("%+.1f", spec.preampDb)} dB",
+                            badgeText = "STUDIO · PRE ${String.format(Locale.US, "%+.1f", spec.preampDb)} dB",
                             badgeColor = Color(0xFF7CD4FF),
                             bands = spec.bandsDb,
                             isSelected = selected,
@@ -1218,7 +1411,7 @@ private fun EqPresetManagerOverlay(
         var nextName by remember(target.id) { mutableStateOf(target.name) }
         BounzeFullBleedDialog(onDismissRequest = { renamingTarget = null }) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
-                Column(modifier = Modifier.fillMaxSize().imePadding()) {
+                Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1397,7 +1590,7 @@ private fun NeoPresetRowCard(
 
 @Composable
 private fun PresetMiniActionChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     tint: Color = Color(0xFF111111),
     onClick: () -> Unit
@@ -1463,7 +1656,20 @@ private fun NeoBrutalVerticalFader(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val frac = ((valueDb + 12f) / 24f).coerceIn(0f, 1f)
+    val latestOnChange by rememberUpdatedState(onChange)
+    var wasNearZero by remember { mutableStateOf(abs(valueDb) < 0.6f) }
+
+    fun emitDb(rawDb: Float) {
+        val clamped = rawDb.coerceIn(-12f, 12f)
+        val nowNearZero = abs(clamped) < 0.6f
+        if (nowNearZero && !wasNearZero) {
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        wasNearZero = nowNearZero
+        latestOnChange(clamped)
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1489,15 +1695,22 @@ private fun NeoBrutalVerticalFader(
                 .background(if (tokens.palette.isDark) Color(0xFF23232C) else Color(0xFFF6F2EC))
                 .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(50))
                 .pointerInput(Unit) {
-                    detectTapGestures { offset ->
-                        val f = 1f - (offset.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        onChange((f * 24f - 12f).coerceIn(-12f, 12f))
-                    }
+                    detectTapGestures(
+                        onTap = { offset ->
+                            val f = 1f - (offset.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            emitDb(f * 24f - 12f)
+                        },
+                        onDoubleTap = {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            emitDb(0f)
+                        }
+                    )
                 }
                 .pointerInput(Unit) {
                     detectVerticalDragGestures { change, _ ->
+                        change.consume()
                         val f = 1f - (change.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        onChange((f * 24f - 12f).coerceIn(-12f, 12f))
+                        emitDb(f * 24f - 12f)
                     }
                 },
             contentAlignment = Alignment.BottomCenter
@@ -1528,7 +1741,7 @@ private fun NeoBrutalVerticalFader(
             )
         }
         Text(
-            text = String.format("%+.0f", valueDb),
+            text = String.format(Locale.US, "%+.0f", valueDb),
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = tokens.monoFont,
                 fontWeight = FontWeight.Black,
