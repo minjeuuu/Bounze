@@ -24,32 +24,39 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -69,16 +76,10 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -94,6 +95,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -156,6 +158,7 @@ fun NowPlayingSheet(
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
     val hostActivity = remember(context) { context.findSheetHostActivity() }
+    val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val track = playback.currentTrack
     val activeSkin = remember(settings.activeSkinId) {
         NowPlayingSkin.entries.firstOrNull { it.id == settings.activeSkinId } ?: NowPlayingSkin.SOFT_M3
@@ -166,7 +169,15 @@ fun NowPlayingSheet(
     var showTrimmerDialog by remember { mutableStateOf(false) }
     var showBookmarkDialog by remember { mutableStateOf(false) }
 
-    // Pause background audio when switching to Native Video HD so ExoPlayer audio never overlaps
+    // Hardware skins that already include their own built-in scrubber
+    val hideExternalProgressBar = !isVideoMode && activeSkin in setOf(
+        NowPlayingSkin.IPOD_CLASSIC,
+        NowPlayingSkin.STATIONERY,
+        NowPlayingSkin.NEOBRUTAL_CREAM,
+        NowPlayingSkin.CASSETTE_DECK,
+        NowPlayingSkin.MINIDISC
+    )
+
     LaunchedEffect(isVideoMode) {
         if (isVideoMode && playback.isPlaying) {
             onTogglePlay()
@@ -190,202 +201,66 @@ fun NowPlayingSheet(
         label = "sheetDotAlpha"
     )
 
-    OrngBackdrop {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // 1. TOP BAR — DEDICATED NATIVE VIDEO HD BUTTON AT TOP-RIGHT
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(tokens.palette.surface)
-                        .border(2.dp, tokens.palette.ink, RoundedCornerShape(11.dp))
-                        .bouncyClick {
-                            if (isVideoMode) isVideoMode = false else onCollapse()
-                        }
-                        .testTag("collapse_now_playing"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Close Now Playing", tint = tokens.palette.ink)
+    val stageSlot: @Composable () -> Unit = {
+        AnimatedContent(
+            targetState = isVideoMode,
+            transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(130)) },
+            label = "sheet_stage_switch"
+        ) { videoActive ->
+            if (videoActive) {
+                val resolvedVid = remember(track?.id) {
+                    track?.id?.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
                 }
-
-                if (track != null) {
-                    OrngPillBadge(
-                        text = if (isVideoMode) "NATIVE VIDEO HD" else if (track.isHiRes) "HI-RES · ${track.technicalBadge}" else track.technicalBadge,
-                        bgColor = if (isVideoMode) Color(0xFF7CD4FF) else Color(0xFF111111),
-                        contentColor = if (isVideoMode) Color(0xFF111111) else Color(0xFFCCFF00),
-                        useMono = true
+                Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .offset(x = 4.dp, y = 4.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(tokens.palette.ink)
+                    )
+                    AdFreeYouTubeVideoStage(
+                        videoId = resolvedVid,
+                        directVideoUrl = track?.uriString?.takeIf {
+                            it.startsWith("http") && !it.contains("youtube.com/watch")
+                        },
+                        trackTitle = track?.title ?: "Bounze Native Stream",
+                        trackArtist = track?.artist ?: "Bounze",
+                        onCloseVideo = { isVideoMode = false },
+                        onDownloadVideo = onDownloadVideoById,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 10f)
                     )
                 }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (isVideoMode) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFFFFD84D))
-                                .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                                .bouncyClick { NativePictureInPictureHelper.enterNativePiP(hostActivity) }
-                                .testTag("sheet_video_pip_btn"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "Picture in Picture", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(tokens.palette.surface)
-                                .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
-                                .bouncyClick { showQueueDialog = true }
-                                .testTag("open_queue_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.QueueMusic, contentDescription = "Open Queue", tint = tokens.palette.ink, modifier = Modifier.size(19.dp))
-                        }
-                    }
-
-                    // Top-Right Native Video HD / Audio Deck Toggle
-                    Box(modifier = Modifier.padding(end = 2.dp, bottom = 2.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .offset(x = 2.dp, y = 2.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(tokens.palette.ink)
-                        )
-                        Row(
-                            modifier = Modifier
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isVideoMode) Color(0xFFCCFF00) else Color(0xFF7CD4FF))
-                                .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                                .bouncyClick { if (track != null) isVideoMode = !isVideoMode }
-                                .padding(horizontal = 9.dp)
-                                .testTag("sheet_top_right_video_btn"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .alpha(if (playback.isPlaying || isVideoMode) dotAlpha else 0.7f)
-                                    .clip(CircleShape)
-                                    .background(if (isVideoMode) Color(0xFF111111) else Color(0xFFFF3B5C))
-                            )
-                            Icon(
-                                imageVector = if (isVideoMode) Icons.Rounded.Headphones else Icons.Rounded.OndemandVideo,
-                                contentDescription = if (isVideoMode) "Back to Audio Deck" else "Watch Native Video HD",
-                                tint = Color(0xFF111111),
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = if (isVideoMode) "DECK" else "VIDEO",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 9.5.sp
-                                ),
-                                color = Color(0xFF111111),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
+            } else {
+                NowPlayingSkinDeck(
+                    skin = activeSkin,
+                    track = track,
+                    queue = playback.queue,
+                    isPlaying = playback.isPlaying,
+                    positionMs = playback.positionMs,
+                    durationMs = playback.durationMs,
+                    playbackSpeed = settings.playbackSpeed,
+                    volume = playback.volume,
+                    telemetry = telemetry,
+                    pomodoroText = pomodoroText,
+                    reducedMotion = settings.reducedMotion,
+                    activeLyricLine = activeLyricLine,
+                    onTogglePlay = onTogglePlay,
+                    onNext = onNext,
+                    onPrev = onPrev,
+                    onSeekMs = onSeekMs,
+                    onSpeedChange = onSpeedChange,
+                    onVolumeChange = onVolumeChange,
+                    onSelectTrack = onSelectTrack
+                )
             }
+        }
+    }
 
-            // 2. SKIN SWITCHER (Hidden while watching Native Video HD)
-            if (!isVideoMode) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    NowPlayingSkin.entries.forEach { skin ->
-                        NeoBrutalOptionPill(
-                            label = skin.shortName,
-                            selected = activeSkin == skin,
-                            selectedColor = Color(0xFFCCFF00),
-                            onClick = { onSelectSkin(skin.id) },
-                            modifier = Modifier.testTag("skin_chip_${skin.id}")
-                        )
-                    }
-                }
-            }
-
-            // 3. ACTIVE STAGE: PURE NATIVE EXOPLAYER VIDEO HD OR HARDWARE/MEDIA SKIN
-            AnimatedContent(
-                targetState = isVideoMode,
-                transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(130)) },
-                label = "sheet_stage_switch"
-            ) { videoActive ->
-                if (videoActive) {
-                    val resolvedVid = remember(track?.id) {
-                        track?.id?.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .offset(x = 4.dp, y = 4.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(tokens.palette.ink)
-                        )
-                        AdFreeYouTubeVideoStage(
-                            videoId = resolvedVid,
-                            directVideoUrl = track?.uriString?.takeIf {
-                                it.startsWith("http") && !it.contains("youtube.com/watch")
-                            },
-                            trackTitle = track?.title ?: "Bounze Native Stream",
-                            trackArtist = track?.artist ?: "Bounze",
-                            onCloseVideo = { isVideoMode = false },
-                            onDownloadVideo = onDownloadVideoById,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 10f)
-                        )
-                    }
-                } else {
-                    NowPlayingSkinDeck(
-                        skin = activeSkin,
-                        track = track,
-                        queue = playback.queue,
-                        isPlaying = playback.isPlaying,
-                        positionMs = playback.positionMs,
-                        durationMs = playback.durationMs,
-                        playbackSpeed = settings.playbackSpeed,
-                        volume = playback.volume,
-                        telemetry = telemetry,
-                        pomodoroText = pomodoroText,
-                        reducedMotion = settings.reducedMotion,
-                        activeLyricLine = activeLyricLine,
-                        onTogglePlay = onTogglePlay,
-                        onNext = onNext,
-                        onPrev = onPrev,
-                        onSeekMs = onSeekMs,
-                        onSpeedChange = onSpeedChange,
-                        onVolumeChange = onVolumeChange,
-                        onSelectTrack = onSelectTrack
-                    )
-                }
-            }
-
-            // 4. HARD-SHADOW TITLE, ARTIST & FAVORITE CARD
+    val controlsSlot: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (track != null) {
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                     Box(
@@ -419,10 +294,10 @@ fun NowPlayingSheet(
                                     .fillMaxWidth()
                                     .basicMarquee(
                                         iterations = Int.MAX_VALUE,
-                                        initialDelayMillis = 1200,
-                                        repeatDelayMillis = 1500,
+                                        initialDelayMillis = 1000,
+                                        repeatDelayMillis = 1200,
                                         spacing = MarqueeSpacing(26.dp),
-                                        velocity = 34.dp
+                                        velocity = 36.dp
                                     )
                             )
                             Text(
@@ -430,7 +305,16 @@ fun NowPlayingSheet(
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                 color = tokens.palette.inkMuted,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .basicMarquee(
+                                        iterations = Int.MAX_VALUE,
+                                        initialDelayMillis = 1400,
+                                        repeatDelayMillis = 1500,
+                                        spacing = MarqueeSpacing(26.dp),
+                                        velocity = 30.dp
+                                    )
                             )
                         }
                         Box(
@@ -453,7 +337,6 @@ fun NowPlayingSheet(
                 }
             }
 
-            // 5. LIVE SIGNAL SPECTRUM BAR
             SheetLiveSignalStrip(
                 telemetry = telemetry,
                 isPlaying = playback.isPlaying || isVideoMode,
@@ -462,98 +345,113 @@ fun NowPlayingSheet(
                     .height(26.dp)
             )
 
-            // 6. INTERACTIVE WAVEFORM SCRUBBER & TRANSPORT (Audio Mode)
             if (!isVideoMode) {
-                WaveformScrubber(
-                    peaksJson = track?.waveformPeaksJson ?: "[]",
-                    progress = progress,
-                    abStartFrac = abStartFrac,
-                    abEndFrac = abEndFrac,
-                    onSeekFraction = { frac -> onSeekMs((frac * playback.durationMs).toLong()) }
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        formatDurationMs(playback.positionMs),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
-                        color = tokens.palette.ink
+                if (!hideExternalProgressBar) {
+                    WaveformScrubber(
+                        peaksJson = track?.waveformPeaksJson ?: "[]",
+                        progress = progress,
+                        abStartFrac = abStartFrac,
+                        abEndFrac = abEndFrac,
+                        onSeekFraction = { frac -> onSeekMs((frac * playback.durationMs).toLong()) }
                     )
-                    Text(
-                        formatDurationMs(playback.durationMs),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
-                        color = tokens.palette.inkMuted
-                    )
-                }
-
-                // Transport Controls
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onCycleShuffle, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        val isShuf = settings.shuffleMode != ShuffleModeState.OFF.name
-                        Icon(
-                            Icons.Rounded.Shuffle,
-                            contentDescription = "Shuffle",
-                            tint = if (isShuf) tokens.palette.accent else tokens.palette.inkMuted
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            formatDurationMs(playback.positionMs),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
+                            color = tokens.palette.ink
+                        )
+                        Text(
+                            formatDurationMs(playback.durationMs),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
+                            color = tokens.palette.inkMuted
                         )
                     }
-                    IconButton(onClick = { onSkipDelta(-10) }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.Rounded.Replay10, contentDescription = "Back 10 seconds", tint = tokens.palette.ink)
-                    }
-                    IconButton(onClick = onPrev, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = tokens.palette.ink, modifier = Modifier.size(30.dp))
-                    }
-                    BrutalMechanicalButton(
-                        onClick = onTogglePlay,
-                        containerColor = Color(0xFFCCFF00),
-                        borderColor = Color(0xFF111111),
-                        shadowOffset = 4.dp,
-                        cornerRadius = 999.dp,
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.size(66.dp).testTag("np_play_pause_button")
+                }
+
+                if (activeSkin != NowPlayingSkin.IPOD_CLASSIC) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                            tint = Color(0xFF111111),
-                            modifier = Modifier.size(34.dp)
-                        )
+                        IconButton(onClick = onCycleShuffle, modifier = Modifier.minimumInteractiveComponentSize()) {
+                            val isShuf = settings.shuffleMode != ShuffleModeState.OFF.name
+                            Icon(
+                                Icons.Rounded.Shuffle,
+                                contentDescription = "Shuffle",
+                                tint = if (isShuf) tokens.palette.accent else tokens.palette.inkMuted
+                            )
+                        }
+                        IconButton(onClick = { onSkipDelta(-10) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                            Icon(Icons.Rounded.Replay10, contentDescription = "Back 10 seconds", tint = tokens.palette.ink)
+                        }
+                        IconButton(onClick = onPrev, modifier = Modifier.minimumInteractiveComponentSize()) {
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = tokens.palette.ink, modifier = Modifier.size(30.dp))
+                        }
+                        BrutalMechanicalButton(
+                            onClick = onTogglePlay,
+                            containerColor = Color(0xFFCCFF00),
+                            borderColor = Color(0xFF111111),
+                            shadowOffset = 4.dp,
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.size(66.dp).testTag("np_play_pause_button")
+                        ) {
+                            Icon(
+                                imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (playback.isPlaying) "Pause" else "Play",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                        IconButton(onClick = onNext, modifier = Modifier.minimumInteractiveComponentSize()) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = tokens.palette.ink, modifier = Modifier.size(30.dp))
+                        }
+                        IconButton(onClick = { onSkipDelta(10) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                            Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds", tint = tokens.palette.ink)
+                        }
+                        IconButton(onClick = onCycleRepeat, modifier = Modifier.minimumInteractiveComponentSize()) {
+                            val rep = runCatching { RepeatModeState.valueOf(settings.repeatMode) }.getOrDefault(RepeatModeState.ALL)
+                            Icon(
+                                imageVector = if (rep == RepeatModeState.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                contentDescription = "Repeat mode",
+                                tint = if (rep != RepeatModeState.OFF) tokens.palette.accent else tokens.palette.inkMuted
+                            )
+                        }
                     }
-                    IconButton(onClick = onNext, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = tokens.palette.ink, modifier = Modifier.size(30.dp))
-                    }
-                    IconButton(onClick = { onSkipDelta(10) }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds", tint = tokens.palette.ink)
-                    }
-                    IconButton(onClick = onCycleRepeat, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        val rep = runCatching { RepeatModeState.valueOf(settings.repeatMode) }.getOrDefault(RepeatModeState.ALL)
-                        Icon(
-                            imageVector = if (rep == RepeatModeState.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                            contentDescription = "Repeat mode",
-                            tint = if (rep != RepeatModeState.OFF) tokens.palette.accent else tokens.palette.inkMuted
-                        )
-                    }
-                }
 
-                // Volume Slider
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onToggleMute) {
-                        Icon(
-                            imageVector = if (playback.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-                            contentDescription = "Mute",
-                            tint = tokens.palette.ink
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (playback.isMuted) Color(0xFFFF6B6B) else tokens.palette.surface)
+                                .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                                .bouncyClick { onToggleMute() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (playback.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                contentDescription = "Mute",
+                                tint = if (playback.isMuted) Color(0xFF111111) else tokens.palette.ink,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        NeoBrutalSlider(
+                            value = if (playback.isMuted) 0f else playback.volume,
+                            onValueChange = onVolumeChange,
+                            valueRange = 0f..1f,
+                            fillColor = Color(0xFFCCFF00),
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    Slider(
-                        value = if (playback.isMuted) 0f else playback.volume,
-                        onValueChange = onVolumeChange,
-                        modifier = Modifier.weight(1f)
-                    )
                 }
             }
 
-            // 7. A-B LOOP + BOOKMARKS + WAV TRIMMER ROW
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -635,105 +533,377 @@ fun NowPlayingSheet(
         }
     }
 
+    OrngBackdrop {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            val isTablet = maxWidth >= 680.dp
+            val horizPad = if (isTablet) 24.dp else 16.dp
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 1020.dp)
+            ) {
+                // SOLID OPAQUE TOP BAR — ZERO SCROLL CROPPING
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tokens.palette.surface)
+                        .statusBarsPadding()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizPad, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(tokens.palette.surface2)
+                                .border(2.dp, tokens.palette.ink, RoundedCornerShape(11.dp))
+                                .bouncyClick {
+                                    if (isVideoMode) isVideoMode = false else onCollapse()
+                                }
+                                .testTag("collapse_now_playing"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Close Now Playing", tint = tokens.palette.ink)
+                        }
+
+                        if (track != null) {
+                            OrngPillBadge(
+                                text = if (isVideoMode) "NATIVE VIDEO HD" else if (track.isHiRes) "HI-RES · ${track.technicalBadge}" else track.technicalBadge,
+                                bgColor = if (isVideoMode) Color(0xFF7CD4FF) else Color(0xFF111111),
+                                contentColor = if (isVideoMode) Color(0xFF111111) else Color(0xFFCCFF00),
+                                useMono = true
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (isVideoMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFFFFD84D))
+                                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                        .bouncyClick { NativePictureInPictureHelper.enterNativePiP(hostActivity) }
+                                        .testTag("sheet_video_pip_btn"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "Picture in Picture", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(tokens.palette.surface2)
+                                        .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                                        .bouncyClick { showQueueDialog = true }
+                                        .testTag("open_queue_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.QueueMusic, contentDescription = "Open Queue", tint = tokens.palette.ink, modifier = Modifier.size(19.dp))
+                                }
+                            }
+
+                            Box(modifier = Modifier.padding(end = 2.dp, bottom = 2.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .offset(x = 2.dp, y = 2.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(tokens.palette.ink)
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isVideoMode) Color(0xFFCCFF00) else Color(0xFF7CD4FF))
+                                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                        .bouncyClick { if (track != null) isVideoMode = !isVideoMode }
+                                        .padding(horizontal = 9.dp)
+                                        .testTag("sheet_top_right_video_btn"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .alpha(if (playback.isPlaying || isVideoMode) dotAlpha else 0.7f)
+                                            .clip(CircleShape)
+                                            .background(if (isVideoMode) Color(0xFF111111) else Color(0xFFFF3B5C))
+                                    )
+                                    Icon(
+                                        imageVector = if (isVideoMode) Icons.Rounded.Headphones else Icons.Rounded.OndemandVideo,
+                                        contentDescription = if (isVideoMode) "Back to Audio Deck" else "Watch Native Video HD",
+                                        tint = Color(0xFF111111),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = if (isVideoMode) "DECK" else "VIDEO",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.5.sp
+                                        ),
+                                        color = Color(0xFF111111),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(tokens.palette.borderColor))
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .brutalElasticOverscroll()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = horizPad, vertical = 12.dp)
+                        .padding(bottom = navBottomInset + 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (!isVideoMode) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            NowPlayingSkin.entries.forEach { skin ->
+                                NeoBrutalOptionPill(
+                                    label = skin.shortName,
+                                    selected = activeSkin == skin,
+                                    selectedColor = Color(0xFFCCFF00),
+                                    onClick = { onSelectSkin(skin.id) },
+                                    modifier = Modifier.testTag("skin_chip_${skin.id}")
+                                )
+                            }
+                        }
+                    }
+
+                    if (isTablet) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) { stageSlot() }
+                            Box(modifier = Modifier.weight(1f)) { controlsSlot() }
+                        }
+                    } else {
+                        stageSlot()
+                        controlsSlot()
+                    }
+                }
+            }
+        }
+    }
+
+    // FULL-BLEED EDGE-TO-EDGE QUEUE MODAL (Zero Floating Dialog)
     if (showQueueDialog) {
         var newPlName by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showQueueDialog = false },
-            title = { Text("Up Next Queue (${playback.queue.size})") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = newPlName,
-                            onValueChange = { newPlName = it },
-                            placeholder = { Text("Save queue as...") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(onClick = {
-                            onSaveQueueAsPlaylist(newPlName.ifBlank { "Queue Mix" })
-                            newPlName = ""
-                        }) { Text("Save") }
+        BounzeFullBleedDialog(onDismissRequest = { showQueueDialog = false }) {
+            OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize().imePadding()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFFFD84D))
+                            .statusBarsPadding()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            NeoBrutalCircleButton(
+                                onClick = { showQueueDialog = false },
+                                bgColor = Color(0xFF111111),
+                                size = 42.dp
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Close Queue", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("UP NEXT QUEUE", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                Text("${playback.queue.size} TRACKS · REORDER OR SAVE MIX", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF282433))
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
                     }
-                    LazyColumn(modifier = Modifier.height(260.dp)) {
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(tokens.palette.surface)
+                                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            if (newPlName.isEmpty()) {
+                                Text("Save queue as playlist...", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.inkMuted)
+                            }
+                            BasicTextField(
+                                value = newPlName,
+                                onValueChange = { newPlName = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.Black),
+                                cursorBrush = SolidColor(tokens.palette.accent),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        BrutalMechanicalButton(
+                            onClick = {
+                                onSaveQueueAsPlaylist(newPlName.ifBlank { "Queue Mix" })
+                                newPlName = ""
+                            },
+                            containerColor = Color(0xFFCCFF00),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Text("SAVE", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                        }
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).brutalElasticOverscroll(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = navBottomInset + 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         itemsIndexed(playback.queue, key = { idx, t -> "${t.id}_$idx" }) { idx, item ->
+                            val isCur = idx == playback.queueIndex
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isCur) Color(0xFFCCFF00) else tokens.palette.surface)
+                                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
                                     .clickable { onSelectTrack(item) }
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "${idx + 1}. ${item.title}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (idx == playback.queueIndex) tokens.palette.accent else tokens.palette.ink,
+                                    text = String.format(Locale.US, "%02d", idx + 1),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = if (isCur) Color(0xFF111111) else tokens.palette.inkMuted
+                                )
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
+                                    color = if (isCur) Color(0xFF111111) else tokens.palette.ink,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                IconButton(onClick = { if (idx > 0) onMoveQueueItem(idx, idx - 1) }) {
-                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(16.dp))
+                                IconButton(onClick = { if (idx > 0) onMoveQueueItem(idx, idx - 1) }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = if (isCur) Color(0xFF111111) else tokens.palette.ink, modifier = Modifier.size(16.dp))
                                 }
-                                IconButton(onClick = { if (idx < playback.queue.lastIndex) onMoveQueueItem(idx, idx + 1) }) {
-                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(16.dp))
+                                IconButton(onClick = { if (idx < playback.queue.lastIndex) onMoveQueueItem(idx, idx + 1) }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = if (isCur) Color(0xFF111111) else tokens.palette.ink, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showQueueDialog = false }) { Text("Done") }
             }
-        )
+        }
     }
 
+    // FULL-BLEED EDGE-TO-EDGE BOOKMARK MODAL (Zero Floating Dialog)
     if (showBookmarkDialog && track != null) {
         var note by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showBookmarkDialog = false },
-            title = { Text("Add Timestamp Bookmark") },
-            text = {
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Note at ${formatDurationMs(playback.positionMs)}") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onAddBookmark(track.id, playback.positionMs, note)
-                    showBookmarkDialog = false
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { showBookmarkDialog = false }) { Text("Cancel") } }
-        )
+        BounzeFullBleedDialog(onDismissRequest = { showBookmarkDialog = false }) {
+            OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF7CD4FF))
+                            .statusBarsPadding()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            NeoBrutalCircleButton(
+                                onClick = { showBookmarkDialog = false },
+                                bgColor = Color(0xFF111111),
+                                size = 42.dp
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("ADD BOOKMARK", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                Text("AT ${formatDurationMs(playback.positionMs)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF282433))
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
+                    }
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(tokens.palette.surface)
+                                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                .padding(14.dp)
+                        ) {
+                            if (note.isEmpty()) {
+                                Text("Note at ${formatDurationMs(playback.positionMs)}...", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.inkMuted)
+                            }
+                            BasicTextField(
+                                value = note,
+                                onValueChange = { note = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.Black),
+                                cursorBrush = SolidColor(tokens.palette.accent),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        BrutalMechanicalButton(
+                            onClick = {
+                                onAddBookmark(track.id, playback.positionMs, note)
+                                showBookmarkDialog = false
+                            },
+                            containerColor = Color(0xFFCCFF00),
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
+                        ) {
+                            Text("SAVE BOOKMARK", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                        }
+                    }
+                }
+            }
+        }
     }
 
+    // FULL-BLEED EDGE-TO-EDGE WAV TRIMMER MODAL (Zero Floating Dialog)
     if (showTrimmerDialog && track != null) {
         val dur = playback.durationMs.coerceAtLeast(5000L)
         val startMs = playback.abLoopStartMs ?: 0L
         val endMs = playback.abLoopEndMs ?: minOf(dur, startMs + 15_000L)
-        AlertDialog(
-            onDismissRequest = { showTrimmerDialog = false },
-            title = { Text("Export WAV Clip / Ringtone") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Selection: ${formatDurationMs(startMs)} to ${formatDurationMs(endMs)}")
-                    OutlinedButton(onClick = {
-                        onSetAbLoop(playback.positionMs, minOf(dur, playback.positionMs + 30_000L))
-                    }) { Text("Use 30s Ringtone Preset from Here") }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    showTrimmerDialog = false
-                    onExportWavTrim(startMs, endMs)
-                }) { Text("Export WAV") }
-            },
-            dismissButton = { TextButton(onClick = { showTrimmerDialog = false }) { Text("Cancel") } }
+        ExportWavClipFullScreen(
+            track = track,
+            durationMs = dur,
+            initialStartMs = startMs,
+            initialEndMs = endMs,
+            onExportWav = onExportWavTrim,
+            onDismiss = { showTrimmerDialog = false }
         )
     }
 }
