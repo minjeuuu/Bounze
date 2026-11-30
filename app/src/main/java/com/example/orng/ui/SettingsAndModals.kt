@@ -42,7 +42,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -53,7 +52,6 @@ import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.FolderZip
@@ -63,11 +61,8 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TouchApp
@@ -101,6 +96,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -264,7 +260,6 @@ fun SettingsFullScreen(
                 .fillMaxSize()
                 .navigationBarsPadding()
         ) {
-            // Solid Opaque Neo-Brutalist Top Header Bar (zero transparent gap cropping scrolled rows!)
             val activeSpec = categories.firstOrNull { it.id == activeCategory }
             Column(
                 modifier = Modifier
@@ -305,7 +300,7 @@ fun SettingsFullScreen(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = (activeSpec?.title ?: "SETTINGS").uppercase(),
+                                text = (activeSpec?.title ?: "BOUNZE! SETTINGS").uppercase(),
                                 style = MaterialTheme.typography.titleLarge.copy(
                                     fontFamily = tokens.displayFont,
                                     fontWeight = FontWeight.Black,
@@ -352,13 +347,9 @@ fun SettingsFullScreen(
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(if (tokens.isIosGlass) 999.dp else 10.dp))
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(tokens.palette.cardHighlight)
-                                    .border(
-                                        if (tokens.isIosGlass) 1.dp else 2.dp,
-                                        tokens.palette.borderColor,
-                                        RoundedCornerShape(if (tokens.isIosGlass) 999.dp else 10.dp)
-                                    )
+                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
                                     .padding(horizontal = 9.dp, vertical = 5.dp)
                             ) {
                                 Text(
@@ -382,13 +373,11 @@ fun SettingsFullScreen(
                 )
             }
 
-            // Crisp Neo-Brutalist Search Input on Dashboard
             if (activeCategory == null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 10.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -456,7 +445,6 @@ fun SettingsFullScreen(
                 }
             }
 
-            // Animated Switch between 2-Col Bento Category Dashboard and Full Category Detail Page
             AnimatedContent(
                 targetState = activeCategory,
                 transitionSpec = {
@@ -472,8 +460,10 @@ fun SettingsFullScreen(
             ) { currentCat ->
                 if (currentCat == null) {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .brutalElasticOverscroll(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item {
@@ -488,7 +478,6 @@ fun SettingsFullScreen(
                             )
                         }
 
-                        // 2-Column Neo-Brutalist Bento Category Grid
                         val rows = filteredCategories.chunked(2)
                         items(rows) { pair ->
                             Row(
@@ -507,14 +496,21 @@ fun SettingsFullScreen(
                                 }
                             }
                         }
+
+                        // Restored Signature Credits Footer
+                        item {
+                            Spacer(Modifier.height(4.dp))
+                            BounzeCreatorSignatureCard()
+                        }
                     }
                 } else {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .brutalElasticOverscroll()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp)
-                            .padding(bottom = 32.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .padding(bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         when (currentCat) {
@@ -614,15 +610,66 @@ fun SettingsFullScreen(
 }
 
 @Composable
+fun BounzeCreatorSignatureCard(modifier: Modifier = Modifier) {
+    val tokens = LocalOrngTokens.current
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(end = 4.dp, bottom = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 4.dp, y = 4.dp)
+                .clip(shape)
+                .background(Color(0xFF111111))
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Color(0xFF14151C))
+                .border(2.4.dp, Color(0xFFCCFF00), shape)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            BounzeMascot(size = 48.dp, isPlaying = true, beatPulse = 0.2f)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "BOUNZE! HI-RES AUDIO",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp
+                    ),
+                    color = Color(0xFFCCFF00)
+                )
+                Text(
+                    text = "MADE BY MATTHEW CORPUZ",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = Color.White
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsCategoryBentoTile(
     spec: SettingsCategorySpec,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
-    val shape = RoundedCornerShape(if (tokens.isIosGlass) 22.dp else tokens.cardRadius)
-    val shadowDp = if (tokens.isIosGlass) 0.dp else tokens.shadowOffset.coerceAtLeast(3.5.dp)
-    val borderDp = if (tokens.isIosGlass) 1.dp else tokens.borderWidth
+    val shape = RoundedCornerShape(tokens.cardRadius)
+    val shadowDp = tokens.shadowOffset.coerceAtLeast(3.5.dp)
+    val borderDp = tokens.borderWidth
     Box(
         modifier = modifier
             .padding(end = shadowDp, bottom = shadowDp)
@@ -641,11 +688,7 @@ private fun SettingsCategoryBentoTile(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(
-                    if (tokens.isIosGlass) tokens.palette.surface.copy(alpha = if (tokens.palette.isDark) 0.65f else 0.78f)
-                    else tokens.palette.surface,
-                    shape
-                )
+                .background(tokens.palette.surface, shape)
                 .border(borderDp, tokens.palette.borderColor, shape)
                 .padding(13.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -660,7 +703,7 @@ private fun SettingsCategoryBentoTile(
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(spec.badgeBg)
-                        .border(if (tokens.isIosGlass) 1.dp else 2.dp, tokens.palette.borderColor, CircleShape),
+                        .border(2.dp, tokens.palette.borderColor, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -674,7 +717,7 @@ private fun SettingsCategoryBentoTile(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(spec.badgeBg)
-                        .border(if (tokens.isIosGlass) 1.dp else 1.6.dp, tokens.palette.borderColor, RoundedCornerShape(999.dp))
+                        .border(1.6.dp, tokens.palette.borderColor, RoundedCornerShape(999.dp))
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -717,9 +760,9 @@ private fun SettingsGroupCard(
     content: @Composable () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    val shape = RoundedCornerShape(if (tokens.isIosGlass) 22.dp else tokens.cardRadius)
-    val shadowDp = if (tokens.isIosGlass) 0.dp else tokens.shadowOffset.coerceAtLeast(3.5.dp)
-    val borderDp = if (tokens.isIosGlass) 1.dp else tokens.borderWidth
+    val shape = RoundedCornerShape(tokens.cardRadius)
+    val shadowDp = tokens.shadowOffset.coerceAtLeast(3.5.dp)
+    val borderDp = tokens.borderWidth
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -737,18 +780,14 @@ private fun SettingsGroupCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(
-                    if (tokens.isIosGlass) tokens.palette.surface.copy(alpha = if (tokens.palette.isDark) 0.65f else 0.78f)
-                    else tokens.palette.surface,
-                    shape
-                )
+                .background(tokens.palette.surface, shape)
                 .border(borderDp, tokens.palette.borderColor, shape)
         ) {
             val headerInk = AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), accentStrip)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (tokens.isIosGlass) accentStrip.copy(alpha = 0.28f) else accentStrip)
+                    .background(accentStrip)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -757,7 +796,7 @@ private fun SettingsGroupCard(
                     modifier = Modifier
                         .size(10.dp)
                         .clip(CircleShape)
-                        .background(if (tokens.isIosGlass) accentStrip else tokens.palette.surface)
+                        .background(tokens.palette.surface)
                         .border(1.6.dp, tokens.palette.borderColor, CircleShape)
                 )
                 Text(
@@ -767,30 +806,22 @@ private fun SettingsGroupCard(
                         fontWeight = FontWeight.Black,
                         letterSpacing = 0.6.sp
                     ),
-                    color = if (tokens.isIosGlass) tokens.palette.ink else headerInk,
+                    color = headerInk,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (!tokens.isIosGlass) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        repeat(2) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(headerInk.copy(alpha = 0.35f))
-                            )
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(2) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(headerInk.copy(alpha = 0.35f))
+                        )
                     }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (tokens.isIosGlass) 1.dp else 2.dp)
-                    .background(tokens.palette.borderColor)
-            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1678,11 +1709,9 @@ private fun BackupStorageSettingsPage(
             }
         }
     }
+    BounzeCreatorSignatureCard()
 }
 
-/**
- * Audiophile Audio Signal Path & Codec Telemetry Inspector Modal.
- */
 @Composable
 fun AudioSignalInfoDialog(
     track: TrackEntity?,
@@ -1812,9 +1841,6 @@ private fun SignalStageBlock(
     }
 }
 
-/**
- * Full-Screen Power Queue Manager Sheet: Jump, Reorder Up/Down, Remove, Shuffle, Clear, Save as Playlist.
- */
 @Composable
 fun QueueManagerFullScreen(
     playback: PlaybackUiState,
@@ -1883,7 +1909,6 @@ fun QueueManagerFullScreen(
                     }
                 }
 
-                // Quick Queue Action Strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1949,7 +1974,7 @@ fun QueueManagerFullScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     itemsIndexed(playback.queue, key = { idx, t -> "${t.id}_$idx" }) { idx, trk ->
@@ -2251,7 +2276,7 @@ fun QuickJumpPaletteDialog(
         0 to "Library (Folders, Albums, Playlists, Shelves)",
         1 to "Equalizer (10-Band, Tone, Study Timer)",
         2 to "Search (Songs, Albums, Artists, Lyrics)",
-        3 to "Studio Menu (Themes, 11 Widgets, Arcade, Settings)"
+        3 to "BOUNZE! Menu (Themes, Widgets, Arcade, Settings)"
     ).filter { query.isBlank() || it.second.contains(query, true) }
 
     AlertDialog(
