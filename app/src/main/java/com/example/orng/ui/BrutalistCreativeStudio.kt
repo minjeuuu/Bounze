@@ -1,8 +1,12 @@
 package com.example.orng.ui
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -41,6 +45,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -125,25 +130,29 @@ private fun Modifier.captureToLayer(layer: GraphicsLayer): Modifier = this.drawW
     drawLayer(layer)
 }
 
+private suspend fun captureSoftwareBitmap(layer: GraphicsLayer): Bitmap {
+    val imageBitmap = layer.toImageBitmap()
+    val rawBitmap = imageBitmap.asAndroidBitmap()
+    return if (rawBitmap.config != Bitmap.Config.ARGB_8888) {
+        rawBitmap.copy(Bitmap.Config.ARGB_8888, false)
+    } else {
+        rawBitmap.copy(Bitmap.Config.ARGB_8888, false)
+    }
+}
+
 private suspend fun exportGraphicsLayerPng(
     context: Context,
     layer: GraphicsLayer,
     filePrefix: String
 ): Boolean = runCatching {
-    val imageBitmap = layer.toImageBitmap()
-    val rawBitmap = imageBitmap.asAndroidBitmap()
-    val softwareBitmap = if (rawBitmap.config != Bitmap.Config.ARGB_8888) {
-        rawBitmap.copy(Bitmap.Config.ARGB_8888, false)
-    } else {
-        rawBitmap
-    }
+    val softwareBitmap = captureSoftwareBitmap(layer)
     val outFile = withContext(Dispatchers.IO) {
         val outDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(outDir, "bounze_${filePrefix}_${System.currentTimeMillis()}.png")
         FileOutputStream(file).use { fos ->
             softwareBitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
         }
-        if (softwareBitmap !== rawBitmap) softwareBitmap.recycle()
+        softwareBitmap.recycle()
         file
     }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
@@ -155,6 +164,102 @@ private suspend fun exportGraphicsLayerPng(
     context.startActivity(Intent.createChooser(shareIntent, "Share BOUNZE! Export"))
     true
 }.getOrDefault(false)
+
+/**
+ * Saves a 100% lossless PNG directly to the device's Gallery (Pictures/BOUNZE).
+ */
+private suspend fun saveGraphicsLayerToGalleryPng(
+    context: Context,
+    layer: GraphicsLayer,
+    filePrefix: String
+): Boolean = runCatching {
+    val softwareBitmap = captureSoftwareBitmap(layer)
+    val fileName = "BOUNZE_${filePrefix}_${System.currentTimeMillis()}.png"
+    withContext(Dispatchers.IO) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/BOUNZE")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: error("MediaStore insert failed")
+                resolver.openOutputStream(uri)?.use { out ->
+                    softwareBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                } ?: error("Unable to open output stream")
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } else {
+                val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.cacheDir
+                val outDir = File(baseDir, "BOUNZE").apply { mkdirs() }
+                val file = File(outDir, fileName)
+                FileOutputStream(file).use { fos ->
+                    softwareBitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                }
+            }
+        } finally {
+            softwareBitmap.recycle()
+        }
+    }
+    true
+}.getOrDefault(false)
+
+@Composable
+private fun StudioExportActionRow(
+    saveLabel: String,
+    accentColor: Color,
+    onSaveGallery: () -> Unit,
+    onShare: () -> Unit,
+    saveTestTag: String = ""
+) {
+    val tokens = LocalOrngTokens.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        BrutalMechanicalButton(
+            onClick = onSaveGallery,
+            containerColor = accentColor,
+            modifier = Modifier
+                .weight(1.35f)
+                .height(52.dp)
+                .then(if (saveTestTag.isNotBlank()) Modifier.testTag(saveTestTag) else Modifier)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Icon(Icons.Rounded.Download, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                Text(
+                    text = saveLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                    color = Color(0xFF111111),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+        BrutalMechanicalButton(
+            onClick = onShare,
+            containerColor = Color(0xFF111111),
+            modifier = Modifier
+                .weight(0.85f)
+                .height(52.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(17.dp))
+                Text(
+                    text = "SHARE",
+                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                    color = Color(0xFFCCFF00),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -198,7 +303,7 @@ fun BrutalistCreativeStudioScreen(
             .testTag("creative_studio_screen")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Solid Opaque Top Header + 8-Studio Tab Deck (zero floating gap or hidden top pad)
+            // Solid Opaque Top Header + 8-Studio Tab Deck
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -232,7 +337,7 @@ fun BrutalistCreativeStudioScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "BOUNZE! · 1:1 WYSIWYG Print & Social Studios",
+                            text = "1:1 WYSIWYG Print · Save HD PNG or Share",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                             color = tokens.palette.inkMuted,
                             maxLines = 1,
@@ -294,7 +399,7 @@ fun BrutalistCreativeStudioScreen(
                 )
             }
 
-            // Edge-to-Edge Scrollable Studio Viewport (zero bottom cropping!)
+            // Edge-to-Edge Scrollable Studio Viewport
             AnimatedContent(
                 targetState = activeTool,
                 transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
@@ -452,7 +557,6 @@ private fun ReceiptAndTicketGeneratorTab(
             }
         }
 
-        // Exact 1:1 WYSIWYG Export Canvas
         item {
             Box(
                 modifier = Modifier
@@ -536,7 +640,7 @@ private fun ReceiptAndTicketGeneratorTab(
                                 }
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("TOTAL RUNTIME:", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
-                                    Text("$totalMin MIN · LOSSLESS", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                    Text("$totalMin MIN · HI-FI", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
                                 }
                                 Canvas(modifier = Modifier.fillMaxWidth().height(40.dp).padding(top = 6.dp)) {
                                     val bars = 46
@@ -715,25 +819,23 @@ private fun ReceiptAndTicketGeneratorTab(
         }
 
         item {
-            BrutalMechanicalButton(
-                onClick = {
+            StudioExportActionRow(
+                saveLabel = "SAVE $printMode PNG",
+                accentColor = Color(0xFFCCFF00),
+                saveTestTag = "export_receipt_png_btn",
+                onSaveGallery = {
                     scope.launch {
-                        val ok = exportGraphicsLayerPng(context, captureLayer, printMode.lowercase())
-                        onShowToast(if (ok) "Exported exact $printMode preview!" else "Unable to share image")
+                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, printMode.lowercase())
+                        onShowToast(if (ok) "Saved HD $printMode PNG to Gallery/BOUNZE!" else "Unable to save PNG")
                     }
                 },
-                containerColor = Color(0xFFCCFF00),
-                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("export_receipt_png_btn")
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFF111111))
-                    Text(
-                        text = "EXPORT & SHARE $printMode PNG",
-                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                        color = Color(0xFF111111)
-                    )
+                onShare = {
+                    scope.launch {
+                        val ok = exportGraphicsLayerPng(context, captureLayer, printMode.lowercase())
+                        onShowToast(if (ok) "Opening share sheet..." else "Unable to share image")
+                    }
                 }
-            }
+            )
         }
     }
 }
@@ -873,21 +975,22 @@ private fun VinylObiStudioTab(
         }
 
         item {
-            BrutalMechanicalButton(
-                onClick = {
+            StudioExportActionRow(
+                saveLabel = "SAVE VINYL OBI",
+                accentColor = Color(0xFFCCFF00),
+                onSaveGallery = {
                     scope.launch {
-                        val ok = exportGraphicsLayerPng(context, captureLayer, "vinyl_obi")
-                        onShowToast(if (ok) "Exported exact Vinyl OBI preview!" else "Unable to export")
+                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "vinyl_obi")
+                        onShowToast(if (ok) "Saved Vinyl OBI PNG to Gallery/BOUNZE!" else "Unable to save")
                     }
                 },
-                containerColor = Color(0xFFCCFF00),
-                modifier = Modifier.fillMaxWidth().height(50.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFF111111))
-                    Text("EXPORT VINYL OBI PNG", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                onShare = {
+                    scope.launch {
+                        val ok = exportGraphicsLayerPng(context, captureLayer, "vinyl_obi")
+                        onShowToast(if (ok) "Opening Vinyl OBI share sheet..." else "Unable to export")
+                    }
                 }
-            }
+            )
         }
     }
 }
@@ -1001,21 +1104,22 @@ private fun SwissPosterStudioTab(
         }
 
         item {
-            BrutalMechanicalButton(
-                onClick = {
+            StudioExportActionRow(
+                saveLabel = "SAVE POSTER PNG",
+                accentColor = Color(0xFFFFD84D),
+                onSaveGallery = {
                     scope.launch {
-                        val ok = exportGraphicsLayerPng(context, captureLayer, "swiss_poster")
-                        onShowToast(if (ok) "Exported exact Swiss Poster preview!" else "Unable to export")
+                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "swiss_poster")
+                        onShowToast(if (ok) "Saved HD Poster PNG to Gallery/BOUNZE!" else "Unable to save")
                     }
                 },
-                containerColor = Color(0xFFFFD84D),
-                modifier = Modifier.fillMaxWidth().height(50.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFF111111))
-                    Text("EXPORT SWISS POSTER PNG", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                onShare = {
+                    scope.launch {
+                        val ok = exportGraphicsLayerPng(context, captureLayer, "swiss_poster")
+                        onShowToast(if (ok) "Opening Swiss Poster share sheet..." else "Unable to export")
+                    }
                 }
-            }
+            )
         }
     }
 }
@@ -1160,21 +1264,22 @@ private fun PolaroidZineStudioTab(
         }
 
         item {
-            BrutalMechanicalButton(
-                onClick = {
+            StudioExportActionRow(
+                saveLabel = "SAVE POLAROID",
+                accentColor = Color(0xFF7CD4FF),
+                onSaveGallery = {
                     scope.launch {
-                        val ok = exportGraphicsLayerPng(context, captureLayer, "polaroid")
-                        onShowToast(if (ok) "Exported exact Polaroid preview!" else "Unable to export")
+                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "polaroid")
+                        onShowToast(if (ok) "Saved HD Polaroid PNG to Gallery/BOUNZE!" else "Unable to save")
                     }
                 },
-                containerColor = Color(0xFF7CD4FF),
-                modifier = Modifier.fillMaxWidth().height(50.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFF111111))
-                    Text("EXPORT POLAROID PNG", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                onShare = {
+                    scope.launch {
+                        val ok = exportGraphicsLayerPng(context, captureLayer, "polaroid")
+                        onShowToast(if (ok) "Opening Polaroid share sheet..." else "Unable to export")
+                    }
                 }
-            }
+            )
         }
     }
 }
@@ -1196,7 +1301,7 @@ private fun StickerBombStudioTab(
     val placed = remember {
         mutableStateListOf(
             PlacedSticker(1L, "HEAVY ROTATION", Color(0xFFCCFF00), 0.14f, 0.12f, -9f),
-            PlacedSticker(2L, "LOSSLESS ONLY", Color(0xFFFF9DE2), 0.48f, 0.72f, 6f)
+            PlacedSticker(2L, "HI-FI ONLY", Color(0xFFFF9DE2), 0.48f, 0.72f, 6f)
         )
     }
     var customStamp by remember { mutableStateOf("") }
@@ -1205,7 +1310,7 @@ private fun StickerBombStudioTab(
         listOf(
             Triple("HEAVY ROTATION", Color(0xFFCCFF00), false),
             Triple("NO SKIPS", Color(0xFFFFD84D), false),
-            Triple("LOSSLESS ONLY", Color(0xFFFF9DE2), false),
+            Triple("HI-FI ONLY", Color(0xFFFF9DE2), false),
             Triple("3AM VIBE", Color(0xFFC7B8FF), false),
             Triple("BASS CHECK", Color(0xFFFF6B57), false),
             Triple("MASKING TAPE", Color(0xFFEFE6C8), true),
@@ -1245,7 +1350,7 @@ private fun StickerBombStudioTab(
                     .aspectRatio(1f)
                     .captureToLayer(captureLayer)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(tokens.palette.surface)
+                    .background(Color(0xFF14151C))
                     .border(2.8.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
             ) {
                 GenerativeAlbumCover(
@@ -1384,25 +1489,22 @@ private fun StickerBombStudioTab(
                             }
                         )
                     }
-                    BrutalMechanicalButton(
-                        onClick = {
+                    StudioExportActionRow(
+                        saveLabel = "SAVE COVER PNG",
+                        accentColor = Color(0xFFCCFF00),
+                        onSaveGallery = {
                             scope.launch {
-                                val ok = exportGraphicsLayerPng(context, captureLayer, "sticker_cover")
-                                onShowToast(if (ok) "Exported exact Sticker-Bombed cover!" else "Unable to export")
+                                val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "sticker_cover")
+                                onShowToast(if (ok) "Saved Sticker-Bombed PNG to Gallery/BOUNZE!" else "Unable to save")
                             }
                         },
-                        containerColor = Color(0xFFCCFF00),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFF111111))
-                            Text(
-                                "EXPORT STICKER-BOMBED PNG",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                color = Color(0xFF111111)
-                            )
+                        onShare = {
+                            scope.launch {
+                                val ok = exportGraphicsLayerPng(context, captureLayer, "sticker_cover")
+                                onShowToast(if (ok) "Opening share sheet..." else "Unable to export")
+                            }
                         }
-                    }
+                    )
                 }
             }
         }
@@ -1465,6 +1567,7 @@ private fun RisographFilterStudioTab(
                     .aspectRatio(1f)
                     .captureToLayer(captureLayer)
                     .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF14151C))
                     .border(2.8.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
             ) {
                 GenerativeAlbumCover(
@@ -1637,25 +1740,22 @@ private fun RisographFilterStudioTab(
         }
 
         item {
-            BrutalMechanicalButton(
-                onClick = {
+            StudioExportActionRow(
+                saveLabel = "SAVE RISO PNG",
+                accentColor = Color(0xFFFFD84D),
+                onSaveGallery = {
                     scope.launch {
-                        val ok = exportGraphicsLayerPng(context, captureLayer, "riso_${active.id.lowercase()}")
-                        onShowToast(if (ok) "Exported exact ${active.name} Riso PNG!" else "Unable to export")
+                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, "riso_${active.id.lowercase()}")
+                        onShowToast(if (ok) "Saved HD ${active.name} PNG to Gallery/BOUNZE!" else "Unable to save")
                     }
                 },
-                containerColor = Color(0xFFFFD84D),
-                modifier = Modifier.fillMaxWidth().height(50.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFF111111))
-                    Text(
-                        "EXPORT RISOGRAPH PRINT PNG",
-                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                        color = Color(0xFF111111)
-                    )
+                onShare = {
+                    scope.launch {
+                        val ok = exportGraphicsLayerPng(context, captureLayer, "riso_${active.id.lowercase()}")
+                        onShowToast(if (ok) "Opening Risograph share sheet..." else "Unable to export")
+                    }
                 }
-            }
+            )
         }
     }
 }
@@ -1760,33 +1860,35 @@ private fun CdBookletStudioTab(
         }
 
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BrutalMechanicalButton(
-                    onClick = { showBackCover = !showBackCover },
-                    containerColor = Color(0xFFFFD84D),
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                        Text(if (showBackCover) "VIEW FRONT" else "FLIP TO BACK", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
-                    }
-                }
-                BrutalMechanicalButton(
-                    onClick = {
-                        scope.launch {
-                            val ok = exportGraphicsLayerPng(context, captureLayer, if (showBackCover) "cd_back" else "cd_front")
-                            onShowToast(if (ok) "Exported exact CD Case preview!" else "Unable to export")
-                        }
-                    },
-                    containerColor = Color(0xFFCCFF00),
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                        Text("EXPORT PNG", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
-                    }
+            BrutalMechanicalButton(
+                onClick = { showBackCover = !showBackCover },
+                containerColor = Color(0xFFFFD84D),
+                modifier = Modifier.fillMaxWidth().height(46.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                    Text(if (showBackCover) "VIEW FRONT COVER" else "FLIP TO BACK TRACKLIST", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
                 }
             }
+        }
+
+        item {
+            StudioExportActionRow(
+                saveLabel = "SAVE CD PNG",
+                accentColor = Color(0xFFCCFF00),
+                onSaveGallery = {
+                    scope.launch {
+                        val ok = saveGraphicsLayerToGalleryPng(context, captureLayer, if (showBackCover) "cd_back" else "cd_front")
+                        onShowToast(if (ok) "Saved HD CD Case PNG to Gallery/BOUNZE!" else "Unable to save")
+                    }
+                },
+                onShare = {
+                    scope.launch {
+                        val ok = exportGraphicsLayerPng(context, captureLayer, if (showBackCover) "cd_back" else "cd_front")
+                        onShowToast(if (ok) "Opening CD Case share sheet..." else "Unable to export")
+                    }
+                }
+            )
         }
 
         item {
