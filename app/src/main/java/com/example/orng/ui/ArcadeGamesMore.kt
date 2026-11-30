@@ -1,5 +1,6 @@
 package com.example.orng.ui
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -174,7 +175,7 @@ private fun ArcadeGameOverCard(
 }
 
 // =========================================================================
-// 9. SIMON BEATS (Chunky 2x2 Neo-Brutalist Synth Pads)
+// 9. SIMON BEATS (Chunky 2x2 Neo-Brutalist Synth Pads + Haptics)
 // =========================================================================
 
 @Composable
@@ -184,6 +185,7 @@ fun SimonBeatsGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val padSpecs = remember {
         listOf(
@@ -320,6 +322,7 @@ fun SimonBeatsGame(
                                         .border(3.2.dp, if (isLit) Color.White else Color(0xFF111111), RoundedCornerShape(18.dp))
                                         .bouncyClick {
                                             if (showingSequence || gameOver) return@bouncyClick
+                                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                             scope.launch {
                                                 litPad = idx
                                                 delay(150L)
@@ -337,6 +340,7 @@ fun SimonBeatsGame(
                                                     }
                                                 }
                                             } else {
+                                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                                 gameOver = true
                                                 val grade = when {
                                                     round >= 9 -> "S"
@@ -370,7 +374,7 @@ fun SimonBeatsGame(
 }
 
 // =========================================================================
-// 10. BEAT 2048 (Pure Swipe 4x4 Neo-Brutalist Grid)
+// 10. BEAT 2048 (Pure Swipe 4x4 Neo-Brutalist Grid + Haptic Merge)
 // =========================================================================
 
 @Composable
@@ -379,6 +383,7 @@ fun Beat2048Game(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
 
     fun spawnTile(grid: List<List<Int>>): List<List<Int>> {
         val empty = buildList {
@@ -461,6 +466,7 @@ fun Beat2048Game(
         }
         val nextImmutable = next.map { it.toList() }
         if (nextImmutable != board) {
+            view.performHapticFeedback(if (gainedTotal > 0) HapticFeedbackConstants.KEYBOARD_TAP else HapticFeedbackConstants.CLOCK_TICK)
             score += gainedTotal
             val spawned = spawnTile(nextImmutable)
             board = spawned
@@ -553,7 +559,7 @@ fun Beat2048Game(
                                     change.consume()
                                     dragX += amount.x
                                     dragY += amount.y
-                                    if (!handled && (abs(dragX) > 44f || abs(dragY) > 44f)) {
+                                    if (!handled && (abs(dragX) > 40f || abs(dragY) > 40f)) {
                                         handled = true
                                         if (abs(dragX) > abs(dragY)) {
                                             applySwipe(if (dragX > 0) "RIGHT" else "LEFT")
@@ -642,6 +648,7 @@ fun SynthSnakeGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val gridSize = 14
     var snake by remember { mutableStateOf(listOf(7 to 7, 7 to 6, 7 to 5)) }
     var dir by remember { mutableStateOf(0 to 1) } // dr, dc
@@ -680,13 +687,14 @@ fun SynthSnakeGame(
 
     LaunchedEffect(paused, gameOver, score) {
         while (!paused && !gameOver) {
-            val tickMs = (160L - (score / 40) * 6L).coerceAtLeast(85L)
+            val tickMs = (155L - (score / 40) * 6L).coerceAtLeast(85L)
             delay(tickMs)
             val head = snake.first()
             val next = (head.first + dir.first) to (head.second + dir.second)
             val hitWall = next.first !in 0 until gridSize || next.second !in 0 until gridSize
             val hitSelf = next in snake.dropLast(1)
             if (hitWall || hitSelf) {
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 gameOver = true
                 val grade = when {
                     score >= 300 -> "S"
@@ -700,6 +708,7 @@ fun SynthSnakeGame(
                 val updated = if (ate) listOf(next) + snake else listOf(next) + snake.dropLast(1)
                 snake = updated
                 if (ate) {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     score += 20
                     food = spawnFood(updated)
                 }
@@ -769,7 +778,7 @@ fun SynthSnakeGame(
                                     change.consume()
                                     dragX += amount.x
                                     dragY += amount.y
-                                    if (!turned && (abs(dragX) > 26f || abs(dragY) > 26f)) {
+                                    if (!turned && (abs(dragX) > 24f || abs(dragY) > 24f)) {
                                         turned = true
                                         val desired = if (abs(dragX) > abs(dragY)) {
                                             if (dragX > 0) (0 to 1) else (0 to -1)
@@ -777,6 +786,7 @@ fun SynthSnakeGame(
                                             if (dragY > 0) (1 to 0) else (-1 to 0)
                                         }
                                         if (desired.first != -dir.first || desired.second != -dir.second) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                             dir = desired
                                         }
                                     }
@@ -794,13 +804,11 @@ fun SynthSnakeGame(
                         drawLine(Color(0x18FFFFFF), Offset(0f, i * cell), Offset(size.width, i * cell), 1.dp.toPx())
                     }
 
-                    // Pulsing Hot-Pink Beat Food
                     val foodCenter = Offset((food.second + 0.5f) * cell, (food.first + 0.5f) * cell)
                     drawCircle(Color(0x44FF4D9E), radius = cell * 0.58f * foodPulse, center = foodCenter)
                     drawCircle(Color(0xFFFF4D9E), radius = cell * 0.38f, center = foodCenter)
                     drawCircle(Color(0xFF111111), radius = cell * 0.38f, center = foodCenter, style = Stroke(strokeW))
 
-                    // Chunky Neo-Brutalist Snake Body & Head with Eyes
                     snake.forEachIndexed { idx, (r, c) ->
                         val col = when {
                             idx == 0 -> Color(0xFFCCFF00)
@@ -840,7 +848,7 @@ fun SynthSnakeGame(
 }
 
 // =========================================================================
-// 12. TEMPO TAPPER (Shockwave Ring + Live BPM Accuracy Meter)
+// 12. TEMPO TAPPER (Shockwave Ring + Live BPM Accuracy Meter + Haptics)
 // =========================================================================
 
 @Composable
@@ -850,6 +858,7 @@ fun TempoTapperGame(
     onExit: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val safeTarget = targetBpm.coerceIn(70, 175)
     val tapTimes = remember { mutableStateListOf<Long>() }
@@ -901,7 +910,6 @@ fun TempoTapperGame(
                 onExit = onExit
             )
         } else {
-            // Live Accuracy Meter Bar
             val accuracyFrac = if (measuredBpm == 0) 0f else (1f - (abs(measuredBpm - safeTarget) / safeTarget.toFloat())).coerceIn(0.05f, 1f)
             Box(
                 modifier = Modifier
@@ -925,7 +933,6 @@ fun TempoTapperGame(
                 modifier = Modifier.size(244.dp),
                 contentAlignment = Alignment.Center
             ) {
-                // Expanding Shockwave Ring on Tap
                 if (shockwave.value < 0.98f) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val r = size.minDimension * (0.38f + shockwave.value * 0.12f)
@@ -957,6 +964,7 @@ fun TempoTapperGame(
                             .background(Color(0xFFCCFF00))
                             .border(3.5.dp, Color(0xFF111111), CircleShape)
                             .bouncyClick {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                 pulseKey++
                                 scope.launch {
                                     shockwave.snapTo(0f)
