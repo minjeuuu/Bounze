@@ -105,6 +105,7 @@ import com.example.orng.OrngViewModel
 import com.example.orng.data.TrackEntity
 import com.example.orng.lyrics.LrcParser
 import com.example.orng.ui.AudioSignalInfoDialog
+import com.example.orng.ui.BounzeSplashScreen
 import com.example.orng.ui.BrutalSlapStampOverlay
 import com.example.orng.ui.BrutalistCommandPaletteOverlay
 import com.example.orng.ui.BrutalistCreativeStudioScreen
@@ -285,6 +286,7 @@ private fun RetroMuseRootApp(
     var slapStampEvent by remember { mutableStateOf<SlapStampEvent?>(null) }
     var editingTrack by remember { mutableStateOf<TrackEntity?>(null) }
     var isNavBarVisible by remember { mutableStateOf(true) }
+    var showSplash by remember { mutableStateOf(true) }
 
     var showCenteredVolumeHud by remember { mutableStateOf(false) }
     LaunchedEffect(volumePulse?.first) {
@@ -1346,6 +1348,11 @@ private fun RetroMuseRootApp(
                         .align(Alignment.TopEnd)
                         .statusBarsPadding()
                         .padding(top = 18.dp, end = 18.dp)
+                )
+
+                BounzeSplashScreen(
+                    visible = showSplash,
+                    onFinished = { showSplash = false }
                 )
             }
 
