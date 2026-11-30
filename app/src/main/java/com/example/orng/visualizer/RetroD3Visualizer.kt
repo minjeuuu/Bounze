@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +48,7 @@ import kotlin.math.sin
 
 /**
  * Native 60fps Retro D3-style Visualizer reacting directly to live AudioTelemetry.
- * Zero WebView/CDN dependency — works 100% offline with crisp Neo-Brutalist borders & hard shadows.
+ * Uses rememberUpdatedState so the 60fps loop never cancels/restarts on telemetry frames.
  */
 @Composable
 fun RetroD3VisualizerStage(
@@ -59,39 +60,43 @@ fun RetroD3VisualizerStage(
 ) {
     val tokens = LocalOrngTokens.current
     var visMode by remember { mutableStateOf("BARS") } // BARS, WAVE, RADIAL, RADAR
-    val smoothedBins = remember { mutableStateListOf<Float>().apply { repeat(16) { add(0.08f) } } }
+    val smoothedBins = remember { mutableStateListOf<Float>().apply { repeat(16) { add(0.06f) } } }
     var energyPhase by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(isPlaying, telemetry) {
-        while (true) {
-            val bass = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
-            val mid = if (isPlaying) telemetry.midEnergy.coerceIn(0f, 1f) else 0f
-            val treble = if (isPlaying) telemetry.trebleEnergy.coerceIn(0f, 1f) else 0f
-            val overall = if (isPlaying) telemetry.overallEnergy.coerceIn(0f, 1f) else 0f
-            val beat = if (isPlaying) telemetry.beatPulse.coerceIn(0f, 1f) else 0f
-            val left = if (isPlaying) telemetry.leftVu.coerceIn(0f, 1f) else 0f
-            val right = if (isPlaying) telemetry.rightVu.coerceIn(0f, 1f) else 0f
+    val latestTelemetry by rememberUpdatedState(telemetry)
+    val latestIsPlaying by rememberUpdatedState(isPlaying)
 
-            if (isPlaying) {
-                energyPhase += 0.04f + overall * 0.22f + beat * 0.14f
+    LaunchedEffect(Unit) {
+        while (true) {
+            val playing = latestIsPlaying
+            val t = latestTelemetry
+            val bass = if (playing) t.bassEnergy.coerceIn(0f, 1f) else 0f
+            val mid = if (playing) t.midEnergy.coerceIn(0f, 1f) else 0f
+            val treble = if (playing) t.trebleEnergy.coerceIn(0f, 1f) else 0f
+            val overall = if (playing) t.overallEnergy.coerceIn(0f, 1f) else 0f
+            val beat = if (playing) t.beatPulse.coerceIn(0f, 1f) else 0f
+            val left = if (playing) t.leftVu.coerceIn(0f, 1f) else 0f
+            val right = if (playing) t.rightVu.coerceIn(0f, 1f) else 0f
+
+            if (playing) {
+                energyPhase += 0.03f + overall * 0.24f + beat * 0.16f
             }
 
             for (i in 0 until 16) {
                 val norm = i / 15f
                 val band = when {
-                    norm < 0.30f -> bass * (1.1f - norm * 0.4f)
+                    norm < 0.30f -> bass * (1.12f - norm * 0.35f)
                     norm < 0.68f -> mid * (0.95f + 0.15f * sin(energyPhase + i * 0.5f))
-                    else -> treble * (0.95f + 0.2f * cos(energyPhase * 1.3f + i * 0.7f))
+                    else -> treble * (0.95f + 0.18f * cos(energyPhase * 1.25f + i * 0.7f))
                 }
                 val stereoBias = if (i < 8) left else right
-                val target = if (isPlaying) {
+                val target = if (playing) {
                     (0.06f + band * 0.68f + stereoBias * 0.22f + beat * 0.18f * (1f - abs(norm - 0.5f))).coerceIn(0.06f, 1f)
                 } else {
                     0.06f
                 }
                 val cur = smoothedBins[i]
-                // Fast attack, smooth decay so it tracks real kicks/snares tightly
-                val alpha = if (target > cur) 0.55f else 0.18f
+                val alpha = if (target > cur) 0.58f else 0.20f
                 smoothedBins[i] = cur + (target - cur) * alpha
             }
             delay(16L)
@@ -164,7 +169,6 @@ fun RetroD3VisualizerStage(
                     .weight(1f)
                     .background(tokens.palette.surface)
             ) {
-                // Graph paper background
                 val gridStep = 22.dp.toPx()
                 var gx = 0f
                 while (gx < size.width) {
@@ -246,7 +250,6 @@ fun RetroD3VisualizerStage(
                     }
 
                     else -> {
-                        // RADAR POLYGON
                         val cx = size.width / 2f
                         val cy = size.height / 2f
                         val maxR = size.minDimension * 0.40f
