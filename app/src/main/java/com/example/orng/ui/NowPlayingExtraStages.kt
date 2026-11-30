@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -105,7 +104,7 @@ private fun DrawScope.drawSpinningStar(
 }
 
 /**
- * Shared 3-Column Neo-Brutalist Grid Selector Overlay (Replaces horizontal LazyRow scrolling)
+ * Shared 3-Column Neo-Brutalist Grid Selector Overlay
  */
 @Composable
 private fun InStageBrutalGridPicker(
@@ -198,8 +197,8 @@ private fun InStageBrutalGridPicker(
 
 /**
  * 24-BOARD NEO-BRUTALIST ART STUDIO
- * - Zero left-right scroll: uses [◀] [GRID] [▶] + 3-column in-stage picker
- * - Spinning orbital Neo-Brutalist elements beside the art
+ * - Zero horizontal scroll: uses [◀] [ALL 24] [▶] + 3-column in-stage picker
+ * - Spinning orbital Neo-Brutalist corner elements beside the art
  * - Strictly audio-reactive and completely frozen when paused
  */
 @Composable
@@ -668,7 +667,7 @@ fun NeoBrutalArtStudioStage(
 
 /**
  * 24 AUDIO-REACTIVE NEO-BRUTALIST CANVAS VISUALIZERS
- * - Zero left-right scroll: uses [◀] [ALL 24] [▶] + [TUNE] + 3-column in-stage grid picker
+ * - Zero horizontal scroll: uses [◀] [FX] [▶] + [TUNE] + 3-column in-stage grid picker
  * - Driven by real-time rolling audio telemetry ring buffer
  */
 @Composable
@@ -1394,7 +1393,6 @@ fun HolographicPhotocardStage(
                 .padding(10.dp)
         ) {
             if (flipRotY <= 90f) {
-                // FRONT FACE: Rainbow Foil Photocard
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1447,7 +1445,6 @@ fun HolographicPhotocardStage(
                     )
                 }
             } else {
-                // BACK FACE: Collector Serial, Audio Specs & Barcode (un-mirrored with rotationY = 180f)
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1469,7 +1466,6 @@ fun HolographicPhotocardStage(
                         Text("SPEC // ${track.codec} · ${track.bitDepth}-BIT · ${track.bitrateKbps} KBPS", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFCCFF00))
                         Text("TEMPO // ${track.bpm} BPM · ${track.genre.uppercase()}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFFFD84D))
                     }
-                    // Collector Barcode Strip
                     Canvas(modifier = Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(6.dp)).background(Color.White).padding(horizontal = 8.dp, vertical = 4.dp)) {
                         val bars = 28
                         val step = size.width / bars
@@ -1770,7 +1766,7 @@ fun ClearShellWalkmanStage(
     }
 }
 
-/** 6. Swiss Brutalist Typography Poster Stage */
+/** 6. Swiss Brutalist Typography Poster Stage (Full-Width Unclipped Artist & Spec Layout) */
 @Composable
 fun SwissBrutalPosterStage(
     track: TrackEntity,
@@ -1787,17 +1783,31 @@ fun SwissBrutalPosterStage(
         }
     }
     OrngCard(containerColor = Color(0xFFFFFBF0), modifier = modifier) {
-        Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = "${track.year} // EDITION",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black
+                        ),
                         color = Color(0xFFFF4D4D)
                     )
                     Text(
                         text = track.title.uppercase(),
-                        style = MaterialTheme.typography.headlineSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black, lineHeight = 26.sp),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black,
+                            lineHeight = 26.sp
+                        ),
                         color = Color(0xFF111111),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -1805,24 +1815,82 @@ fun SwissBrutalPosterStage(
                 }
                 Box(
                     modifier = Modifier
-                        .size(58.dp)
+                        .size(56.dp)
                         .graphicsLayer { rotationZ = spin }
                         .clip(CircleShape)
                         .background(Color(0xFF111111))
                         .border(2.dp, Color(0xFFCCFF00), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Album, null, tint = Color(0xFFCCFF00), modifier = Modifier.size(30.dp))
+                    Icon(Icons.Rounded.Album, null, tint = Color(0xFFCCFF00), modifier = Modifier.size(28.dp))
                 }
             }
+
             Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(Color(0xFF111111)))
-            Row(modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GenerativeAlbumCover(track = track, size = 130.dp, cornerRadius = 8.dp, modifier = Modifier.fillMaxHeight().aspectRatio(1f))
-                Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
-                    Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFFCCFF00)).border(2.dp, Color(0xFF111111), RoundedCornerShape(8.dp)).padding(8.dp)) {
-                        Text(track.artist.uppercase(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 2, overflow = TextOverflow.Ellipsis)
+
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(126.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                ) {
+                    GenerativeAlbumCover(
+                        track = track,
+                        size = 126.dp,
+                        cornerRadius = 10.dp,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFCCFF00))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = track.artist.uppercase(),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFF111111),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Text("${track.codec}\n${track.bpm} BPM\n${track.bitrateKbps} KBPS", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold), color = Color(0xFF111111))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "${track.codec.uppercase()} · ${track.bpm} BPM",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "${track.bitDepth}-BIT · ${track.bitrateKbps} KBPS",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = Color(0xFF44444E),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }
