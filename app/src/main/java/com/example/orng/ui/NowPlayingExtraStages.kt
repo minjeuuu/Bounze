@@ -1,9 +1,16 @@
 package com.example.orng.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,12 +26,16 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FlipCameraAndroid
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,7 +63,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,10 +105,102 @@ private fun DrawScope.drawSpinningStar(
 }
 
 /**
+ * Shared 3-Column Neo-Brutalist Grid Selector Overlay (Replaces horizontal LazyRow scrolling)
+ */
+@Composable
+private fun InStageBrutalGridPicker(
+    visible: Boolean,
+    title: String,
+    items: List<String>,
+    selectedIdx: Int,
+    accentColor: Color,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(tokens.palette.surface)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black
+                    ),
+                    color = tokens.palette.ink
+                )
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFFF6B6B))
+                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                        .bouncyClick { onDismiss() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close Grid", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                }
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(bottom = 4.dp)
+            ) {
+                itemsIndexed(items) { idx, name ->
+                    val active = idx == selectedIdx
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) accentColor else tokens.palette.surface2)
+                            .border(if (active) 2.2.dp else 1.4.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
+                            .bouncyClick {
+                                onSelect(idx)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${String.format(Locale.US, "%02d", idx + 1)}\n$name",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = if (active) Color(0xFF111111) else tokens.palette.ink,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * 24-BOARD NEO-BRUTALIST ART STUDIO
- * - Restores spinning Neo-Brutalist orbital elements beside the art
- * - Scales motion & bounce strictly to live audio loudness + beatPulse
- * - Completely frozen when paused (!isPlaying)
+ * - Zero left-right scroll: uses [◀] [GRID] [▶] + 3-column in-stage picker
+ * - Spinning orbital Neo-Brutalist elements beside the art
+ * - Strictly audio-reactive and completely frozen when paused
  */
 @Composable
 fun NeoBrutalArtStudioStage(
@@ -116,6 +223,7 @@ fun NeoBrutalArtStudioStage(
             "Synth Sun", "Atomic Orbit", "Brutal Diamond", "Zine 4-Grid"
         )
     }
+    var showGridPicker by remember { mutableStateOf(false) }
     val safeIdx = selectedBoardIdx.coerceIn(0, boards.lastIndex)
     val bass = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
     val mid = if (isPlaying) telemetry.midEnergy.coerceIn(0f, 1f) else 0f
@@ -158,7 +266,7 @@ fun NeoBrutalArtStudioStage(
                     .fillMaxWidth()
                     .background(Color(0xFFFFD84D))
                     .border(1.5.dp, Color(0xFF111111))
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -170,344 +278,375 @@ fun NeoBrutalArtStudioStage(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF111111))
-                        .bouncyClick { onSelectBoard((safeIdx + 1) % boards.size) }
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        "NEXT ART",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
-                        color = Color(0xFFCCFF00)
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White)
+                            .border(1.5.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
+                            .bouncyClick { onSelectBoard((safeIdx - 1 + boards.size) % boards.size) }
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                    ) {
+                        Text("◀", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF111111))
+                            .bouncyClick { showGridPicker = !showGridPicker }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Rounded.GridView, null, tint = Color(0xFFCCFF00), modifier = Modifier.size(11.dp))
+                        Text(
+                            "ALL 24",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                            color = Color(0xFFCCFF00)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White)
+                            .border(1.5.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
+                            .bouncyClick { onSelectBoard((safeIdx + 1) % boards.size) }
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                    ) {
+                        Text("▶", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
+                    }
                 }
             }
 
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .background(if (safeIdx % 2 == 0) Color(0xFFFFFBF0) else Color(0xFF14141A))
-            ) {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val r = size.minDimension * 0.27f * beatBounce
-                val ink = Color(0xFF111111)
-                val accentOutline = if (safeIdx % 2 == 0) ink else Color(0xFFCCFF00)
-                val stroke = Stroke(width = 6f, cap = StrokeCap.Round)
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(if (safeIdx % 2 == 0) Color(0xFFFFFBF0) else Color(0xFF14141A))
+                        .clickable { onSelectBoard((safeIdx + 1) % boards.size) }
+                ) {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val r = size.minDimension * 0.27f * beatBounce
+                    val ink = Color(0xFF111111)
+                    val accentOutline = if (safeIdx % 2 == 0) ink else Color(0xFFCCFF00)
+                    val stroke = Stroke(width = 6f, cap = StrokeCap.Round)
 
-                // RESTORED SPINNING ELEMENTS BESIDE THE ART (Left & Right Flanks)
-                val sideMargin = size.width * 0.12f
-                val topY = size.height * 0.22f
-                val botY = size.height * 0.78f
-                val starR = size.minDimension * (0.075f + treble * 0.035f)
-                val gearR = size.minDimension * (0.068f + bass * 0.032f)
+                    // Spinning Neo-Brutalist corner elements
+                    val sideMargin = size.width * 0.12f
+                    val topY = size.height * 0.22f
+                    val botY = size.height * 0.78f
+                    val starR = size.minDimension * (0.075f + treble * 0.035f)
+                    val gearR = size.minDimension * (0.068f + bass * 0.032f)
 
-                drawSpinningStar(Offset(sideMargin, topY), starR, starR * 0.45f, 8, spinDeg, Color(0xFFCCFF00), ink)
-                drawSpinningStar(Offset(size.width - sideMargin, botY), starR, starR * 0.45f, 8, -spinDeg * 1.15f, Color(0xFFFF9DE2), ink)
+                    drawSpinningStar(Offset(sideMargin, topY), starR, starR * 0.45f, 8, spinDeg, Color(0xFFCCFF00), ink)
+                    drawSpinningStar(Offset(size.width - sideMargin, botY), starR, starR * 0.45f, 8, -spinDeg * 1.15f, Color(0xFFFF9DE2), ink)
 
-                // Spinning Cross / Gear Badges on opposite corners
-                rotate(-spinDeg * 0.9f, Offset(size.width - sideMargin, topY)) {
-                    drawRoundRect(Color(0xFF7CD4FF), Offset(size.width - sideMargin - gearR, topY - gearR * 0.36f), Size(gearR * 2f, gearR * 0.72f), CornerRadius(6f, 6f))
-                    drawRoundRect(Color(0xFF7CD4FF), Offset(size.width - sideMargin - gearR * 0.36f, topY - gearR), Size(gearR * 0.72f, gearR * 2f), CornerRadius(6f, 6f))
-                    drawCircle(accentOutline, gearR * 0.28f, Offset(size.width - sideMargin, topY))
-                }
-                rotate(spinDeg * 0.85f, Offset(sideMargin, botY)) {
-                    drawCircle(Color(0xFFFFD84D), gearR, Offset(sideMargin, botY))
-                    drawCircle(ink, gearR, Offset(sideMargin, botY), style = Stroke(3.2f))
-                    drawLine(ink, Offset(sideMargin - gearR * 0.7f, botY), Offset(sideMargin + gearR * 0.7f, botY), strokeWidth = 3.5f)
-                    drawLine(ink, Offset(sideMargin, botY - gearR * 0.7f), Offset(sideMargin, botY + gearR * 0.7f), strokeWidth = 3.5f)
-                }
+                    rotate(-spinDeg * 0.9f, Offset(size.width - sideMargin, topY)) {
+                        drawRoundRect(Color(0xFF7CD4FF), Offset(size.width - sideMargin - gearR, topY - gearR * 0.36f), Size(gearR * 2f, gearR * 0.72f), CornerRadius(6f, 6f))
+                        drawRoundRect(Color(0xFF7CD4FF), Offset(size.width - sideMargin - gearR * 0.36f, topY - gearR), Size(gearR * 0.72f, gearR * 2f), CornerRadius(6f, 6f))
+                        drawCircle(accentOutline, gearR * 0.28f, Offset(size.width - sideMargin, topY))
+                    }
+                    rotate(spinDeg * 0.85f, Offset(sideMargin, botY)) {
+                        drawCircle(Color(0xFFFFD84D), gearR, Offset(sideMargin, botY))
+                        drawCircle(ink, gearR, Offset(sideMargin, botY), style = Stroke(3.2f))
+                        drawLine(ink, Offset(sideMargin - gearR * 0.7f, botY), Offset(sideMargin + gearR * 0.7f, botY), strokeWidth = 3.5f)
+                        drawLine(ink, Offset(sideMargin, botY - gearR * 0.7f), Offset(sideMargin, botY + gearR * 0.7f), strokeWidth = 3.5f)
+                    }
 
-                when (safeIdx) {
-                    0 -> {
-                        val bars = 12
-                        val bw = size.width / (bars + 2)
-                        for (i in 0 until bars) {
-                            val band = when (i % 3) {
-                                0 -> bass
-                                1 -> mid
-                                else -> treble
+                    when (safeIdx) {
+                        0 -> {
+                            val bars = 12
+                            val bw = size.width / (bars + 2)
+                            for (i in 0 until bars) {
+                                val band = when (i % 3) { 0 -> bass; 1 -> mid; else -> treble }
+                                val h = if (isPlaying) (size.height * 0.10f) + (band * size.height * 0.28f) else size.height * 0.10f
+                                drawRect(Color(0xFFFFD84D), Offset(bw * (i + 1), size.height - h), Size(bw * 0.82f, h))
+                                drawRect(ink, Offset(bw * (i + 1), size.height - h), Size(bw * 0.82f, h), style = Stroke(4f))
                             }
-                            val h = if (isPlaying) (size.height * 0.10f) + (band * size.height * 0.28f) else size.height * 0.10f
-                            drawRect(Color(0xFFFFD84D), Offset(bw * (i + 1), size.height - h), Size(bw * 0.82f, h))
-                            drawRect(ink, Offset(bw * (i + 1), size.height - h), Size(bw * 0.82f, h), style = Stroke(4f))
-                        }
-                        rotate(beatTilt, Offset(cx, cy - 16f)) {
-                            drawCircle(Color(0xFFFFD84D), r, Offset(cx, cy - 16f))
-                            drawCircle(ink, r, Offset(cx, cy - 16f), style = stroke)
-                            drawOval(ink, Offset(cx - r * 0.36f, cy - 16f - r * 0.34f), Size(r * 0.18f, r * 0.34f))
-                            drawOval(ink, Offset(cx + r * 0.18f, cy - 16f - r * 0.34f), Size(r * 0.18f, r * 0.34f))
-                            drawArc(ink, 20f, 140f, false, Offset(cx - r * 0.52f, cy - 16f - r * 0.36f), Size(r * 1.04f, r * 0.9f), style = stroke)
-                        }
-                    }
-                    1 -> {
-                        drawSpinningStar(Offset(cx, cy), r * 1.45f, r * 0.62f, 16, spinDeg, Color(0xFFFF9DE2), Color(0xFFCCFF00))
-                        drawCircle(Color(0xFFCCFF00), r * 0.45f, Offset(cx, cy))
-                        drawCircle(ink, r * 0.45f, Offset(cx, cy), style = stroke)
-                    }
-                    2 -> {
-                        val eyeW = r * 2.15f
-                        val eyeH = r * (0.95f + bass * 0.45f)
-                        drawOval(Color(0xFFCCFF00), Offset(cx - eyeW / 2f, cy - eyeH / 2f), Size(eyeW, eyeH))
-                        drawOval(ink, Offset(cx - eyeW / 2f, cy - eyeH / 2f), Size(eyeW, eyeH), style = stroke)
-                        val lookX = if (isPlaying) (telemetry.rightVu - telemetry.leftVu) * r * 0.45f else 0f
-                        drawCircle(Color(0xFF00E5FF), r * 0.48f, Offset(cx + lookX, cy))
-                        drawCircle(ink, r * 0.48f, Offset(cx + lookX, cy), style = stroke)
-                        drawCircle(ink, r * 0.22f * beatBounce, Offset(cx + lookX, cy))
-                    }
-                    3 -> {
-                        rotate(beatTilt, Offset(cx, cy)) {
-                            val bolt = Path().apply {
-                                moveTo(cx + r * 0.15f, cy - r * 1.25f)
-                                lineTo(cx - r * 0.65f, cy + r * 0.1f)
-                                lineTo(cx + r * 0.05f, cy + r * 0.1f)
-                                lineTo(cx - r * 0.2f, cy + r * 1.25f)
-                                lineTo(cx + r * 0.7f, cy - r * 0.15f)
-                                lineTo(cx, cy - r * 0.15f)
-                                close()
+                            rotate(beatTilt, Offset(cx, cy - 16f)) {
+                                drawCircle(Color(0xFFFFD84D), r, Offset(cx, cy - 16f))
+                                drawCircle(ink, r, Offset(cx, cy - 16f), style = stroke)
+                                drawOval(ink, Offset(cx - r * 0.36f, cy - 16f - r * 0.34f), Size(r * 0.18f, r * 0.34f))
+                                drawOval(ink, Offset(cx + r * 0.18f, cy - 16f - r * 0.34f), Size(r * 0.18f, r * 0.34f))
+                                drawArc(ink, 20f, 140f, false, Offset(cx - r * 0.52f, cy - 16f - r * 0.36f), Size(r * 1.04f, r * 0.9f), style = stroke)
                             }
-                            drawPath(bolt, Color(0xFFCCFF00))
-                            drawPath(bolt, Color(0xFFFF9DE2), style = stroke)
                         }
-                    }
-                    4 -> {
-                        val shift = if (isPlaying) (telemetry.leftVu - telemetry.rightVu) * 34f else 0f
-                        drawRect(Color(0xFF00E5FF), Offset(cx - r * 0.9f + shift, cy - r * 1.1f), Size(r * 1.8f, r * 0.65f))
-                        drawRect(ink, Offset(cx - r * 0.9f + shift, cy - r * 1.1f), Size(r * 1.8f, r * 0.65f), style = stroke)
-                        drawCircle(Color(0xFFFF6B6B), r * 0.55f, Offset(cx - shift, cy))
-                        drawCircle(ink, r * 0.55f, Offset(cx - shift, cy), style = stroke)
-                        drawRect(Color(0xFFFFD84D), Offset(cx - r * 0.7f + shift * 0.6f, cy + r * 0.55f), Size(r * 1.4f, r * 0.55f))
-                        drawRect(ink, Offset(cx - r * 0.7f + shift * 0.6f, cy + r * 0.55f), Size(r * 1.4f, r * 0.55f), style = stroke)
-                    }
-                    5 -> {
-                        val cols = 6; val rows = 4
-                        val cw = size.width / cols; val ch = size.height / rows
-                        for (c in 0 until cols) {
-                            for (rr in 0 until rows) {
+                        1 -> {
+                            drawSpinningStar(Offset(cx, cy), r * 1.45f, r * 0.62f, 16, spinDeg, Color(0xFFFF9DE2), Color(0xFFCCFF00))
+                            drawCircle(Color(0xFFCCFF00), r * 0.45f, Offset(cx, cy))
+                            drawCircle(ink, r * 0.45f, Offset(cx, cy), style = stroke)
+                        }
+                        2 -> {
+                            val eyeW = r * 2.15f
+                            val eyeH = r * (0.95f + bass * 0.45f)
+                            drawOval(Color(0xFFCCFF00), Offset(cx - eyeW / 2f, cy - eyeH / 2f), Size(eyeW, eyeH))
+                            drawOval(ink, Offset(cx - eyeW / 2f, cy - eyeH / 2f), Size(eyeW, eyeH), style = stroke)
+                            val lookX = if (isPlaying) (telemetry.rightVu - telemetry.leftVu) * r * 0.45f else 0f
+                            drawCircle(Color(0xFF00E5FF), r * 0.48f, Offset(cx + lookX, cy))
+                            drawCircle(ink, r * 0.48f, Offset(cx + lookX, cy), style = stroke)
+                            drawCircle(ink, r * 0.22f * beatBounce, Offset(cx + lookX, cy))
+                        }
+                        3 -> {
+                            rotate(beatTilt, Offset(cx, cy)) {
+                                val bolt = Path().apply {
+                                    moveTo(cx + r * 0.15f, cy - r * 1.25f)
+                                    lineTo(cx - r * 0.65f, cy + r * 0.1f)
+                                    lineTo(cx + r * 0.05f, cy + r * 0.1f)
+                                    lineTo(cx - r * 0.2f, cy + r * 1.25f)
+                                    lineTo(cx + r * 0.7f, cy - r * 0.15f)
+                                    lineTo(cx, cy - r * 0.15f)
+                                    close()
+                                }
+                                drawPath(bolt, Color(0xFFCCFF00))
+                                drawPath(bolt, Color(0xFFFF9DE2), style = stroke)
+                            }
+                        }
+                        4 -> {
+                            val shift = if (isPlaying) (telemetry.leftVu - telemetry.rightVu) * 34f else 0f
+                            drawRect(Color(0xFF00E5FF), Offset(cx - r * 0.9f + shift, cy - r * 1.1f), Size(r * 1.8f, r * 0.65f))
+                            drawRect(ink, Offset(cx - r * 0.9f + shift, cy - r * 1.1f), Size(r * 1.8f, r * 0.65f), style = stroke)
+                            drawCircle(Color(0xFFFF6B6B), r * 0.55f, Offset(cx - shift, cy))
+                            drawCircle(ink, r * 0.55f, Offset(cx - shift, cy), style = stroke)
+                            drawRect(Color(0xFFFFD84D), Offset(cx - r * 0.7f + shift * 0.6f, cy + r * 0.55f), Size(r * 1.4f, r * 0.55f))
+                            drawRect(ink, Offset(cx - r * 0.7f + shift * 0.6f, cy + r * 0.55f), Size(r * 1.4f, r * 0.55f), style = stroke)
+                        }
+                        5 -> {
+                            val cols = 6; val rows = 4
+                            val cw = size.width / cols; val ch = size.height / rows
+                            for (c in 0 until cols) for (rr in 0 until rows) {
                                 val on = (c + rr) % 2 == 0
                                 val pulse = if (isPlaying) (0.72f + (if (on) bass else treble) * 0.28f) else 0.80f
                                 drawRect(if (on) Color(0xFFCCFF00) else Color(0xFFFF9DE2), Offset(c * cw + cw * (1f - pulse) / 2f, rr * ch + ch * (1f - pulse) / 2f), Size(cw * pulse, ch * pulse))
                             }
                         }
-                    }
-                    6 -> {
-                        val cols = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF), Color(0xFF111111))
-                        for (i in 6 downTo 1) {
-                            val rr = r * (i / 4f) * (1f + treble * 0.18f)
-                            drawCircle(cols[i % cols.size], rr, Offset(cx, cy))
-                            drawCircle(ink, rr, Offset(cx, cy), style = Stroke(4f))
-                        }
-                    }
-                    7 -> {
-                        val s = r * 0.26f
-                        val pts = listOf(-2 to -2, -1 to -2, 1 to -2, 2 to -2, -3 to -1, -2 to -1, -1 to -1, 0 to -1, 1 to -1, 2 to -1, 3 to -1, -3 to 0, -2 to 0, -1 to 0, 0 to 0, 1 to 0, 2 to 0, 3 to 0, -2 to 1, -1 to 1, 0 to 1, 1 to 1, 2 to 1, -1 to 2, 0 to 2, 1 to 2, 0 to 3)
-                        pts.forEach { (gx, gy) ->
-                            drawRect(Color(0xFFFF4D8D), Offset(cx + gx * s - s / 2f, cy + gy * s - s / 2f), Size(s, s))
-                            drawRect(Color(0xFFCCFF00), Offset(cx + gx * s - s / 2f, cy + gy * s - s / 2f), Size(s, s), style = Stroke(2.5f))
-                        }
-                    }
-                    8 -> {
-                        for (i in 0..4) {
-                            val sc = 1.4f - i * 0.24f
-                            val yOff = if (isPlaying) -bass * 18f * (i / 4f) else 0f
-                            val p = Path().apply {
-                                moveTo(cx, cy - r * sc + yOff)
-                                lineTo(cx - r * sc, cy + r * 0.9f + yOff)
-                                lineTo(cx + r * sc, cy + r * 0.9f + yOff)
-                                close()
-                            }
-                            drawPath(p, if (i % 2 == 0) Color(0xFF7CD4FF) else Color(0xFFFFD84D))
-                            drawPath(p, ink, style = Stroke(4.5f))
-                        }
-                    }
-                    9 -> {
-                        rotate(spinDeg, Offset(cx, cy)) {
-                            val spiral = Path()
-                            for (i in 0..70) {
-                                val t = i * 0.32f; val rad = i * (r / 42f)
-                                val px = cx + cos(t) * rad; val py = cy + sin(t) * rad
-                                if (i == 0) spiral.moveTo(px, py) else spiral.lineTo(px, py)
-                            }
-                            drawPath(spiral, Color(0xFFCCFF00), style = Stroke(width = 8f + bass * 8f, cap = StrokeCap.Round))
-                        }
-                    }
-                    10 -> {
-                        drawCircle(Color(0xFFFF6B6B), r * 1.25f, Offset(cx, cy))
-                        drawCircle(ink, r * 1.25f, Offset(cx, cy), style = stroke)
-                        drawCircle(Color(0xFFFFD84D), r * 0.85f, Offset(cx, cy))
-                        drawCircle(ink, r * 0.85f, Offset(cx, cy), style = stroke)
-                        drawCircle(Color(0xFFCCFF00), r * 0.42f, Offset(cx, cy))
-                        drawCircle(ink, r * 0.42f, Offset(cx, cy), style = stroke)
-                    }
-                    11 -> {
-                        rotate(beatTilt * 0.5f, Offset(cx, cy)) {
-                            drawRoundRect(Color(0xFFC7B8FF), Offset(cx - r, cy - r * 0.85f), Size(r * 2f, r * 1.7f), CornerRadius(20f, 20f))
-                            drawRoundRect(Color(0xFFCCFF00), Offset(cx - r, cy - r * 0.85f), Size(r * 2f, r * 1.7f), CornerRadius(20f, 20f), style = stroke)
-                            drawRect(ink, Offset(cx - r * 0.6f, cy - r * 0.35f), Size(r * 0.42f, r * 0.42f))
-                            drawRect(ink, Offset(cx + r * 0.18f, cy - r * 0.35f), Size(r * 0.42f, r * 0.42f))
-                            val mouthH = r * (0.14f + loudness * 0.36f)
-                            drawRect(Color(0xFFCCFF00), Offset(cx - r * 0.55f, cy + r * 0.25f), Size(r * 1.1f, mouthH))
-                            drawRect(ink, Offset(cx - r * 0.55f, cy + r * 0.25f), Size(r * 1.1f, mouthH), style = Stroke(4f))
-                        }
-                    }
-                    12 -> {
-                        val w = r * 2.4f; val h = r * 1.55f
-                        drawRoundRect(Color(0xFFFF9DE2), Offset(cx - w / 2f, cy - h / 2f), Size(w, h), CornerRadius(18f, 18f))
-                        drawRoundRect(ink, Offset(cx - w / 2f, cy - h / 2f), Size(w, h), CornerRadius(18f, 18f), style = stroke)
-                        drawRect(Color(0xFF141418), Offset(cx - w * 0.36f, cy - h * 0.22f), Size(w * 0.72f, h * 0.44f))
-                        listOf(cx - w * 0.18f, cx + w * 0.18f).forEach { sx ->
-                            rotate(spinDeg, Offset(sx, cy)) {
-                                drawCircle(Color(0xFFCCFF00), r * 0.22f, Offset(sx, cy))
-                                drawLine(ink, Offset(sx - r * 0.18f, cy), Offset(sx + r * 0.18f, cy), strokeWidth = 5f)
-                                drawLine(ink, Offset(sx, cy - r * 0.18f), Offset(sx, cy + r * 0.18f), strokeWidth = 5f)
+                        6 -> {
+                            val cols = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF), Color(0xFF111111))
+                            for (i in 6 downTo 1) {
+                                val rr = r * (i / 4f) * (1f + treble * 0.18f)
+                                drawCircle(cols[i % cols.size], rr, Offset(cx, cy))
+                                drawCircle(ink, rr, Offset(cx, cy), style = Stroke(4f))
                             }
                         }
-                    }
-                    13 -> {
-                        rotate(spinDeg, Offset(cx, cy)) {
-                            drawCircle(Color(0xFFCCFF00), r * 1.15f, Offset(cx, cy))
-                            drawArc(Color(0xFFFF9DE2), -90f, 180f, true, Offset(cx - r * 1.15f, cy - r * 1.15f), Size(r * 2.3f, r * 2.3f))
-                            drawCircle(Color(0xFFCCFF00), r * 0.575f, Offset(cx, cy - r * 0.575f))
-                            drawCircle(Color(0xFFFF9DE2), r * 0.575f, Offset(cx, cy + r * 0.575f))
-                            drawCircle(Color(0xFFFF9DE2), r * 0.2f, Offset(cx, cy - r * 0.575f))
-                            drawCircle(Color(0xFFCCFF00), r * 0.2f, Offset(cx, cy + r * 0.575f))
-                            drawCircle(Color.White, r * 1.15f, Offset(cx, cy), style = stroke)
-                        }
-                    }
-                    14 -> {
-                        val jawDrop = if (isPlaying) bass * r * 0.28f else 0f
-                        drawCircle(Color(0xFFCCFF00), r * 0.95f, Offset(cx, cy - r * 0.2f))
-                        drawCircle(ink, r * 0.95f, Offset(cx, cy - r * 0.2f), style = stroke)
-                        drawRoundRect(Color(0xFFCCFF00), Offset(cx - r * 0.55f, cy + r * 0.35f + jawDrop), Size(r * 1.1f, r * 0.55f), CornerRadius(12f, 12f))
-                        drawRoundRect(ink, Offset(cx - r * 0.55f, cy + r * 0.35f + jawDrop), Size(r * 1.1f, r * 0.55f), CornerRadius(12f, 12f), style = stroke)
-                        drawCircle(ink, r * 0.26f, Offset(cx - r * 0.36f, cy - r * 0.22f))
-                        drawCircle(ink, r * 0.26f, Offset(cx + r * 0.36f, cy - r * 0.22f))
-                        for (t in -1..1) {
-                            drawLine(ink, Offset(cx + t * r * 0.24f, cy + r * 0.42f + jawDrop), Offset(cx + t * r * 0.24f, cy + r * 0.85f + jawDrop), strokeWidth = 5f)
-                        }
-                    }
-                    15 -> {
-                        drawOval(Color(0xFF7CD4FF), Offset(cx - r * 1.1f, cy - r * 1.25f), Size(r * 2.2f, r * 2.5f))
-                        drawOval(Color(0xFFCCFF00), Offset(cx - r * 1.1f, cy - r * 1.25f), Size(r * 2.2f, r * 2.5f), style = stroke)
-                        val minAng = spinDeg * (PI / 180f).toFloat()
-                        val hrAng = spinDeg * 0.25f * (PI / 180f).toFloat()
-                        drawLine(ink, Offset(cx, cy), Offset(cx + cos(minAng) * r * 0.85f, cy + sin(minAng) * r * 0.85f), strokeWidth = 8f, cap = StrokeCap.Round)
-                        drawLine(Color(0xFFFF4D8D), Offset(cx, cy), Offset(cx + cos(hrAng) * r * 0.55f, cy + sin(hrAng) * r * 0.55f), strokeWidth = 10f, cap = StrokeCap.Round)
-                        drawCircle(Color(0xFFFFD84D), 12f, Offset(cx, cy))
-                    }
-                    16 -> {
-                        val flap = if (isPlaying) 0.55f + (bass * 0.45f) else 0.9f
-                        drawOval(Color(0xFFFF9DE2), Offset(cx - r * 1.35f * flap, cy - r * 0.95f), Size(r * 1.25f * flap, r * 1.15f))
-                        drawOval(Color(0xFF7CD4FF), Offset(cx + r * 0.1f * flap, cy - r * 0.95f), Size(r * 1.25f * flap, r * 1.15f))
-                        drawOval(Color(0xFFCCFF00), Offset(cx - r * 1.05f * flap, cy + r * 0.1f), Size(r * 0.95f * flap, r * 0.95f))
-                        drawOval(Color(0xFFFFD84D), Offset(cx + r * 0.1f * flap, cy + r * 0.1f), Size(r * 0.95f * flap, r * 0.95f))
-                        drawRoundRect(ink, Offset(cx - 10f, cy - r * 0.7f), Size(20f, r * 1.5f), CornerRadius(10f, 10f))
-                    }
-                    17 -> {
-                        rotate(beatTilt * 0.7f, Offset(cx, cy)) {
-                            val crown = Path().apply {
-                                moveTo(cx - r * 1.1f, cy + r * 0.65f)
-                                lineTo(cx - r * 1.25f, cy - r * 0.65f)
-                                lineTo(cx - r * 0.45f, cy + r * 0.05f)
-                                lineTo(cx, cy - r * 0.95f)
-                                lineTo(cx + r * 0.45f, cy + r * 0.05f)
-                                lineTo(cx + r * 1.25f, cy - r * 0.65f)
-                                lineTo(cx + r * 1.1f, cy + r * 0.65f)
-                                close()
-                            }
-                            drawPath(crown, Color(0xFFFFD84D))
-                            drawPath(crown, Color(0xFFCCFF00), style = stroke)
-                            drawCircle(Color(0xFFFF4D8D), 14f + bass * 8f, Offset(cx, cy + r * 0.25f))
-                        }
-                    }
-                    18 -> {
-                        val layers = 7
-                        val cols = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF))
-                        for (i in layers downTo 1) {
-                            val sc = (i / layers.toFloat()) * (1.6f + bass * 0.35f)
-                            val side = r * sc
-                            rotate(i * 10f + spinDeg * 0.4f, Offset(cx, cy)) {
-                                drawRect(cols[i % cols.size], Offset(cx - side, cy - side), Size(side * 2f, side * 2f))
-                                drawRect(ink, Offset(cx - side, cy - side), Size(side * 2f, side * 2f), style = Stroke(4f))
+                        7 -> {
+                            val s = r * 0.26f
+                            val pts = listOf(-2 to -2, -1 to -2, 1 to -2, 2 to -2, -3 to -1, -2 to -1, -1 to -1, 0 to -1, 1 to -1, 2 to -1, 3 to -1, -3 to 0, -2 to 0, -1 to 0, 0 to 0, 1 to 0, 2 to 0, 3 to 0, -2 to 1, -1 to 1, 0 to 1, 1 to 1, 2 to 1, -1 to 2, 0 to 2, 1 to 2, 0 to 3)
+                            pts.forEach { (gx, gy) ->
+                                drawRect(Color(0xFFFF4D8D), Offset(cx + gx * s - s / 2f, cy + gy * s - s / 2f), Size(s, s))
+                                drawRect(Color(0xFFCCFF00), Offset(cx + gx * s - s / 2f, cy + gy * s - s / 2f), Size(s, s), style = Stroke(2.5f))
                             }
                         }
-                    }
-                    19 -> {
-                        rotate(beatTilt * 0.6f, Offset(cx, cy)) {
-                            val leftEar = Path().apply {
-                                moveTo(cx - r * 0.85f, cy - r * 0.25f); lineTo(cx - r * 0.95f, cy - r * 1.15f); lineTo(cx - r * 0.18f, cy - r * 0.65f); close()
-                            }
-                            val rightEar = Path().apply {
-                                moveTo(cx + r * 0.85f, cy - r * 0.25f); lineTo(cx + r * 0.95f, cy - r * 1.15f); lineTo(cx + r * 0.18f, cy - r * 0.65f); close()
-                            }
-                            drawPath(leftEar, Color(0xFFC7B8FF)); drawPath(leftEar, Color(0xFFCCFF00), style = stroke)
-                            drawPath(rightEar, Color(0xFFC7B8FF)); drawPath(rightEar, Color(0xFFCCFF00), style = stroke)
-                            drawCircle(Color(0xFFC7B8FF), r * 0.92f, Offset(cx, cy))
-                            drawCircle(Color(0xFFCCFF00), r * 0.92f, Offset(cx, cy), style = stroke)
-                            drawCircle(ink, r * 0.16f, Offset(cx - r * 0.34f, cy - r * 0.1f))
-                            drawCircle(ink, r * 0.16f, Offset(cx + r * 0.34f, cy - r * 0.1f))
-                            drawCircle(Color(0xFFFF4D8D), r * 0.12f, Offset(cx, cy + r * 0.16f))
-                        }
-                    }
-                    20 -> {
-                        drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFD84D), Color(0xFFFF4D8D))), r * 1.15f, Offset(cx, cy - r * 0.1f))
-                        for (s in 0..4) {
-                            val y = cy + s * (r * 0.22f)
-                            drawRect(Color(0xFFFFFBF0), Offset(cx - r * 1.3f, y), Size(r * 2.6f, 6f + s * 3f + bass * 4f))
-                        }
-                        drawCircle(ink, r * 1.15f, Offset(cx, cy - r * 0.1f), style = stroke)
-                    }
-                    21 -> {
-                        val cols = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF))
-                        for (k in 0..2) {
-                            rotate(k * 60f + spinDeg * 0.7f, Offset(cx, cy)) {
-                                drawOval(cols[k], Offset(cx - r * 1.45f, cy - r * 0.45f), Size(r * 2.9f, r * 0.9f), style = Stroke(5f))
-                                val a = (spinDeg * 0.04f) + k * 2f
-                                val ex = cx + cos(a) * r * 1.45f
-                                val ey = cy + sin(a) * r * 0.45f
-                                drawCircle(cols[k], 12f + treble * 8f, Offset(ex, ey))
+                        8 -> {
+                            for (i in 0..4) {
+                                val sc = 1.4f - i * 0.24f
+                                val yOff = if (isPlaying) -bass * 18f * (i / 4f) else 0f
+                                val p = Path().apply {
+                                    moveTo(cx, cy - r * sc + yOff)
+                                    lineTo(cx - r * sc, cy + r * 0.9f + yOff)
+                                    lineTo(cx + r * sc, cy + r * 0.9f + yOff)
+                                    close()
+                                }
+                                drawPath(p, if (i % 2 == 0) Color(0xFF7CD4FF) else Color(0xFFFFD84D))
+                                drawPath(p, ink, style = Stroke(4.5f))
                             }
                         }
-                        drawCircle(Color(0xFFFFD84D), r * 0.32f * beatBounce, Offset(cx, cy))
-                    }
-                    22 -> {
-                        rotate(beatTilt, Offset(cx, cy)) {
-                            val d = Path().apply {
-                                moveTo(cx, cy - r * 1.3f)
-                                lineTo(cx + r * 1.05f, cy - r * 0.2f)
-                                lineTo(cx, cy + r * 1.3f)
-                                lineTo(cx - r * 1.05f, cy - r * 0.2f)
-                                close()
+                        9 -> {
+                            rotate(spinDeg, Offset(cx, cy)) {
+                                val spiral = Path()
+                                for (i in 0..70) {
+                                    val t = i * 0.32f; val rad = i * (r / 42f)
+                                    val px = cx + cos(t) * rad; val py = cy + sin(t) * rad
+                                    if (i == 0) spiral.moveTo(px, py) else spiral.lineTo(px, py)
+                                }
+                                drawPath(spiral, Color(0xFFCCFF00), style = Stroke(width = 8f + bass * 8f, cap = StrokeCap.Round))
                             }
-                            drawPath(d, Color(0xFF7CD4FF))
-                            drawPath(d, ink, style = stroke)
-                            drawLine(ink, Offset(cx - r * 1.05f, cy - r * 0.2f), Offset(cx + r * 1.05f, cy - r * 0.2f), strokeWidth = 5f)
-                            drawLine(ink, Offset(cx, cy - r * 1.3f), Offset(cx, cy + r * 1.3f), strokeWidth = 5f)
                         }
-                    }
-                    else -> {
-                        val hw = size.width / 2f; val hh = size.height / 2f
-                        drawRect(Color(0xFFCCFF00), Offset(0f, 0f), Size(hw, hh))
-                        drawRect(Color(0xFFFF9DE2), Offset(hw, 0f), Size(hw, hh))
-                        drawRect(Color(0xFF7CD4FF), Offset(0f, hh), Size(hw, hh))
-                        drawRect(Color(0xFFFFD84D), Offset(hw, hh), Size(hw, hh))
-                        drawCircle(ink, r * 0.45f * beatBounce, Offset(hw * 0.5f, hh * 0.5f))
-                        drawRect(ink, Offset(hw * 1.25f, hh * 0.25f), Size(r * 0.7f, r * 0.7f * beatBounce))
-                        drawCircle(Color.White, r * 0.42f * (1f + mid * 0.3f), Offset(hw * 0.5f, hh * 1.5f))
-                        drawCircle(ink, r * 0.42f, Offset(hw * 1.5f, hh * 1.5f), style = Stroke(8f))
+                        10 -> {
+                            drawCircle(Color(0xFFFF6B6B), r * 1.25f, Offset(cx, cy))
+                            drawCircle(ink, r * 1.25f, Offset(cx, cy), style = stroke)
+                            drawCircle(Color(0xFFFFD84D), r * 0.85f, Offset(cx, cy))
+                            drawCircle(ink, r * 0.85f, Offset(cx, cy), style = stroke)
+                            drawCircle(Color(0xFFCCFF00), r * 0.42f, Offset(cx, cy))
+                            drawCircle(ink, r * 0.42f, Offset(cx, cy), style = stroke)
+                        }
+                        11 -> {
+                            rotate(beatTilt * 0.5f, Offset(cx, cy)) {
+                                drawRoundRect(Color(0xFFC7B8FF), Offset(cx - r, cy - r * 0.85f), Size(r * 2f, r * 1.7f), CornerRadius(20f, 20f))
+                                drawRoundRect(Color(0xFFCCFF00), Offset(cx - r, cy - r * 0.85f), Size(r * 2f, r * 1.7f), CornerRadius(20f, 20f), style = stroke)
+                                drawRect(ink, Offset(cx - r * 0.6f, cy - r * 0.35f), Size(r * 0.42f, r * 0.42f))
+                                drawRect(ink, Offset(cx + r * 0.18f, cy - r * 0.35f), Size(r * 0.42f, r * 0.42f))
+                                val mouthH = r * (0.14f + loudness * 0.36f)
+                                drawRect(Color(0xFFCCFF00), Offset(cx - r * 0.55f, cy + r * 0.25f), Size(r * 1.1f, mouthH))
+                                drawRect(ink, Offset(cx - r * 0.55f, cy + r * 0.25f), Size(r * 1.1f, mouthH), style = Stroke(4f))
+                            }
+                        }
+                        12 -> {
+                            val w = r * 2.4f; val h = r * 1.55f
+                            drawRoundRect(Color(0xFFFF9DE2), Offset(cx - w / 2f, cy - h / 2f), Size(w, h), CornerRadius(18f, 18f))
+                            drawRoundRect(ink, Offset(cx - w / 2f, cy - h / 2f), Size(w, h), CornerRadius(18f, 18f), style = stroke)
+                            drawRect(Color(0xFF141418), Offset(cx - w * 0.36f, cy - h * 0.22f), Size(w * 0.72f, h * 0.44f))
+                            listOf(cx - w * 0.18f, cx + w * 0.18f).forEach { sx ->
+                                rotate(spinDeg, Offset(sx, cy)) {
+                                    drawCircle(Color(0xFFCCFF00), r * 0.22f, Offset(sx, cy))
+                                    drawLine(ink, Offset(sx - r * 0.18f, cy), Offset(sx + r * 0.18f, cy), strokeWidth = 5f)
+                                    drawLine(ink, Offset(sx, cy - r * 0.18f), Offset(sx, cy + r * 0.18f), strokeWidth = 5f)
+                                }
+                            }
+                        }
+                        13 -> {
+                            rotate(spinDeg, Offset(cx, cy)) {
+                                drawCircle(Color(0xFFCCFF00), r * 1.15f, Offset(cx, cy))
+                                drawArc(Color(0xFFFF9DE2), -90f, 180f, true, Offset(cx - r * 1.15f, cy - r * 1.15f), Size(r * 2.3f, r * 2.3f))
+                                drawCircle(Color(0xFFCCFF00), r * 0.575f, Offset(cx, cy - r * 0.575f))
+                                drawCircle(Color(0xFFFF9DE2), r * 0.575f, Offset(cx, cy + r * 0.575f))
+                                drawCircle(Color(0xFFFF9DE2), r * 0.2f, Offset(cx, cy - r * 0.575f))
+                                drawCircle(Color(0xFFCCFF00), r * 0.2f, Offset(cx, cy + r * 0.575f))
+                                drawCircle(Color.White, r * 1.15f, Offset(cx, cy), style = stroke)
+                            }
+                        }
+                        14 -> {
+                            val jawDrop = if (isPlaying) bass * r * 0.28f else 0f
+                            drawCircle(Color(0xFFCCFF00), r * 0.95f, Offset(cx, cy - r * 0.2f))
+                            drawCircle(ink, r * 0.95f, Offset(cx, cy - r * 0.2f), style = stroke)
+                            drawRoundRect(Color(0xFFCCFF00), Offset(cx - r * 0.55f, cy + r * 0.35f + jawDrop), Size(r * 1.1f, r * 0.55f), CornerRadius(12f, 12f))
+                            drawRoundRect(ink, Offset(cx - r * 0.55f, cy + r * 0.35f + jawDrop), Size(r * 1.1f, r * 0.55f), CornerRadius(12f, 12f), style = stroke)
+                            drawCircle(ink, r * 0.26f, Offset(cx - r * 0.36f, cy - r * 0.22f))
+                            drawCircle(ink, r * 0.26f, Offset(cx + r * 0.36f, cy - r * 0.22f))
+                            for (t in -1..1) {
+                                drawLine(ink, Offset(cx + t * r * 0.24f, cy + r * 0.42f + jawDrop), Offset(cx + t * r * 0.24f, cy + r * 0.85f + jawDrop), strokeWidth = 5f)
+                            }
+                        }
+                        15 -> {
+                            drawOval(Color(0xFF7CD4FF), Offset(cx - r * 1.1f, cy - r * 1.25f), Size(r * 2.2f, r * 2.5f))
+                            drawOval(Color(0xFFCCFF00), Offset(cx - r * 1.1f, cy - r * 1.25f), Size(r * 2.2f, r * 2.5f), style = stroke)
+                            val minAng = spinDeg * (PI / 180f).toFloat()
+                            val hrAng = spinDeg * 0.25f * (PI / 180f).toFloat()
+                            drawLine(ink, Offset(cx, cy), Offset(cx + cos(minAng) * r * 0.85f, cy + sin(minAng) * r * 0.85f), strokeWidth = 8f, cap = StrokeCap.Round)
+                            drawLine(Color(0xFFFF4D8D), Offset(cx, cy), Offset(cx + cos(hrAng) * r * 0.55f, cy + sin(hrAng) * r * 0.55f), strokeWidth = 10f, cap = StrokeCap.Round)
+                            drawCircle(Color(0xFFFFD84D), 12f, Offset(cx, cy))
+                        }
+                        16 -> {
+                            val flap = if (isPlaying) 0.55f + (bass * 0.45f) else 0.9f
+                            drawOval(Color(0xFFFF9DE2), Offset(cx - r * 1.35f * flap, cy - r * 0.95f), Size(r * 1.25f * flap, r * 1.15f))
+                            drawOval(Color(0xFF7CD4FF), Offset(cx + r * 0.1f * flap, cy - r * 0.95f), Size(r * 1.25f * flap, r * 1.15f))
+                            drawOval(Color(0xFFCCFF00), Offset(cx - r * 1.05f * flap, cy + r * 0.1f), Size(r * 0.95f * flap, r * 0.95f))
+                            drawOval(Color(0xFFFFD84D), Offset(cx + r * 0.1f * flap, cy + r * 0.1f), Size(r * 0.95f * flap, r * 0.95f))
+                            drawRoundRect(ink, Offset(cx - 10f, cy - r * 0.7f), Size(20f, r * 1.5f), CornerRadius(10f, 10f))
+                        }
+                        17 -> {
+                            rotate(beatTilt * 0.7f, Offset(cx, cy)) {
+                                val crown = Path().apply {
+                                    moveTo(cx - r * 1.1f, cy + r * 0.65f)
+                                    lineTo(cx - r * 1.25f, cy - r * 0.65f)
+                                    lineTo(cx - r * 0.45f, cy + r * 0.05f)
+                                    lineTo(cx, cy - r * 0.95f)
+                                    lineTo(cx + r * 0.45f, cy + r * 0.05f)
+                                    lineTo(cx + r * 1.25f, cy - r * 0.65f)
+                                    lineTo(cx + r * 1.1f, cy + r * 0.65f)
+                                    close()
+                                }
+                                drawPath(crown, Color(0xFFFFD84D))
+                                drawPath(crown, Color(0xFFCCFF00), style = stroke)
+                                drawCircle(Color(0xFFFF4D8D), 14f + bass * 8f, Offset(cx, cy + r * 0.25f))
+                            }
+                        }
+                        18 -> {
+                            val layers = 7
+                            val cols = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF))
+                            for (i in layers downTo 1) {
+                                val sc = (i / layers.toFloat()) * (1.6f + bass * 0.35f)
+                                val side = r * sc
+                                rotate(i * 10f + spinDeg * 0.4f, Offset(cx, cy)) {
+                                    drawRect(cols[i % cols.size], Offset(cx - side, cy - side), Size(side * 2f, side * 2f))
+                                    drawRect(ink, Offset(cx - side, cy - side), Size(side * 2f, side * 2f), style = Stroke(4f))
+                                }
+                            }
+                        }
+                        19 -> {
+                            rotate(beatTilt * 0.6f, Offset(cx, cy)) {
+                                val leftEar = Path().apply {
+                                    moveTo(cx - r * 0.85f, cy - r * 0.25f); lineTo(cx - r * 0.95f, cy - r * 1.15f); lineTo(cx - r * 0.18f, cy - r * 0.65f); close()
+                                }
+                                val rightEar = Path().apply {
+                                    moveTo(cx + r * 0.85f, cy - r * 0.25f); lineTo(cx + r * 0.95f, cy - r * 1.15f); lineTo(cx + r * 0.18f, cy - r * 0.65f); close()
+                                }
+                                drawPath(leftEar, Color(0xFFC7B8FF)); drawPath(leftEar, Color(0xFFCCFF00), style = stroke)
+                                drawPath(rightEar, Color(0xFFC7B8FF)); drawPath(rightEar, Color(0xFFCCFF00), style = stroke)
+                                drawCircle(Color(0xFFC7B8FF), r * 0.92f, Offset(cx, cy))
+                                drawCircle(Color(0xFFCCFF00), r * 0.92f, Offset(cx, cy), style = stroke)
+                                drawCircle(ink, r * 0.16f, Offset(cx - r * 0.34f, cy - r * 0.1f))
+                                drawCircle(ink, r * 0.16f, Offset(cx + r * 0.34f, cy - r * 0.1f))
+                                drawCircle(Color(0xFFFF4D8D), r * 0.12f, Offset(cx, cy + r * 0.16f))
+                            }
+                        }
+                        20 -> {
+                            drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFD84D), Color(0xFFFF4D8D))), r * 1.15f, Offset(cx, cy - r * 0.1f))
+                            for (s in 0..4) {
+                                val y = cy + s * (r * 0.22f)
+                                drawRect(Color(0xFFFFFBF0), Offset(cx - r * 1.3f, y), Size(r * 2.6f, 6f + s * 3f + bass * 4f))
+                            }
+                            drawCircle(ink, r * 1.15f, Offset(cx, cy - r * 0.1f), style = stroke)
+                        }
+                        21 -> {
+                            val cols = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF))
+                            for (k in 0..2) {
+                                rotate(k * 60f + spinDeg * 0.7f, Offset(cx, cy)) {
+                                    drawOval(cols[k], Offset(cx - r * 1.45f, cy - r * 0.45f), Size(r * 2.9f, r * 0.9f), style = Stroke(5f))
+                                    val a = (spinDeg * 0.04f) + k * 2f
+                                    val ex = cx + cos(a) * r * 1.45f
+                                    val ey = cy + sin(a) * r * 0.45f
+                                    drawCircle(cols[k], 12f + treble * 8f, Offset(ex, ey))
+                                }
+                            }
+                            drawCircle(Color(0xFFFFD84D), r * 0.32f * beatBounce, Offset(cx, cy))
+                        }
+                        22 -> {
+                            rotate(beatTilt, Offset(cx, cy)) {
+                                val d = Path().apply {
+                                    moveTo(cx, cy - r * 1.3f)
+                                    lineTo(cx + r * 1.05f, cy - r * 0.2f)
+                                    lineTo(cx, cy + r * 1.3f)
+                                    lineTo(cx - r * 1.05f, cy - r * 0.2f)
+                                    close()
+                                }
+                                drawPath(d, Color(0xFF7CD4FF))
+                                drawPath(d, ink, style = stroke)
+                                drawLine(ink, Offset(cx - r * 1.05f, cy - r * 0.2f), Offset(cx + r * 1.05f, cy - r * 0.2f), strokeWidth = 5f)
+                                drawLine(ink, Offset(cx, cy - r * 1.3f), Offset(cx, cy + r * 1.3f), strokeWidth = 5f)
+                            }
+                        }
+                        else -> {
+                            val hw = size.width / 2f; val hh = size.height / 2f
+                            drawRect(Color(0xFFCCFF00), Offset(0f, 0f), Size(hw, hh))
+                            drawRect(Color(0xFFFF9DE2), Offset(hw, 0f), Size(hw, hh))
+                            drawRect(Color(0xFF7CD4FF), Offset(0f, hh), Size(hw, hh))
+                            drawRect(Color(0xFFFFD84D), Offset(hw, hh), Size(hw, hh))
+                            drawCircle(ink, r * 0.45f * beatBounce, Offset(hw * 0.5f, hh * 0.5f))
+                            drawRect(ink, Offset(hw * 1.25f, hh * 0.25f), Size(r * 0.7f, r * 0.7f * beatBounce))
+                            drawCircle(Color.White, r * 0.42f * (1f + mid * 0.3f), Offset(hw * 0.5f, hh * 1.5f))
+                            drawCircle(ink, r * 0.42f, Offset(hw * 1.5f, hh * 1.5f), style = Stroke(8f))
+                        }
                     }
                 }
+
+                InStageBrutalGridPicker(
+                    visible = showGridPicker,
+                    title = "SELECT ART BOARD (24)",
+                    items = boards,
+                    selectedIdx = safeIdx,
+                    accentColor = Color(0xFFFFD84D),
+                    onSelect = onSelectBoard,
+                    onDismiss = { showGridPicker = false }
+                )
             }
 
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(tokens.palette.surface)
-                    .padding(vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "${if (isPlaying) "LIVE · $bpm BPM" else "PAUSED · FROZEN"} · $trackTitle",
@@ -515,30 +654,13 @@ fun NeoBrutalArtStudioStage(
                     color = tokens.palette.inkMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 10.dp)
+                    modifier = Modifier.weight(1f)
                 )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    itemsIndexed(boards) { idx, name ->
-                        val active = idx == safeIdx
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) Color(0xFFCCFF00) else tokens.palette.surface2)
-                                .border(1.6.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
-                                .bouncyClick { onSelectBoard(idx) }
-                                .padding(horizontal = 9.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = "${idx + 1}. $name",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
-                                color = if (active) Color(0xFF111111) else tokens.palette.ink
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = "TAP CANVAS",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                    color = tokens.palette.accent
+                )
             }
         }
     }
@@ -546,8 +668,8 @@ fun NeoBrutalArtStudioStage(
 
 /**
  * 24 AUDIO-REACTIVE NEO-BRUTALIST CANVAS VISUALIZERS
- * Driven by a real-time rolling audio telemetry ring buffer (bass, mid, treble, left/right VU, beatPulse).
- * Drops flat during silence and freezes cleanly when paused.
+ * - Zero left-right scroll: uses [◀] [ALL 24] [▶] + [TUNE] + 3-column in-stage grid picker
+ * - Driven by real-time rolling audio telemetry ring buffer
  */
 @Composable
 fun NeoBrutalCanvasVisualizerStage(
@@ -571,6 +693,7 @@ fun NeoBrutalCanvasVisualizerStage(
             "Mountain Wave", "Laser Fan", "EKG Pulse", "Checker Warp"
         )
     }
+    var showGridPicker by remember { mutableStateOf(false) }
     val safeIdx = selectedStyleIdx.coerceIn(0, styles.lastIndex)
     val bass = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
     val mid = if (isPlaying) telemetry.midEnergy.coerceIn(0f, 1f) else 0f
@@ -578,7 +701,6 @@ fun NeoBrutalCanvasVisualizerStage(
     val beat = if (isPlaying) telemetry.beatPulse.coerceIn(0f, 1f) else 0f
     val loudness = ((bass + mid + treble) / 3f).coerceIn(0f, 1f)
 
-    // Real-time 48-sample rolling audio buffer (no fake sine loops!)
     val energyHistory = remember { mutableStateListOf<Float>().apply { repeat(48) { add(0f) } } }
     val bassHistory = remember { mutableStateListOf<Float>().apply { repeat(48) { add(0f) } } }
     val trebleHistory = remember { mutableStateListOf<Float>().apply { repeat(48) { add(0f) } } }
@@ -629,7 +751,7 @@ fun NeoBrutalCanvasVisualizerStage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xFFCCFF00))
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -641,309 +763,316 @@ fun NeoBrutalCanvasVisualizerStage(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF111111))
-                            .bouncyClick { onSelectStyle((safeIdx + 1) % styles.size) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .background(Color.White)
+                            .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
+                            .bouncyClick { onSelectStyle((safeIdx - 1 + styles.size) % styles.size) }
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
                     ) {
-                        Text("NEXT FX", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFFCCFF00))
+                        Text("◀", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF111111))
+                            .bouncyClick { showGridPicker = !showGridPicker }
+                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(Icons.Rounded.GridView, null, tint = Color(0xFFCCFF00), modifier = Modifier.size(11.dp))
+                        Text("FX", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFFCCFF00))
                     }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(Color.White)
                             .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
+                            .bouncyClick { onSelectStyle((safeIdx + 1) % styles.size) }
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                    ) {
+                        Text("▶", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFFFF9DE2))
+                            .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
                             .bouncyClick { onOpenTuner() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
                     ) {
                         Text("TUNE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
                     }
                 }
             }
 
-            Canvas(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val palette = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF))
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable { onSelectStyle((safeIdx + 1) % styles.size) }
+                ) {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val palette = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF))
 
-                when (safeIdx) {
-                    0 -> {
-                        val cols = 16; val cw = size.width / cols
-                        for (i in 0 until cols) {
-                            val h = (size.height * 0.88f * bandAt(i, cols)).coerceIn(8f, size.height * 0.92f)
-                            drawRect(palette[i % palette.size], Offset(i * cw + 3f, size.height - h), Size(cw - 6f, h))
-                            drawRect(Color(0xFF111111), Offset(i * cw + 3f, size.height - h), Size(cw - 6f, h), style = Stroke(3f))
+                    when (safeIdx) {
+                        0 -> {
+                            val cols = 16; val cw = size.width / cols
+                            for (i in 0 until cols) {
+                                val h = (size.height * 0.88f * bandAt(i, cols)).coerceIn(8f, size.height * 0.92f)
+                                drawRect(palette[i % palette.size], Offset(i * cw + 3f, size.height - h), Size(cw - 6f, h))
+                                drawRect(Color(0xFF111111), Offset(i * cw + 3f, size.height - h), Size(cw - 6f, h), style = Stroke(3f))
+                            }
                         }
-                    }
-                    1 -> {
-                        val path = Path()
-                        for (i in trebleHistory.indices) {
-                            val x = (i.toFloat() / (trebleHistory.size - 1)) * size.width
-                            val y = cy + trebleHistory[i] * (size.height * 0.42f)
-                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        1 -> {
+                            val path = Path()
+                            for (i in trebleHistory.indices) {
+                                val x = (i.toFloat() / (trebleHistory.size - 1)) * size.width
+                                val y = cy + trebleHistory[i] * (size.height * 0.42f)
+                                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                            }
+                            drawPath(path, Color(0xFFCCFF00), style = Stroke(width = 7f, cap = StrokeCap.Round))
                         }
-                        drawPath(path, Color(0xFFCCFF00), style = Stroke(width = 7f, cap = StrokeCap.Round))
-                    }
-                    2 -> {
-                        val cols = 9; val rows = 6
-                        val dx = size.width / (cols + 1); val dy = size.height / (rows + 1)
-                        for (c in 1..cols) for (r in 1..rows) {
-                            val b = bandAt(c - 1, cols)
-                            val rad = (minOf(dx, dy) * 0.16f) * (0.6f + b * 2.0f)
-                            drawCircle(palette[(c + r) % palette.size], rad, Offset(c * dx, r * dy))
+                        2 -> {
+                            val cols = 9; val rows = 6
+                            val dx = size.width / (cols + 1); val dy = size.height / (rows + 1)
+                            for (c in 1..cols) for (r in 1..rows) {
+                                val b = bandAt(c - 1, cols)
+                                val rad = (minOf(dx, dy) * 0.16f) * (0.6f + b * 2.0f)
+                                drawCircle(palette[(c + r) % palette.size], rad, Offset(c * dx, r * dy))
+                            }
                         }
-                    }
-                    3 -> {
-                        val bars = 26; val step = size.width / bars
-                        for (i in 0 until bars) {
-                            val b = bandAt(i, bars)
-                            val w = step * (0.18f + b * 0.72f)
-                            drawRect(if (i % 3 == 0) Color(0xFFCCFF00) else Color.White, Offset(i * step, size.height * (0.5f - b * 0.4f)), Size(w, size.height * (0.12f + b * 0.72f)))
+                        3 -> {
+                            val bars = 26; val step = size.width / bars
+                            for (i in 0 until bars) {
+                                val b = bandAt(i, bars)
+                                val w = step * (0.18f + b * 0.72f)
+                                drawRect(if (i % 3 == 0) Color(0xFFCCFF00) else Color.White, Offset(i * step, size.height * (0.5f - b * 0.4f)), Size(w, size.height * (0.12f + b * 0.72f)))
+                            }
                         }
-                    }
-                    4 -> {
-                        val count = 10; val step = size.width / (count + 1)
-                        for (i in 0 until count) {
-                            val h = size.height * (0.08f + bandAt(i, count) * 0.80f)
-                            drawRect(palette[i % palette.size], Offset((i + 0.5f) * step, size.height - h - 12f), Size(step * 0.72f, h))
+                        4 -> {
+                            val count = 10; val step = size.width / (count + 1)
+                            for (i in 0 until count) {
+                                val h = size.height * (0.08f + bandAt(i, count) * 0.80f)
+                                drawRect(palette[i % palette.size], Offset((i + 0.5f) * step, size.height - h - 12f), Size(step * 0.72f, h))
+                            }
                         }
-                    }
-                    5 -> {
-                        val spokes = 24
-                        for (i in 0 until spokes) {
-                            val ang = (i * 2f * PI / spokes).toFloat() + audioAngle * (PI / 180f).toFloat()
-                            val len = size.minDimension * (0.12f + bandAt(i, spokes) * 0.36f)
-                            drawLine(palette[i % palette.size], Offset(cx, cy), Offset(cx + cos(ang) * len, cy + sin(ang) * len), strokeWidth = 7f, cap = StrokeCap.Round)
+                        5 -> {
+                            val spokes = 24
+                            for (i in 0 until spokes) {
+                                val ang = (i * 2f * PI / spokes).toFloat() + audioAngle * (PI / 180f).toFloat()
+                                val len = size.minDimension * (0.12f + bandAt(i, spokes) * 0.36f)
+                                drawLine(palette[i % palette.size], Offset(cx, cy), Offset(cx + cos(ang) * len, cy + sin(ang) * len), strokeWidth = 7f, cap = StrokeCap.Round)
+                            }
                         }
-                    }
-                    6 -> {
-                        val lines = 16; val dy = size.height / lines
-                        for (i in 0 until lines) {
-                            val y = i * dy + dy / 2f
-                            val w = size.width * (0.12f + bandAt(i, lines) * 0.84f)
-                            drawLine(if (i % 2 == 0) Color(0xFF4BE3B0) else Color(0xFFCCFF00), Offset(cx - w / 2f, y), Offset(cx + w / 2f, y), strokeWidth = 6f)
+                        6 -> {
+                            val lines = 16; val dy = size.height / lines
+                            for (i in 0 until lines) {
+                                val y = i * dy + dy / 2f
+                                val w = size.width * (0.12f + bandAt(i, lines) * 0.84f)
+                                drawLine(if (i % 2 == 0) Color(0xFF4BE3B0) else Color(0xFFCCFF00), Offset(cx - w / 2f, y), Offset(cx + w / 2f, y), strokeWidth = 6f)
+                            }
                         }
-                    }
-                    7 -> {
-                        for (ring in 1..4) {
-                            val rr = size.minDimension * 0.10f * ring
-                            drawCircle(Color.White.copy(alpha = 0.25f), rr, Offset(cx, cy), style = Stroke(3f))
-                            val ang = (audioAngle * (0.6f + ring * 0.25f)) * (PI / 180f).toFloat()
-                            drawCircle(palette[ring % palette.size], 10f + bass * 16f, Offset(cx + cos(ang) * rr, cy + sin(ang) * rr))
+                        7 -> {
+                            for (ring in 1..4) {
+                                val rr = size.minDimension * 0.10f * ring
+                                drawCircle(Color.White.copy(alpha = 0.25f), rr, Offset(cx, cy), style = Stroke(3f))
+                                val ang = (audioAngle * (0.6f + ring * 0.25f)) * (PI / 180f).toFloat()
+                                drawCircle(palette[ring % palette.size], 10f + bass * 16f, Offset(cx + cos(ang) * rr, cy + sin(ang) * rr))
+                            }
                         }
-                    }
-                    8 -> {
-                        for (i in 0 until 20) {
-                            val ang = i * 0.65f + audioAngle * 0.02f
-                            val rad = (size.minDimension * 0.38f) * ((i + 1) / 20f) * (0.7f + loudness * 0.35f)
-                            drawCircle(palette[i % palette.size], 6f + bandAt(i, 20) * 14f, Offset(cx + cos(ang) * rad, cy + sin(ang) * rad))
+                        8 -> {
+                            for (i in 0 until 20) {
+                                val ang = i * 0.65f + audioAngle * 0.02f
+                                val rad = (size.minDimension * 0.38f) * ((i + 1) / 20f) * (0.7f + loudness * 0.35f)
+                                drawCircle(palette[i % palette.size], 6f + bandAt(i, 20) * 14f, Offset(cx + cos(ang) * rad, cy + sin(ang) * rad))
+                            }
                         }
-                    }
-                    9 -> {
-                        for (i in 1..5) {
-                            val hist = bassHistory.getOrElse(bassHistory.size - i * 4) { bass }
-                            val rr = size.minDimension * 0.085f * i * (0.85f + hist * 0.45f)
-                            drawCircle(palette[i % palette.size], rr, Offset(cx, cy), style = Stroke(width = 5f + hist * 6f))
+                        9 -> {
+                            for (i in 1..5) {
+                                val hist = bassHistory.getOrElse(bassHistory.size - i * 4) { bass }
+                                val rr = size.minDimension * 0.085f * i * (0.85f + hist * 0.45f)
+                                drawCircle(palette[i % palette.size], rr, Offset(cx, cy), style = Stroke(width = 5f + hist * 6f))
+                            }
                         }
-                    }
-                    10 -> {
-                        val cols = 6; val rows = 4; val cw = size.width / cols; val ch = size.height / rows
-                        for (c in 0 until cols) for (r in 0 until rows) {
-                            val shift = (telemetry.leftVu - telemetry.rightVu) * 26f * (if (r % 2 == 0) 1f else -1f)
-                            if ((c + r) % 2 == 0) drawRect(palette[(c * 2 + r) % palette.size], Offset(c * cw + shift, r * ch + 4f), Size(cw - 8f, ch - 8f))
+                        10 -> {
+                            val cols = 6; val rows = 4; val cw = size.width / cols; val ch = size.height / rows
+                            for (c in 0 until cols) for (r in 0 until rows) {
+                                val shift = (telemetry.leftVu - telemetry.rightVu) * 26f * (if (r % 2 == 0) 1f else -1f)
+                                if ((c + r) % 2 == 0) drawRect(palette[(c * 2 + r) % palette.size], Offset(c * cw + shift, r * ch + 4f), Size(cw - 8f, ch - 8f))
+                            }
                         }
-                    }
-                    11 -> {
-                        val p1 = Path(); val p2 = Path()
-                        for (i in energyHistory.indices) {
-                            val x = (i.toFloat() / (energyHistory.size - 1)) * size.width
-                            val y1 = cy - energyHistory[i] * size.height * 0.38f
-                            val y2 = cy + bassHistory[i] * size.height * 0.38f
-                            if (i == 0) { p1.moveTo(x, y1); p2.moveTo(x, y2) } else { p1.lineTo(x, y1); p2.lineTo(x, y2) }
+                        11 -> {
+                            val p1 = Path(); val p2 = Path()
+                            for (i in energyHistory.indices) {
+                                val x = (i.toFloat() / (energyHistory.size - 1)) * size.width
+                                val y1 = cy - energyHistory[i] * size.height * 0.38f
+                                val y2 = cy + bassHistory[i] * size.height * 0.38f
+                                if (i == 0) { p1.moveTo(x, y1); p2.moveTo(x, y2) } else { p1.lineTo(x, y1); p2.lineTo(x, y2) }
+                            }
+                            drawPath(p1, Color(0xFFFF9DE2), style = Stroke(width = 9f, cap = StrokeCap.Round))
+                            drawPath(p2, Color(0xFF7CD4FF), style = Stroke(width = 9f, cap = StrokeCap.Round))
                         }
-                        drawPath(p1, Color(0xFFFF9DE2), style = Stroke(width = 9f, cap = StrokeCap.Round))
-                        drawPath(p2, Color(0xFF7CD4FF), style = Stroke(width = 9f, cap = StrokeCap.Round))
-                    }
-                    12 -> {
-                        val cols = 18; val cw = size.width / cols
-                        for (i in 0 until cols) {
-                            val halfH = size.height * 0.45f * bandAt(i, cols)
-                            drawRoundRect(palette[i % palette.size], Offset(i * cw + 3f, cy - halfH), Size(cw - 6f, halfH * 2f), CornerRadius(6f, 6f))
+                        12 -> {
+                            val cols = 18; val cw = size.width / cols
+                            for (i in 0 until cols) {
+                                val halfH = size.height * 0.45f * bandAt(i, cols)
+                                drawRoundRect(palette[i % palette.size], Offset(i * cw + 3f, cy - halfH), Size(cw - 6f, halfH * 2f), CornerRadius(6f, 6f))
+                            }
                         }
-                    }
-                    13 -> {
-                        val bars = 36
-                        val innerR = size.minDimension * 0.22f
-                        drawCircle(Color(0xFF1F1F29), innerR, Offset(cx, cy))
-                        drawCircle(Color(0xFFCCFF00), innerR, Offset(cx, cy), style = Stroke(4f))
-                        for (i in 0 until bars) {
-                            val ang = (i * 2f * PI / bars).toFloat()
-                            val ext = 6f + bandAt(i, bars) * (size.minDimension * 0.26f)
-                            val p1 = Offset(cx + cos(ang) * innerR, cy + sin(ang) * innerR)
-                            val p2 = Offset(cx + cos(ang) * (innerR + ext), cy + sin(ang) * (innerR + ext))
-                            drawLine(palette[i % palette.size], p1, p2, strokeWidth = 6f, cap = StrokeCap.Round)
+                        13 -> {
+                            val bars = 36
+                            val innerR = size.minDimension * 0.22f
+                            drawCircle(Color(0xFF1F1F29), innerR, Offset(cx, cy))
+                            drawCircle(Color(0xFFCCFF00), innerR, Offset(cx, cy), style = Stroke(4f))
+                            for (i in 0 until bars) {
+                                val ang = (i * 2f * PI / bars).toFloat()
+                                val ext = 6f + bandAt(i, bars) * (size.minDimension * 0.26f)
+                                val p1 = Offset(cx + cos(ang) * innerR, cy + sin(ang) * innerR)
+                                val p2 = Offset(cx + cos(ang) * (innerR + ext), cy + sin(ang) * (innerR + ext))
+                                drawLine(palette[i % palette.size], p1, p2, strokeWidth = 6f, cap = StrokeCap.Round)
+                            }
                         }
-                    }
-                    14 -> {
-                        val nodes = 18
-                        for (i in 0 until nodes) {
-                            val x = ((i + 1).toFloat() / (nodes + 1)) * size.width
-                            val e = bandAt(i, nodes)
-                            val amp = size.height * (0.06f + e * 0.36f)
-                            val y1 = cy - amp
-                            val y2 = cy + amp
-                            drawLine(Color.White.copy(alpha = 0.35f), Offset(x, y1), Offset(x, y2), strokeWidth = 3f)
-                            drawCircle(Color(0xFFCCFF00), 7f + bass * 7f, Offset(x, y1))
-                            drawCircle(Color(0xFFFF9DE2), 7f + treble * 7f, Offset(x, y2))
+                        14 -> {
+                            val nodes = 18
+                            for (i in 0 until nodes) {
+                                val x = ((i + 1).toFloat() / (nodes + 1)) * size.width
+                                val e = bandAt(i, nodes)
+                                val amp = size.height * (0.06f + e * 0.36f)
+                                val y1 = cy - amp; val y2 = cy + amp
+                                drawLine(Color.White.copy(alpha = 0.35f), Offset(x, y1), Offset(x, y2), strokeWidth = 3f)
+                                drawCircle(Color(0xFFCCFF00), 7f + bass * 7f, Offset(x, y1))
+                                drawCircle(Color(0xFFFF9DE2), 7f + treble * 7f, Offset(x, y2))
+                            }
                         }
-                    }
-                    15 -> {
-                        val cols = 14; val cw = size.width / cols
-                        for (c in 0 until cols) {
-                            val dropY = (bandAt(c, cols) * size.height)
-                            for (seg in 0..5) {
-                                val y = dropY - seg * 16f
-                                if (y in 0f..size.height) {
-                                    drawRect(Color(0xFF4BE3B0).copy(alpha = (1f - seg * 0.16f).coerceIn(0.15f, 1f)), Offset(c * cw + 5f, y), Size(cw - 10f, 11f))
+                        15 -> {
+                            val cols = 14; val cw = size.width / cols
+                            for (c in 0 until cols) {
+                                val dropY = (bandAt(c, cols) * size.height)
+                                for (seg in 0..5) {
+                                    val y = dropY - seg * 16f
+                                    if (y in 0f..size.height) {
+                                        drawRect(Color(0xFF4BE3B0).copy(alpha = (1f - seg * 0.16f).coerceIn(0.15f, 1f)), Offset(c * cw + 5f, y), Size(cw - 10f, 11f))
+                                    }
                                 }
                             }
                         }
-                    }
-                    16 -> {
-                        val path = Path()
-                        val rx = size.width * 0.36f * (0.4f + bass * 0.7f)
-                        val ry = size.height * 0.36f * (0.4f + treble * 0.7f)
-                        val rotRad = audioAngle * (PI / 180f).toFloat()
-                        for (i in 0..90) {
-                            val t = (i / 90f) * (2f * PI.toFloat())
-                            val px = cx + sin(3f * t + rotRad) * rx
-                            val py = cy + sin(2f * t) * ry
-                            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                        16 -> {
+                            val path = Path()
+                            val rx = size.width * 0.36f * (0.4f + bass * 0.7f)
+                            val ry = size.height * 0.36f * (0.4f + treble * 0.7f)
+                            val rotRad = audioAngle * (PI / 180f).toFloat()
+                            for (i in 0..90) {
+                                val t = (i / 90f) * (2f * PI.toFloat())
+                                val px = cx + sin(3f * t + rotRad) * rx
+                                val py = cy + sin(2f * t) * ry
+                                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                            }
+                            drawPath(path, Color(0xFF7CD4FF), style = Stroke(width = 6f, cap = StrokeCap.Round))
                         }
-                        drawPath(path, Color(0xFF7CD4FF), style = Stroke(width = 6f, cap = StrokeCap.Round))
-                    }
-                    17 -> {
-                        val horizon = size.height * 0.44f
-                        drawLine(Color(0xFFFF9DE2), Offset(0f, horizon), Offset(size.width, horizon), strokeWidth = 4f)
-                        for (i in -6..6) {
-                            drawLine(Color(0xFFFF9DE2).copy(alpha = 0.65f), Offset(cx + i * 24f, horizon), Offset(cx + i * 110f, size.height), strokeWidth = 3f)
+                        17 -> {
+                            val horizon = size.height * 0.44f
+                            drawLine(Color(0xFFFF9DE2), Offset(0f, horizon), Offset(size.width, horizon), strokeWidth = 4f)
+                            for (i in -6..6) {
+                                drawLine(Color(0xFFFF9DE2).copy(alpha = 0.65f), Offset(cx + i * 24f, horizon), Offset(cx + i * 110f, size.height), strokeWidth = 3f)
+                            }
+                            val scroll = (audioAngle * 0.8f) % 28f
+                            for (j in 0..6) {
+                                val y = horizon + ((j * 28f + scroll) % (size.height - horizon))
+                                drawLine(Color(0xFF7CD4FF).copy(alpha = 0.7f), Offset(0f, y), Offset(size.width, y), strokeWidth = 2.5f)
+                            }
+                            val sunR = size.minDimension * (0.14f + bass * 0.11f)
+                            drawCircle(Color(0xFFFFD84D), sunR, Offset(cx, horizon - sunR * 0.7f))
                         }
-                        val scroll = (audioAngle * 0.8f) % 28f
-                        for (j in 0..6) {
-                            val y = horizon + ((j * 28f + scroll) % (size.height - horizon))
-                            drawLine(Color(0xFF7CD4FF).copy(alpha = 0.7f), Offset(0f, y), Offset(size.width, y), strokeWidth = 2.5f)
-                        }
-                        val sunR = size.minDimension * (0.14f + bass * 0.11f)
-                        drawCircle(Color(0xFFFFD84D), sunR, Offset(cx, horizon - sunR * 0.7f))
-                    }
-                    18 -> {
-                        val cols = 10; val segs = 10
-                        val cw = size.width / cols; val sh = (size.height - 24f) / segs
-                        for (c in 0 until cols) {
-                            val litCount = (bandAt(c, cols) * segs).toInt().coerceIn(if (isPlaying) 1 else 0, segs)
-                            for (s in 0 until segs) {
-                                val y = size.height - 12f - (s + 1) * sh
-                                val col = when {
-                                    s >= 8 -> Color(0xFFFF4D8D)
-                                    s >= 5 -> Color(0xFFFFD84D)
-                                    else -> Color(0xFFCCFF00)
+                        18 -> {
+                            val cols = 10; val segs = 10
+                            val cw = size.width / cols; val sh = (size.height - 24f) / segs
+                            for (c in 0 until cols) {
+                                val litCount = (bandAt(c, cols) * segs).toInt().coerceIn(if (isPlaying) 1 else 0, segs)
+                                for (s in 0 until segs) {
+                                    val y = size.height - 12f - (s + 1) * sh
+                                    val col = when { s >= 8 -> Color(0xFFFF4D8D); s >= 5 -> Color(0xFFFFD84D); else -> Color(0xFFCCFF00) }
+                                    drawRoundRect(if (s < litCount) col else Color(0xFF24242E), Offset(c * cw + 4f, y + 3f), Size(cw - 8f, sh - 6f), CornerRadius(4f, 4f))
                                 }
-                                drawRoundRect(if (s < litCount) col else Color(0xFF24242E), Offset(c * cw + 4f, y + 3f), Size(cw - 8f, sh - 6f), CornerRadius(4f, 4f))
                             }
                         }
-                    }
-                    19 -> {
-                        for (layer in 1..5) {
-                            val sides = 3 + (layer % 4)
-                            val rad = size.minDimension * 0.08f * layer * (0.8f + bandAt(layer, 6) * 0.5f)
-                            rotate(audioAngle * (if (layer % 2 == 0) 1f else -1f), Offset(cx, cy)) {
+                        19 -> {
+                            for (layer in 1..5) {
+                                val sides = 3 + (layer % 4)
+                                val rad = size.minDimension * 0.08f * layer * (0.8f + bandAt(layer, 6) * 0.5f)
+                                rotate(audioAngle * (if (layer % 2 == 0) 1f else -1f), Offset(cx, cy)) {
+                                    val p = Path()
+                                    for (k in 0 until sides) {
+                                        val a = (k * 2f * PI / sides).toFloat()
+                                        val px = cx + cos(a) * rad; val py = cy + sin(a) * rad
+                                        if (k == 0) p.moveTo(px, py) else p.lineTo(px, py)
+                                    }
+                                    p.close()
+                                    drawPath(p, palette[layer % palette.size], style = Stroke(width = 5f))
+                                }
+                            }
+                        }
+                        20 -> {
+                            for (layer in 0..2) {
                                 val p = Path()
-                                for (k in 0 until sides) {
-                                    val a = (k * 2f * PI / sides).toFloat()
-                                    val px = cx + cos(a) * rad; val py = cy + sin(a) * rad
-                                    if (k == 0) p.moveTo(px, py) else p.lineTo(px, py)
+                                val baseY = size.height * (0.48f + layer * 0.17f)
+                                p.moveTo(0f, size.height)
+                                for (i in 0..24) {
+                                    val x = (i / 24f) * size.width
+                                    val h = bandAt(i, 25) * size.height * (0.34f - layer * 0.06f)
+                                    p.lineTo(x, baseY - h)
                                 }
-                                p.close()
-                                drawPath(p, palette[layer % palette.size], style = Stroke(width = 5f))
+                                p.lineTo(size.width, size.height); p.close()
+                                drawPath(p, palette[layer].copy(alpha = 0.78f))
                             }
                         }
-                    }
-                    20 -> {
-                        for (layer in 0..2) {
-                            val p = Path()
-                            val baseY = size.height * (0.48f + layer * 0.17f)
-                            p.moveTo(0f, size.height)
-                            for (i in 0..24) {
-                                val x = (i / 24f) * size.width
-                                val h = bandAt(i, 25) * size.height * (0.34f - layer * 0.06f)
-                                p.lineTo(x, baseY - h)
+                        21 -> {
+                            val origin = Offset(cx, size.height)
+                            for (i in -5..5) {
+                                val sweep = (telemetry.leftVu - telemetry.rightVu) * 0.35f
+                                val ang = (-PI / 2.0).toFloat() + i * 0.14f + sweep
+                                val len = size.maxDimension * (0.45f + bandAt(i + 5, 11) * 0.55f)
+                                drawLine(palette[abs(i) % palette.size].copy(alpha = 0.85f), origin, Offset(origin.x + cos(ang) * len, origin.y + sin(ang) * len), strokeWidth = 5f + treble * 6f)
                             }
-                            p.lineTo(size.width, size.height); p.close()
-                            drawPath(p, palette[layer].copy(alpha = 0.78f))
                         }
-                    }
-                    21 -> {
-                        val origin = Offset(cx, size.height)
-                        for (i in -5..5) {
-                            val sweep = (telemetry.leftVu - telemetry.rightVu) * 0.35f
-                            val ang = (-PI / 2.0).toFloat() + i * 0.14f + sweep
-                            val len = size.maxDimension * (0.45f + bandAt(i + 5, 11) * 0.55f)
-                            drawLine(palette[abs(i) % palette.size].copy(alpha = 0.85f), origin, Offset(origin.x + cos(ang) * len, origin.y + sin(ang) * len), strokeWidth = 5f + treble * 6f)
+                        22 -> {
+                            val path = Path()
+                            for (i in energyHistory.indices) {
+                                val x = (i.toFloat() / (energyHistory.size - 1)) * size.width
+                                val spike = (energyHistory[i] - 0.25f) * size.height * 0.75f
+                                val y = cy - (if (isPlaying) spike else 0f)
+                                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                            }
+                            drawPath(path, Color(0xFFFF4D8D), style = Stroke(width = 6f, cap = StrokeCap.Round))
                         }
-                    }
-                    22 -> {
-                        val path = Path()
-                        for (i in energyHistory.indices) {
-                            val x = (i.toFloat() / (energyHistory.size - 1)) * size.width
-                            val spike = (energyHistory[i] - 0.25f) * size.height * 0.75f
-                            val y = cy - (if (isPlaying) spike else 0f)
-                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                        }
-                        drawPath(path, Color(0xFFFF4D8D), style = Stroke(width = 6f, cap = StrokeCap.Round))
-                    }
-                    else -> {
-                        val cols = 8; val rows = 5
-                        val cw = size.width / cols; val ch = size.height / rows
-                        for (c in 0 until cols) for (r in 0 until rows) {
-                            if ((c + r) % 2 == 0) {
-                                val b = bandAt(c, cols)
-                                val dx = (telemetry.leftVu - telemetry.rightVu) * 18f
-                                val dy = -b * 14f
-                                drawRoundRect(palette[(c + r) % palette.size], Offset(c * cw + dx + 3f, r * ch + dy + 3f), Size(cw - 6f, ch - 6f), CornerRadius(6f, 6f))
+                        else -> {
+                            val cols = 8; val rows = 5
+                            val cw = size.width / cols; val ch = size.height / rows
+                            for (c in 0 until cols) for (r in 0 until rows) {
+                                if ((c + r) % 2 == 0) {
+                                    val b = bandAt(c, cols)
+                                    val dx = (telemetry.leftVu - telemetry.rightVu) * 18f
+                                    val dy = -b * 14f
+                                    drawRoundRect(palette[(c + r) % palette.size], Offset(c * cw + dx + 3f, r * ch + dy + 3f), Size(cw - 6f, ch - 6f), CornerRadius(6f, 6f))
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(tokens.palette.surface)
-                    .padding(vertical = 8.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                itemsIndexed(styles) { idx, name ->
-                    val active = idx == safeIdx
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) Color(0xFFCCFF00) else tokens.palette.surface2)
-                            .border(1.6.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
-                            .bouncyClick { onSelectStyle(idx) }
-                            .padding(horizontal = 9.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "${idx + 1}. $name",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Black),
-                            color = if (active) Color(0xFF111111) else tokens.palette.ink
-                        )
-                    }
-                }
+                InStageBrutalGridPicker(
+                    visible = showGridPicker,
+                    title = "SELECT VISUALIZER FX (24)",
+                    items = styles,
+                    selectedIdx = safeIdx,
+                    accentColor = Color(0xFFCCFF00),
+                    onSelect = onSelectStyle,
+                    onDismiss = { showGridPicker = false }
+                )
             }
         }
     }
@@ -1216,9 +1345,10 @@ fun CrtMonitorBrutalStage(
 }
 
 // =========================================================================
-// 8 PREMIUM COLLECTIBLE & HARDWARE STAGES
+// 8 INTERACTIVE COLLECTIBLE & PREMIUM STAGES
 // =========================================================================
 
+/** 1. 3D Flippable Holographic Collectible Photocard */
 @Composable
 fun HolographicPhotocardStage(
     track: TrackEntity,
@@ -1227,6 +1357,13 @@ fun HolographicPhotocardStage(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
+    val density = LocalDensity.current.density
+    var isFlipped by remember(track.id) { mutableStateOf(false) }
+    val flipRotY by animateFloatAsState(
+        targetValue = if (isFlipped) 180f else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        label = "holo_flip_y"
+    )
     var shimmer by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
@@ -1234,13 +1371,18 @@ fun HolographicPhotocardStage(
             delay(24L)
         }
     }
-    val tilt = if (isPlaying) (telemetry.leftVu - telemetry.rightVu) * 6f else 0f
+    val tilt = if (isPlaying && !isFlipped) (telemetry.leftVu - telemetry.rightVu) * 6f else 0f
+
     Box(modifier = modifier.padding(10.dp), contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
                 .fillMaxHeight(0.95f)
                 .aspectRatio(0.72f)
-                .graphicsLayer { rotationZ = tilt }
+                .graphicsLayer {
+                    rotationY = flipRotY
+                    rotationZ = tilt
+                    cameraDistance = 14f * density
+                }
                 .clip(RoundedCornerShape(20.dp))
                 .background(
                     Brush.linearGradient(
@@ -1248,60 +1390,102 @@ fun HolographicPhotocardStage(
                     )
                 )
                 .border(3.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
+                .clickable { isFlipped = !isFlipped }
                 .padding(10.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF14141A))
-                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    OrngPillBadge(text = "HOLO #${abs(track.id.hashCode()) % 999}", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
-                    OrngPillBadge(text = "SSR", bgColor = Color(0xFFFF9DE2), contentColor = Color(0xFF111111), useMono = true)
-                }
-                Box(
+            if (flipRotY <= 90f) {
+                // FRONT FACE: Rainbow Foil Photocard
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(2.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF14141A))
+                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    GenerativeAlbumCover(track = track, size = 220.dp, cornerRadius = 12.dp, modifier = Modifier.fillMaxSize())
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val xOff = (shimmer * 2f - 0.5f) * size.width
-                        drawRect(
-                            Brush.linearGradient(
-                                listOf(Color.Transparent, Color.White.copy(alpha = 0.34f), Color(0x44CCFF00), Color.Transparent),
-                                start = Offset(xOff, 0f),
-                                end = Offset(xOff + size.width * 0.5f, size.height)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        OrngPillBadge(text = "HOLO #${abs(track.id.hashCode()) % 999}", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.FlipCameraAndroid, null, tint = Color(0xFFCCFF00), modifier = Modifier.size(14.dp))
+                            OrngPillBadge(text = "SSR", bgColor = Color(0xFFFF9DE2), contentColor = Color(0xFF111111), useMono = true)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(2.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    ) {
+                        GenerativeAlbumCover(track = track, size = 220.dp, cornerRadius = 12.dp, modifier = Modifier.fillMaxSize())
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val xOff = (shimmer * 2f - 0.5f) * size.width
+                            drawRect(
+                                Brush.linearGradient(
+                                    listOf(Color.Transparent, Color.White.copy(alpha = 0.34f), Color(0x44CCFF00), Color.Transparent),
+                                    start = Offset(xOff, 0f),
+                                    end = Offset(xOff + size.width * 0.5f, size.height)
+                                )
                             )
-                        )
+                        }
+                    }
+                    Text(
+                        text = track.title.uppercase(),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "TAP TO FLIP · ${track.artist}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                        color = Color(0xFFCCFF00),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                // BACK FACE: Collector Serial, Audio Specs & Barcode (un-mirrored with rotationY = 180f)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationY = 180f }
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF111118))
+                        .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        OrngPillBadge(text = "BOUNZE! AUTHENTIC", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
+                        OrngPillBadge(text = "${track.year}", bgColor = Color(0xFF7CD4FF), contentColor = Color(0xFF111111), useMono = true)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(track.title.uppercase(), style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("ARTIST // ${track.artist}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFFF9DE2), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("ALBUM // ${track.album}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFC7B8FF), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("SPEC // ${track.codec} · ${track.bitDepth}-BIT · ${track.bitrateKbps} KBPS", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFCCFF00))
+                        Text("TEMPO // ${track.bpm} BPM · ${track.genre.uppercase()}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFFFD84D))
+                    }
+                    // Collector Barcode Strip
+                    Canvas(modifier = Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(6.dp)).background(Color.White).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        val bars = 28
+                        val step = size.width / bars
+                        val seed = abs(track.id.hashCode())
+                        for (i in 0 until bars) {
+                            val w = if ((seed + i * 7) % 3 == 0) step * 0.72f else step * 0.35f
+                            drawRect(Color(0xFF111111), Offset(i * step, 0f), Size(w, size.height))
+                        }
                     }
                 }
-                Text(
-                    text = track.title.uppercase(),
-                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${track.artist} · ${track.year}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                    color = Color(0xFFCCFF00),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }
 }
 
+/** 2. 3D Flippable Polaroid Instant Film Stage */
 @Composable
 fun PolaroidInstantFilmStage(
     track: TrackEntity,
@@ -1310,13 +1494,25 @@ fun PolaroidInstantFilmStage(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
-    val sway = if (isPlaying) (telemetry.bassEnergy - 0.3f) * 4f else -2f
+    val density = LocalDensity.current.density
+    var isFlipped by remember(track.id) { mutableStateOf(false) }
+    val flipRotY by animateFloatAsState(
+        targetValue = if (isFlipped) 180f else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        label = "polaroid_flip_y"
+    )
+    val sway = if (isPlaying && !isFlipped) (telemetry.bassEnergy - 0.3f) * 4f else -2f
     Box(modifier = modifier.padding(12.dp), contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
                 .fillMaxHeight(0.94f)
                 .aspectRatio(0.82f)
-                .graphicsLayer { rotationZ = sway }
+                .graphicsLayer {
+                    rotationY = flipRotY
+                    rotationZ = sway
+                    cameraDistance = 14f * density
+                }
+                .clickable { isFlipped = !isFlipped }
                 .padding(end = 6.dp, bottom = 6.dp)
         ) {
             Box(
@@ -1325,39 +1521,66 @@ fun PolaroidInstantFilmStage(
                     .offset(x = 6.dp, y = 6.dp)
                     .background(Color(0xFF111111), RoundedCornerShape(8.dp))
             )
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFFFFFDF7))
-                    .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                    .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
+            if (flipRotY <= 90f) {
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clip(RoundedCornerShape(4.dp))
-                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(4.dp))
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFFFFDF7))
+                        .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                        .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    GenerativeAlbumCover(track = track, size = 240.dp, cornerRadius = 4.dp, modifier = Modifier.fillMaxSize())
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(4.dp))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(4.dp))
+                    ) {
+                        GenerativeAlbumCover(track = track, size = 240.dp, cornerRadius = 4.dp, modifier = Modifier.fillMaxSize())
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF141218),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${track.artist}  //  TAP TO FLIP",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                            color = Color(0xFF5A5666),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = track.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                        color = Color(0xFF141218),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${track.artist}  //  ${track.album}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                        color = Color(0xFF5A5666),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationY = 180f }
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFF3EFE2))
+                        .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    OrngPillBadge(text = "INSTANT FILM // ${track.year}", bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(track.title, style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                        Text("BY ${track.artist}", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold), color = Color(0xFF33333A))
+                        Text(
+                            text = track.linerNotes.ifBlank { "Captured on BOUNZE! Instant Film · ${track.codec} ${track.bpm} BPM." },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF4A4656),
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text("BOUNZE! ARCHIVE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
                 }
             }
             Box(
@@ -1374,6 +1597,7 @@ fun PolaroidInstantFilmStage(
     }
 }
 
+/** 3. Handheld Dot-Matrix DMG LCD Stage */
 @Composable
 fun HandheldDotMatrixStage(
     track: TrackEntity,
@@ -1409,11 +1633,7 @@ fun HandheldDotMatrixStage(
                 Canvas(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     val cols = 12; val cw = size.width / cols
                     for (i in 0 until cols) {
-                        val band = when {
-                            i < 4 -> telemetry.bassEnergy
-                            i < 8 -> telemetry.midEnergy
-                            else -> telemetry.trebleEnergy
-                        }
+                        val band = when { i < 4 -> telemetry.bassEnergy; i < 8 -> telemetry.midEnergy; else -> telemetry.trebleEnergy }
                         val blocks = if (isPlaying) ((band * 8).toInt().coerceIn(1, 8)) else 1
                         for (b in 0 until blocks) {
                             drawRect(Color(0xFF0F380F), Offset(i * cw + 3f, size.height - (b + 1) * (size.height / 8f) + 2f), Size(cw - 6f, (size.height / 8f) - 4f))
@@ -1446,6 +1666,7 @@ fun HandheldDotMatrixStage(
     }
 }
 
+/** 4. Analog Studio VU Console Stage */
 @Composable
 fun AnalogVuConsoleStage(
     track: TrackEntity,
@@ -1489,6 +1710,7 @@ fun AnalogVuConsoleStage(
     }
 }
 
+/** 5. Clear-Shell Retro Walkman Stage */
 @Composable
 fun ClearShellWalkmanStage(
     track: TrackEntity,
@@ -1548,6 +1770,7 @@ fun ClearShellWalkmanStage(
     }
 }
 
+/** 6. Swiss Brutalist Typography Poster Stage */
 @Composable
 fun SwissBrutalPosterStage(
     track: TrackEntity,
@@ -1606,6 +1829,7 @@ fun SwissBrutalPosterStage(
     }
 }
 
+/** 7. Dual DJ Turntables Stage with Draggable Crossfader */
 @Composable
 fun DualDjDeckStage(
     track: TrackEntity,
@@ -1615,6 +1839,7 @@ fun DualDjDeckStage(
     modifier: Modifier = Modifier
 ) {
     var angle by remember { mutableFloatStateOf(0f) }
+    var faderPos by remember { mutableFloatStateOf(0.5f) }
     LaunchedEffect(isPlaying, bpm) {
         while (isPlaying) {
             angle = (angle + (bpm / 28f)) % 360f
@@ -1643,15 +1868,34 @@ fun DualDjDeckStage(
                 }
             }
             Box(
-                modifier = Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF232532)).border(1.8.dp, Color(0xFF3D4054), RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF232532))
+                    .border(1.8.dp, Color(0xFF3D4054), RoundedCornerShape(8.dp))
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures { change, _ ->
+                            faderPos = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0.08f, 0.92f)
+                        }
+                    }
             ) {
-                Box(modifier = Modifier.width(34.dp).height(18.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFFCCFF00)).border(1.5.dp, Color.Black, RoundedCornerShape(4.dp)))
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val x = faderPos * size.width
+                    drawRoundRect(
+                        color = Color(0xFFCCFF00),
+                        topLeft = Offset(x - 18f, 4f),
+                        size = Size(36f, size.height - 8f),
+                        cornerRadius = CornerRadius(6f, 6f)
+                    )
+                    drawLine(Color(0xFF111111), Offset(x, 6f), Offset(x, size.height - 6f), strokeWidth = 3f)
+                }
             }
         }
     }
 }
 
+/** 8. Interactive Neon Jukebox Stage (Tap to cycle neon tubes) */
 @Composable
 fun NeonJukeboxStage(
     track: TrackEntity,
@@ -1661,30 +1905,40 @@ fun NeonJukeboxStage(
 ) {
     val tokens = LocalOrngTokens.current
     val pulse = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
+    var neonScheme by remember { mutableIntStateOf(0) }
+    val schemes = remember {
+        listOf(
+            listOf(Color(0xFFFF4D8D), Color(0xFFFFD84D), Color(0xFF00E5FF)),
+            listOf(Color(0xFFCCFF00), Color(0xFF00E5FF), Color(0xFFC7B8FF)),
+            listOf(Color(0xFFFF785A), Color(0xFFFF9DE2), Color(0xFFFFD84D))
+        )
+    }
+    val curColors = schemes[neonScheme % schemes.size]
     OrngCard(containerColor = Color(0xFF191229), modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .clickable { neonScheme = (neonScheme + 1) % schemes.size }
                 .padding(14.dp)
                 .clip(RoundedCornerShape(topStart = 90.dp, topEnd = 90.dp, bottomStart = 16.dp, bottomEnd = 16.dp))
-                .border(4.dp, Brush.horizontalGradient(listOf(Color(0xFFFF4D8D), Color(0xFFFFD84D), Color(0xFF00E5FF))), RoundedCornerShape(topStart = 90.dp, topEnd = 90.dp, bottomStart = 16.dp, bottomEnd = 16.dp))
+                .border(4.dp, Brush.horizontalGradient(curColors), RoundedCornerShape(topStart = 90.dp, topEnd = 90.dp, bottomStart = 16.dp, bottomEnd = 16.dp))
                 .padding(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            OrngPillBadge(text = "JUKEBOX · 45 RPM", bgColor = Color(0xFFFF4D8D), contentColor = Color.White, useMono = true)
+            OrngPillBadge(text = "JUKEBOX · TAP NEON", bgColor = curColors[0], contentColor = Color.White, useMono = true)
             Box(
                 modifier = Modifier
                     .size((118 + pulse * 14).dp)
                     .clip(CircleShape)
-                    .border(3.dp, Color(0xFF00E5FF), CircleShape),
+                    .border(3.dp, curColors[2], CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 GenerativeAlbumCover(track = track, size = 116.dp, cornerRadius = 58.dp)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(track.title.uppercase(), style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFFFFD84D), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFF00E5FF), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.title.uppercase(), style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = curColors[1], maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = curColors[2], maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
