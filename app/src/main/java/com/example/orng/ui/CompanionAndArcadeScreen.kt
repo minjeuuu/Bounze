@@ -18,12 +18,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -106,6 +109,7 @@ fun CompanionAndArcadeScreen(
     initialSection: String = "ARCADE"
 ) {
     val tokens = LocalOrngTokens.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var section by remember { mutableStateOf("ARCADE") } // ARCADE, SCORES
     var activeGame by remember { mutableStateOf<String?>(null) }
 
@@ -117,19 +121,21 @@ fun CompanionAndArcadeScreen(
     val games = remember {
         listOf(
             CartridgeMeta("block_blast", "BLOCK BLAST", "Drag & clear 8×8 grid", Icons.Rounded.Apps, "PUZZLE", Color(0xFFCCFF00)),
-            CartridgeMeta("brick_breaker", "BRICK BREAKER", "Drag paddle & smash", Icons.Rounded.Casino, "ACTION", Color(0xFFFF9DE2)),
+            CartridgeMeta("brick_breaker", "BRICK BREAKER", "60FPS paddle & smash", Icons.Rounded.Casino, "ACTION", Color(0xFFFF9DE2)),
             CartridgeMeta("rhythm_tap", "RHYTHM TAP", "4-lane BPM beat chart", Icons.Rounded.MusicNote, "RHYTHM", Color(0xFF7CD4FF)),
             CartridgeMeta("beat_2048", "BEAT 2048", "Swipe neon tile merge", Icons.Rounded.Grid4x4, "PUZZLE", Color(0xFFFFD84D)),
             CartridgeMeta("pastel_tetris", "TETRIS DECK", "10×18 falling blocks", Icons.Rounded.Extension, "RETRO", Color(0xFFC7B8FF)),
-            CartridgeMeta("beat_catcher", "BEAT CATCHER", "Drag to catch notes", Icons.Rounded.CatchingPokemon, "ARCADE", Color(0xFF8CFF9B)),
+            CartridgeMeta("beat_catcher", "BEAT CATCHER", "60FPS beat drop arena", Icons.Rounded.CatchingPokemon, "ARCADE", Color(0xFF8CFF9B)),
             CartridgeMeta("simon_beats", "SIMON BEATS", "4-pad BPM memory", Icons.Rounded.Memory, "RHYTHM", Color(0xFFFFB58A)),
             CartridgeMeta("synth_snake", "SYNTH SNAKE", "Swipe 14×14 arcade", Icons.Rounded.Timeline, "RETRO", Color(0xFF7AE7DF)),
-            CartridgeMeta("guess_track", "GUESS TRACK", "Audio snippet quiz", Icons.Rounded.Quiz, "QUIZ", Color(0xFFFF85B3)),
+            CartridgeMeta("guess_track", "GUESS TRACK", "Spoiler-free clip quiz", Icons.Rounded.Quiz, "QUIZ", Color(0xFFFF85B3)),
             CartridgeMeta("lyric_blank", "LYRIC BLANK", "Synced lyric fill-in", Icons.Rounded.TextFields, "LYRICS", Color(0xFFA7C7FF)),
             CartridgeMeta("memory_match", "COVER MATCH", "Album memory flip", Icons.Rounded.GridView, "PUZZLE", Color(0xFFFFE14D)),
             CartridgeMeta("tempo_tapper", "TEMPO TAPPER", "Precision BPM reflex", Icons.Rounded.Speed, "RHYTHM", Color(0xFFD2F56F))
         )
     }
+
+    val topOverallScore = remember(arcadeScores) { arcadeScores.maxOfOrNull { it.score } ?: 0 }
 
     AnimatedContent(
         targetState = activeGame,
@@ -144,7 +150,7 @@ fun CompanionAndArcadeScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 userScrollEnabled = false,
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 156.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusBarTop + 8.dp, bottom = 110.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
@@ -171,22 +177,30 @@ fun CompanionAndArcadeScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = meta?.title ?: "ARCADE DECK",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = tokens.displayFont,
-                                        fontWeight = FontWeight.Black
-                                    ),
-                                    color = Color(0xFF111111),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (meta != null) {
+                                        Icon(meta.icon, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
+                                    }
+                                    Text(
+                                        text = meta?.title ?: "ARCADE DECK",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = Color(0xFF111111),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Box(
                                     modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(9.dp))
                                         .background(Color(0xFF111111))
                                         .bouncyClick {
                                             onPauseAudio()
@@ -197,9 +211,9 @@ fun CompanionAndArcadeScreen(
                                     Icon(Icons.Rounded.Close, contentDescription = "Exit Game", tint = Color(0xFFCCFF00), modifier = Modifier.size(18.dp))
                                 }
                             }
-                            Box(modifier = Modifier.fillMaxWidth().height(2.2.dp).background(Color(0xFF111111)))
+                            Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(Color(0xFF111111)))
                             Column(
-                                modifier = Modifier.padding(14.dp),
+                                modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 when (runningGameId) {
@@ -279,7 +293,7 @@ fun CompanionAndArcadeScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .brutalElasticOverscroll(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 168.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 168.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
@@ -290,10 +304,11 @@ fun CompanionAndArcadeScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "BOUNZE! ARCADE",
+                                text = "ARCADE",
                                 style = MaterialTheme.typography.headlineMedium.copy(
                                     fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 1.sp
                                 ),
                                 color = tokens.palette.ink,
                                 maxLines = 1,
@@ -308,25 +323,42 @@ fun CompanionAndArcadeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFFCCFF00))
-                                .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        BrutalMechanicalButton(
+                            onClick = { activeGame = games.random().id },
+                            containerColor = Color(0xFFFFD84D),
+                            shadowOffset = 3.dp,
+                            cornerRadius = 10.dp,
+                            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 8.dp)
                         ) {
-                            Text(
-                                text = "${arcadeScores.size} RUNS",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = Color(0xFF111111),
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(Icons.Rounded.Casino, contentDescription = "Random Game", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "RANDOM",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = Color(0xFF111111),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
+                }
+
+                item {
+                    NeoBrutalTickerBar(
+                        items = listOf(
+                            "12 CARTRIDGES READY",
+                            "${arcadeScores.size} RUNS LOGGED",
+                            "TOP SCORE: $topOverallScore",
+                            "60/120 FPS PHYSICS"
+                        )
+                    )
                 }
 
                 item {
@@ -384,7 +416,6 @@ fun CompanionAndArcadeScreen(
                                             .background(tokens.palette.surface)
                                             .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
                                     ) {
-                                        // Colored Cartridge Top Strip
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -423,7 +454,6 @@ fun CompanionAndArcadeScreen(
                                         }
                                         Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(tokens.palette.ink))
 
-                                        // Cartridge Body
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -503,7 +533,7 @@ fun CompanionAndArcadeScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    BounzeMascot(size = 56.dp, isPlaying = false)
+                                    NeoBrutalWinkingMascot(size = 64.dp, isWinking = true, beatPulse = 0.25f)
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
                                             "NO HIGH SCORES YET",
