@@ -109,16 +109,16 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val brutalBandColors = listOf(
-    Color(0xFFFF785A), // 32 Hz - Hot Coral
-    Color(0xFFFFA733), // 64 Hz - Tangerine
-    Color(0xFFFFD84D), // 125 Hz - Sunny Yellow
-    Color(0xFFD2F56F), // 250 Hz - Acid Lime
-    Color(0xFF6EF2A3), // 500 Hz - Mint Pop
-    Color(0xFF7CD4FF), // 1k - Electric Sky
-    Color(0xFF99B8FF), // 2k - Periwinkle
-    Color(0xFFC59BFF), // 4k - Lavender
-    Color(0xFFFF9DE2), // 8k - Bubblegum
-    Color(0xFFFF6B9D)  // 16k - Magenta
+    Color(0xFFFF785A),
+    Color(0xFFFFA733),
+    Color(0xFFFFD84D),
+    Color(0xFFD2F56F),
+    Color(0xFF6EF2A3),
+    Color(0xFF7CD4FF),
+    Color(0xFF99B8FF),
+    Color(0xFFC59BFF),
+    Color(0xFFFF9DE2),
+    Color(0xFFFF6B9D)
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -155,11 +155,10 @@ fun DspAndToolsScreen(
     onShowToast: (String) -> Unit = {}
 ) {
     val tokens = LocalOrngTokens.current
-    var activeSection by remember { mutableStateOf("EQ") } // EQ, EFFECTS, AMBIENT
+    var activeSection by remember { mutableStateOf("EQ") }
     var showSaveEqDialog by remember { mutableStateOf(false) }
     var showPresetManager by remember { mutableStateOf(false) }
 
-    // A / B Instant Compare State
     var abSlotActive by remember { mutableStateOf("A") }
     var slotABands by remember { mutableStateOf<Pair<Float, List<Float>>?>(null) }
     var slotBBands by remember { mutableStateOf<Pair<Float, List<Float>>?>(null) }
@@ -171,7 +170,6 @@ fun DspAndToolsScreen(
         val horizPad = if (isTablet) 22.dp else 14.dp
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Solid Opaque 3-Tab Neo-Brutalist Top Mode Dock (Analytics removed from EQ tab)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -246,7 +244,6 @@ fun DspAndToolsScreen(
             ) {
                 when (activeSection) {
                     "EQ" -> {
-                        // 1. Active DSP Profile Banner
                         item {
                             NeoBrutal3DCard(
                                 faceColor = Color(0xFFCCFF00),
@@ -361,7 +358,6 @@ fun DspAndToolsScreen(
                             }
                         }
 
-                        // 2. 10-Band Vertical Fader Console + Precision Rotary Bass/Treble Knobs
                         item {
                             OrngCard(containerColor = tokens.palette.surface, windowTitle = "10-BAND DSP CONSOLE") {
                                 Column(
@@ -414,7 +410,6 @@ fun DspAndToolsScreen(
                                         )
                                     }
 
-                                    // Smooth Spline Frequency Response Graph + Live Stereo Level Telemetry
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -469,7 +464,6 @@ fun DspAndToolsScreen(
                                         )
                                     }
 
-                                    // Preamp + 10 Vertical Pill Faders
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(if (isTablet) 8.dp else 3.dp),
@@ -499,7 +493,6 @@ fun DspAndToolsScreen(
                                         }
                                     }
 
-                                    // Precision Rotary Tone Knobs (Scroll-Safe Drag + Fine +/- Step + Double-Tap Reset)
                                     Text(
                                         text = "DRAG KNOBS SMOOTHLY · USE -/+ FOR FINE STEP · DOUBLE-TAP TO RESET",
                                         style = MaterialTheme.typography.labelSmall.copy(
@@ -556,7 +549,6 @@ fun DspAndToolsScreen(
                             }
                         }
 
-                        // 3. Audio Signal Chain & Topology Engine Card
                         item {
                             NeoBrutal3DCard(
                                 faceColor = tokens.palette.surface,
@@ -691,6 +683,20 @@ fun DspAndToolsScreen(
                                         }
                                         DspSliderRow("Karaoke Vocal Cancel", "${(settings.karaokeStrength * 100).toInt()}%", settings.karaokeStrength, 0f..1f) { v ->
                                             onUpdateSettings { it.copy(karaokeStrength = v) }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf("Full", "Guide", "Acapella").forEach { km ->
+                                                NeoBrutalOptionPill(
+                                                    label = km.uppercase(Locale.US),
+                                                    selected = settings.lyricsStyleMode.equals(km, ignoreCase = true),
+                                                    selectedColor = Color(0xFFCCFF00),
+                                                    onClick = { onUpdateSettings { it.copy(lyricsStyleMode = km) } },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
                                         }
                                         DspSliderRow("Stereo Widener", "${(settings.stereoWidth * 100).toInt()}%", settings.stereoWidth, 0f..1.4f) { v ->
                                             onUpdateSettings { it.copy(stereoWidth = v) }
@@ -863,7 +869,6 @@ fun DspAndToolsScreen(
             }
         }
 
-        // Dedicated Full-Screen Neo-Brutalist EQ Preset Manager Overlay (Zero Share JSON buttons)
         AnimatedVisibility(
             visible = showPresetManager,
             enter = slideInVertically { it / 2 } + fadeIn(),
@@ -885,7 +890,6 @@ fun DspAndToolsScreen(
         }
     }
 
-    // FULL-BLEED SAVE DSP PROFILE MODAL (Non-Floating)
     if (showSaveEqDialog) {
         var presetName by remember { mutableStateOf("") }
         BounzeFullBleedDialog(onDismissRequest = { showSaveEqDialog = false }) {
@@ -971,12 +975,6 @@ fun DspAndToolsScreen(
     }
 }
 
-/**
- * Scroll-Safe Precision Rotary Tone Knob for Bass & Treble:
- * - Consumes pointer drag events cleanly so LazyColumn never steals vertical drags.
- * - Supports both vertical and horizontal drag motion, haptic detent ticks every 5%,
- *   fine -/+ step buttons, and double-tap to reset to 0%.
- */
 @Composable
 private fun DspPrecisionToneKnob(
     label: String,
@@ -1022,7 +1020,6 @@ private fun DspPrecisionToneKnob(
                 .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
-                        // Vertical up or horizontal right increases value smoothly
                         val delta = (-dragAmount.y + dragAmount.x * 0.65f) / 220f
                         applyValue(latestValue + delta)
                     }
@@ -1035,7 +1032,6 @@ private fun DspPrecisionToneKnob(
                 val outerR = size.minDimension * 0.45f
                 val knobR = size.minDimension * 0.34f
 
-                // Outer detent ticks
                 for (i in 0..16) {
                     val f = i / 16f
                     val angDeg = 135f + f * 270f
@@ -1051,13 +1047,10 @@ private fun DspPrecisionToneKnob(
                     )
                 }
 
-                // Hard Offset Shadow
                 drawCircle(Color(0xFF111111), radius = knobR, center = Offset(cx + 3.5.dp.toPx(), cy + 3.5.dp.toPx()))
-                // Main Knob Chassis
                 drawCircle(tokens.palette.surface, radius = knobR, center = Offset(cx, cy))
                 drawCircle(Color(0xFF111111), radius = knobR, center = Offset(cx, cy), style = Stroke(2.6.dp.toPx()))
 
-                // Active Arc
                 drawArc(
                     color = accentColor,
                     startAngle = 135f,
@@ -1068,7 +1061,6 @@ private fun DspPrecisionToneKnob(
                     style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
                 )
 
-                // Pointer Needle + Tip Dot
                 val needleAng = (135f + clamped * 270f) * (PI.toFloat() / 180f)
                 val tip = Offset(cx + cos(needleAng) * (knobR * 0.64f), cy + sin(needleAng) * (knobR * 0.64f))
                 drawLine(tokens.palette.ink, Offset(cx, cy), tip, strokeWidth = 3.2.dp.toPx(), cap = StrokeCap.Round)
@@ -1087,7 +1079,6 @@ private fun DspPrecisionToneKnob(
             color = tokens.palette.ink
         )
 
-        // Fine - / + Step Controls + Live Percentage Badge
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1138,7 +1129,7 @@ private fun EqPresetManagerOverlay(
 ) {
     val tokens = LocalOrngTokens.current
     var search by remember { mutableStateOf("") }
-    var filterTab by remember { mutableStateOf("ALL") } // ALL, CUSTOM, BUILTIN
+    var filterTab by remember { mutableStateOf("ALL") }
     var renamingTarget by remember { mutableStateOf<CustomEqPresetEntity?>(null) }
     var quickSaveName by remember { mutableStateOf("") }
 
@@ -1406,7 +1397,6 @@ private fun EqPresetManagerOverlay(
         }
     }
 
-    // FULL-BLEED RENAME PROFILE MODAL (Non-Floating)
     renamingTarget?.let { target ->
         var nextName by remember(target.id) { mutableStateOf(target.name) }
         BounzeFullBleedDialog(onDismissRequest = { renamingTarget = null }) {
