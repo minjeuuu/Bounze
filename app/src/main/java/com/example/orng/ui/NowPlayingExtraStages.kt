@@ -1,5 +1,6 @@
 package com.example.orng.ui
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -7,7 +8,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -32,9 +36,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FlipCameraAndroid
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,6 +53,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +72,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -197,9 +206,9 @@ private fun InStageBrutalGridPicker(
 
 /**
  * 24-BOARD NEO-BRUTALIST ART STUDIO
- * - Zero horizontal scroll: uses [◀] [ALL 24] [▶] + 3-column in-stage picker
- * - Spinning orbital Neo-Brutalist corner elements beside the art
- * - Strictly audio-reactive and completely frozen when paused
+ * - Pure vector navigation controls + 3-column in-stage grid picker.
+ * - Spinning orbital Neo-Brutalist corner elements reacting smoothly at 60fps.
+ * - Completely frozen when paused.
  */
 @Composable
 fun NeoBrutalArtStudioStage(
@@ -224,6 +233,8 @@ fun NeoBrutalArtStudioStage(
     }
     var showGridPicker by remember { mutableStateOf(false) }
     val safeIdx = selectedBoardIdx.coerceIn(0, boards.lastIndex)
+    val latestTelemetry by rememberUpdatedState(telemetry)
+
     val bass = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
     val mid = if (isPlaying) telemetry.midEnergy.coerceIn(0f, 1f) else 0f
     val treble = if (isPlaying) telemetry.trebleEnergy.coerceIn(0f, 1f) else 0f
@@ -234,9 +245,10 @@ fun NeoBrutalArtStudioStage(
     var phase by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(isPlaying, bpm) {
         while (isPlaying) {
-            val curLoud = ((telemetry.bassEnergy + telemetry.midEnergy + telemetry.trebleEnergy) / 3f).coerceIn(0.05f, 1f)
+            val t = latestTelemetry
+            val curLoud = ((t.bassEnergy + t.midEnergy + t.trebleEnergy) / 3f).coerceIn(0.05f, 1f)
             val bps = bpm.coerceIn(60, 200) / 60f
-            spinDeg = (spinDeg + 1.4f + curLoud * 4.5f + telemetry.beatPulse * 2.5f) % 360f
+            spinDeg = (spinDeg + 1.4f + curLoud * 4.5f + t.beatPulse * 2.5f) % 360f
             phase += 0.016f * bps * (0.4f + curLoud * 1.8f) * (2f * PI.toFloat())
             delay(16L)
         }
@@ -270,7 +282,7 @@ fun NeoBrutalArtStudioStage(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "ART ${String.format(Locale.US, "%02d", safeIdx + 1)}/24 · ${boards[safeIdx].uppercase()}",
+                    text = "ART ${String.format(Locale.US, "%02d", safeIdx + 1)}/24 · ${boards[safeIdx].uppercase(Locale.US)}",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                     color = Color(0xFF111111),
                     maxLines = 1,
@@ -280,13 +292,14 @@ fun NeoBrutalArtStudioStage(
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
+                            .size(26.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(Color.White)
                             .border(1.5.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
-                            .bouncyClick { onSelectBoard((safeIdx - 1 + boards.size) % boards.size) }
-                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .bouncyClick { onSelectBoard((safeIdx - 1 + boards.size) % boards.size) },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("◀", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous board", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                     }
                     Row(
                         modifier = Modifier
@@ -306,13 +319,14 @@ fun NeoBrutalArtStudioStage(
                     }
                     Box(
                         modifier = Modifier
+                            .size(26.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(Color.White)
                             .border(1.5.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
-                            .bouncyClick { onSelectBoard((safeIdx + 1) % boards.size) }
-                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .bouncyClick { onSelectBoard((safeIdx + 1) % boards.size) },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("▶", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = "Next board", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -667,8 +681,8 @@ fun NeoBrutalArtStudioStage(
 
 /**
  * 24 AUDIO-REACTIVE NEO-BRUTALIST CANVAS VISUALIZERS
- * - Zero horizontal scroll: uses [◀] [FX] [▶] + [TUNE] + 3-column in-stage grid picker
- * - Driven by real-time rolling audio telemetry ring buffer
+ * - Pure vector navigation + 3-column in-stage grid picker.
+ * - Driven by real-time rolling audio telemetry ring buffer.
  */
 @Composable
 fun NeoBrutalCanvasVisualizerStage(
@@ -755,7 +769,7 @@ fun NeoBrutalCanvasVisualizerStage(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "FX ${String.format(Locale.US, "%02d", safeIdx + 1)}/24 · ${styles[safeIdx].uppercase()}",
+                    text = "FX ${String.format(Locale.US, "%02d", safeIdx + 1)}/24 · ${styles[safeIdx].uppercase(Locale.US)}",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                     color = Color(0xFF111111),
                     maxLines = 1,
@@ -765,13 +779,14 @@ fun NeoBrutalCanvasVisualizerStage(
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
+                            .size(26.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(Color.White)
                             .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
-                            .bouncyClick { onSelectStyle((safeIdx - 1 + styles.size) % styles.size) }
-                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .bouncyClick { onSelectStyle((safeIdx - 1 + styles.size) % styles.size) },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("◀", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous FX", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                     }
                     Row(
                         modifier = Modifier
@@ -787,13 +802,14 @@ fun NeoBrutalCanvasVisualizerStage(
                     }
                     Box(
                         modifier = Modifier
+                            .size(26.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(Color.White)
                             .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
-                            .bouncyClick { onSelectStyle((safeIdx + 1) % styles.size) }
-                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .bouncyClick { onSelectStyle((safeIdx + 1) % styles.size) },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("▶", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = "Next FX", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                     }
                     Box(
                         modifier = Modifier
@@ -1244,6 +1260,7 @@ fun DrumMachineBrutalStage(
     bpm: Int,
     modifier: Modifier = Modifier
 ) {
+    val view = LocalView.current
     var step by remember { mutableIntStateOf(0) }
     var tappedPad by remember { mutableIntStateOf(-1) }
     LaunchedEffect(isPlaying, bpm) {
@@ -1278,7 +1295,10 @@ fun DrumMachineBrutalStage(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (lit) padColors[r] else Color(0xFF2C2C38))
                                     .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                                    .clickable { tappedPad = idx },
+                                    .clickable {
+                                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                        tappedPad = idx
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -1315,7 +1335,7 @@ fun CrtMonitorBrutalStage(
         Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 OrngPillBadge(text = "CRT-90 PHOSPHOR", bgColor = Color(0xFF111111), contentColor = Color(0xFF4BE3B0), useMono = true)
-                OrngPillBadge(text = "${track.codec.uppercase()} · ${track.bpm} BPM", bgColor = Color(0xFF4BE3B0), contentColor = Color(0xFF111111), useMono = true)
+                OrngPillBadge(text = "${track.codec.uppercase(Locale.US)} · ${track.bpm} BPM", bgColor = Color(0xFF4BE3B0), contentColor = Color(0xFF111111), useMono = true)
             }
             Box(
                 modifier = Modifier
@@ -1348,6 +1368,7 @@ fun CrtMonitorBrutalStage(
 // =========================================================================
 
 /** 1. 3D Flippable Holographic Collectible Photocard */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HolographicPhotocardStage(
     track: TrackEntity,
@@ -1356,6 +1377,7 @@ fun HolographicPhotocardStage(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val density = LocalDensity.current.density
     var isFlipped by remember(track.id) { mutableStateOf(false) }
     val flipRotY by animateFloatAsState(
@@ -1389,7 +1411,10 @@ fun HolographicPhotocardStage(
                     )
                 )
                 .border(3.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
-                .clickable { isFlipped = !isFlipped }
+                .clickable {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    isFlipped = !isFlipped
+                }
                 .padding(10.dp)
         ) {
             if (flipRotY <= 90f) {
@@ -1430,11 +1455,14 @@ fun HolographicPhotocardStage(
                         }
                     }
                     Text(
-                        text = track.title.uppercase(),
+                        text = track.title.uppercase(Locale.US),
                         style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                         color = Color.White,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .basicMarquee(iterations = Int.MAX_VALUE, spacing = MarqueeSpacing(22.dp))
                     )
                     Text(
                         text = "TAP TO FLIP · ${track.artist}",
@@ -1460,11 +1488,11 @@ fun HolographicPhotocardStage(
                         OrngPillBadge(text = "${track.year}", bgColor = Color(0xFF7CD4FF), contentColor = Color(0xFF111111), useMono = true)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(track.title.uppercase(), style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(track.title.uppercase(Locale.US), style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("ARTIST // ${track.artist}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFFF9DE2), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("ALBUM // ${track.album}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFC7B8FF), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("SPEC // ${track.codec} · ${track.bitDepth}-BIT · ${track.bitrateKbps} KBPS", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFCCFF00))
-                        Text("TEMPO // ${track.bpm} BPM · ${track.genre.uppercase()}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFFFD84D))
+                        Text("TEMPO // ${track.bpm} BPM · ${track.genre.uppercase(Locale.US)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFFFD84D))
                     }
                     Canvas(modifier = Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(6.dp)).background(Color.White).padding(horizontal = 8.dp, vertical = 4.dp)) {
                         val bars = 28
@@ -1482,6 +1510,7 @@ fun HolographicPhotocardStage(
 }
 
 /** 2. 3D Flippable Polaroid Instant Film Stage */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PolaroidInstantFilmStage(
     track: TrackEntity,
@@ -1490,6 +1519,7 @@ fun PolaroidInstantFilmStage(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val density = LocalDensity.current.density
     var isFlipped by remember(track.id) { mutableStateOf(false) }
     val flipRotY by animateFloatAsState(
@@ -1508,7 +1538,10 @@ fun PolaroidInstantFilmStage(
                     rotationZ = sway
                     cameraDistance = 14f * density
                 }
-                .clickable { isFlipped = !isFlipped }
+                .clickable {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    isFlipped = !isFlipped
+                }
                 .padding(end = 6.dp, bottom = 6.dp)
         ) {
             Box(
@@ -1542,7 +1575,10 @@ fun PolaroidInstantFilmStage(
                             style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                             color = Color(0xFF141218),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .basicMarquee(iterations = Int.MAX_VALUE, spacing = MarqueeSpacing(22.dp))
                         )
                         Text(
                             text = "${track.artist}  //  TAP TO FLIP",
@@ -1619,13 +1655,16 @@ fun HandheldDotMatrixStage(
                     .padding(10.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "▶ ${track.title.uppercase()}",
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                    color = Color(0xFF0F380F),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF0F380F), modifier = Modifier.size(16.dp))
+                    Text(
+                        text = track.title.uppercase(Locale.US),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                        color = Color(0xFF0F380F),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Canvas(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     val cols = 12; val cw = size.width / cols
                     for (i in 0 until cols) {
@@ -1756,7 +1795,7 @@ fun ClearShellWalkmanStage(
                 }
             }
             Text(
-                text = "SIDE A · ${track.title.uppercase()}",
+                text = "SIDE A · ${track.title.uppercase(Locale.US)}",
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                 color = Color(0xFF111111),
                 maxLines = 1,
@@ -1766,7 +1805,11 @@ fun ClearShellWalkmanStage(
     }
 }
 
-/** 6. Swiss Brutalist Typography Poster Stage (Full-Width Unclipped Artist & Spec Layout) */
+/**
+ * 6. Swiss Brutalist Typography Poster Stage
+ * Full-width unclipped artist banner with continuous marquee so artist names are never truncated!
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SwissBrutalPosterStage(
     track: TrackEntity,
@@ -1785,7 +1828,7 @@ fun SwissBrutalPosterStage(
     OrngCard(containerColor = Color(0xFFFFFBF0), modifier = modifier) {
         Column(
             modifier = Modifier.fillMaxSize().padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1802,11 +1845,11 @@ fun SwissBrutalPosterStage(
                         color = Color(0xFFFF4D4D)
                     )
                     Text(
-                        text = track.title.uppercase(),
+                        text = track.title.uppercase(Locale.US),
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontFamily = tokens.displayFont,
                             fontWeight = FontWeight.Black,
-                            lineHeight = 26.sp
+                            lineHeight = 25.sp
                         ),
                         color = Color(0xFF111111),
                         maxLines = 2,
@@ -1815,89 +1858,107 @@ fun SwissBrutalPosterStage(
                 }
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(52.dp)
                         .graphicsLayer { rotationZ = spin }
                         .clip(CircleShape)
                         .background(Color(0xFF111111))
                         .border(2.dp, Color(0xFFCCFF00), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Album, null, tint = Color(0xFFCCFF00), modifier = Modifier.size(28.dp))
+                    Icon(Icons.Rounded.Album, null, tint = Color(0xFFCCFF00), modifier = Modifier.size(26.dp))
                 }
             }
 
-            Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(Color(0xFF111111)))
+            // Full-width unclipped Artist Banner (never cramped next to cover art!)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFFCCFF00))
+                    .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = track.artist.uppercase(Locale.US),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = Color(0xFF111111),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 800,
+                            repeatDelayMillis = 1200,
+                            spacing = MarqueeSpacing(28.dp),
+                            velocity = 34.dp
+                        )
+                )
+            }
 
             Row(
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(126.dp)
+                        .size(118.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
                 ) {
                     GenerativeAlbumCover(
                         track = track,
-                        size = 126.dp,
+                        size = 118.dp,
                         cornerRadius = 10.dp,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
                 Column(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFCCFF00))
-                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
-                    ) {
-                        Text(
-                            text = track.artist.uppercase(),
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = Color(0xFF111111),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "${track.codec.uppercase()} · ${track.bpm} BPM",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = Color(0xFF111111),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        Text(
-                            text = "${track.bitDepth}-BIT · ${track.bitrateKbps} KBPS",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = Color(0xFF44444E),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+                    Text(
+                        text = track.album.ifBlank { "SINGLE" }.uppercase(Locale.US),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = Color(0xFF111111),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${track.codec.uppercase(Locale.US)} · ${track.bpm} BPM",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = Color(0xFF111111),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "${track.bitDepth}-BIT · ${track.bitrateKbps} KBPS",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color(0xFF44444E),
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
     }
 }
 
-/** 7. Dual DJ Turntables Stage with Draggable Crossfader */
+/** 7. Dual DJ Turntables Stage with Smooth Crossfader */
 @Composable
 fun DualDjDeckStage(
     track: TrackEntity,
@@ -1944,6 +2005,7 @@ fun DualDjDeckStage(
                     .border(1.8.dp, Color(0xFF3D4054), RoundedCornerShape(8.dp))
                     .pointerInput(Unit) {
                         detectHorizontalDragGestures { change, _ ->
+                            change.consume()
                             faderPos = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0.08f, 0.92f)
                         }
                     }
@@ -1963,7 +2025,7 @@ fun DualDjDeckStage(
     }
 }
 
-/** 8. Interactive Neon Jukebox Stage (Tap to cycle neon tubes) */
+/** 8. Interactive Neon Jukebox Stage (Tap to cycle neon tubes with haptic) */
 @Composable
 fun NeonJukeboxStage(
     track: TrackEntity,
@@ -1972,6 +2034,7 @@ fun NeonJukeboxStage(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val pulse = if (isPlaying) telemetry.bassEnergy.coerceIn(0f, 1f) else 0f
     var neonScheme by remember { mutableIntStateOf(0) }
     val schemes = remember {
@@ -1986,7 +2049,10 @@ fun NeonJukeboxStage(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .clickable { neonScheme = (neonScheme + 1) % schemes.size }
+                .clickable {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    neonScheme = (neonScheme + 1) % schemes.size
+                }
                 .padding(14.dp)
                 .clip(RoundedCornerShape(topStart = 90.dp, topEnd = 90.dp, bottomStart = 16.dp, bottomEnd = 16.dp))
                 .border(4.dp, Brush.horizontalGradient(curColors), RoundedCornerShape(topStart = 90.dp, topEnd = 90.dp, bottomStart = 16.dp, bottomEnd = 16.dp))
@@ -2005,7 +2071,7 @@ fun NeonJukeboxStage(
                 GenerativeAlbumCover(track = track, size = 116.dp, cornerRadius = 58.dp)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(track.title.uppercase(), style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = curColors[1], maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.title.uppercase(Locale.US), style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = curColors[1], maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track.artist, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = curColors[2], maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
