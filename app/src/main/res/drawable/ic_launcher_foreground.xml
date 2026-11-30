@@ -1,8 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/bounze_icon_clean"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Hard Neo-Brutalist Offset Shadow -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M34,30h44c6.6,0 12,5.4 12,12v32c0,6.6 -5.4,12 -12,12h-44c-6.6,0 -12,-5.4 -12,-12v-32c0,-6.6 5.4,-12 12,-12z" />
+
+    <!-- Main Cream Card Plate -->
+    <path
+        android:fillColor="#FFFBF0"
+        android:strokeColor="#111111"
+        android:strokeWidth="4.5"
+        android:pathData="M30,26h44c6.6,0 12,5.4 12,12v32c0,6.6 -5.4,12 -12,12h-44c-6.6,0 -12,-5.4 -12,-12v-32c0,-6.6 5.4,-12 12,-12z" />
+
+    <!-- Bold Geometric Play / Bounce Mark -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M44,39 L69,54 L44,69 Z" />
+
+    <!-- Single Hot-Pink Neo-Brutal Accent Dot -->
+    <path
+        android:fillColor="#FF4D9E"
+        android:strokeColor="#111111"
+        android:strokeWidth="3"
+        android:pathData="M73,33 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+</vector>
