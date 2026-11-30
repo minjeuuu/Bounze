@@ -7,13 +7,18 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 enum class LyricsProvider(val id: String, val label: String, val badge: String) {
     AUTO("auto", "Auto Best", "AUTO"),
@@ -48,13 +53,18 @@ data class LyricsFetchStatus(
 )
 
 /**
- * Real multi-provider online lyrics engine using OkHttp on Dispatchers.IO.
- * Supports Apple Music (via LyricsPlus v2 multi-worker), Better Lyrics, LRCLIB,
- * NetEase Cloud Music, KuGou Music, and lyrics.ovh with automatic smart fallback.
+ * Multi-provider online lyrics engine for BOUNZE! running on Dispatchers.IO.
+ * Supports Apple Music (LyricsPlus v2 multi-worker), Better Lyrics, LRCLIB,
+ * NetEase Cloud Music, KuGou Music, and lyrics.ovh with TTL caching,
+ * duration-aware matching, and automatic smart fallback.
  */
 object OnlineLyricsRepository {
 
+    private const val CACHE_TTL_MS = 30 * 60 * 1000L
+    private const val USER_AGENT = "BounzeAudioStudio/2.5 (Android; NativeLyrics)"
+
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val cache = ConcurrentHashMap<String, Pair<Long, OnlineLyricsResult>>()
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -62,10 +72,10 @@ object OnlineLyricsRepository {
             .readTimeout(9, TimeUnit.SECONDS)
             .callTimeout(12, TimeUnit.SECONDS)
             .followRedirects(true)
+            .followSslRedirects(true)
+            .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
             .build()
     }
-
-    private const val USER_AGENT = "RetroMuse/1.0 (https://retromuse.app)"
 
     private val lyricsPlusHosts = listOf(
         "https://lyricsplus.binimum.org",
@@ -83,8 +93,15 @@ object OnlineLyricsRepository {
         onTryingProvider: (LyricsProvider) -> Unit = {}
     ): OnlineLyricsResult? = withContext(Dispatchers.IO) {
         val cleanTitle = cleanQuery(title)
-        val cleanArtist = cleanQuery(artist)
+        val cleanArtist = cleanArtistQuery(artist)
         if (cleanTitle.isBlank()) return@withContext null
+
+        val cacheKey = "${preferredProvider.id}|${cleanTitle.lowercase(Locale.US)}|${cleanArtist.lowercase(Locale.US)}"
+        cache[cacheKey]?.let { (ts, cached) ->
+            if (System.currentTimeMillis() - ts < CACHE_TTL_MS) {
+                return@withContext cached
+            }
+        }
 
         val chain = if (preferredProvider == LyricsProvider.AUTO) {
             listOf(
@@ -116,10 +133,14 @@ object OnlineLyricsRepository {
 
             if (result != null && result.lrcText.isNotBlank()) {
                 if (result.isSynced || preferredProvider != LyricsProvider.AUTO) {
+                    cache[cacheKey] = System.currentTimeMillis() to result
                     return@withContext result
                 }
                 if (plainFallback == null) plainFallback = result
             }
+        }
+        if (plainFallback != null) {
+            cache[cacheKey] = System.currentTimeMillis() to plainFallback
         }
         plainFallback
     }
@@ -208,7 +229,6 @@ object OnlineLyricsRepository {
         val body = httpGet(url) ?: return null
         val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
 
-        // Better Lyrics may return JSON with ttml / lyrics / lrc fields, or raw TTML XML
         val ttmlRaw = root?.get("ttml")?.jsonPrimitive?.contentOrNull
             ?: root?.get("lyrics")?.jsonPrimitive?.contentOrNull
             ?: if (body.trimStart().startsWith("<")) body else null
@@ -234,7 +254,6 @@ object OnlineLyricsRepository {
             }
         }
 
-        // Fallback to LyricsPlus musixmatch/apple-word-sync endpoint branded under Better Lyrics
         val alt = httpGet(
             "${lyricsPlusHosts.first()}/v2/lyrics/get?title=${enc(title)}&artist=${enc(artist)}&source=lyricsplus,musixmatch"
         )
@@ -262,12 +281,27 @@ object OnlineLyricsRepository {
             }
         }
 
-        val searchQuery = if (artist.isNotBlank()) "$artist $title" else title
-        val searchUrl = "https://lrclib.net/api/search?q=${enc(searchQuery)}"
-        val body = httpGet(searchUrl) ?: return null
-        val arr = runCatching { json.parseToJsonElement(body).jsonArray }.getOrNull() ?: return null
-        val candidates = arr.mapNotNull { el -> parseLrclibItem(el as? JsonObject) }
-        return candidates.firstOrNull { it.isSynced } ?: candidates.firstOrNull()
+        val searchQueries = buildList {
+            if (artist.isNotBlank()) add("$artist $title")
+            add(title)
+        }.distinct()
+
+        for (q in searchQueries) {
+            val searchUrl = "https://lrclib.net/api/search?q=${enc(q)}"
+            val body = httpGet(searchUrl) ?: continue
+            val arr = runCatching { json.parseToJsonElement(body).jsonArray }.getOrNull() ?: continue
+            val scored = arr.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val item = parseLrclibItem(obj) ?: return@mapNotNull null
+                val itemDurSec = obj["duration"]?.jsonPrimitive?.doubleOrNull?.toLong() ?: 0L
+                val durDiff = if (durSec > 0L && itemDurSec > 0L) abs(durSec - itemDurSec) else 0L
+                val syncBonus = if (item.isSynced) 1000L else 0L
+                item to (syncBonus - durDiff)
+            }
+            val best = scored.maxByOrNull { it.second }?.first
+            if (best != null) return best
+        }
+        return null
     }
 
     private fun parseLrclibItem(obj: JsonObject?): OnlineLyricsResult? {
@@ -432,10 +466,20 @@ object OnlineLyricsRepository {
     }
 
     private fun cleanQuery(raw: String): String = raw
-        .replace(Regex("\\([^)]*(official|audio|video|lyric|remaster|feat\\.|ft\\.)[^)]*\\)", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("\\[[^]]*(official|audio|video|lyric|flac|hi-res)[^]]*]", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\([^)]*(official|audio|video|lyric|remaster|feat\\.|ft\\.|jesc|eurovision)[^)]*\\)", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\[[^]]*(official|audio|video|lyric|flac|hi-res|jesc)[^]]*]", RegexOption.IGNORE_CASE), "")
         .replace(Regex("\\.(mp3|flac|wav|m4a|ogg|opus|aac)$", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\s{2,}"), " ")
         .trim()
+
+    private fun cleanArtistQuery(raw: String): String = raw
+        .replace(Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE), "")
+        .split(",", "·", "•", "&", "feat.", "ft.")
+        .firstOrNull()
+        ?.trim()
+        .orEmpty()
+        .takeIf { !it.equals("Unknown Artist", ignoreCase = true) && !it.equals("YouTube Music", ignoreCase = true) }
+        .orEmpty()
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
