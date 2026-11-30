@@ -4,12 +4,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,10 +26,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,7 +85,7 @@ private fun GameStatPill(
 }
 
 // =========================================================================
-// 1. RHYTHM TAP (4-Lane Neon Neo-Brutalist Beat Chart)
+// 1. RHYTHM TAP (60/120 FPS 4-Lane Neon Neo-Brutalist Beat Chart)
 // =========================================================================
 
 @Composable
@@ -122,8 +124,9 @@ fun RhythmTapGame(
     var running by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
-    var simMs by remember { mutableStateOf(0L) }
-    val laneFlashes = remember { mutableStateListOf(0f, 0f, 0f, 0f) }
+    var simMs by remember { mutableLongStateOf(0L) }
+    var frameTick by remember { mutableLongStateOf(0L) }
+    val laneFlashes = remember { FloatArray(4) }
 
     fun resetChart() {
         notes.clear()
@@ -137,34 +140,39 @@ fun RhythmTapGame(
         simMs = 0L
         paused = false
         finished = false
-        for (i in 0..3) laneFlashes[i] = 0f
+        laneFlashes.fill(0f)
     }
 
     LaunchedEffect(running, paused, finished) {
+        var lastNanos = 0L
         while (running && !paused && !finished) {
-            delay(16L)
-            for (i in 0..3) {
-                if (laneFlashes[i] > 0f) laneFlashes[i] = (laneFlashes[i] - 0.08f).coerceAtLeast(0f)
-            }
-            simMs = if (isPlaying) positionMs + latencyMs else simMs + 16L
-            notes.forEach { n ->
-                if (!n.judged && simMs > n.targetMs + 280L) {
-                    n.judged = true
-                    totalJudged++
-                    combo = 0
-                    feedback = "MISS"
+            withFrameNanos { now ->
+                val dtSec = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNanos = now
+                for (i in 0..3) {
+                    if (laneFlashes[i] > 0f) laneFlashes[i] = (laneFlashes[i] - dtSec * 5f).coerceAtLeast(0f)
                 }
-            }
-            if (notes.all { it.judged } || simMs > (onsets.take(28).lastOrNull() ?: 12_000L) + 900L) {
-                finished = true
-                val acc = if (totalJudged > 0) hits.toFloat() / totalJudged else 1f
-                val grade = when {
-                    acc >= 0.9f -> "S"
-                    acc >= 0.75f -> "A"
-                    acc >= 0.5f -> "B"
-                    else -> "C"
+                simMs = if (isPlaying) positionMs + latencyMs else simMs + (dtSec * 1000f).toLong()
+                notes.forEach { n ->
+                    if (!n.judged && simMs > n.targetMs + 280L) {
+                        n.judged = true
+                        totalJudged++
+                        combo = 0
+                        feedback = "MISS"
+                    }
                 }
-                onFinish(score, acc, grade, 0)
+                if (notes.all { it.judged } || simMs > (onsets.take(28).lastOrNull() ?: 12_000L) + 900L) {
+                    finished = true
+                    val acc = if (totalJudged > 0) hits.toFloat() / totalJudged else 1f
+                    val grade = when {
+                        acc >= 0.9f -> "S"
+                        acc >= 0.75f -> "A"
+                        acc >= 0.5f -> "B"
+                        else -> "C"
+                    }
+                    onFinish(score, acc, grade, 0)
+                }
+                frameTick++
             }
         }
     }
@@ -276,13 +284,19 @@ fun RhythmTapGame(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(280.dp)
+                        .height(300.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF12131C))
                         .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
                 ) {
+                    val tick = frameTick
+                    if (tick < 0L) return@Canvas
                     val laneW = size.width / 4f
                     val hitY = size.height * 0.84f
+                    val noteH = 18.dp.toPx()
+                    val noteCorner = 8.dp.toPx()
+                    val strokeW = 2.dp.toPx()
+
                     for (l in 0..3) {
                         val flash = laneFlashes[l]
                         if (flash > 0f) {
@@ -293,31 +307,31 @@ fun RhythmTapGame(
                             )
                         }
                         if (l > 0) {
-                            drawLine(Color(0x33FFFFFF), Offset(l * laneW, 0f), Offset(l * laneW, size.height), 2f)
+                            drawLine(Color(0x33FFFFFF), Offset(l * laneW, 0f), Offset(l * laneW, size.height), 1.5.dp.toPx())
                         }
                     }
-                    drawLine(Color(0x55CCFF00), Offset(0f, hitY), Offset(size.width, hitY), 16f)
-                    drawLine(Color(0xFFCCFF00), Offset(0f, hitY), Offset(size.width, hitY), 5f)
+                    drawLine(Color(0x55CCFF00), Offset(0f, hitY), Offset(size.width, hitY), 10.dp.toPx())
+                    drawLine(Color(0xFFCCFF00), Offset(0f, hitY), Offset(size.width, hitY), 3.dp.toPx())
 
                     notes.forEach { n ->
                         if (!n.judged) {
                             val dt = n.targetMs - simMs
                             if (dt in -260L..1600L) {
-                                val y = hitY - (dt / 1600f) * (hitY - 14f)
-                                val x = n.lane * laneW + laneW * 0.12f
+                                val y = hitY - (dt / 1600f) * (hitY - noteH)
+                                val x = n.lane * laneW + laneW * 0.10f
                                 val noteColor = laneColors[n.lane % 4]
                                 drawRoundRect(
                                     color = noteColor,
-                                    topLeft = Offset(x, y - 13f),
-                                    size = Size(laneW * 0.76f, 26f),
-                                    cornerRadius = CornerRadius(10f, 10f)
+                                    topLeft = Offset(x, y - noteH / 2f),
+                                    size = Size(laneW * 0.80f, noteH),
+                                    cornerRadius = CornerRadius(noteCorner, noteCorner)
                                 )
                                 drawRoundRect(
                                     color = Color(0xFF111111),
-                                    topLeft = Offset(x, y - 13f),
-                                    size = Size(laneW * 0.76f, 26f),
-                                    cornerRadius = CornerRadius(10f, 10f),
-                                    style = Stroke(2.5f)
+                                    topLeft = Offset(x, y - noteH / 2f),
+                                    size = Size(laneW * 0.80f, noteH),
+                                    cornerRadius = CornerRadius(noteCorner, noteCorner),
+                                    style = Stroke(strokeW)
                                 )
                             }
                         }
@@ -354,7 +368,7 @@ fun RhythmTapGame(
                             }
                         },
                         containerColor = laneColors[lane],
-                        modifier = Modifier.weight(1f).height(62.dp),
+                        modifier = Modifier.weight(1f).height(64.dp),
                         contentPadding = PaddingValues(0.dp)
                     ) {
                         Text(keyLabel, style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
@@ -385,7 +399,7 @@ fun GuessTheTrackGame(
     var timeLeft by remember { mutableIntStateOf(snippetSec) }
     var currentTarget by remember { mutableStateOf<TrackEntity?>(null) }
     var options by remember { mutableStateOf<List<TrackEntity>>(emptyList()) }
-    var statusText by remember { mutableStateOf("Pick snippet length & tap Play Snippet!") }
+    var statusText by remember { mutableStateOf("Pick clip length & tap Play Snippet!") }
 
     fun nextRound() {
         val target = tracks.randomOrNull() ?: return
@@ -490,7 +504,7 @@ fun GuessTheTrackGame(
 }
 
 // =========================================================================
-// 3. LYRIC FILL-IN-THE-BLANK (2x2 Choice Grid — Zero Cut Words!)
+// 3. LYRIC FILL-IN-THE-BLANK
 // =========================================================================
 
 @Composable
@@ -600,7 +614,6 @@ fun LyricFillBlankGame(
                     Text("GO", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
                 }
             }
-            // 2x2 Choice Grid so words never wrap/cut
             choices.chunked(2).forEach { pair ->
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { ch ->
@@ -634,7 +647,7 @@ fun LyricFillBlankGame(
 }
 
 // =========================================================================
-// 4. BEAT CATCHER (Pure Drag Neon Arena)
+// 4. BEAT CATCHER (60/120 FPS Vsync + Chunky DPI-Scaled Neo-Brutalist Arena)
 // =========================================================================
 
 @Composable
@@ -646,14 +659,14 @@ fun BeatCatcherGame(
     val tokens = LocalOrngTokens.current
     data class FallingDrop(val id: Int, val xFrac: Float, var yFrac: Float, val isGlitch: Boolean, val isShield: Boolean)
 
-    val drops = remember { mutableStateListOf<FallingDrop>() }
+    val drops = remember { mutableListOf<FallingDrop>() }
     var playerX by remember { mutableFloatStateOf(0.5f) }
     var score by remember { mutableIntStateOf(0) }
     var lives by remember { mutableIntStateOf(3) }
     var shieldActive by remember { mutableStateOf(false) }
-    var tick by remember { mutableIntStateOf(0) }
     var ended by remember { mutableStateOf(false) }
     var catchFlash by remember { mutableFloatStateOf(0f) }
+    var frameTick by remember { mutableLongStateOf(0L) }
 
     fun restartCatcher() {
         drops.clear()
@@ -661,53 +674,67 @@ fun BeatCatcherGame(
         score = 0
         lives = 3
         shieldActive = false
-        tick = 0
         catchFlash = 0f
         ended = false
+        frameTick++
     }
 
     LaunchedEffect(ended, bpm) {
         var nextId = 1
-        val spawnEvery = ((60_000f / bpm.coerceIn(60, 160)) / 32f).toInt().coerceIn(10, 28)
+        var elapsedSec = 0f
+        var spawnAccum = 0f
+        val spawnIntervalSec = (60f / bpm.coerceIn(72, 160)).coerceIn(0.36f, 0.78f)
+        var lastNanos = 0L
+
         while (!ended) {
-            delay(32L)
-            tick++
-            if (catchFlash > 0f) catchFlash = (catchFlash - 0.12f).coerceAtLeast(0f)
-            if (tick % spawnEvery == 0) {
-                val r = (tick * 37) % 10
-                drops.add(
-                    FallingDrop(
-                        id = nextId++,
-                        xFrac = (((tick * 73) % 86) + 7) / 100f,
-                        yFrac = 0f,
-                        isGlitch = r in 7..8,
-                        isShield = r == 9
+            withFrameNanos { now ->
+                val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNanos = now
+                elapsedSec += dt
+                spawnAccum += dt
+
+                if (catchFlash > 0f) catchFlash = (catchFlash - dt * 3.5f).coerceAtLeast(0f)
+
+                if (spawnAccum >= spawnIntervalSec) {
+                    spawnAccum -= spawnIntervalSec
+                    val r = (nextId * 37) % 10
+                    drops.add(
+                        FallingDrop(
+                            id = nextId++,
+                            xFrac = (((nextId * 73) % 80) + 10) / 100f,
+                            yFrac = -0.04f,
+                            isGlitch = r in 7..8,
+                            isShield = r == 9
+                        )
                     )
-                )
-            }
-            val iterator = drops.listIterator()
-            while (iterator.hasNext()) {
-                val d = iterator.next()
-                d.yFrac += 0.022f
-                if (d.yFrac >= 0.80f && d.yFrac <= 0.94f && abs(d.xFrac - playerX) < 0.13f) {
-                    if (d.isGlitch) {
-                        if (shieldActive) shieldActive = false else lives--
-                    } else if (d.isShield) {
-                        shieldActive = true
-                        score += 60
-                        catchFlash = 1f
-                    } else {
-                        score += 50
-                        catchFlash = 1f
-                    }
-                    iterator.remove()
-                } else if (d.yFrac > 1.02f) {
-                    iterator.remove()
                 }
-            }
-            if (lives <= 0 || tick >= 620) {
-                ended = true
-                onFinish(score, (lives / 3f).coerceIn(0.3f, 1f), if (score >= 700) "S" else "A", 0)
+
+                val it = drops.listIterator()
+                while (it.hasNext()) {
+                    val d = it.next()
+                    d.yFrac += dt * 0.62f
+                    if (d.yFrac in 0.78f..0.93f && abs(d.xFrac - playerX) < 0.16f) {
+                        if (d.isGlitch) {
+                            if (shieldActive) shieldActive = false else lives--
+                        } else if (d.isShield) {
+                            shieldActive = true
+                            score += 75
+                            catchFlash = 1f
+                        } else {
+                            score += 50
+                            catchFlash = 1f
+                        }
+                        it.remove()
+                    } else if (d.yFrac > 1.05f) {
+                        it.remove()
+                    }
+                }
+
+                if (lives <= 0 || elapsedSec >= 24f) {
+                    ended = true
+                    onFinish(score, (lives / 3f).coerceIn(0.3f, 1f), if (score >= 700) "S" else "A", 0)
+                }
+                frameTick++
             }
         }
     }
@@ -755,16 +782,35 @@ fun BeatCatcherGame(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp)
+                        .height(340.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF12131C))
                         .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
                         .pointerInput(Unit) {
+                            detectTapGestures { pos ->
+                                playerX = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0.12f, 0.88f)
+                            }
+                        }
+                        .pointerInput(Unit) {
                             detectDragGestures { change, _ ->
-                                playerX = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0.08f, 0.92f)
+                                change.consume()
+                                playerX = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0.12f, 0.88f)
                             }
                         }
                 ) {
+                    val tick = frameTick
+                    if (tick < 0L) return@Canvas
+
+                    // Subtle vertical lane guides
+                    val gridStep = size.width / 5f
+                    for (i in 1..4) {
+                        drawLine(Color(0x16FFFFFF), Offset(i * gridStep, 0f), Offset(i * gridStep, size.height), 1.dp.toPx())
+                    }
+
+                    // Chunky DPI-scaled falling beat drops
+                    val dropR = 14.dp.toPx()
+                    val strokeW = 2.4.dp.toPx()
+                    val shadowOff = 3.dp.toPx()
                     drops.forEach { d ->
                         val cx = d.xFrac * size.width
                         val cy = d.yFrac * size.height
@@ -773,34 +819,49 @@ fun BeatCatcherGame(
                             d.isShield -> Color(0xFF00E5FF)
                             else -> Color(0xFFCCFF00)
                         }
-                        drawCircle(c.copy(alpha = 0.25f), radius = 24f, center = Offset(cx, cy))
-                        drawCircle(c, radius = 15f, center = Offset(cx, cy))
-                        drawCircle(Color(0xFF111111), radius = 15f, center = Offset(cx, cy), style = Stroke(2.5f))
+                        drawCircle(Color(0xFF000000), radius = dropR, center = Offset(cx + shadowOff, cy + shadowOff))
+                        drawCircle(c, radius = dropR, center = Offset(cx, cy))
+                        drawCircle(Color(0xFF111111), radius = dropR, center = Offset(cx, cy), style = Stroke(strokeW))
+                        drawCircle(Color.White.copy(alpha = 0.65f), radius = dropR * 0.28f, center = Offset(cx - dropR * 0.28f, cy - dropR * 0.28f))
                     }
+
+                    // Chunky Neo-Brutalist Catcher Pod
                     val px = playerX * size.width
                     val py = size.height * 0.88f
+                    val podW = 86.dp.toPx()
+                    val podH = 28.dp.toPx()
+                    val podCorner = 12.dp.toPx()
+
                     if (catchFlash > 0f) {
-                        drawCircle(Color(0xFFFF9DE2).copy(alpha = catchFlash * 0.5f), radius = 58f, center = Offset(px, py))
+                        drawCircle(Color(0xFFFF9DE2).copy(alpha = catchFlash * 0.45f), radius = 48.dp.toPx(), center = Offset(px, py))
                     }
                     drawRoundRect(
+                        color = Color(0xFF000000),
+                        topLeft = Offset(px - podW / 2f + shadowOff, py - podH / 2f + shadowOff),
+                        size = Size(podW, podH),
+                        cornerRadius = CornerRadius(podCorner, podCorner)
+                    )
+                    drawRoundRect(
                         color = if (shieldActive) Color(0xFF00E5FF) else Color(0xFFFFD84D),
-                        topLeft = Offset(px - 42f, py - 16f),
-                        size = Size(84f, 32f),
-                        cornerRadius = CornerRadius(14f, 14f)
+                        topLeft = Offset(px - podW / 2f, py - podH / 2f),
+                        size = Size(podW, podH),
+                        cornerRadius = CornerRadius(podCorner, podCorner)
                     )
                     drawRoundRect(
                         color = Color(0xFF111111),
-                        topLeft = Offset(px - 42f, py - 16f),
-                        size = Size(84f, 32f),
-                        cornerRadius = CornerRadius(14f, 14f),
-                        style = Stroke(3f)
+                        topLeft = Offset(px - podW / 2f, py - podH / 2f),
+                        size = Size(podW, podH),
+                        cornerRadius = CornerRadius(podCorner, podCorner),
+                        style = Stroke(2.6.dp.toPx())
                     )
-                    drawCircle(Color(0xFF111111), radius = 4f, center = Offset(px - 15f, py))
-                    drawCircle(Color(0xFF111111), radius = 4f, center = Offset(px + 15f, py))
+                    // Mascot eyes on the catcher pod
+                    val eyeR = 3.2.dp.toPx()
+                    drawCircle(Color(0xFF111111), radius = eyeR, center = Offset(px - 12.dp.toPx(), py))
+                    drawCircle(Color(0xFF111111), radius = eyeR, center = Offset(px + 12.dp.toPx(), py))
                 }
             }
             Text(
-                text = "DRAG LEFT / RIGHT TO CATCH BEATS & DODGE RED GLITCHES",
+                text = "DRAG OR TAP TO CATCH LIME BEATS & DODGE RED GLITCHES",
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                 color = tokens.palette.inkMuted,
                 textAlign = TextAlign.Center,
