@@ -8,6 +8,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -31,8 +32,10 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -41,12 +44,19 @@ class OrngPlaybackService : MediaSessionService() {
 
     companion object {
         const val CMD_UPDATE_DSP = "orng.UPDATE_DSP"
+        private const val MAX_STREAM_RETRIES = 2
         val dspProcessor = OrngDspAudioProcessor()
     }
 
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private var streamRetryCount = 0
+    private var retryJob: Job? = null
+    private var lastSyncedTitle: String = ""
+    private var lastSyncedArtist: String = ""
+    private var lastSyncedPlaying: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -67,19 +77,23 @@ class OrngPlaybackService : MediaSessionService() {
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 15_000,
-                /* maxBufferMs = */ 50_000,
+                /* minBufferMs = */ 20_000,
+                /* maxBufferMs = */ 60_000,
                 /* bufferForPlaybackMs = */ 1_200,
                 /* bufferForPlaybackAfterRebufferMs = */ 2_500
+            )
+            .setBackBuffer(
+                /* backBufferDurationMs = */ 5_000,
+                /* retainBackBufferFromKeyframe = */ true
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip")
+            .setUserAgent("BOUNZE-Android/1.0 (Linux; Android)")
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(15_000)
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(18_000)
         val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
 
         player = ExoPlayer.Builder(this, renderersFactory)
@@ -93,7 +107,7 @@ class OrngPlaybackService : MediaSessionService() {
                 /* handleAudioFocus = */ true
             )
             .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setPauseAtEndOfMediaItems(false)
             .build()
 
@@ -123,17 +137,25 @@ class OrngPlaybackService : MediaSessionService() {
 
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!isPlaying) AudioAnalysisBus.reset()
+                if (isPlaying) {
+                    streamRetryCount = 0
+                } else {
+                    AudioAnalysisBus.reset()
+                }
                 syncWidgets(isPlaying = isPlaying)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
+                if (playbackState == Player.STATE_READY) {
+                    streamRetryCount = 0
+                } else if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
                     AudioAnalysisBus.reset()
                 }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                retryJob?.cancel()
+                streamRetryCount = 0
                 syncWidgets(
                     title = mediaItem?.mediaMetadata?.title?.toString(),
                     artist = mediaItem?.mediaMetadata?.artist?.toString(),
@@ -141,9 +163,40 @@ class OrngPlaybackService : MediaSessionService() {
                 )
             }
 
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                syncWidgets(
+                    title = mediaMetadata.title?.toString(),
+                    artist = mediaMetadata.artist?.toString(),
+                    isPlaying = player.isPlaying
+                )
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 AudioAnalysisBus.reset()
-                syncWidgets(isPlaying = false)
+                val currentItem = player.currentMediaItem
+                val uriStr = currentItem?.localConfiguration?.uri?.toString().orEmpty()
+                val isNetworkStream = uriStr.startsWith("http://") || uriStr.startsWith("https://")
+
+                if (isNetworkStream && streamRetryCount < MAX_STREAM_RETRIES) {
+                    streamRetryCount++
+                    val resumePos = player.currentPosition.coerceAtLeast(0L)
+                    val isLive = player.isCurrentMediaItemLive
+                    retryJob?.cancel()
+                    retryJob = serviceScope.launch {
+                        delay(streamRetryCount * 1_000L)
+                        if (isLive) {
+                            player.seekToDefaultPosition()
+                        } else if (resumePos > 0L) {
+                            player.seekTo(resumePos)
+                        }
+                        player.prepare()
+                        player.playWhenReady = true
+                    }
+                } else {
+                    // Stay paused on the current item instead of snapping back to a local track
+                    player.playWhenReady = false
+                    syncWidgets(isPlaying = false)
+                }
             }
         })
 
@@ -177,8 +230,20 @@ class OrngPlaybackService : MediaSessionService() {
         artist: String? = null,
         isPlaying: Boolean = player.isPlaying
     ) {
-        val resolvedTitle = title ?: player.mediaMetadata.title?.toString() ?: "No track loaded"
-        val resolvedArtist = artist ?: player.mediaMetadata.artist?.toString() ?: "Import music to start"
+        val resolvedTitle = title?.takeIf { it.isNotBlank() }
+            ?: player.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() }
+            ?: "No track loaded"
+        val resolvedArtist = artist?.takeIf { it.isNotBlank() }
+            ?: player.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() }
+            ?: "Import music to start"
+
+        if (resolvedTitle == lastSyncedTitle && resolvedArtist == lastSyncedArtist && isPlaying == lastSyncedPlaying) {
+            return
+        }
+        lastSyncedTitle = resolvedTitle
+        lastSyncedArtist = resolvedArtist
+        lastSyncedPlaying = isPlaying
+
         serviceScope.launch {
             runCatching {
                 WidgetSyncManager.syncFromService(
@@ -201,6 +266,7 @@ class OrngPlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        retryJob?.cancel()
         serviceScope.cancel()
         mediaSession?.run {
             player.release()
