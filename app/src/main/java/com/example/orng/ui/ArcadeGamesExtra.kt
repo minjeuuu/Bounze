@@ -97,6 +97,61 @@ val blockBlastCatalog: List<BlockShape> = listOf(
     )
 )
 
+/**
+ * Generates an authentic pre-populated 8x8 Block Blast board with ready-to-clear rows/columns
+ * (never pre-filled full lines, always leaving 1-3 cell gaps for immediate satisfying blasts).
+ */
+fun generateBlockBlastWaveBoard(existing: List<List<Int>>? = null): List<List<Int>> {
+    val grid = existing?.map { it.toMutableList() }?.toMutableList()
+        ?: MutableList(8) { MutableList(8) { 0 } }
+
+    // Seed 2-3 partial horizontal bands with 1-2 cell gaps so player can blast immediately
+    val targetRows = (0 until 8).shuffled().take(3)
+    targetRows.forEach { r ->
+        val gapStart = Random.nextInt(1, 6)
+        val gapLen = Random.nextInt(1, 3)
+        val rowColor = Random.nextInt(1, 7)
+        for (c in 0 until 8) {
+            if (c !in gapStart until (gapStart + gapLen) && grid[r][c] == 0) {
+                grid[r][c] = if (Random.nextFloat() < 0.72f) rowColor else Random.nextInt(1, 7)
+            }
+        }
+    }
+
+    // Add a couple of small accent clusters
+    repeat(3) {
+        val rr = Random.nextInt(0, 7)
+        val cc = Random.nextInt(0, 7)
+        val col = Random.nextInt(1, 7)
+        if (grid[rr][cc] == 0) grid[rr][cc] = col
+        if (grid[rr][cc + 1] == 0 && Random.nextBoolean()) grid[rr][cc + 1] = col
+    }
+
+    // Guarantee no row or column is accidentally already 100% full
+    for (r in 0 until 8) {
+        if (grid[r].all { it != 0 }) grid[r][Random.nextInt(8)] = 0
+    }
+    for (c in 0 until 8) {
+        if ((0 until 8).all { r -> grid[r][c] != 0 }) grid[Random.nextInt(8)][c] = 0
+    }
+    return grid.map { it.toList() }
+}
+
+/**
+ * Picks 3 tray pieces where at least 2 are guaranteed to fit on the current board.
+ */
+fun generateSmartBlockBlastTray(board: List<List<Int>>): List<BlockShape?> {
+    val placeable = blockBlastCatalog.filter { shape ->
+        (0 until 8).any { r -> (0 until 8).any { c -> canPlaceBlockBlast(board, shape, r, c) } }
+    }
+    if (placeable.isEmpty()) return List(3) { blockBlastCatalog.random() }
+    return listOf(
+        placeable.random(),
+        placeable.random(),
+        if (Random.nextFloat() < 0.75f) placeable.random() else blockBlastCatalog.random()
+    )
+}
+
 fun canPlaceBlockBlast(
     board: List<List<Int>>,
     shape: BlockShape,
@@ -241,7 +296,7 @@ private fun BlastBannerPop(
 }
 
 // =========================================================================
-// 6. BLOCK BLAST 8x8 (Pure Drag-and-Drop Neo-Brutalist Grid + Haptics)
+// 6. BLOCK BLAST 8x8 — PRE-POPULATED BOARD + NONSTOP WAVE REFILLS
 // =========================================================================
 
 @Composable
@@ -265,15 +320,16 @@ fun BlockBlastGame(
         )
     }
 
-    var board by remember { mutableStateOf(List(8) { List(8) { 0 } }) }
-    var tray by remember { mutableStateOf(List<BlockShape?>(3) { blockBlastCatalog.random() }) }
+    var board by remember { mutableStateOf(generateBlockBlastWaveBoard()) }
+    var tray by remember { mutableStateOf(generateSmartBlockBlastTray(board)) }
     var selectedSlot by remember { mutableIntStateOf(0) }
     var score by remember { mutableIntStateOf(0) }
+    var wave by remember { mutableIntStateOf(1) }
     var bestCombo by remember { mutableIntStateOf(0) }
     var combo by remember { mutableIntStateOf(0) }
     var clearedLinesTotal by remember { mutableIntStateOf(0) }
     var blastBanner by remember { mutableStateOf<String?>(null) }
-    var statusText by remember { mutableStateOf("Drag any block onto the 8x8 board to blast lines!") }
+    var statusText by remember { mutableStateOf("Wave 1 — drag blocks to blast the pre-loaded lines!") }
     var gameOver by remember { mutableStateOf(false) }
 
     var containerBounds by remember { mutableStateOf(Rect.Zero) }
@@ -310,15 +366,30 @@ fun BlockBlastGame(
             statusText = "No space there — try another open pocket!"
             return
         }
-        val (nextBoard, cleared) = applyBlockBlastPlacement(board, shape, anchorR, anchorC)
-        board = nextBoard
+        val (clearedBoard, cleared) = applyBlockBlastPlacement(board, shape, anchorR, anchorC)
+        var workingBoard = clearedBoard
+
         view.performHapticFeedback(if (cleared > 0) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.KEYBOARD_TAP)
         combo = if (cleared > 0) combo + 1 else 0
         if (combo > bestCombo) bestCombo = combo
         clearedLinesTotal += cleared
         val pts = shape.cells.size * 10 + (cleared * cleared * 100) + (combo * 40)
         score += pts
-        if (cleared > 0) {
+
+        // Check for All-Clear or low-block board -> spawn fresh nonstop wave!
+        val remainingFilled = workingBoard.sumOf { row -> row.count { it != 0 } }
+        if (remainingFilled == 0) {
+            wave++
+            score += 500
+            workingBoard = generateBlockBlastWaveBoard()
+            blastBanner = "ALL CLEAR! +500 · WAVE $wave"
+            statusText = "Board cleared! Fresh Wave $wave blocks dropped!"
+        } else if (cleared > 0 && remainingFilled <= 6) {
+            wave++
+            workingBoard = generateBlockBlastWaveBoard(workingBoard)
+            blastBanner = "WAVE $wave DROP! +$pts"
+            statusText = "Cleared $cleared line(s)! Fresh blocks spawned!"
+        } else if (cleared > 0) {
             blastBanner = when {
                 cleared >= 3 -> "BOUNZE! BLAST x$cleared"
                 cleared == 2 -> "DOUBLE BLAST! +$pts"
@@ -330,10 +401,12 @@ fun BlockBlastGame(
             statusText = "Snapped! +${shape.cells.size * 10} pts"
         }
 
+        board = workingBoard
+
         val nextTray = tray.toMutableList()
         nextTray[slotIdx] = null
         if (nextTray.all { it == null }) {
-            tray = List(3) { blockBlastCatalog.random() }
+            tray = generateSmartBlockBlastTray(workingBoard)
             selectedSlot = 0
         } else {
             tray = nextTray
@@ -342,9 +415,9 @@ fun BlockBlastGame(
         if (!anyBlockBlastMovePossible(board, tray)) {
             gameOver = true
             val grade = when {
-                score >= 1400 -> "S"
-                score >= 800 -> "A"
-                score >= 350 -> "B"
+                score >= 1600 -> "S"
+                score >= 900 -> "A"
+                score >= 400 -> "B"
                 else -> "C"
             }
             onFinish(score, (clearedLinesTotal / 10f).coerceIn(0.4f, 1f), grade, 0)
@@ -352,16 +425,18 @@ fun BlockBlastGame(
     }
 
     fun resetGame() {
-        board = List(8) { List(8) { 0 } }
-        tray = List(3) { blockBlastCatalog.random() }
+        val freshBoard = generateBlockBlastWaveBoard()
+        board = freshBoard
+        tray = generateSmartBlockBlastTray(freshBoard)
         selectedSlot = 0
         draggingSlot = -1
         score = 0
+        wave = 1
         combo = 0
         bestCombo = 0
         clearedLinesTotal = 0
         blastBanner = null
-        statusText = "Drag any block onto the 8x8 board to blast lines!"
+        statusText = "Wave 1 — drag blocks to blast the pre-loaded lines!"
         gameOver = false
     }
 
@@ -400,7 +475,8 @@ fun BlockBlastGame(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ExtraGamePill("PTS $score", Color(0xFFFFD84D))
-                    ExtraGamePill("LINES $clearedLinesTotal", Color(0xFF00E5FF))
+                    ExtraGamePill("WAVE $wave", Color(0xFFCCFF00))
+                    ExtraGamePill("LN $clearedLinesTotal", Color(0xFF00E5FF))
                     if (combo > 0) ExtraGamePill("${combo}x", Color(0xFFFF4D9E))
                 }
                 BrutalMechanicalButton(
@@ -431,7 +507,7 @@ fun BlockBlastGame(
                             softWrap = false
                         )
                         Text(
-                            "SCORE $score · LINES $clearedLinesTotal · BEST ${bestCombo}x",
+                            "SCORE $score · WAVE $wave · LINES $clearedLinesTotal · BEST ${bestCombo}x",
                             style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                             color = Color(0xFF111111)
                         )
@@ -1045,7 +1121,7 @@ fun PastelTetrisGame(
 }
 
 // =========================================================================
-// 8. REDESIGNED BEAT BRICK BREAKER (60/120 FPS + Kinetic Ball Trail + Shatter Particles)
+// 8. BEAT BRICK BREAKER (60/120 FPS + Kinetic Ball Trail + Shatter Particles)
 // =========================================================================
 
 @Composable
@@ -1140,7 +1216,6 @@ fun BeatBrickBreakerGame(
 
                 if (wideSecLeft > 0f) wideSecLeft = (wideSecLeft - dt).coerceAtLeast(0f)
 
-                // Update shatter particles
                 val sIt = sparks.listIterator()
                 while (sIt.hasNext()) {
                     val sp = sIt.next()
@@ -1154,7 +1229,6 @@ fun BeatBrickBreakerGame(
                 val paddleHalfW = if (wideSecLeft > 0f) 0.20f else 0.145f
                 val paddleY = 0.89f
 
-                // Update falling power-ups
                 val pIt = powerups.listIterator()
                 while (pIt.hasNext()) {
                     val p = pIt.next()
@@ -1176,7 +1250,6 @@ fun BeatBrickBreakerGame(
                     }
                 }
 
-                // Update balls & motion trails
                 val toRemoveBalls = mutableListOf<BallState>()
                 for (b in balls) {
                     b.trail.add(Offset(b.x, b.y))
@@ -1378,7 +1451,6 @@ fun BeatBrickBreakerGame(
                     val tick = frameTick
                     if (tick < 0L) return@Canvas
 
-                    // Subtle Neo-Brutalist arcade dot-grid
                     val dotStep = 22.dp.toPx()
                     var dy = dotStep
                     while (dy < size.height) {
@@ -1407,7 +1479,6 @@ fun BeatBrickBreakerGame(
                         )
                     }
 
-                    // Chunky Neo-Brutalist Bricks with Armor Rivets on 2-HP Blocks
                     bricks.forEach { br ->
                         val x = br.col * brickW + padPx
                         val y = topOff + br.row * brickH + padPx * 0.7f
@@ -1446,7 +1517,6 @@ fun BeatBrickBreakerGame(
                         }
                     }
 
-                    // Live Shatter Explosion Particles
                     sparks.forEach { sp ->
                         val sz = (6.dp.toPx() * sp.life).coerceAtLeast(2f)
                         drawRoundRect(
@@ -1457,7 +1527,6 @@ fun BeatBrickBreakerGame(
                         )
                     }
 
-                    // Power-Up Capsules
                     val powerR = 12.dp.toPx()
                     powerups.forEach { p ->
                         val col = when (p.kind) {
@@ -1473,7 +1542,6 @@ fun BeatBrickBreakerGame(
                         drawCircle(Color.White.copy(alpha = 0.7f), radius = powerR * 0.3f, center = Offset(cx - powerR * 0.25f, cy - powerR * 0.25f))
                     }
 
-                    // Redesigned Energy Ball + 6-Point Kinetic Motion Trail
                     val ballR = 10.5.dp.toPx()
                     balls.forEach { b ->
                         b.trail.forEachIndexed { tIdx, pt ->
@@ -1492,7 +1560,6 @@ fun BeatBrickBreakerGame(
                         drawCircle(Color(0xFF111111), radius = ballR, center = Offset(cx, cy), style = Stroke(2.4.dp.toPx()))
                     }
 
-                    // Redesigned Mechanical Neo-Brutalist Bumper Paddle with Hot-Pink End-Caps
                     val pHalfW = (if (wideSecLeft > 0f) 0.20f else 0.145f) * size.width
                     val px = paddleX * size.width
                     val py = size.height * 0.89f
@@ -1512,7 +1579,6 @@ fun BeatBrickBreakerGame(
                         size = Size(pHalfW * 2f, paddleH),
                         cornerRadius = CornerRadius(paddleCorner, paddleCorner)
                     )
-                    // Hot-Pink Bumper End-Caps
                     drawRoundRect(
                         color = Color(0xFFFF4D9E),
                         topLeft = Offset(px - pHalfW, py - paddleH / 2f),
@@ -1525,7 +1591,6 @@ fun BeatBrickBreakerGame(
                         size = Size(capW, paddleH),
                         cornerRadius = CornerRadius(paddleCorner, paddleCorner)
                     )
-                    // Center Energy Core Bar
                     drawRoundRect(
                         color = Color(0xFF111111),
                         topLeft = Offset(px - 16.dp.toPx(), py - 3.dp.toPx()),
