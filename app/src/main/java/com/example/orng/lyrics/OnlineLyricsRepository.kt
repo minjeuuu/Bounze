@@ -23,10 +23,14 @@ import kotlin.math.abs
 enum class LyricsProvider(val id: String, val label: String, val badge: String) {
     AUTO("auto", "Auto Best", "AUTO"),
     APPLE_MUSIC("apple_music", "Apple Music", "APPLE"),
+    MUSIXMATCH("musixmatch", "Musixmatch", "MXM"),
+    SPOTIFY("spotify", "Spotify Synced", "SPOTIFY"),
     BETTER_LYRICS("better_lyrics", "Better Lyrics", "BETTER"),
     LRCLIB("lrclib", "LRCLIB", "LRCLIB"),
     NETEASE("netease", "NetEase", "163"),
+    QQ_MUSIC("qq_music", "QQ Music", "QQ"),
     KUGOU("kugou", "KuGou", "KUGOU"),
+    LYRIST("lyrist", "Lyrist (Genius)", "GENIUS"),
     LYRICS_OVH("lyrics_ovh", "lyrics.ovh", "OVH");
 
     companion object {
@@ -52,12 +56,6 @@ data class LyricsFetchStatus(
     val message: String = ""
 )
 
-/**
- * Multi-provider online lyrics engine for BOUNZE! running on Dispatchers.IO.
- * Supports Apple Music (LyricsPlus v2 multi-worker), Better Lyrics, LRCLIB,
- * NetEase Cloud Music, KuGou Music, and lyrics.ovh with TTL caching,
- * duration-aware matching, and automatic smart fallback.
- */
 object OnlineLyricsRepository {
 
     private const val CACHE_TTL_MS = 30 * 60 * 1000L
@@ -73,7 +71,7 @@ object OnlineLyricsRepository {
             .callTimeout(12, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
-            .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
             .build()
     }
 
@@ -106,10 +104,14 @@ object OnlineLyricsRepository {
         val chain = if (preferredProvider == LyricsProvider.AUTO) {
             listOf(
                 LyricsProvider.APPLE_MUSIC,
+                LyricsProvider.MUSIXMATCH,
+                LyricsProvider.SPOTIFY,
                 LyricsProvider.BETTER_LYRICS,
                 LyricsProvider.LRCLIB,
                 LyricsProvider.NETEASE,
+                LyricsProvider.QQ_MUSIC,
                 LyricsProvider.KUGOU,
+                LyricsProvider.LYRIST,
                 LyricsProvider.LYRICS_OVH
             )
         } else {
@@ -121,11 +123,15 @@ object OnlineLyricsRepository {
             onTryingProvider(provider)
             val result = runCatching {
                 when (provider) {
-                    LyricsProvider.APPLE_MUSIC -> fetchAppleMusicViaLyricsPlus(cleanTitle, cleanArtist, album, durationMs)
+                    LyricsProvider.APPLE_MUSIC -> fetchViaLyricsPlus(cleanTitle, cleanArtist, album, durationMs, "apple,lyricsplus", LyricsProvider.APPLE_MUSIC)
+                    LyricsProvider.MUSIXMATCH -> fetchViaLyricsPlus(cleanTitle, cleanArtist, album, durationMs, "musixmatch,musixmatch-word", LyricsProvider.MUSIXMATCH)
+                    LyricsProvider.SPOTIFY -> fetchViaLyricsPlus(cleanTitle, cleanArtist, album, durationMs, "spotify", LyricsProvider.SPOTIFY)
                     LyricsProvider.BETTER_LYRICS -> fetchBetterLyrics(cleanTitle, cleanArtist)
                     LyricsProvider.LRCLIB -> fetchLrclib(cleanTitle, cleanArtist, album, durationMs)
                     LyricsProvider.NETEASE -> fetchNetEase(cleanTitle, cleanArtist)
+                    LyricsProvider.QQ_MUSIC -> fetchQqMusic(cleanTitle, cleanArtist)
                     LyricsProvider.KUGOU -> fetchKuGou(cleanTitle, cleanArtist, durationMs)
+                    LyricsProvider.LYRIST -> fetchLyristGenius(cleanTitle, cleanArtist)
                     LyricsProvider.LYRICS_OVH -> fetchLyricsOvh(cleanTitle, cleanArtist)
                     LyricsProvider.AUTO -> null
                 }
@@ -145,11 +151,13 @@ object OnlineLyricsRepository {
         plainFallback
     }
 
-    private fun fetchAppleMusicViaLyricsPlus(
+    private fun fetchViaLyricsPlus(
         title: String,
         artist: String,
         album: String,
-        durationMs: Long
+        durationMs: Long,
+        sourceParam: String,
+        provider: LyricsProvider
     ): OnlineLyricsResult? {
         val durSec = (durationMs / 1000L).coerceAtLeast(0L)
         for (host in lyricsPlusHosts) {
@@ -159,10 +167,10 @@ object OnlineLyricsRepository {
                 if (artist.isNotBlank()) append("&artist=").append(enc(artist))
                 if (album.isNotBlank()) append("&album=").append(enc(album))
                 if (durSec > 0) append("&duration=").append(durSec)
-                append("&source=apple,lyricsplus")
+                append("&source=").append(sourceParam)
             }
             val body = httpGet(url) ?: continue
-            val parsed = parseLyricsPlusJson(body, LyricsProvider.APPLE_MUSIC, title, artist)
+            val parsed = parseLyricsPlusJson(body, provider, title, artist)
             if (parsed != null) return parsed
         }
         return null
@@ -347,6 +355,33 @@ object OnlineLyricsRepository {
         )
     }
 
+    private fun fetchQqMusic(title: String, artist: String): OnlineLyricsResult? {
+        val query = if (artist.isNotBlank()) "$title $artist" else title
+        val searchUrl = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p=1&n=3&w=${enc(query)}&format=json"
+        val searchBody = httpGet(searchUrl, mapOf("Referer" to "https://y.qq.com/")) ?: return null
+        val root = runCatching { json.parseToJsonElement(searchBody).jsonObject }.getOrNull() ?: return null
+        val list = root["data"]?.jsonObject?.get("song")?.jsonObject?.get("list") as? JsonArray ?: return null
+        val song = list.firstOrNull()?.jsonObject ?: return null
+        val songMid = song["songmid"]?.jsonPrimitive?.contentOrNull ?: return null
+
+        val lyricUrl = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=$songMid&format=json&nobase64=1"
+        val lyricBody = httpGet(lyricUrl, mapOf("Referer" to "https://y.qq.com/")) ?: return null
+        val lRoot = runCatching { json.parseToJsonElement(lyricBody).jsonObject }.getOrNull() ?: return null
+        val lrc = unescapeXml(lRoot["lyric"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty())
+        val trans = unescapeXml(lRoot["trans"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty())
+        if (lrc.isBlank()) return null
+
+        val parsed = LrcParser.parse(lrc, trans)
+        return OnlineLyricsResult(
+            provider = LyricsProvider.QQ_MUSIC,
+            lrcText = lrc,
+            translationText = trans,
+            isSynced = parsed.isSynced,
+            matchedTitle = song["songname"]?.jsonPrimitive?.contentOrNull ?: title,
+            matchedArtist = artist
+        )
+    }
+
     private fun fetchKuGou(title: String, artist: String, durationMs: Long): OnlineLyricsResult? {
         val keyword = if (artist.isNotBlank()) "$artist-$title" else title
         val durParam = if (durationMs > 0L) "&duration=$durationMs" else ""
@@ -374,6 +409,25 @@ object OnlineLyricsRepository {
             isSynced = parsed.isSynced,
             matchedTitle = best["song"]?.jsonPrimitive?.contentOrNull ?: title,
             matchedArtist = best["singer"]?.jsonPrimitive?.contentOrNull ?: artist
+        )
+    }
+
+    private fun fetchLyristGenius(title: String, artist: String): OnlineLyricsResult? {
+        val url = if (artist.isNotBlank()) {
+            "https://lyrist.vercel.app/api/${encPath(title)}/${encPath(artist)}"
+        } else {
+            "https://lyrist.vercel.app/api/${encPath(title)}"
+        }
+        val body = httpGet(url) ?: return null
+        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
+        val plain = root["lyrics"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (plain.isBlank()) return null
+        return OnlineLyricsResult(
+            provider = LyricsProvider.LYRIST,
+            lrcText = plain,
+            isSynced = false,
+            matchedTitle = root["title"]?.jsonPrimitive?.contentOrNull ?: title,
+            matchedArtist = root["artist"]?.jsonPrimitive?.contentOrNull ?: artist
         )
     }
 
