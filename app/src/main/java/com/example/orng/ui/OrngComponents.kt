@@ -1,6 +1,7 @@
 package com.example.orng.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -96,6 +97,7 @@ import kotlin.math.sin
 fun OrngBackdrop(
     modifier: Modifier = Modifier,
     showAmbientDecor: Boolean = true,
+    beatPulse: Float = 0f,
     content: @Composable BoxScope.() -> Unit
 ) {
     val tokens = LocalOrngTokens.current
@@ -311,7 +313,8 @@ fun OrngBackdrop(
             NeoBrutalAmbientCanvas(
                 enabled = true,
                 reducedMotion = false,
-                alpha = if (tokens.palette.isDark) 0.72f else 0.85f
+                alpha = if (tokens.palette.isDark) 0.72f else 0.85f,
+                beatPulse = beatPulse
             )
         }
         content()
@@ -1471,6 +1474,13 @@ fun MiniPlayerBar(
                                         .background(if (isPlaying) Color(0xFFFF3B5C) else Color(0xFF7CD4FF))
                                 )
                             }
+                            if (isPlaying) {
+                                NeoBrutalMiniEqBars(
+                                    isPlaying = true,
+                                    barColor = tokens.palette.accent,
+                                    modifier = Modifier.size(width = 16.dp, height = 13.dp)
+                                )
+                            }
                             Text(
                                 text = track.title,
                                 style = MaterialTheme.typography.titleMedium.copy(
@@ -1588,6 +1598,43 @@ fun MiniPlayerBar(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Compact 4-bar animated Neo-Brutalist equalizer indicator for MiniPlayer and track rows.
+ */
+@Composable
+fun NeoBrutalMiniEqBars(
+    isPlaying: Boolean,
+    barColor: Color = Color(0xFFCCFF00),
+    modifier: Modifier = Modifier
+) {
+    val inf = rememberInfiniteTransition(label = "mini_eq_bars")
+    val phase by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(760, easing = LinearEasing)),
+        label = "mini_eq_phase"
+    )
+    Canvas(modifier = modifier) {
+        val count = 4
+        val gap = 1.6.dp.toPx()
+        val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1.8f)
+        for (i in 0 until count) {
+            val frac = if (isPlaying) {
+                (0.26f + 0.72f * abs(sin(phase + i * 1.15f))).coerceIn(0.22f, 1f)
+            } else {
+                0.28f
+            }
+            val bh = size.height * frac
+            drawRoundRect(
+                color = barColor,
+                topLeft = Offset(i * (barW + gap), size.height - bh),
+                size = Size(barW, bh),
+                cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+            )
         }
     }
 }
