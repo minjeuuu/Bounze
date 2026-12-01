@@ -264,8 +264,7 @@ fun NeoBrutalWinkingMascot(
 }
 
 /**
- * Hand-crafted Neo-Brutalist beamed eighth-note vector with hard shadow and bold ink stroke
- * (zero plain text glyphs).
+ * Hand-crafted Neo-Brutalist beamed eighth-note vector with hard shadow and bold ink stroke.
  */
 @Composable
 fun NeoBrutalVectorMusicNote(
@@ -288,19 +287,15 @@ fun NeoBrutalVectorMusicNote(
             close()
         }
 
-        // Shadow layer
         drawOval(inkColor, Offset(w * 0.10f + shadowShift, h * 0.67f + shadowShift), Size(w * 0.33f, h * 0.24f))
         drawOval(inkColor, Offset(w * 0.55f + shadowShift, h * 0.58f + shadowShift), Size(w * 0.33f, h * 0.24f))
 
-        // Stems
         drawLine(inkColor, Offset(w * 0.39f, h * 0.76f), Offset(w * 0.39f, h * 0.24f), strokeWidth = stroke * 1.15f, cap = StrokeCap.Round)
         drawLine(inkColor, Offset(w * 0.84f, h * 0.67f), Offset(w * 0.84f, h * 0.14f), strokeWidth = stroke * 1.15f, cap = StrokeCap.Round)
 
-        // Top Beam (fill + bold outline)
         drawPath(beamPath, color = fillColor)
         drawPath(beamPath, color = inkColor, style = Stroke(width = stroke * 0.85f, join = StrokeJoin.Round))
 
-        // Noteheads (fill + bold outline)
         drawOval(fillColor, Offset(w * 0.09f, h * 0.66f), Size(w * 0.33f, h * 0.24f))
         drawOval(inkColor, Offset(w * 0.09f, h * 0.66f), Size(w * 0.33f, h * 0.24f), style = Stroke(width = stroke * 0.85f))
 
@@ -386,7 +381,6 @@ fun BounzeSplashScreen(
     LaunchedEffect(visible) {
         if (!visible) return@LaunchedEffect
 
-        // Mascot spring drop-in
         launch {
             heroScale.animateTo(
                 targetValue = 1f,
@@ -406,7 +400,6 @@ fun BounzeSplashScreen(
             )
         }
 
-        // Expressive double-wink sequence
         launch {
             delay(540L)
             isWinking = true
@@ -416,7 +409,6 @@ fun BounzeSplashScreen(
             isWinking = true
         }
 
-        // Staggered spring pop for each letter in BOUNZE!
         launch {
             delay(160L)
             letterScales.forEachIndexed { idx, anim ->
@@ -433,7 +425,6 @@ fun BounzeSplashScreen(
             }
         }
 
-        // Extended, satisfying boot choreography (~3.2s total)
         progress.animateTo(0.24f, tween(640, easing = FastOutSlowInEasing))
         statusLabel = "INDEXING HI-RES LIBRARY..."
         progress.animateTo(0.54f, tween(740, easing = FastOutSlowInEasing))
@@ -489,6 +480,48 @@ fun BounzeSplashScreen(
                 }
             }
 
+            // Orbiting Die-Cut Cartoon Stickers in the 4 Corners
+            NeoBrutalCartoonSticker(
+                kind = BrutalStickerKind.CASSETTE,
+                size = 54.dp,
+                primaryColor = Color(0xFFFF9DE2),
+                rotationDeg = -14f + stickerTilt * 0.5f,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(top = 68.dp, start = 18.dp)
+            )
+            NeoBrutalCartoonSticker(
+                kind = BrutalStickerKind.LIGHTNING,
+                size = 46.dp,
+                primaryColor = Color(0xFFFFD84D),
+                rotationDeg = 12f - stickerTilt * 0.6f,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 74.dp, end = 20.dp)
+            )
+            NeoBrutalCartoonSticker(
+                kind = BrutalStickerKind.HAPPY_CLOUD,
+                size = 56.dp,
+                primaryColor = Color(0xFFFFFBF0),
+                rotationDeg = -6f + stickerTilt * 0.4f,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .padding(bottom = 112.dp, start = 16.dp)
+            )
+            NeoBrutalCartoonSticker(
+                kind = BrutalStickerKind.VINYL_MINI,
+                size = 48.dp,
+                primaryColor = Color(0xFF7CD4FF),
+                rotationDeg = starSpin * 0.6f,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(bottom = 116.dp, end = 18.dp)
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -499,45 +532,52 @@ fun BounzeSplashScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Top Spec Badges (Clean, zero "Lossless" text)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF111111))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                // Top Spec Badges + Hazard Zine Strip
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "NATIVE EXO // 24-BIT",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 10.sp
-                            ),
-                            color = Color(0xFFCCFF00)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF111111))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "NATIVE EXO // 24-BIT",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 10.sp
+                                ),
+                                color = Color(0xFFCCFF00)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFFFF9DE2))
+                                .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "64-BIT DSP",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 10.sp
+                                ),
+                                color = Color(0xFF111111)
+                            )
+                        }
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFFF9DE2))
-                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "64-BIT DSP",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 10.sp
-                            ),
-                            color = Color(0xFF111111)
-                        )
-                    }
+                    NeoBrutalDividerStrip(
+                        style = BrutalDividerStyle.HAZARD,
+                        accentColor = Color(0xFFFFD84D),
+                        height = 10.dp
+                    )
                 }
 
                 // Center Hero Mascot Arena + Staggered Kinetic Wordmark
@@ -554,7 +594,6 @@ fun BounzeSplashScreen(
                         modifier = Modifier.size(236.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        // Spinning Neo-Brutalist Starburst Behind Hero Frame
                         Canvas(
                             modifier = Modifier
                                 .size(230.dp)
@@ -578,7 +617,6 @@ fun BounzeSplashScreen(
                             drawPath(path, Color(0xFF111111), style = Stroke(2.4.dp.toPx()))
                         }
 
-                        // Hard Offset Shadow for Hero Card
                         Box(
                             modifier = Modifier
                                 .size(190.dp)
@@ -587,7 +625,6 @@ fun BounzeSplashScreen(
                                 .background(Color(0xFF111111))
                         )
 
-                        // Cream Hero Mascot Stage
                         Box(
                             modifier = Modifier
                                 .size(190.dp)
@@ -648,7 +685,7 @@ fun BounzeSplashScreen(
                             )
                         }
 
-                        // Floating Bottom-Left Custom Vector Music Note Badge (Hard Shadow + Zero Text)
+                        // Floating Bottom-Left Custom Vector Music Note Badge
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
@@ -891,6 +928,12 @@ fun BounzeCreatorSignatureCard(modifier: Modifier = Modifier) {
                     color = Color(0xFF282433)
                 )
             }
+            NeoBrutalCartoonSticker(
+                kind = BrutalStickerKind.STARBURST,
+                size = 34.dp,
+                primaryColor = Color(0xFFCCFF00),
+                rotationDeg = 10f
+            )
         }
     }
 }
