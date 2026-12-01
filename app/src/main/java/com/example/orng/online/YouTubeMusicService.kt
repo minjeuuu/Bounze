@@ -181,12 +181,6 @@ data class YtResolvedStreams(
     val userAgent: String = YouTubeMusicService.DEFAULT_PLAYBACK_UA
 )
 
-/**
- * Pure Client-Side Streaming Engine for BOUNZE!:
- * - Races native mobile/XR InnerTube clients alongside Piped and Invidious mirrors.
- * - Filters out HTTP 403/404/unreachable URLs so ExoPlayer only receives verified playable streams.
- * - Supports HLS (.m3u8), progressive MP4, and adaptive HD (MergingMediaSource).
- */
 object YouTubeMusicService {
 
     internal const val DEFAULT_PLAYBACK_UA =
@@ -535,9 +529,6 @@ object YouTubeMusicService {
         return searchMusic("$genre official songs mix", videosOnly = false)
     }
 
-    /**
-     * Resolves verified playable audio & video streams, filtering out URLs that return HTTP 403/404.
-     */
     suspend fun resolveStreams(videoId: String): YtResolvedStreams? = withContext(Dispatchers.IO) {
         if (videoId.isBlank() || videoId.startsWith("search_")) return@withContext null
 
@@ -1306,11 +1297,6 @@ private fun formatNativeClock(ms: Long): String {
     }
 }
 
-/**
- * Pure Media3 ExoPlayer Video Stage for BOUNZE!:
- * - Launches directly into edge-to-edge Fullscreen Dialog without any intermediate box.
- * - Automatically skips dead/403 variants and stops other audio streams cleanly.
- */
 @OptIn(UnstableApi::class)
 @Composable
 fun AdFreeYouTubeVideoStage(
@@ -1341,7 +1327,6 @@ fun AdFreeYouTubeVideoStage(
 
     var audioOnlyMode by remember(cleanInputId, trackTitle) { mutableStateOf(false) }
     var selectedVariantIndex by remember(cleanInputId, trackTitle) { mutableIntStateOf(0) }
-    // Open straight into fullscreen when playing a direct stream URL (e.g. Live TV)
     var isFullscreen by remember(directVideoUrl) { mutableStateOf(!directVideoUrl.isNullOrBlank()) }
     var preferLandscapeFullscreen by remember { mutableStateOf(true) }
     var scaleMode by remember { mutableStateOf(NativeScaleMode.FIT) }
@@ -2337,7 +2322,6 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
-    // Only mount inline box when NOT in fullscreen so fullscreen opens immediately without a square frame
     if (!isFullscreen) {
         Box(
             modifier = modifier
@@ -2353,7 +2337,6 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
-    // TRUE EDGE-TO-EDGE NATIVE FULLSCREEN DIALOG (ZERO REBUFFER HANDOVER)
     if (isFullscreen) {
         Dialog(
             onDismissRequest = { isFullscreen = false },
