@@ -13,9 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -82,14 +79,9 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.util.Locale
 
 /**
  * Full-bleed Neo-Brutalist Sign-In, Create Account, and Signed-In Profile Dialog.
- * Supports:
- * 1. Google Sign-In (Jetpack Credential Manager + microG + Supabase Browser OAuth fallback)
- * 2. Supabase Email & Password Sign-In / Sign-Up (/auth/v1/token?grant_type=password & /auth/v1/signup)
- * 3. Instant Offline / Local Listener Mode
  */
 @Composable
 fun AuthSignInDialog(
@@ -113,6 +105,15 @@ fun AuthSignInDialog(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
+    val providerBadgeLabel = remember(account.authProvider) {
+        when {
+            account.authProvider.contains("google", ignoreCase = true) ||
+                account.authProvider.contains("oauth", ignoreCase = true) -> "GOOGLE"
+            account.authProvider.contains("email", ignoreCase = true) -> "EMAIL"
+            else -> "LOCAL"
+        }
+    }
+
     BounzeFullBleedDialog(onDismissRequest = onDismiss) {
         BackHandler(enabled = true) { onDismiss() }
 
@@ -132,7 +133,7 @@ fun AuthSignInDialog(
                         .fillMaxSize()
                         .widthIn(max = 620.dp)
                 ) {
-                    // Solid Opaque Top Header
+                    // Solid Edge-to-Edge Top Header
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -161,7 +162,7 @@ fun AuthSignInDialog(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (account.isSignedIn) "BOUNZE! ACCOUNT" else "SIGN IN TO BOUNZE!",
+                                    text = if (account.isSignedIn) "ACCOUNT" else "SIGN IN",
                                     style = MaterialTheme.typography.titleLarge.copy(
                                         fontFamily = tokens.displayFont,
                                         fontWeight = FontWeight.Black,
@@ -172,7 +173,7 @@ fun AuthSignInDialog(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (account.isSignedIn) "CLOUD SYNC & SAVED STREAMS ACTIVE" else "SYNC SAVED TRACKS · GOOGLE OR EMAIL",
+                                    text = if (account.isSignedIn) "CLOUD SYNC ACTIVE" else "GOOGLE OR EMAIL · SYNC LIBRARY",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black
@@ -208,10 +209,10 @@ fun AuthSignInDialog(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(68.dp)
+                                            .size(64.dp)
                                             .clip(CircleShape)
                                             .background(Color(0xFFCCFF00))
-                                            .border(2.6.dp, Color(0xFF111111), CircleShape),
+                                            .border(2.4.dp, Color(0xFF111111), CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (!account.photoUrl.isNullOrBlank()) {
@@ -222,12 +223,17 @@ fun AuthSignInDialog(
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         } else {
-                                            NeoBrutalWinkingMascot(size = 54.dp, isWinking = true, beatPulse = 0.2f)
+                                            Icon(
+                                                imageVector = Icons.Rounded.Person,
+                                                contentDescription = null,
+                                                tint = Color(0xFF111111),
+                                                modifier = Modifier.size(32.dp)
+                                            )
                                         }
                                     }
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         OrngPillBadge(
-                                            text = account.authProvider.uppercase(Locale.US),
+                                            text = providerBadgeLabel,
                                             bgColor = Color(0xFF7CD4FF),
                                             contentColor = Color(0xFF111111),
                                             useMono = true
@@ -262,7 +268,7 @@ fun AuthSignInDialog(
                                     Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(24.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "SUPABASE CLOUD VAULT CONNECTED",
+                                            text = "CLOUD SYNC ACTIVE",
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontFamily = tokens.monoFont,
                                                 fontWeight = FontWeight.Black
@@ -304,14 +310,28 @@ fun AuthSignInDialog(
                                 }
                             }
                         } else {
-                            // HERO MASCOT BANNER
+                            // CLEAN EDITORIAL HEADER CARD
                             OrngCard(containerColor = Color(0xFF14151D)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    NeoBrutalWinkingMascot(size = 64.dp, isWinking = true, beatPulse = 0.25f)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(0xFFCCFF00))
+                                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(12.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CloudDone,
+                                            contentDescription = null,
+                                            tint = Color(0xFF111111),
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(
                                             text = "SYNC YOUR SOUND VAULT",
@@ -322,7 +342,7 @@ fun AuthSignInDialog(
                                             color = Color(0xFFCCFF00)
                                         )
                                         Text(
-                                            text = "Sign in with Google or Email to back up saved streams across your phone and tablet.",
+                                            text = "Sign in with Google or Email to back up saved streams across your devices.",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color.White.copy(alpha = 0.85f)
                                         )
@@ -330,7 +350,7 @@ fun AuthSignInDialog(
                                 }
                             }
 
-                            // 1. GOOGLE SIGN-IN (Credential Manager + microG + Supabase OAuth)
+                            // 1. GOOGLE SIGN-IN
                             BrutalMechanicalButton(
                                 onClick = {
                                     if (isBusy) return@BrutalMechanicalButton
@@ -348,7 +368,7 @@ fun AuthSignInDialog(
                                         },
                                         onAuthError = { err ->
                                             isBusy = false
-                                            isError = true
+                                            isError = !err.contains("browser", ignoreCase = true)
                                             statusMessage = err
                                         },
                                         onAuthCancelled = {
@@ -539,7 +559,7 @@ fun AuthSignInDialog(
                                         modifier = Modifier.fillMaxWidth().height(50.dp).testTag("auth_email_submit_btn")
                                     ) {
                                         Text(
-                                            text = if (authTab == "SIGN_UP") "CREATE SUPABASE ACCOUNT" else "SIGN IN WITH EMAIL",
+                                            text = if (authTab == "SIGN_UP") "CREATE ACCOUNT" else "SIGN IN WITH EMAIL",
                                             style = MaterialTheme.typography.labelLarge.copy(
                                                 fontFamily = tokens.displayFont,
                                                 fontWeight = FontWeight.Black
@@ -634,13 +654,8 @@ private data class EmailAuthOutcome(
     val infoMessage: String = ""
 )
 
-/**
- * Direct Supabase Auth REST client for Email/Password Sign-In & Sign-Up.
- * Uses the exact same SharedPreferences session store as GoogleAuthManager.
- */
 private object SupabaseEmailAuthHelper {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
-    private const val PREFS_NAME = "bounze_oidc_supabase_auth"
 
     suspend fun signIn(
         context: Context,
@@ -648,7 +663,7 @@ private object SupabaseEmailAuthHelper {
         password: String
     ): Result<EmailAuthOutcome> = withContext(Dispatchers.IO) {
         val cfg = GoogleAuthManager.resolveSupabaseConfig(context)
-            ?: return@withContext Result.failure(IllegalStateException("Supabase URL/key missing in strings.xml"))
+            ?: return@withContext Result.failure(IllegalStateException("Cloud sync is not configured"))
         runCatching {
             val payload = JSONObject().apply {
                 put("email", email)
@@ -669,7 +684,7 @@ private object SupabaseEmailAuthHelper {
                     }.getOrDefault("Sign in failed (HTTP ${resp.code})")
                     throw IllegalStateException(msg)
                 }
-                val snap = persistSupabaseSessionJson(context, raw, email)
+                val snap = persistSessionFromJson(context, raw, email)
                 EmailAuthOutcome(snapshot = snap)
             }
         }
@@ -682,7 +697,7 @@ private object SupabaseEmailAuthHelper {
         displayName: String
     ): Result<EmailAuthOutcome> = withContext(Dispatchers.IO) {
         val cfg = GoogleAuthManager.resolveSupabaseConfig(context)
-            ?: return@withContext Result.failure(IllegalStateException("Supabase URL/key missing in strings.xml"))
+            ?: return@withContext Result.failure(IllegalStateException("Cloud sync is not configured"))
         runCatching {
             val payload = JSONObject().apply {
                 put("email", email)
@@ -709,7 +724,7 @@ private object SupabaseEmailAuthHelper {
                 val root = JSONObject(raw)
                 val accessToken = root.optString("access_token")
                 if (accessToken.isNotBlank()) {
-                    val snap = persistSupabaseSessionJson(context, raw, email)
+                    val snap = persistSessionFromJson(context, raw, email)
                     EmailAuthOutcome(snapshot = snap)
                 } else {
                     EmailAuthOutcome(
@@ -721,7 +736,7 @@ private object SupabaseEmailAuthHelper {
         }
     }
 
-    private fun persistSupabaseSessionJson(
+    private fun persistSessionFromJson(
         context: Context,
         raw: String,
         fallbackEmail: String
@@ -738,24 +753,16 @@ private object SupabaseEmailAuthHelper {
             ?: email.substringBefore('@').ifBlank { "Bounze Listener" }
         val photo = meta?.optString("avatar_url")?.takeIf { it.isNotBlank() }
 
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putString("uid", uid)
-            .putString("display_name", name)
-            .putString("email", email)
-            .putString("photo_url", photo)
-            .putString("id_token", "")
-            .putString("access_token", accessToken)
-            .putString("refresh_token", refreshToken)
-            .putLong("expires_at", expiresAt)
-            .putString("provider", "supabase_email")
-            .apply()
-
-        return GoogleAccountSnapshot(
+        return GoogleAuthManager.persistExternalSession(
+            context = context,
             uid = uid,
             displayName = name,
             email = email,
             photoUrl = photo,
-            authProvider = "supabase_email"
+            accessToken = accessToken,
+            refreshToken = refreshToken,
+            expiresAtEpochSec = expiresAt,
+            provider = "email"
         )
     }
 }
