@@ -64,6 +64,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.VolumeMute
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -73,6 +74,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -106,6 +108,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -116,6 +119,7 @@ import com.example.orng.OrngViewModel
 import com.example.orng.auth.GoogleAccountSnapshot
 import com.example.orng.auth.GoogleAuthManager
 import com.example.orng.data.TrackEntity
+import com.example.orng.data.TrackSanitizer
 import com.example.orng.lyrics.LrcParser
 import com.example.orng.ui.AudioSignalInfoDialog
 import com.example.orng.ui.AuthSignInDialog
@@ -249,7 +253,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        // Only enter Picture-in-Picture for active video theater playback — never for pure audio tracks.
         val session = runCatching { viewModel.nativeStreamSession.value }.getOrNull()
         val isPlaying = runCatching { viewModel.playback.value.isPlaying }.getOrDefault(false)
         if (session != null && session.isTheaterOpen && session.isVideoMode && isPlaying) {
@@ -392,7 +395,8 @@ private fun RetroMuseRootApp(
     val palette by vm.activePalette.collectAsStateWithLifecycle()
     val playback by vm.playback.collectAsStateWithLifecycle()
     val nativeStreamSession by vm.nativeStreamSession.collectAsStateWithLifecycle()
-    val tracks by vm.tracks.collectAsStateWithLifecycle()
+    val rawTracks by vm.tracks.collectAsStateWithLifecycle()
+    val tracks = remember(rawTracks) { TrackSanitizer.filterCleanTracks(rawTracks) }
     val allLyrics by vm.allLyrics.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val playlistRefs by vm.playlistRefs.collectAsStateWithLifecycle()
@@ -776,7 +780,11 @@ private fun RetroMuseRootApp(
                                     hostState = snackbarHostState,
                                     modifier = Modifier
                                         .navigationBarsPadding()
-                                        .padding(bottom = if (isCompact) 86.dp else 18.dp)
+                                        .padding(horizontal = 14.dp)
+                                        .padding(bottom = if (isCompact) 92.dp else 20.dp),
+                                    snackbar = { data ->
+                                        NeoBrutalToastBanner(data = data)
+                                    }
                                 )
                             }
                         ) { innerPadding ->
@@ -814,7 +822,7 @@ private fun RetroMuseRootApp(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .widthIn(max = if (widthSizeClass == WindowWidthSizeClass.Expanded) 980.dp else 740.dp)
+                                        .widthIn(max = if (widthSizeClass == WindowWidthSizeClass.Expanded) 1080.dp else 780.dp)
                                 ) {
                                     AnimatedContent(
                                         targetState = selectedTab,
@@ -867,6 +875,7 @@ private fun RetroMuseRootApp(
                                                 onAddToQueue = { vm.addToQueue(it) },
                                                 onToggleFavorite = { vm.toggleFavorite(it) },
                                                 onEditTags = { editingTrack = it },
+                                                onDeleteTrack = { vm.deleteTrack(it) },
                                                 onPickFiles = {
                                                     openFilesLauncher.launch(arrayOf("audio/*", "*/*"))
                                                 },
@@ -1617,7 +1626,6 @@ private fun RetroMuseRootApp(
                     )
                 }
 
-                // REAL DEVICE-SYNCED CENTERED VOLUME HUD
                 AnimatedVisibility(
                     visible = showCenteredVolumeHud && !isInPipMode,
                     enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(120)),
@@ -1699,6 +1707,85 @@ private fun RetroMuseRootApp(
                         editingTrack = null
                     }
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Custom Neo-Brutalist Update Notice / Snackbar replacing the default black Material3 snackbar.
+ */
+@Composable
+private fun NeoBrutalToastBanner(data: SnackbarData) {
+    val tokens = LocalOrngTokens.current
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 520.dp)
+            .padding(end = 4.dp, bottom = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 4.dp, y = 4.dp)
+                .clip(shape)
+                .background(Color(0xFF111111))
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Color(0xFFFFFBF0))
+                .border(2.6.dp, Color(0xFF111111), shape)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFFCCFF00))
+                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bolt,
+                    contentDescription = null,
+                    tint = Color(0xFF111111),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = data.visuals.message,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Black
+                ),
+                color = Color(0xFF111111),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            data.visuals.actionLabel?.let { actionText ->
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF111111))
+                        .clickable { data.performAction() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = actionText.uppercase(Locale.US),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 10.sp
+                        ),
+                        color = Color(0xFFCCFF00)
+                    )
+                }
             }
         }
     }
