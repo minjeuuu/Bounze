@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -33,9 +32,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Headphones
@@ -291,7 +292,7 @@ fun SearchTabScreen(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. HEADER
+        // 1. HEADER WITH 1-TAP SIGN-IN / ACCOUNT BUTTON
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -317,17 +318,22 @@ fun SearchTabScreen(
                         color = tokens.palette.ink
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OrngPillBadge(
-                        text = "EXO HD",
-                        bgColor = Color(0xFF7CD4FF),
-                        contentColor = Color(0xFF111111),
-                        useMono = true
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NeoBrutalOptionPill(
+                        label = if (googleAccount.isSignedIn) "ACCOUNT" else "SIGN IN",
+                        selected = true,
+                        selectedColor = if (googleAccount.isSignedIn) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
+                        leadingIcon = if (googleAccount.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
+                        onClick = onSignInGoogle,
+                        modifier = Modifier.testTag("search_header_signin_btn")
                     )
                     if (offlineDownloads.isNotEmpty()) {
                         OrngPillBadge(
                             text = "${offlineDownloads.size} VAULT",
-                            bgColor = Color(0xFFCCFF00),
+                            bgColor = Color(0xFFFFD84D),
                             contentColor = Color(0xFF111111),
                             useMono = true
                         )
@@ -562,6 +568,75 @@ fun SearchTabScreen(
                         onClick = { activeScope = sc },
                         modifier = Modifier.testTag("search_scope_${sc.name}")
                     )
+                }
+            }
+        }
+
+        // 3B. ONLINE / YOUTUBE SIGN-IN PROMPT STRIP (when signed out)
+        if (!googleAccount.isSignedIn && (activeScope == SearchScope.ONLINE || activeScope == SearchScope.VIDEOS)) {
+            item {
+                Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .offset(x = 3.dp, y = 3.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF111111))
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF141620))
+                            .border(2.2.dp, Color(0xFF7CD4FF), RoundedCornerShape(14.dp))
+                            .bouncyClick(onSignInGoogle)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("search_online_signin_strip"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = null,
+                                tint = Color(0xFF7CD4FF),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "SIGN IN TO SYNC ONLINE STREAMS & VAULT",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.5.sp
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(Color(0xFFCCFF00))
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "SIGN IN",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.sp
+                                ),
+                                color = Color(0xFF111111),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -818,7 +893,6 @@ fun SearchTabScreen(
                     }
                 }
             } else if (onlineResults.isNotEmpty()) {
-                // Featured #01 Top Stream Result Card
                 val topHit = onlineResults.first()
                 item(key = "top_yt_${topHit.videoId}") {
                     SearchTopStreamSpotlightCard(
@@ -837,9 +911,8 @@ fun SearchTabScreen(
                     )
                 }
 
-                // Remaining Online Results with Audio + Watch Native HD + Offline/Download Indicators
                 val restOnline = onlineResults.drop(1).take(15)
-                itemsIndexed(restOnline, key = { idx, item -> "yt_${item.videoId}_$idx" }) { idx, item ->
+                itemsIndexed(restOnline, key = { idx, item -> "yt_${item.videoId}_$idx" }) { _, item ->
                     val isAudioSaved = downloadedAudioIds.contains(item.videoId)
                     val isVideoSaved = downloadedVideoIds.contains(item.videoId)
                     val activeTask = findActiveDownloadTask(item.videoId)
@@ -950,7 +1023,6 @@ fun SearchTabScreen(
                                     }
                                 }
 
-                                // Play Audio Button
                                 Box(
                                     modifier = Modifier
                                         .size(36.dp)
@@ -971,7 +1043,6 @@ fun SearchTabScreen(
                                     )
                                 }
 
-                                // Watch Native HD Video Button
                                 Box(
                                     modifier = Modifier
                                         .size(36.dp)
@@ -993,7 +1064,6 @@ fun SearchTabScreen(
                                 }
                             }
 
-                            // Active Download Progress Strip
                             if (activeTask != null) {
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
