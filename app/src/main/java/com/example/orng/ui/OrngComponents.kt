@@ -95,6 +95,7 @@ import kotlin.math.sin
 @Composable
 fun OrngBackdrop(
     modifier: Modifier = Modifier,
+    showAmbientDecor: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     val tokens = LocalOrngTokens.current
@@ -305,6 +306,14 @@ fun OrngBackdrop(
                 }
             }
         }
+        // Global Neo-Brutalist geometric & cartoon ambient shapes across every screen & modal
+        if (showAmbientDecor && !tokens.isIosGlass) {
+            NeoBrutalAmbientCanvas(
+                enabled = true,
+                reducedMotion = false,
+                alpha = if (tokens.palette.isDark) 0.72f else 0.85f
+            )
+        }
         content()
     }
 }
@@ -451,7 +460,14 @@ fun OrngCard(
                                     .background(barInk)
                             )
                         }
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
+                        NeoBrutalCartoonSticker(
+                            kind = BrutalStickerKind.COMIC_SPARK,
+                            size = 13.dp,
+                            primaryColor = Color(0xFFFF9DE2),
+                            rotationDeg = 0f
+                        )
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             text = windowTitle.orEmpty().uppercase(Locale.US),
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -1426,7 +1442,20 @@ fun MiniPlayerBar(
                         .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GenerativeAlbumCover(track = track, size = 44.dp, cornerRadius = 11.dp)
+                    Box {
+                        GenerativeAlbumCover(track = track, size = 44.dp, cornerRadius = 11.dp)
+                        if (isPlaying) {
+                            NeoBrutalCartoonSticker(
+                                kind = BrutalStickerKind.COMIC_SPARK,
+                                size = 16.dp,
+                                primaryColor = Color(0xFFCCFF00),
+                                rotationDeg = 12f,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 4.dp, y = (-4).dp)
+                            )
+                        }
+                    }
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
@@ -2001,25 +2030,39 @@ fun NeoBrutalTickerBar(
     val tokens = LocalOrngTokens.current
     val bg = bgColor ?: tokens.palette.cardHighlight
     val fg = AlbumArtPastelExtractor.ensureReadableInk(tokens.palette.ink, bg)
-    val joined = items.joinToString("   *   ")
+    val joined = items.joinToString("   ✦   ")
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(end = 3.dp, bottom = 3.dp)
     ) {
-        Text(
-            text = joined.uppercase(Locale.US),
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = tokens.monoFont,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 0.8.sp
-            ),
-            color = fg,
-            maxLines = 1,
-            modifier = Modifier.basicMarquee()
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 3.dp, y = 3.dp)
+                .clip(shape)
+                .background(tokens.palette.ink)
         )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(bg)
+                .border(2.dp, tokens.palette.borderColor, shape)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = joined.uppercase(Locale.US),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.8.sp
+                ),
+                color = fg,
+                maxLines = 1,
+                modifier = Modifier.basicMarquee()
+            )
+        }
     }
 }
