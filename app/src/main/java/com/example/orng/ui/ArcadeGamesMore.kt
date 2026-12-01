@@ -639,7 +639,7 @@ fun Beat2048Game(
 }
 
 // =========================================================================
-// 11. SYNTH SNAKE (DPI-Scaled Neo-Brutalist 14x14 Arena + Snake Head Eyes)
+// 11. SYNTH SNAKE (DPI-Scaled Neo-Brutalist 14x14 Arena + Directional Eyes)
 // =========================================================================
 
 @Composable
@@ -651,7 +651,7 @@ fun SynthSnakeGame(
     val view = LocalView.current
     val gridSize = 14
     var snake by remember { mutableStateOf(listOf(7 to 7, 7 to 6, 7 to 5)) }
-    var dir by remember { mutableStateOf(0 to 1) } // dr, dc
+    var dir by remember { mutableStateOf(0 to 1) }
     var food by remember { mutableStateOf(4 to 10) }
     var score by remember { mutableIntStateOf(0) }
     var paused by remember { mutableStateOf(false) }
