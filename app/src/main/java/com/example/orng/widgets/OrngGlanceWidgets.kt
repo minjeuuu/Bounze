@@ -447,7 +447,7 @@ private fun readWidgetColors(prefs: Preferences): WidgetPalette {
 }
 
 // =========================================================================
-// STUDIO-MATCHED HIGH-DPI GRAPHICS RENDERERS
+// ASPECT-RATIO-EXACT STUDIO GRAPHICS RENDERERS
 // =========================================================================
 
 private enum class WidgetTransportGlyph { PLAY, PAUSE, PREV, NEXT }
@@ -455,36 +455,51 @@ private enum class WidgetTransportGlyph { PLAY, PAUSE, PREV, NEXT }
 private fun renderStudioBoxBitmap(
     fillColor: Color,
     borderColor: Color,
+    widthPx: Int = 640,
+    heightPx: Int = 320,
     cornerRadius: Float = 36f,
     strokeWidth: Float = 7f,
     shadowOffset: Float = 0f,
     headerColor: Color? = null,
     headerRatio: Float = 0.24f
 ): Bitmap {
-    val w = 640
-    val h = 360
-    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val out = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(out)
 
     if (shadowOffset > 0f) {
         c.drawRoundRect(
-            RectF(shadowOffset, shadowOffset, w.toFloat(), h.toFloat()),
+            RectF(shadowOffset, shadowOffset, widthPx.toFloat(), heightPx.toFloat()),
             cornerRadius, cornerRadius,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor.toArgb() }
         )
     }
 
-    val face = RectF(strokeWidth * 0.5f, strokeWidth * 0.5f, w - shadowOffset - strokeWidth * 0.5f, h - shadowOffset - strokeWidth * 0.5f)
+    val face = RectF(
+        strokeWidth * 0.5f,
+        strokeWidth * 0.5f,
+        widthPx - shadowOffset - strokeWidth * 0.5f,
+        heightPx - shadowOffset - strokeWidth * 0.5f
+    )
     c.drawRoundRect(face, cornerRadius, cornerRadius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor.toArgb() })
 
     if (headerColor != null) {
         val hdrH = face.height() * headerRatio
-        c.drawRoundRect(RectF(face.left, face.top, face.right, face.top + hdrH), cornerRadius, cornerRadius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = headerColor.toArgb() })
-        c.drawRect(RectF(face.left, face.top + hdrH * 0.5f, face.right, face.top + hdrH), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = headerColor.toArgb() })
-        c.drawLine(face.left, face.top + hdrH, face.right, face.top + hdrH, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = borderColor.toArgb()
-            this.strokeWidth = strokeWidth
-        })
+        c.drawRoundRect(
+            RectF(face.left, face.top, face.right, face.top + hdrH),
+            cornerRadius, cornerRadius,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = headerColor.toArgb() }
+        )
+        c.drawRect(
+            RectF(face.left, face.top + hdrH * 0.5f, face.right, face.top + hdrH),
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = headerColor.toArgb() }
+        )
+        c.drawLine(
+            face.left, face.top + hdrH, face.right, face.top + hdrH,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = borderColor.toArgb()
+                this.strokeWidth = strokeWidth
+            }
+        )
     }
 
     c.drawRoundRect(
@@ -596,7 +611,11 @@ private fun renderStudioProgressBarBitmap(
     val rect = RectF(3f, 3f, w - 3f, h - 3f)
     val clamped = progressFrac.coerceIn(0.08f, 1f)
     c.drawRoundRect(rect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = trackColor.toArgb() })
-    c.drawRoundRect(RectF(rect.left, rect.top, rect.left + rect.width() * clamped, rect.bottom), 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor.toArgb() })
+    c.drawRoundRect(
+        RectF(rect.left, rect.top, rect.left + rect.width() * clamped, rect.bottom),
+        10f, 10f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor.toArgb() }
+    )
     if (borderColor != null) {
         c.drawRoundRect(rect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = borderColor.toArgb()
@@ -663,6 +682,9 @@ private fun renderGlyphBitmap(glyph: WidgetTransportGlyph, color: Color): Bitmap
 private fun StudioBoxFrame(
     fillColor: Color,
     borderColor: Color,
+    widthPx: Int = 640,
+    heightPx: Int = 320,
+    cornerRadius: Float = 36f,
     shadowOffset: Float = 0f,
     headerColor: Color? = null,
     headerRatio: Float = 0.24f,
@@ -673,6 +695,9 @@ private fun StudioBoxFrame(
     val bmp = renderStudioBoxBitmap(
         fillColor = fillColor,
         borderColor = borderColor,
+        widthPx = widthPx,
+        heightPx = heightPx,
+        cornerRadius = cornerRadius,
         shadowOffset = shadowOffset,
         headerColor = headerColor,
         headerRatio = headerRatio
@@ -693,6 +718,42 @@ private fun StudioBoxFrame(
             verticalAlignment = Alignment.CenterVertically
         ) {
             content()
+        }
+    }
+}
+
+@Composable
+private fun StudioPillBadge(
+    text: String,
+    bgColor: Color,
+    contentColor: Color,
+    borderColor: Color = Color(0xFF141218),
+    onClick: Action? = null
+) {
+    Box(
+        modifier = GlanceModifier
+            .background(borderColor)
+            .cornerRadius(99.dp)
+            .padding(1.6.dp)
+            .then(if (onClick != null) GlanceModifier.clickable(onClick) else GlanceModifier)
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .background(bgColor)
+                .cornerRadius(99.dp)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                maxLines = 1,
+                style = TextStyle(
+                    color = ColorProvider(contentColor),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            )
         }
     }
 }
@@ -729,6 +790,8 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
                 val innerBmp = renderStudioBoxBitmap(
                     fillColor = creamCard,
                     borderColor = ink,
+                    widthPx = 600,
+                    heightPx = 280,
                     cornerRadius = 32f,
                     strokeWidth = 7f,
                     shadowOffset = 12f
@@ -752,7 +815,7 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
                                     provider = ImageProvider(coverBmp),
                                     contentDescription = title,
                                     contentScale = ContentScale.Fit,
-                                    modifier = GlanceModifier.size(48.dp)
+                                    modifier = GlanceModifier.size(46.dp)
                                 )
                                 Spacer(GlanceModifier.width(10.dp))
                             }
@@ -772,29 +835,23 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
                                 provider = ImageProvider(renderGlyphBitmap(WidgetTransportGlyph.PREV, ink)),
                                 contentDescription = "Previous",
                                 modifier = GlanceModifier
-                                    .size(26.dp)
+                                    .size(24.dp)
                                     .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV")))
                             )
                             Spacer(GlanceModifier.width(18.dp))
-                            Box(
-                                modifier = GlanceModifier
-                                    .background(acidLime)
-                                    .cornerRadius(99.dp)
-                                    .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY")))
-                                    .padding(horizontal = 16.dp, vertical = 5.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (isPlaying) "PAUSE" else "PLAY",
-                                    style = TextStyle(color = ColorProvider(ink), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                                )
-                            }
+                            StudioPillBadge(
+                                text = if (isPlaying) "PAUSE" else "PLAY",
+                                bgColor = acidLime,
+                                contentColor = ink,
+                                borderColor = ink,
+                                onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))
+                            )
                             Spacer(GlanceModifier.width(18.dp))
                             Image(
                                 provider = ImageProvider(renderGlyphBitmap(WidgetTransportGlyph.NEXT, ink)),
                                 contentDescription = "Next",
                                 modifier = GlanceModifier
-                                    .size(26.dp)
+                                    .size(24.dp)
                                     .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT")))
                             )
                         }
@@ -867,7 +924,7 @@ class StudioDeckProGlanceWidget : GlanceAppWidget() {
                     provider = ImageProvider(renderStudioProgressBarBitmap(progressFrac, acidLime, Color(0x29FFFFFF), null)),
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
-                    modifier = GlanceModifier.fillMaxWidth().height(6.dp)
+                    modifier = GlanceModifier.fillMaxWidth().height(5.dp)
                 )
             }
         }
@@ -875,7 +932,7 @@ class StudioDeckProGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 3. CLICK-WHEEL TALL (Exact Match to Studio IPOD_CLASSIC)
+// 3. CLICK-WHEEL TALL (Exact 2x4 Match to Studio IPOD_CLASSIC)
 // =========================================================================
 
 class IpodClassicGlanceWidget : GlanceAppWidget() {
@@ -897,6 +954,9 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
             StudioBoxFrame(
                 fillColor = shell,
                 borderColor = ink,
+                widthPx = 340,
+                heightPx = 580,
+                cornerRadius = 38f,
                 paddingDp = 10.dp,
                 onClick = actionStartActivity<MainActivity>()
             ) {
@@ -910,13 +970,13 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
                             .fillMaxWidth()
                             .background(ink)
                             .cornerRadius(10.dp)
-                            .padding(2.dp)
+                            .padding(1.8.dp)
                     ) {
                         Column(
                             modifier = GlanceModifier
                                 .fillMaxWidth()
                                 .background(lcdBg)
-                                .cornerRadius(8.dp)
+                                .cornerRadius(8.5.dp)
                                 .padding(8.dp)
                         ) {
                             Text("NOW PLAYING", style = TextStyle(color = ColorProvider(blueTag), fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
@@ -1037,7 +1097,7 @@ class IpodMediumGlanceWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.width(8.dp))
                     Box(
                         modifier = GlanceModifier
-                            .size(68.dp)
+                            .size(66.dp)
                             .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1112,19 +1172,13 @@ class VinylRecordGlanceWidget : GlanceAppWidget() {
                         Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(Color(0xFF5A524C)), fontSize = 10.5.sp))
                     }
                     Spacer(GlanceModifier.width(8.dp))
-                    Box(
-                        modifier = GlanceModifier
-                            .background(ink)
-                            .cornerRadius(99.dp)
-                            .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY")))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (isPlaying) "STOP" else "SPIN",
-                            style = TextStyle(color = ColorProvider(Color.White), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        )
-                    }
+                    StudioPillBadge(
+                        text = if (isPlaying) "STOP" else "SPIN",
+                        bgColor = ink,
+                        contentColor = Color.White,
+                        borderColor = ink,
+                        onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))
+                    )
                 }
             }
         }
@@ -1132,7 +1186,7 @@ class VinylRecordGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 6. SQUARE VINYL MINI (Exact Match to Studio COMPACT_VINYL)
+// 6. SQUARE VINYL MINI (Exact 2x2 Match to Studio COMPACT_VINYL)
 // =========================================================================
 
 class CompactVinylGlanceWidget : GlanceAppWidget() {
@@ -1159,6 +1213,9 @@ class CompactVinylGlanceWidget : GlanceAppWidget() {
             StudioBoxFrame(
                 fillColor = pinkSleeve,
                 borderColor = ink,
+                widthPx = 360,
+                heightPx = 360,
+                cornerRadius = 38f,
                 paddingDp = 10.dp,
                 onClick = actionStartActivity<MainActivity>()
             ) {
@@ -1172,7 +1229,7 @@ class CompactVinylGlanceWidget : GlanceAppWidget() {
                         contentDescription = title,
                         contentScale = ContentScale.Fit,
                         modifier = GlanceModifier
-                            .size(66.dp)
+                            .size(64.dp)
                             .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY")))
                     )
                     Spacer(GlanceModifier.height(6.dp))
@@ -1224,14 +1281,7 @@ class CassetteTapeGlanceWidget : GlanceAppWidget() {
                     ) {
                         Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(ink), fontSize = 12.sp, fontWeight = FontWeight.Bold), modifier = GlanceModifier.defaultWeight())
                         Spacer(GlanceModifier.width(6.dp))
-                        Box(
-                            modifier = GlanceModifier
-                                .background(acidLime)
-                                .cornerRadius(99.dp)
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text("SIDE A", style = TextStyle(color = ColorProvider(ink), fontSize = 8.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                        }
+                        StudioPillBadge(text = "SIDE A", bgColor = acidLime, contentColor = ink, borderColor = ink)
                     }
                 }
                 Spacer(GlanceModifier.height(10.dp))
@@ -1292,14 +1342,7 @@ class SpectrumBarsGlanceWidget : GlanceAppWidget() {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(Color.White), fontSize = 13.sp, fontWeight = FontWeight.Bold), modifier = GlanceModifier.defaultWeight())
                     Spacer(GlanceModifier.width(6.dp))
-                    Box(
-                        modifier = GlanceModifier
-                            .background(cyan)
-                            .cornerRadius(99.dp)
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        Text(badge.take(16), maxLines = 1, style = TextStyle(color = ColorProvider(Color(0xFF111111)), fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                    }
+                    StudioPillBadge(text = badge.take(16), bgColor = cyan, contentColor = Color(0xFF111111), borderColor = Color(0xFF111111))
                 }
                 Spacer(GlanceModifier.height(10.dp))
                 Image(
@@ -1308,7 +1351,7 @@ class SpectrumBarsGlanceWidget : GlanceAppWidget() {
                     contentScale = ContentScale.FillBounds,
                     modifier = GlanceModifier
                         .fillMaxWidth()
-                        .height(38.dp)
+                        .height(36.dp)
                         .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY")))
                 )
             }
@@ -1390,14 +1433,7 @@ class TechTelemetryGlanceWidget : GlanceAppWidget() {
                 onClick = actionStartActivity<MainActivity>()
             ) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = GlanceModifier
-                            .background(signalLime)
-                            .cornerRadius(99.dp)
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        Text("SECTOR // 01", style = TextStyle(color = ColorProvider(obsidian), fontSize = 8.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                    }
+                    StudioPillBadge(text = "SECTOR // 01", bgColor = signalLime, contentColor = obsidian, borderColor = obsidian)
                     Spacer(GlanceModifier.defaultWeight())
                     Text(badge, maxLines = 1, style = TextStyle(color = ColorProvider(signalLime), fontSize = 8.5.sp, fontFamily = FontFamily.Monospace))
                 }
@@ -1475,7 +1511,7 @@ class CandyBentoGlanceWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.width(8.dp))
                     Box(
                         modifier = GlanceModifier
-                            .width(84.dp)
+                            .width(82.dp)
                             .fillMaxHeight()
                             .background(ink)
                             .cornerRadius(12.dp)
@@ -1586,14 +1622,7 @@ class LyricPosterGlanceWidget : GlanceAppWidget() {
                 paddingDp = 12.dp,
                 onClick = actionStartActivity<MainActivity>()
             ) {
-                Box(
-                    modifier = GlanceModifier
-                        .background(acidLime)
-                        .cornerRadius(99.dp)
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text("LYRIC ZINE", style = TextStyle(color = ColorProvider(ink), fontSize = 8.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                }
+                StudioPillBadge(text = "LYRIC ZINE", bgColor = acidLime, contentColor = ink, borderColor = ink)
                 Spacer(GlanceModifier.height(6.dp))
                 Text(
                     text = "“$cur”",
@@ -1645,19 +1674,13 @@ class CompanionTimerGlanceWidget : GlanceAppWidget() {
                             style = TextStyle(color = ColorProvider(colors.ink), fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                         )
                     }
-                    Box(
-                        modifier = GlanceModifier
-                            .background(colors.accent)
-                            .cornerRadius(99.dp)
-                            .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_TIMER")))
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (timerRunning) "PAUSE" else "FOCUS",
-                            style = TextStyle(color = ColorProvider(Color(0xFF111111)), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        )
-                    }
+                    StudioPillBadge(
+                        text = if (timerRunning) "PAUSE" else "FOCUS",
+                        bgColor = colors.accent,
+                        contentColor = Color(0xFF111111),
+                        borderColor = colors.ink,
+                        onClick = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_TIMER"))
+                    )
                 }
             }
         }
