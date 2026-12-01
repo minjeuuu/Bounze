@@ -666,7 +666,6 @@ private fun RetroMuseRootApp(
                                     )
                                 }
                                 Spacer(Modifier.weight(1f))
-                                // Tablet NavigationRail Account / Sign-In Button
                                 Box(
                                     modifier = Modifier
                                         .padding(bottom = 14.dp)
@@ -901,6 +900,7 @@ private fun RetroMuseRootApp(
                                                 playlistRefs = playlistRefs,
                                                 currentTrackId = playback.currentTrack?.id,
                                                 companionBuddyId = companion.selectedBuddy,
+                                                googleAccount = account,
                                                 offlineDownloads = offlineDownloads,
                                                 activeDownloads = activeDownloadTasks,
                                                 recentSearchesJson = settings.recentSearchesJson,
@@ -916,6 +916,10 @@ private fun RetroMuseRootApp(
                                                 onEditTags = { editingTrack = it },
                                                 onPickFiles = {
                                                     openFilesLauncher.launch(arrayOf("audio/*", "*/*"))
+                                                },
+                                                onSignInGoogle = {
+                                                    playClickFeedback()
+                                                    showAuthDialog = true
                                                 },
                                                 onPlayYouTubeAudio = { yt ->
                                                     playClickFeedback()
@@ -954,6 +958,11 @@ private fun RetroMuseRootApp(
                                                 coinLedger = coinLedger,
                                                 arcadeScores = arcadeScores,
                                                 activeLyricLine = activeLyricLine,
+                                                account = account,
+                                                onOpenAccount = {
+                                                    playClickFeedback()
+                                                    showAuthDialog = true
+                                                },
                                                 onSelectTheme = { themeId ->
                                                     vm.selectTheme(themeId)
                                                 },
@@ -1440,6 +1449,11 @@ private fun RetroMuseRootApp(
                         settings = settings,
                         trackCount = tracks.size,
                         initialCategory = settingsInitialCategory,
+                        account = account,
+                        onOpenAccount = {
+                            playClickFeedback()
+                            showAuthDialog = true
+                        },
                         onDismiss = { showSettingsDialog = false },
                         onUpdateSettings = { vm.updateSettings(it) },
                         onScanDevice = { requestScanWithPermission() },
