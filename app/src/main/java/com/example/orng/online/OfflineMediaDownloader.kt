@@ -10,7 +10,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -78,15 +77,13 @@ object OfflineMediaDownloader {
             .build()
     }
 
-    private val _activeTasks: MutableStateFlow> =
-        MutableStateFlow(emptyMap())
-    val activeTasks: StateFlow> = _activeTasks.asStateFlow()
+    private val _activeTasks = MutableStateFlow(emptyMap<String, DownloadTaskProgress>())
+    val activeTasks = _activeTasks.asStateFlow()
 
-    private val _downloads: MutableStateFlow<List<OfflineDownloadItem>> =
-        MutableStateFlow(emptyList())
-    val downloads: StateFlow<List<OfflineDownloadItem>> = _downloads.asStateFlow()
+    private val _downloads = MutableStateFlow(emptyList<OfflineDownloadItem>())
+    val downloads = _downloads.asStateFlow()
 
-    private val activeCalls = ConcurrentHashMap<String,Call>()
+    private val activeCalls = ConcurrentHashMap<String, Call>()
     private val cancelledKeys = ConcurrentHashMap.newKeySet<String>()
 
     fun taskKeyFor(videoId: String, isVideo: Boolean): String =
@@ -244,7 +241,6 @@ object OfflineMediaDownloader {
 
             val activeUserAgent = resolved.userAgent.ifBlank { YouTubeMusicService.DEFAULT_PLAYBACK_UA }
 
-            // Cache high-res square cover art locally for offline display
             val coverUrl = resolved.thumbnailUrl.ifBlank { item.thumbnailUrl }
             val coverFile = File(coverDir, "${item.videoId}.jpg")
             if (coverUrl.isNotBlank() && !coverFile.exists()) {
@@ -280,7 +276,6 @@ object OfflineMediaDownloader {
 
                 var savedViaNativeMux = false
 
-                // Path A: True HD Adaptive MP4 Video + M4A Audio natively muxed via Android MediaMuxer
                 if (bestAdaptiveMp4 != null && !bestAdaptiveMp4.audioUrl.isNullOrBlank()) {
                     val tmpVid = File(subDir, "${item.videoId}_vid.mp4.part").also { cleanupFiles.add(it) }
                     val tmpAud = File(subDir, "${item.videoId}_aud.m4a.part").also { cleanupFiles.add(it) }
@@ -329,7 +324,6 @@ object OfflineMediaDownloader {
                     if (!savedViaNativeMux) tmpMux.delete()
                 }
 
-                // Path B: Direct progressive muxed MP4 fallback
                 if (!savedViaNativeMux) {
                     val directUrl = bestMuxed?.videoUrl
                         ?: resolved.videoStreamUrl?.takeIf { !it.contains(".m3u8", ignoreCase = true) }
@@ -353,7 +347,6 @@ object OfflineMediaDownloader {
                     resolvedQualityLabel = bestMuxed?.label ?: "MP4"
                 }
             } else {
-                // Direct Audio-Only Download
                 val audioUrl = resolved.audioStreamUrl ?: resolved.videoStreamUrl
                 if (audioUrl.isNullOrBlank()) {
                     return@withContext Result.failure(IllegalStateException("No downloadable audio stream available"))
@@ -428,11 +421,6 @@ object OfflineMediaDownloader {
         }
     }
 
-    /**
-     * Downloads a media stream using 2 MB Range chunks with retry to prevent YouTube CDN throttling
-     * and recover cleanly from transient socket drops. Falls back to single-stream download if the
-     * server does not return a Content-Range total length.
-     */
     private suspend fun downloadFileChunked(
         taskKey: String,
         url: String,
@@ -513,7 +501,6 @@ object OfflineMediaDownloader {
             return
         }
 
-        // Chunked Range download (2 MB segments with per-chunk retry)
         var offset = 0L
         val buf = ByteArray(32 * 1024)
         FileOutputStream(destFile).use { output ->
@@ -593,10 +580,6 @@ object OfflineMediaDownloader {
         }
     }.getOrDefault(-1L)
 
-    /**
-     * Natively muxes separate adaptive MP4 video and M4A audio files into one playable offline MP4
-     * using Android's built-in MediaExtractor + MediaMuxer (no FFmpeg required).
-     */
     private fun muxMp4AudioVideo(videoFile: File, audioFile: File, outFile: File): Boolean {
         val videoExtractor = MediaExtractor()
         val audioExtractor = MediaExtractor()
