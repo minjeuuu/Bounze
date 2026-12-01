@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -195,6 +196,7 @@ fun NowPlayingSkinDeck(
                 onTogglePlay = onTogglePlay,
                 onNext = onNext,
                 onPrev = onPrev,
+                onSeekMs = onSeekMs,
                 onVolumeChange = onVolumeChange,
                 onSelectTrack = onSelectTrack
             )
@@ -217,6 +219,7 @@ fun NowPlayingSkinDeck(
                 telemetry = telemetry,
                 reducedMotion = reducedMotion,
                 onTogglePlay = onTogglePlay,
+                onSeekMs = onSeekMs,
                 onRewind = { onSeekMs((positionMs - 10_000L).coerceAtLeast(0L)) },
                 onFastForward = { onSeekMs((positionMs + 10_000L).coerceAtMost(durationMs)) }
             )
@@ -236,6 +239,7 @@ fun NowPlayingSkinDeck(
                 durationMs = durationMs,
                 telemetry = telemetry,
                 onTogglePlay = onTogglePlay,
+                onSeekMs = onSeekMs,
                 onNext = onNext,
                 onPrev = onPrev
             )
@@ -301,7 +305,7 @@ private fun BrutalFramedCoverSkin(
                                 .border(1.4.dp, Color(0xFF111111), CircleShape)
                         )
                         Text(
-                            text = if (isPlaying) "LIVE DECK · HI-RES" else "STANDBY",
+                            text = if (isPlaying) "LIVE · HI-RES" else "STANDBY",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black,
@@ -820,11 +824,7 @@ private fun CoverflowVinylSkin(
 }
 
 /**
- * AUTHENTIC 6th/7th-GEN iPOD CLASSIC:
- * - Brushed aluminum proportions capped gracefully for both phones and 12" tablets.
- * - Vector status bar icons (zero text arrows), authentic battery terminal nub,
- *   and 4-mode Click Wheel (Now Playing, Cover Flow, Scrollable Queue List, Volume)
- *   with crisp tactile CLOCK_TICK haptics as you spin the wheel.
+ * 6th/7th-Gen iPod Classic with tactile Click Wheel + direct LCD progress scrubbing.
  */
 @Composable
 private fun IpodClassicSkin(
@@ -837,17 +837,19 @@ private fun IpodClassicSkin(
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrev: () -> Unit,
+    onSeekMs: (Long) -> Unit,
     onVolumeChange: (Float) -> Unit,
     onSelectTrack: (TrackEntity) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
     val view = LocalView.current
-    var menuMode by remember { mutableStateOf("NOW_PLAYING") } // NOW_PLAYING, COVER_FLOW, QUEUE_LIST, VOLUME
+    var menuMode by remember { mutableStateOf("NOW_PLAYING") }
     var wheelIndex by remember { mutableIntStateOf(0) }
     var lastAngle by remember { mutableFloatStateOf(0f) }
     var tickAccum by remember { mutableFloatStateOf(0f) }
 
-    val progressFrac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+    val safeDur = durationMs.coerceAtLeast(1L)
+    val progressFrac = (positionMs.toFloat() / safeDur).coerceIn(0f, 1f)
     val trackIdx = (queue.indexOfFirst { it.id == track?.id }.coerceAtLeast(0) + 1)
     val isDarkShell = tokens.palette.isDark
     val chassisTop = if (isDarkShell) Color(0xFF343844) else Color(0xFFF0F2F6)
@@ -893,7 +895,6 @@ private fun IpodClassicSkin(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // 1. RECESSED GLOSSY 4:3 BACKLIT LCD SCREEN
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -910,7 +911,6 @@ private fun IpodClassicSkin(
                             .background(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE7EFF8)))),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Authentic iPod Glossy Top Title Bar
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1153,15 +1153,28 @@ private fun IpodClassicSkin(
                             }
                         }
 
-                        // Classic Blue Glossy iPod Scrubber Bar
+                        // Scrubbable Classic Blue Glossy iPod Bar
                         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 4.dp)) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(7.5.dp)
-                                    .clip(RoundedCornerShape(4.dp))
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(5.dp))
                                     .background(Brush.verticalGradient(listOf(Color(0xFFC8D0DE), Color(0xFFE3E8F0))))
-                                    .border(1.dp, Color(0xFF9EA9BC), RoundedCornerShape(4.dp))
+                                    .border(1.dp, Color(0xFF9EA9BC), RoundedCornerShape(5.dp))
+                                    .pointerInput(safeDur) {
+                                        detectTapGestures { pos ->
+                                            val f = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            onSeekMs((f * safeDur).toLong())
+                                        }
+                                    }
+                                    .pointerInput(safeDur) {
+                                        detectHorizontalDragGestures { change, _ ->
+                                            change.consume()
+                                            val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            onSeekMs((f * safeDur).toLong())
+                                        }
+                                    }
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -1182,7 +1195,6 @@ private fun IpodClassicSkin(
                     }
                 }
 
-                // 2. ICONIC CIRCULAR CLICK WHEEL WITH HAPTIC TICK FEEDBACK
                 Box(
                     modifier = Modifier
                         .size(wheelDiameter)
@@ -1289,7 +1301,6 @@ private fun IpodClassicSkin(
                         )
                     }
 
-                    // Recessed Center Select Button
                     Box(
                         modifier = Modifier
                             .size(centerDiameter)
@@ -1540,11 +1551,13 @@ private fun CassetteDeckSkin(
     telemetry: AudioTelemetry,
     reducedMotion: Boolean,
     onTogglePlay: () -> Unit,
+    onSeekMs: (Long) -> Unit,
     onRewind: () -> Unit,
     onFastForward: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    val frac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+    val safeDur = durationMs.coerceAtLeast(1L)
+    val frac = (positionMs.toFloat() / safeDur).coerceIn(0f, 1f)
     val tapeCounter = String.format(Locale.US, "%03d", ((positionMs / 1000L) % 1000L).toInt())
     val inf = rememberInfiniteTransition(label = "cassette_spin")
     val reelAngle by inf.animateFloat(
@@ -1588,7 +1601,7 @@ private fun CassetteDeckSkin(
                         GenerativeAlbumCover(track = track, size = 38.dp, cornerRadius = 6.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "SIDE A · ${track?.title ?: "HI-BIAS TAPE"}",
+                                text = "SIDE A · ${track?.title ?: "CASSETTE"}",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontFamily = tokens.displayFont,
                                     fontWeight = FontWeight.Black
@@ -1625,6 +1638,7 @@ private fun CassetteDeckSkin(
                         }
                     }
 
+                    // Interactive Tape Window: Tap to toggle play/pause, drag horizontally to scrub
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1632,6 +1646,16 @@ private fun CassetteDeckSkin(
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xCC111319))
                             .border(2.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                            .pointerInput(Unit) {
+                                detectTapGestures { onTogglePlay() }
+                            }
+                            .pointerInput(safeDur) {
+                                detectHorizontalDragGestures { change, _ ->
+                                    change.consume()
+                                    val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    onSeekMs((f * safeDur).toLong())
+                                }
+                            }
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val leftC = Offset(size.width * 0.27f, size.height * 0.50f)
@@ -1690,7 +1714,7 @@ private fun CassetteDeckSkin(
                     ) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFB5BAC6)).border(1.dp, Color(0xFF111111), CircleShape))
                         Text(
-                            "CrO2 SHELL · ${formatDurationMs(positionMs)} / ${formatDurationMs(durationMs)}",
+                            "CASSETTE · ${formatDurationMs(positionMs)} / ${formatDurationMs(durationMs)}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
                             color = Color.White.copy(alpha = 0.90f),
                             maxLines = 1,
@@ -1742,10 +1766,6 @@ private fun CassetteDeckSkin(
     }
 }
 
-/**
- * CD DISCMAN — Opening the lid fires a tactile latch haptic, automatically pauses playback,
- * stops disc spin, and reveals the moving optical laser sled tracking across the disc!
- */
 @Composable
 private fun CdDiscmanSkin(
     track: TrackEntity?,
@@ -1991,6 +2011,7 @@ private fun MiniDiscSkin(
     durationMs: Long,
     telemetry: AudioTelemetry,
     onTogglePlay: () -> Unit,
+    onSeekMs: (Long) -> Unit,
     onNext: () -> Unit,
     onPrev: () -> Unit
 ) {
@@ -2009,7 +2030,8 @@ private fun MiniDiscSkin(
         label = "md_shutter_slide"
     )
     val activeDeg = if (isPlaying) discDeg else 0f
-    val progressFrac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+    val safeDur = durationMs.coerceAtLeast(1L)
+    val progressFrac = (positionMs.toFloat() / safeDur).coerceIn(0f, 1f)
 
     OrngCard(containerColor = tokens.palette.surface) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2130,9 +2152,15 @@ private fun MiniDiscSkin(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(3.dp))
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp))
                                     .background(Color(0xFF20343A))
+                                    .pointerInput(safeDur) {
+                                        detectTapGestures { pos ->
+                                            val f = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            onSeekMs((f * safeDur).toLong())
+                                        }
+                                    }
                             ) {
                                 Box(Modifier.fillMaxWidth(progressFrac).fillMaxHeight().background(Color(0xFFCCFF00)))
                             }
@@ -2192,11 +2220,6 @@ private fun MiniDiscSkin(
     }
 }
 
-/**
- * PHOTOBOOK SPREAD — Two genuinely distinct spreads with center spine crease & vector icons:
- * Spread 1: Album Cover + Interactive Tracklist
- * Spread 2: Release Credits & Hi-Res Specs + Live Lyric / Liner Note Pull-Quote
- */
 @Composable
 private fun BookSpreadSkin(
     track: TrackEntity?,
@@ -2227,7 +2250,7 @@ private fun BookSpreadSkin(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Icon(Icons.Rounded.Bookmark, contentDescription = null, tint = Color(0xFFFF6B57), modifier = Modifier.size(18.dp))
                     Text(
-                        text = if (showBackSpread) "PG. 03-04 · LINER & CREDITS" else "PG. 01-02 · COVER SPREAD",
+                        text = if (showBackSpread) "PG. 03-04 · CREDITS" else "PG. 01-02 · COVER",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                         color = ink,
                         maxLines = 1,
@@ -2291,7 +2314,6 @@ private fun BookSpreadSkin(
                         )
                     }
 
-                    // Recessed center book spine crease
                     Box(
                         modifier = Modifier
                             .width(4.dp)
