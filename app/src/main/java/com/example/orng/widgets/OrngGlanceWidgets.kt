@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
@@ -65,6 +66,7 @@ import com.example.MainActivity
 import com.example.ui.theme.OrngThemes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -73,6 +75,7 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
 
 object WidgetKeys {
@@ -80,6 +83,7 @@ object WidgetKeys {
     val TRACK_ARTIST = stringPreferencesKey("w_track_artist")
     val TRACK_ART_PATH = stringPreferencesKey("w_track_art_path")
     val IS_PLAYING = booleanPreferencesKey("w_is_playing")
+    val PROGRESS_FRAC = floatPreferencesKey("w_progress_frac")
     val TECH_BADGE = stringPreferencesKey("w_tech_badge")
     val LYRIC_CURRENT = stringPreferencesKey("w_lyric_current")
     val LYRIC_NEXT = stringPreferencesKey("w_lyric_next")
@@ -113,7 +117,8 @@ object WidgetSyncManager {
         timerRunning: Boolean,
         shelfAlbums: List<String>,
         themeId: String,
-        artPath: String = ""
+        artPath: String = "",
+        progressFrac: Float = 0f
     ) {
         val palette = OrngThemes.byId(themeId)
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
@@ -121,6 +126,7 @@ object WidgetSyncManager {
             .putString("artist", artist)
             .putString("artPath", artPath)
             .putBoolean("playing", isPlaying)
+            .putFloat("progress", progressFrac.coerceIn(0f, 1f))
             .putString("badge", techBadge)
             .putString("lyric1", lyricCurrent)
             .putString("lyric2", lyricNext)
@@ -133,6 +139,21 @@ object WidgetSyncManager {
             .putInt("ink", palette.ink.toArgb())
             .putInt("accent", palette.accent.toArgb())
             .apply()
+    }
+
+    private fun decodeSampledBytes(bytes: ByteArray, reqSize: Int): Bitmap? {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        var inSampleSize = 1
+        val maxDim = max(opts.outWidth, opts.outHeight)
+        while (maxDim / (inSampleSize * 2) >= reqSize) {
+            inSampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
     }
 
     private fun prepareWidgetCoverFile(
@@ -148,28 +169,37 @@ object WidgetSyncManager {
         var decoded: Bitmap? = null
 
         if (!artUri.isNullOrBlank()) {
-            decoded = when {
+            val rawBytes: ByteArray? = when {
                 artUri.startsWith("http://") || artUri.startsWith("https://") -> {
                     runCatching {
                         val conn = (URL(artUri).openConnection() as? HttpURLConnection)
                         conn?.connectTimeout = 4000
                         conn?.readTimeout = 4000
                         conn?.setRequestProperty("User-Agent", "BounzeAudioStudio/2.5")
-                        conn?.inputStream?.use { BitmapFactory.decodeStream(it) }
+                        conn?.inputStream?.use { inp ->
+                            val baos = ByteArrayOutputStream()
+                            inp.copyTo(baos)
+                            baos.toByteArray()
+                        }
                     }.getOrNull()
                 }
                 else -> {
                     val uri = Uri.parse(artUri)
-                    if (uri.scheme == "file" && uri.path != null) {
-                        BitmapFactory.decodeFile(uri.path)
-                    } else if (File(artUri).exists()) {
-                        BitmapFactory.decodeFile(artUri)
-                    } else {
-                        runCatching {
-                            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    when {
+                        uri.scheme == "file" && uri.path != null -> runCatching { File(uri.path!!).readBytes() }.getOrNull()
+                        File(artUri).exists() -> runCatching { File(artUri).readBytes() }.getOrNull()
+                        else -> runCatching {
+                            context.contentResolver.openInputStream(uri)?.use { inp ->
+                                val baos = ByteArrayOutputStream()
+                                inp.copyTo(baos)
+                                baos.toByteArray()
+                            }
                         }.getOrNull()
                     }
                 }
+            }
+            if (rawBytes != null && rawBytes.isNotEmpty()) {
+                decoded = decodeSampledBytes(rawBytes, size)
             }
         }
 
@@ -227,7 +257,8 @@ object WidgetSyncManager {
         timerRunning: Boolean,
         shelfAlbums: List<String>,
         themeId: String,
-        artUri: String? = null
+        artUri: String? = null,
+        progressFrac: Float = 0f
     ) {
         val artPath = withContext(Dispatchers.IO) {
             val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -242,7 +273,7 @@ object WidgetSyncManager {
         saveBridgeState(
             context, title, artist, isPlaying, techBadge,
             lyricCurrent, lyricNext, buddyName, coins,
-            timerText, timerRunning, shelfAlbums, themeId, artPath
+            timerText, timerRunning, shelfAlbums, themeId, artPath, progressFrac
         )
         val palette = OrngThemes.byId(themeId)
         val bgArgb = palette.bg.toArgb()
@@ -275,6 +306,7 @@ object WidgetSyncManager {
                         mutable[WidgetKeys.TRACK_ARTIST] = artist
                         mutable[WidgetKeys.TRACK_ART_PATH] = artPath
                         mutable[WidgetKeys.IS_PLAYING] = isPlaying
+                        mutable[WidgetKeys.PROGRESS_FRAC] = progressFrac.coerceIn(0f, 1f)
                         mutable[WidgetKeys.TECH_BADGE] = techBadge
                         mutable[WidgetKeys.LYRIC_CURRENT] = lyricCurrent
                         mutable[WidgetKeys.LYRIC_NEXT] = lyricNext
@@ -312,7 +344,8 @@ object WidgetSyncManager {
             shelfAlbums = (sp.getString("albums", "") ?: "")
                 .split("||").filter { it.isNotBlank() },
             themeId = sp.getString("themeId", "acid_lime_brutal") ?: "acid_lime_brutal",
-            artUri = sp.getString("artPath", null)
+            artUri = sp.getString("artPath", null),
+            progressFrac = sp.getFloat("progress", 0f)
         )
     }
 }
@@ -343,31 +376,44 @@ class WidgetControlActionCallback : ActionCallback {
         }
         context.sendBroadcast(intent)
 
-        if (cmd == "TOGGLE_PLAY") {
-            updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                val mutable = prefs.toMutablePreferences()
-                mutable[WidgetKeys.IS_PLAYING] = !(prefs[WidgetKeys.IS_PLAYING] ?: false)
-                mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                mutable
+        val playbackWidgets = listOf(
+            NowPlayingGlanceWidget(),
+            IpodClassicGlanceWidget(),
+            IpodMediumGlanceWidget(),
+            VinylRecordGlanceWidget(),
+            CompactVinylGlanceWidget(),
+            Y2kWindowGlanceWidget(),
+            TechTelemetryGlanceWidget(),
+            CandyBentoGlanceWidget()
+        )
+
+        when (cmd) {
+            "TOGGLE_PLAY" -> {
+                updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                    val mutable = prefs.toMutablePreferences()
+                    mutable[WidgetKeys.IS_PLAYING] = !(prefs[WidgetKeys.IS_PLAYING] ?: false)
+                    mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                    mutable
+                }
+                playbackWidgets.forEach { w -> runCatching { w.updateAll(context) } }
             }
-            listOf(
-                NowPlayingGlanceWidget(),
-                IpodClassicGlanceWidget(),
-                IpodMediumGlanceWidget(),
-                VinylRecordGlanceWidget(),
-                CompactVinylGlanceWidget(),
-                Y2kWindowGlanceWidget(),
-                TechTelemetryGlanceWidget(),
-                CandyBentoGlanceWidget()
-            ).forEach { w -> runCatching { w.updateAll(context) } }
-        } else if (cmd == "TOGGLE_TIMER") {
-            updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                val mutable = prefs.toMutablePreferences()
-                mutable[WidgetKeys.TIMER_RUNNING] = !(prefs[WidgetKeys.TIMER_RUNNING] ?: false)
-                mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                mutable
+            "PREV", "NEXT" -> {
+                updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                    val mutable = prefs.toMutablePreferences()
+                    mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                    mutable
+                }
+                playbackWidgets.forEach { w -> runCatching { w.updateAll(context) } }
             }
-            runCatching { CompanionTimerGlanceWidget().updateAll(context) }
+            "TOGGLE_TIMER" -> {
+                updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                    val mutable = prefs.toMutablePreferences()
+                    mutable[WidgetKeys.TIMER_RUNNING] = !(prefs[WidgetKeys.TIMER_RUNNING] ?: false)
+                    mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                    mutable
+                }
+                runCatching { CompanionTimerGlanceWidget().updateAll(context) }
+            }
         }
     }
 }
@@ -440,8 +486,8 @@ private fun renderFramedCoverBitmap(
 
 /**
  * Renders a spinning vinyl turntable disc with rotated album-art center label,
- * concentric grooves, strobe dots, specular sheen, and an articulated tonearm
- * that moves onto the groove while playing.
+ * concentric grooves, 24-dot strobe rim, dual specular sheen, and an articulated
+ * tonearm with counterweight that engages onto the groove while playing.
  */
 private fun renderVinylDiscBitmap(
     artPath: String?,
@@ -492,9 +538,9 @@ private fun renderVinylDiscBitmap(
         c.drawCircle(cx, cy, outerR * (0.44f + i * 0.048f), groovePaint)
     }
 
-    // Specular light sheen arcs
+    // Dual specular light sheen arcs
     val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.argb(58, 255, 255, 255)
+        color = android.graphics.Color.argb(62, 255, 255, 255)
         style = Paint.Style.STROKE
         strokeWidth = 16f
     }
@@ -541,16 +587,26 @@ private fun renderVinylDiscBitmap(
     })
     c.restore()
 
-    // Articulated Turntable Tonearm (engaged onto vinyl when playing, parked when paused)
+    // Articulated Turntable Tonearm with Counterweight
     if (showTonearm) {
         val pivotX = size * 0.89f
         val pivotY = size * 0.16f
         val armAngle = if (isPlaying) 24f else 4f
-        c.drawCircle(pivotX, pivotY, 18f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#111111") })
-        c.drawCircle(pivotX, pivotY, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#CCFF00") })
+        c.drawCircle(pivotX, pivotY, 19f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#111111") })
+        c.drawCircle(pivotX, pivotY, 9f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#CCFF00") })
 
         c.save()
         c.rotate(armAngle, pivotX, pivotY)
+
+        // Rear counterweight cylinder
+        val cwRect = RectF(pivotX - 9f, pivotY - 30f, pivotX + 9f, pivotY - 10f)
+        c.drawRoundRect(cwRect, 4f, 4f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#2A2D3A") })
+        c.drawRoundRect(cwRect, 4f, 4f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#111111")
+            style = Paint.Style.STROKE
+            strokeWidth = 3.5f
+        })
+
         val armPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#F5F2E8")
             style = Paint.Style.STROKE
@@ -586,7 +642,7 @@ private fun renderVinylDiscBitmap(
 }
 
 /**
- * Renders a 2x2 Album Sleeve with a Spinning Vinyl peeking out on the right side!
+ * Renders a 2x2 Album Sleeve with a Spinning Vinyl peeking out on the right side.
  */
 private fun renderSleeveWithPeekingVinylBitmap(
     artPath: String?,
@@ -598,7 +654,6 @@ private fun renderSleeveWithPeekingVinylBitmap(
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(out)
 
-    // Peeking spinning vinyl on the right
     val disc = renderVinylDiscBitmap(
         artPath = artPath,
         labelFallbackArgb = android.graphics.Color.parseColor("#FF9DE2"),
@@ -611,7 +666,6 @@ private fun renderSleeveWithPeekingVinylBitmap(
     c.drawBitmap(discScaled, 114f, 20f, null)
     discScaled.recycle()
 
-    // Framed square album sleeve on the left
     val cover = renderFramedCoverBitmap(artPath)
     if (cover != null) {
         val covScaled = Bitmap.createScaledBitmap(cover, 212, 212, true)
@@ -641,6 +695,11 @@ private fun renderIpodWheelBitmap(centerColorArgb: Int): Bitmap {
 
     c.drawCircle(cx + 6f, cy + 6f, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#111111") })
     c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#FFFFFF") })
+    c.drawCircle(cx, cy, r * 0.88f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(18, 17, 17, 17)
+        style = Paint.Style.STROKE
+        strokeWidth = 4f
+    })
     c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.parseColor("#111111")
         style = Paint.Style.STROKE
@@ -716,7 +775,7 @@ private fun renderMiniWinkingMascotBitmap(): Bitmap {
 }
 
 /**
- * Renders a 14-bar peak-hold Neo-Brutalist spectrum that animates on each revision tick while playing.
+ * Renders a 16-bar segmented LED Neo-Brutalist spectrum with floating peak-hold caps.
  */
 private fun renderLiveEqBitmap(
     isPlaying: Boolean,
@@ -725,30 +784,41 @@ private fun renderLiveEqBitmap(
     peakColor: Color,
     idleColor: Color
 ): Bitmap {
-    val w = 440
-    val h = 42
+    val w = 448
+    val h = 44
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(out)
-    val bars = 14
-    val gap = 8f
+    val bars = 16
+    val gap = 7f
     val bw = (w - gap * (bars - 1)) / bars
     val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = peakColor.toArgb() }
+    val segCount = 5
+    val segGap = 2.5f
+    val segH = (h - segGap * (segCount - 1)) / segCount
 
     for (i in 0 until bars) {
         val x = i * (bw + gap)
         val level = if (isPlaying) {
-            val wave = abs(sin(revision * 0.95 + i * 0.62)).toFloat()
-            (0.24f + wave * 0.72f).coerceIn(0.20f, 0.96f)
+            val wave = abs(sin(revision * 0.92 + i * 0.58)).toFloat()
+            val harmonic = abs(cos(revision * 0.41 + i * 0.31)).toFloat()
+            (0.22f + wave * 0.56f + harmonic * 0.20f).coerceIn(0.20f, 0.98f)
         } else {
             0.16f
         }
-        val bh = h * level
-        barPaint.color = if (isPlaying) activeColor.toArgb() else idleColor.toArgb()
-        c.drawRoundRect(RectF(x, h - bh, x + bw, h.toFloat()), 5f, 5f, barPaint)
-        if (isPlaying) {
-            val capY = (h - bh - 7f).coerceAtLeast(1f)
-            c.drawRoundRect(RectF(x, capY, x + bw, capY + 4.5f), 2.5f, 2.5f, peakPaint)
+        val activeSegs = if (isPlaying) (level * segCount).toInt().coerceIn(1, segCount) else 1
+        for (s in 0 until segCount) {
+            val top = h - (s + 1) * segH - s * segGap
+            barPaint.color = if (s < activeSegs && isPlaying) {
+                if (s == segCount - 1) peakColor.toArgb() else activeColor.toArgb()
+            } else {
+                idleColor.toArgb()
+            }
+            c.drawRoundRect(RectF(x, top, x + bw, top + segH), 3.5f, 3.5f, barPaint)
+        }
+        if (isPlaying && activeSegs < segCount) {
+            val capY = (h - (activeSegs + 1) * segH - activeSegs * segGap + 1.5f).coerceAtLeast(1f)
+            c.drawRoundRect(RectF(x, capY, x + bw, capY + 4f), 2f, 2f, peakPaint)
         }
     }
     return out
