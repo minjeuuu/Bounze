@@ -90,9 +90,9 @@ class OrngPlaybackService : MediaSessionService() {
             AdaptiveTrackSelection.Factory()
         ).apply {
             parameters = buildUponParameters()
-                .setAllowAudioMixedMimeTypeSupport(true)
-                .setAllowAudioMixedSampleRateSupport(true)
-                .setAllowAudioMixedChannelCountSupport(true)
+                .setAllowAudioMixedMimeTypeAdaptiveness(true)
+                .setAllowAudioMixedSampleRateAdaptiveness(true)
+                .setAllowAudioMixedChannelCountAdaptiveness(true)
                 .build()
         }
 
