@@ -167,8 +167,8 @@ object OfficialAudioPriorityService {
         }
 
         val ytMatch = YouTubeMusicService.findVideoIdForTrack(cTitle, cArtist) ?: return@withContext null
-        val resolved = YouTubeMusicService.resolveStreams(ytMatch.videoId)
-        val audioUrl = resolved?.audioStreamUrl ?: resolved?.videoStreamUrl ?: return@withContext null
+        val resolved = YouTubeMusicService.resolveStreams(ytMatch.videoId) ?: return@withContext null
+        val audioUrl = resolved.audioStreamUrl ?: resolved.videoStreamUrl ?: return@withContext null
         TrackEntity(
             id = "yt_${ytMatch.videoId}",
             uriString = audioUrl,
