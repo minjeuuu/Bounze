@@ -1,92 +1,113 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="#111111"
-    android:orientation="horizontal"
-    android:padding="10dp"
-    android:gravity="center_vertical">
+    android:padding="2dp">
 
     <ImageView
-        android:id="@+id/notif_cover"
-        android:layout_width="54dp"
-        android:layout_height="54dp"
-        android:background="#CCFF00"
-        android:padding="2dp"
-        android:scaleType="centerCrop"
-        android:src="@mipmap/ic_launcher" />
+        android:id="@+id/notif_bg_canvas"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:importantForAccessibility="no" />
 
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
         android:orientation="vertical"
-        android:paddingStart="10dp"
-        android:paddingEnd="8dp">
+        android:paddingStart="12dp"
+        android:paddingEnd="14dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="12dp">
 
-        <TextView
-            android:id="@+id/notif_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="#CCFF00"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp"
-            android:text="BOUNZE! HI-RES"
-            android:textColor="#111111"
-            android:textSize="9sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/notif_title"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="No Track Loaded"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/notif_artist"
+            <ImageView
+                android:id="@+id/notif_cover"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:scaleType="fitCenter"
+                android:src="@mipmap/ic_launcher" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:paddingStart="10dp"
+                android:paddingEnd="8dp">
+
+                <TextView
+                    android:id="@+id/notif_badge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:text="BOUNZE! ON AIR"
+                    android:textColor="#111111"
+                    android:textSize="9sp"
+                    android:textStyle="bold"
+                    android:typeface="monospace" />
+
+                <TextView
+                    android:id="@+id/notif_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="No Track Loaded"
+                    android:textColor="#141218"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/notif_artist"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="BOUNZE Studio"
+                    android:textColor="#555060"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/notif_prev"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:contentDescription="Previous"
+                android:scaleType="fitCenter" />
+
+            <ImageView
+                android:id="@+id/notif_play_pause"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:contentDescription="Play or Pause"
+                android:scaleType="fitCenter" />
+
+            <ImageView
+                android:id="@+id/notif_next"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:contentDescription="Next"
+                android:scaleType="fitCenter" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/notif_progress"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="BOUNZE Studio"
-            android:textColor="#B8C0D0"
-            android:textSize="11sp" />
+            android:layout_height="8dp"
+            android:layout_marginTop="8dp"
+            android:scaleType="fitXY"
+            android:importantForAccessibility="no" />
     </LinearLayout>
-
-    <ImageButton
-        android:id="@+id/notif_prev"
-        android:layout_width="34dp"
-        android:layout_height="34dp"
-        android:background="#232533"
-        android:contentDescription="Previous"
-        android:src="@android:drawable/ic_media_previous"
-        android:tint="#FFFFFF" />
-
-    <ImageButton
-        android:id="@+id/notif_play_pause"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="6dp"
-        android:layout_marginEnd="6dp"
-        android:background="#CCFF00"
-        android:contentDescription="Play or Pause"
-        android:src="@android:drawable/ic_media_play"
-        android:tint="#111111" />
-
-    <ImageButton
-        android:id="@+id/notif_next"
-        android:layout_width="34dp"
-        android:layout_height="34dp"
-        android:background="#232533"
-        android:contentDescription="Next"
-        android:src="@android:drawable/ic_media_next"
-        android:tint="#FFFFFF" />
-</LinearLayout>
+</FrameLayout>
