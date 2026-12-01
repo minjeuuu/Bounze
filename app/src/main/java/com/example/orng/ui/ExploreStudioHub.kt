@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -52,13 +51,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
@@ -93,14 +92,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.orng.PlaybackUiState
 import com.example.orng.audio.AudioTelemetry
+import com.example.orng.auth.GoogleAccountSnapshot
 import com.example.orng.companion.CompanionUiSnapshot
 import com.example.orng.data.ArcadeScoreEntity
 import com.example.orng.data.CoinLedgerEntity
@@ -166,6 +168,8 @@ fun ExploreStudioHub(
     coinLedger: List<CoinLedgerEntity>,
     arcadeScores: List<ArcadeScoreEntity>,
     activeLyricLine: String,
+    account: GoogleAccountSnapshot = GoogleAccountSnapshot(),
+    onOpenAccount: () -> Unit = {},
     onSelectTheme: (String) -> Unit,
     onSaveCustomTheme: (String, Boolean, String, String, String, String, String, Float, BorderStyle, DecorativeOverlay) -> Unit,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit,
@@ -250,12 +254,27 @@ fun ExploreStudioHub(
                             onClick = { activeDestination = null },
                             modifier = Modifier.testTag("explore_back_btn")
                         )
-                        OrngPillBadge(
-                            text = currentDest.title.uppercase(),
-                            bgColor = Color(0xFF111111),
-                            contentColor = Color(0xFFCCFF00),
-                            useMono = true
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (currentDest == ExploreDestination.YOUTUBE_MUSIC) {
+                                NeoBrutalOptionPill(
+                                    label = if (account.isSignedIn) "ACCOUNT" else "SIGN IN",
+                                    selected = true,
+                                    selectedColor = if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
+                                    leadingIcon = if (account.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
+                                    onClick = onOpenAccount,
+                                    modifier = Modifier.testTag("yt_topbar_signin_btn")
+                                )
+                            }
+                            OrngPillBadge(
+                                text = currentDest.title.uppercase(),
+                                bgColor = Color(0xFF111111),
+                                contentColor = Color(0xFFCCFF00),
+                                useMono = true
+                            )
+                        }
                     }
                     Box(
                         modifier = Modifier
@@ -293,16 +312,24 @@ fun ExploreStudioHub(
                         onShowToast = onShowToast
                     )
 
-                    ExploreDestination.YOUTUBE_MUSIC -> YouTubeMusicHubScreen(
-                        offlineDownloads = offlineDownloads,
-                        activeDownloads = activeDownloadTasks,
-                        onPlayAudio = onPlayYouTubeAudio,
-                        onWatchVideo = onWatchYouTubeVideo,
-                        onDownloadMedia = onDownloadYouTubeMedia,
-                        onPlayOfflineDownload = onPlayOfflineDownload,
-                        onDeleteOfflineDownload = onDeleteOfflineDownload,
-                        onShowToast = onShowToast
-                    )
+                    ExploreDestination.YOUTUBE_MUSIC -> Column(modifier = Modifier.fillMaxSize()) {
+                        ExploreYouTubeAccountStrip(
+                            account = account,
+                            onOpenAccount = onOpenAccount
+                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            YouTubeMusicHubScreen(
+                                offlineDownloads = offlineDownloads,
+                                activeDownloads = activeDownloadTasks,
+                                onPlayAudio = onPlayYouTubeAudio,
+                                onWatchVideo = onWatchYouTubeVideo,
+                                onDownloadMedia = onDownloadYouTubeMedia,
+                                onPlayOfflineDownload = onPlayOfflineDownload,
+                                onDeleteOfflineDownload = onDeleteOfflineDownload,
+                                onShowToast = onShowToast
+                            )
+                        }
+                    }
 
                     ExploreDestination.ANALYTICS -> ListeningAnalyticsDashboard(
                         tracks = tracks,
@@ -434,6 +461,14 @@ fun ExploreStudioHub(
                     }
                 }
 
+                // 1B. EXPLORE ACCOUNT / SIGN-IN CARD
+                item {
+                    ExploreAccountSignInCard(
+                        account = account,
+                        onClick = onOpenAccount
+                    )
+                }
+
                 // 2. NATIVE STREAM ENGINE QUICK LAUNCHER CARD
                 item {
                     NativeStreamHubConsoleCard(
@@ -540,6 +575,12 @@ fun ExploreStudioHub(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             NeoBrutalOptionPill(label = "All 14 Settings", selected = true, onClick = onOpenSettings)
+                            NeoBrutalOptionPill(
+                                label = if (account.isSignedIn) "Account & Sync" else "Sign In",
+                                selected = !account.isSignedIn,
+                                selectedColor = Color(0xFF7CD4FF),
+                                onClick = onOpenAccount
+                            )
                             NeoBrutalOptionPill(label = "Native Stream", selected = false, onClick = { activeDestination = ExploreDestination.YOUTUBE_MUSIC })
                             NeoBrutalOptionPill(label = "Live Web Radio", selected = false, onClick = { activeDestination = ExploreDestination.RADIO })
                             NeoBrutalOptionPill(label = "Audio Info", selected = false, onClick = onOpenAudioInfo)
@@ -663,6 +704,177 @@ fun ExploreStudioHub(
             }
         }
     }
+}
+
+@Composable
+private fun ExploreAccountSignInCard(
+    account: GoogleAccountSnapshot,
+    onClick: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = 4.dp, bottom = 4.dp)
+            .bouncyClick(onClick)
+            .testTag("explore_account_signin_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 4.dp, y = 4.dp)
+                .clip(shape)
+                .background(tokens.palette.ink)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF141620))
+                .border(2.4.dp, tokens.palette.ink, shape)
+                .padding(13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (account.isSignedIn) Color(0xFF111111) else Color(0xFF7CD4FF))
+                    .border(2.dp, Color(0xFF111111), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!account.photoUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = account.photoUrl,
+                        contentDescription = account.displayName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (account.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
+                        contentDescription = null,
+                        tint = if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF111111),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (account.isSignedIn) account.displayName.ifBlank { "Bounze Listener" } else "SIGN IN TO BOUNZE!",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black
+                    ),
+                    color = if (account.isSignedIn) Color(0xFF111111) else Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (account.isSignedIn) {
+                        account.email.ifBlank { "CLOUD SYNC ACTIVE" }
+                    } else {
+                        "Sync YouTube streams, playlists & vault"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                    color = if (account.isSignedIn) Color(0xFF282433) else Color(0xFFCBD5E1),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (account.isSignedIn) Color(0xFF111111) else Color(0xFFCCFF00))
+                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                    .padding(horizontal = 11.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = if (account.isSignedIn) "ACCOUNT" else "SIGN IN",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 10.sp
+                    ),
+                    color = if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF111111),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExploreYouTubeAccountStrip(
+    account: GoogleAccountSnapshot,
+    onOpenAccount: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (account.isSignedIn) Color(0xFF13151E) else Color(0xFF7CD4FF))
+            .clickable(onClick = onOpenAccount)
+            .padding(horizontal = 14.dp, vertical = 9.dp)
+            .testTag("yt_hub_account_strip"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(
+                imageVector = if (account.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
+                contentDescription = null,
+                tint = if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF111111),
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = if (account.isSignedIn) {
+                    "SIGNED IN AS ${account.displayName.uppercase()}"
+                } else {
+                    "SIGN IN TO SYNC YOUTUBE & STREAM HISTORY"
+                },
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 9.5.sp
+                ),
+                color = if (account.isSignedIn) Color.White else Color(0xFF111111),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(7.dp))
+                .background(if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF111111))
+                .padding(horizontal = 9.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = if (account.isSignedIn) "PROFILE" else "SIGN IN",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 9.sp
+                ),
+                color = if (account.isSignedIn) Color(0xFF111111) else Color(0xFFCCFF00),
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.dp)
+            .background(Color(0xFF111111))
+    )
 }
 
 @Composable
@@ -935,7 +1147,6 @@ private fun LiveWebRadioScreen(
     var stations by remember { mutableStateOf<List<OnlineRadioStation>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
 
-    // Live stream telemetry for the currently tuned radio URL
     var liveIcyInfo by remember(currentStreamUrl) { mutableStateOf<IcyNowPlayingInfo?>(null) }
     var streamHealth by remember(currentStreamUrl) { mutableStateOf<StreamHealthProbeResult?>(null) }
 
@@ -971,7 +1182,6 @@ private fun LiveWebRadioScreen(
         loadStations(selectedGenre, searchQuery)
     }
 
-    // Poll real latency + live Shoutcast/Icecast ICY "Now Airing" metadata whenever a radio URL is tuned
     LaunchedEffect(currentStreamUrl, isPlaying) {
         val isHttpStream = currentStreamUrl.startsWith("http://") || currentStreamUrl.startsWith("https://")
         if (!isHttpStream) {
@@ -994,7 +1204,6 @@ private fun LiveWebRadioScreen(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 156.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. ANALOG FM TUNER CONSOLE HERO + ICY NOW AIRING + LATENCY TELEMETRY
         item {
             val isStreamActive = currentStreamUrl.startsWith("http://") || currentStreamUrl.startsWith("https://")
             Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
@@ -1058,7 +1267,6 @@ private fun LiveWebRadioScreen(
                         }
                     }
 
-                    // Live Tuned Station & ICY Now-Airing Readout
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1118,7 +1326,6 @@ private fun LiveWebRadioScreen(
                         }
                     }
 
-                    // Analog Frequency Scale + Live Reactive Signal Canvas
                     Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1141,7 +1348,6 @@ private fun LiveWebRadioScreen(
                             )
                         }
 
-                        // Subtle signal wave behind needle when playing
                         if (isPlaying && isStreamActive) {
                             val bars = 24
                             val step = size.width / bars
@@ -1168,7 +1374,6 @@ private fun LiveWebRadioScreen(
                         drawCircle(Color(0xFFCCFF00), radius = 5.dp.toPx(), center = Offset(nx, 10.dp.toPx()))
                     }
 
-                    // Hard-Shadow Search Input + FIND + RANDOM Buttons
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1258,7 +1463,6 @@ private fun LiveWebRadioScreen(
                         }
                     }
 
-                    // All 12 Curated Genre Packs from BounzeOnlineService
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1300,7 +1504,6 @@ private fun LiveWebRadioScreen(
             }
         }
 
-        // 2. DIRECT STREAM URL DECK (.mp3 / .aac / .m3u8 / .mpd)
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                 Box(
@@ -1378,7 +1581,6 @@ private fun LiveWebRadioScreen(
             }
         }
 
-        // 3. LIVE STATION CARDS
         if (isLoading) {
             item {
                 Box(
