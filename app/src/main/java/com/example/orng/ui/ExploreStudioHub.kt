@@ -71,7 +71,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -403,11 +402,11 @@ fun ExploreStudioHub(
         } else {
             val tiles = listOf(
                 StudioTile(ExploreDestination.YOUTUBE_MUSIC, "Video & Stream", "Fullscreen & PiP Playback", "HD", Icons.Rounded.OndemandVideo, "tile_ytmusic", Color(0xFF7CD4FF)),
-                StudioTile(ExploreDestination.LIVE_TV, "Live TV", "Global IPTV · Country & Genre", "IPTV", Icons.Rounded.LiveTv, "tile_livetv", Color(0xFFFF6B9D)),
+                StudioTile(ExploreDestination.LIVE_TV, "Live TV", "Worldwide · Country & Genre", "LIVE TV", Icons.Rounded.LiveTv, "tile_livetv", Color(0xFFFF6B9D)),
                 StudioTile(ExploreDestination.RADIO, "World Radio", "Global FM · All Countries", "LIVE FM", Icons.Rounded.Radio, "tile_radio", Color(0xFFFF9F68)),
                 StudioTile(ExploreDestination.ANALYTICS, "Listening Stats", "Trends & top rotation", "STATS", Icons.Rounded.AutoGraph, "tile_analytics", Color(0xFFFF9DE2)),
                 StudioTile(ExploreDestination.THEMES, "Themes & Grid", paletteName, "${OrngThemes.allBuiltIn.size} THEMES", Icons.Rounded.Palette, "tile_themes", Color(0xFFCCFF00)),
-                StudioTile(ExploreDestination.WIDGETS, "Home Widgets", "Album Art, iPod, Vinyl & Bento", "11 DECKS", Icons.Rounded.Widgets, "tile_widgets", Color(0xFFC7B8FF)),
+                StudioTile(ExploreDestination.WIDGETS, "Home Widgets", "15 pin-ready decks", "15 DECKS", Icons.Rounded.Widgets, "tile_widgets", Color(0xFFC7B8FF)),
                 StudioTile(ExploreDestination.ARCADE, "Music Arcade", "Block Blast, Tetris & Rhythm", "12 GAMES", Icons.Rounded.SportsEsports, "tile_arcade", Color(0xFFFFD84D)),
                 StudioTile(ExploreDestination.SETTINGS, "System Settings", "Audio, Lists, BT & Backups", "14 ENGINES", Icons.Rounded.Settings, "tile_settings", Color(0xFF8CFF9B))
             )
@@ -419,7 +418,6 @@ fun ExploreStudioHub(
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 1. CLEAN STUDIO HUB HEADER
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -468,7 +466,6 @@ fun ExploreStudioHub(
                     }
                 }
 
-                // 2. CREATIVE EXPORT LAB BANNER
                 item {
                     Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                         Box(
@@ -490,29 +487,17 @@ fun ExploreStudioHub(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f).padding(end = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = "CREATIVE EXPORT LAB",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = tokens.displayFont,
-                                        fontWeight = FontWeight.Black
-                                    ),
-                                    color = Color(0xFF111111),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "(8 STUDIOS)",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Black
-                                    ),
-                                    color = Color(0xFF23202A)
-                                )
-                            }
+                            Text(
+                                text = "CREATIVE EXPORT LAB",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFF111111),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 10.dp)
+                            )
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
@@ -542,7 +527,6 @@ fun ExploreStudioHub(
                     }
                 }
 
-                // 3. SYSTEM ENGINE TICKER
                 item {
                     NeoBrutalTickerBar(
                         items = listOf(
@@ -555,7 +539,6 @@ fun ExploreStudioHub(
                     )
                 }
 
-                // 4. QUICK CONTROL PILLS
                 item {
                     NeoBrutal3DCard(
                         faceColor = tokens.palette.surface,
@@ -584,7 +567,6 @@ fun ExploreStudioHub(
                     }
                 }
 
-                // 5. 2-COLUMN STUDIO TILE GRID
                 val rows = tiles.chunked(2)
                 items(rows.size) { rowIdx ->
                     val pair = rows[rowIdx]
@@ -672,7 +654,7 @@ fun ExploreStudioHub(
                                             text = tile.subtitle,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = tokens.palette.inkMuted,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
@@ -681,12 +663,6 @@ fun ExploreStudioHub(
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
-                }
-
-                // 6. SINGLE CLEAN CREATOR SIGNATURE STAMP
-                item {
-                    Spacer(Modifier.height(4.dp))
-                    MatthewCorpuzCreatorStamp()
                 }
             }
         }
@@ -764,73 +740,6 @@ private fun ExploreYouTubeAccountStrip(
 }
 
 @Composable
-private fun MatthewCorpuzCreatorStamp() {
-    val tokens = LocalOrngTokens.current
-    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 4.dp, y = 4.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(tokens.palette.ink)
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF111111))
-                .border(2.4.dp, Color(0xFFCCFF00), RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(Color(0xFFCCFF00)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Verified,
-                    contentDescription = "Creator Signature",
-                    tint = Color(0xFF111111),
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = "MADE BY MATTHEW CORPUZ",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFamily = tokens.displayFont,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.sp
-                    ),
-                    color = Color(0xFFCCFF00),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "BOUNZE! STUDIO",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = tokens.monoFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 9.sp
-                    ),
-                    color = Color(0xFFCBD5E1),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-// =========================================================================
-// SHARED WORLDWIDE COUNTRY & DEPENDENCY PICKER MODAL (ALL 250)
-// =========================================================================
-
-@Composable
 private fun WorldwideCountryPickerModal(
     selectedCountry: RadioCountryOption,
     onSelect: (RadioCountryOption) -> Unit,
@@ -904,7 +813,7 @@ private fun WorldwideCountryPickerModal(
                             Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.ink, modifier = Modifier.size(18.dp))
                             Box(modifier = Modifier.weight(1f)) {
                                 if (filter.isEmpty()) {
-                                    Text("Search country or ISO code (e.g. Philippines, JP, FR)...", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
+                                    Text("Search country or ISO code...", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
                                 }
                                 BasicTextField(
                                     value = filter,
@@ -956,10 +865,6 @@ private fun WorldwideCountryPickerModal(
         }
     }
 }
-
-// =========================================================================
-// WORLDWIDE LIVE RADIO SCREEN (ALL COUNTRIES & DEPENDENCIES + LIVE ICY)
-// =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -1216,7 +1121,6 @@ private fun LiveWebRadioScreen(
                         drawCircle(Color(0xFFCCFF00), radius = 5.dp.toPx(), center = Offset(nx, 10.dp.toPx()))
                     }
 
-                    // Country Selector + Search Row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1597,10 +1501,6 @@ private fun LiveWebRadioScreen(
     }
 }
 
-// =========================================================================
-// AESTHETIC WORLDWIDE LIVE TV (IPTV — COUNTRY BY COUNTRY + CATEGORIES)
-// =========================================================================
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AestheticLiveTvScreen(
@@ -1611,7 +1511,7 @@ private fun AestheticLiveTvScreen(
     val scope = rememberCoroutineScope()
     val categories = remember { BounzeOnlineService.iptvCategories }
 
-    var browseMode by remember { mutableStateOf("CATEGORY") } // CATEGORY, COUNTRY
+    var browseMode by remember { mutableStateOf("CATEGORY") }
     var selectedCategory by remember { mutableStateOf("music") }
     var selectedCountry by remember { mutableStateOf(RadioCountryOption("PH", "Philippines")) }
     var showCountryPicker by remember { mutableStateOf(false) }
@@ -1651,7 +1551,6 @@ private fun AestheticLiveTvScreen(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 156.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Active TV Screen Preview when a channel is selected
         activeChannel?.let { ch ->
             item(key = "active_tv_${ch.id}") {
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
@@ -1705,7 +1604,6 @@ private fun AestheticLiveTvScreen(
             }
         }
 
-        // TV Console Header & Mode Switcher
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                 Box(
@@ -1732,7 +1630,7 @@ private fun AestheticLiveTvScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.LiveTv, contentDescription = null, tint = Color(0xFFFF6B9D), modifier = Modifier.size(20.dp))
                             Text(
-                                text = "WORLDWIDE IPTV",
+                                text = "WORLDWIDE",
                                 style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                                 color = Color.White
                             )
@@ -1766,7 +1664,6 @@ private fun AestheticLiveTvScreen(
                         )
                     }
 
-                    // Channel filter bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
