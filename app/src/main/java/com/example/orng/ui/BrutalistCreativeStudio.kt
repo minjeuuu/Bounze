@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -44,9 +45,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -137,11 +140,6 @@ private fun Modifier.captureToLayer(layer: GraphicsLayer): Modifier = this.drawW
     drawLayer(layer)
 }
 
-/**
- * Waits for the current Compose frame to commit, extracts a clean software ARGB_8888 bitmap
- * composited onto an opaque backing (preventing blank white/transparent exports), and optionally
- * upscales cleanly to Ultra-HD 2x resolution.
- */
 private suspend fun captureSoftwareBitmap(
     layer: GraphicsLayer,
     ultraHd: Boolean = true
@@ -198,9 +196,6 @@ private suspend fun exportGraphicsLayerPng(
     true
 }.getOrDefault(false)
 
-/**
- * Saves a 100% lossless HD/Ultra-HD PNG directly to the device's Gallery (Pictures/BOUNZE).
- */
 private suspend fun saveGraphicsLayerToGalleryPng(
     context: Context,
     layer: GraphicsLayer,
@@ -241,6 +236,92 @@ private suspend fun saveGraphicsLayerToGalleryPng(
     }
     true
 }.getOrDefault(false)
+
+/**
+ * Responsive 2-column layout on landscape/tablets (>= 640dp), single scrollable column on portrait phones.
+ */
+@Composable
+private fun ResponsiveStudioViewport(
+    bottomInset: Dp,
+    previewStage: @Composable () -> Unit,
+    controlsContent: @Composable () -> Unit
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWide = maxWidth >= 640.dp
+        if (isWide) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = bottomInset + 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    StudioPrintStageFrame { previewStage() }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = bottomInset + 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    controlsContent()
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .brutalElasticOverscroll(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomInset + 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    StudioPrintStageFrame { previewStage() }
+                }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        controlsContent()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioPrintStageFrame(
+    content: @Composable () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val shape = RoundedCornerShape(18.dp)
+    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 4.dp, y = 4.dp)
+                .clip(shape)
+                .background(tokens.palette.ink)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(tokens.palette.surface)
+                .border(2.4.dp, tokens.palette.ink, shape)
+                .padding(10.dp)
+        ) {
+            content()
+        }
+    }
+}
 
 @Composable
 private fun StudioExportActionRow(
@@ -362,6 +443,7 @@ fun BrutalistCreativeStudioScreen(
             Triple("CD_BOOKLET", "CD CASE", Color(0xFFE0E7FF))
         )
     }
+    val activeAccent = studioTabs.firstOrNull { it.first == activeTool }?.third ?: Color(0xFFCCFF00)
 
     OrngBackdrop(
         modifier = Modifier
@@ -372,13 +454,13 @@ fun BrutalistCreativeStudioScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 860.dp)
+                    .widthIn(max = 1040.dp)
             ) {
-                // Solid Opaque Top Header + 8-Studio Tab Deck
+                // Solid Neo-Brutalist Dynamic-Color Header
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(tokens.palette.surface)
+                        .background(activeAccent)
                         .statusBarsPadding()
                 ) {
                     Row(
@@ -390,87 +472,87 @@ fun BrutalistCreativeStudioScreen(
                     ) {
                         NeoBrutalCircleButton(
                             onClick = onDismiss,
-                            bgColor = Color(0xFFFF785A),
+                            bgColor = Color(0xFF111111),
                             size = 42.dp,
                             modifier = Modifier.testTag("creative_studio_close")
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close Studio", tint = Color(0xFF111111))
+                            Icon(Icons.Rounded.Close, contentDescription = "Close Studio", tint = Color(0xFFCCFF00))
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "CREATIVE EXPORT LAB",
                                 style = MaterialTheme.typography.titleLarge.copy(
                                     fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.6.sp
                                 ),
-                                color = tokens.palette.ink,
+                                color = Color(0xFF111111),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "1:1 WYSIWYG Print · Save Ultra-HD PNG or Share",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                                color = tokens.palette.inkMuted,
+                                text = "PRINT STUDIO · SAVE ULTRA-HD PNG OR SHARE",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFF282433),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
+                    Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(Color(0xFF111111)))
+                }
 
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(bottom = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        studioTabs.chunked(4).forEach { rowTabs ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                rowTabs.forEach { (key, label, accentCol) ->
-                                    val activeTab = activeTool == key
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (activeTab) accentCol else tokens.palette.surface2)
-                                            .border(
-                                                width = if (activeTab) 2.4.dp else 1.6.dp,
-                                                color = if (activeTab) Color(0xFF111111) else tokens.palette.borderColor,
-                                                shape = RoundedCornerShape(10.dp)
-                                            )
-                                            .bouncyClick { activeTool = key }
-                                            .padding(vertical = 8.dp)
-                                            .testTag("studio_tab_${key.lowercase(Locale.US)}"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = tokens.monoFont,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = 9.5.sp
-                                            ),
-                                            color = if (activeTab) Color(0xFF111111) else tokens.palette.ink,
-                                            maxLines = 1,
-                                            softWrap = false
+                // Compact 8-Studio Switcher Strip
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tokens.palette.surface)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    studioTabs.chunked(4).forEach { rowTabs ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            rowTabs.forEach { (key, label, accentCol) ->
+                                val activeTab = activeTool == key
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(if (activeTab) accentCol else tokens.palette.surface2)
+                                        .border(
+                                            width = if (activeTab) 2.4.dp else 1.5.dp,
+                                            color = if (activeTab) Color(0xFF111111) else tokens.palette.borderColor,
+                                            shape = RoundedCornerShape(9.dp)
                                         )
-                                    }
+                                        .bouncyClick { activeTool = key }
+                                        .padding(vertical = 7.dp)
+                                        .testTag("studio_tab_${key.lowercase(Locale.US)}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.5.sp
+                                        ),
+                                        color = if (activeTab) Color(0xFF111111) else tokens.palette.ink,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.4.dp)
-                            .background(tokens.palette.borderColor)
-                    )
                 }
+                Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(tokens.palette.borderColor))
 
-                // Edge-to-Edge Scrollable Studio Viewport
                 AnimatedContent(
                     targetState = activeTool,
                     transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
@@ -564,79 +646,15 @@ private fun ReceiptAndTicketGeneratorTab(
     val totalMin = (totalMs / 60_000L).coerceAtLeast(1L)
     val headliner = topTracks.firstOrNull()
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomInset + 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    NeoBrutalOptionPill(
-                        label = "RECEIPT",
-                        selected = printMode == "RECEIPT",
-                        selectedColor = Color(0xFFCCFF00),
-                        onClick = { printMode = "RECEIPT" },
-                        modifier = Modifier.weight(1f)
-                    )
-                    NeoBrutalOptionPill(
-                        label = "TICKET",
-                        selected = printMode == "TICKET",
-                        selectedColor = Color(0xFFFFD84D),
-                        onClick = { printMode = "TICKET" },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    NeoBrutalOptionPill(
-                        label = "BOARDING PASS",
-                        selected = printMode == "BOARDING",
-                        selectedColor = Color(0xFF7CD4FF),
-                        onClick = { printMode = "BOARDING" },
-                        modifier = Modifier.weight(1f)
-                    )
-                    NeoBrutalOptionPill(
-                        label = "VHS LABEL",
-                        selected = printMode == "VHS",
-                        selectedColor = Color(0xFFFF9DE2),
-                        onClick = { printMode = "VHS" },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        if (printMode == "RECEIPT") {
-            item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    paperTints.forEachIndexed { idx, (lbl, col) ->
-                        val active = idx == paperTintIdx
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(col)
-                                .border(if (active) 2.6.dp else 1.5.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                                .clickable { paperTintIdx = idx }
-                                .padding(vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(lbl, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
+    ResponsiveStudioViewport(
+        bottomInset = bottomInset,
+        previewStage = {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .captureToLayer(captureLayer)
                     .background(tokens.palette.bg)
-                    .padding(8.dp)
+                    .padding(6.dp)
             ) {
                 when (printMode) {
                     "RECEIPT" -> {
@@ -896,9 +914,63 @@ private fun ReceiptAndTicketGeneratorTab(
                     }
                 }
             }
-        }
+        },
+        controlsContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    NeoBrutalOptionPill(
+                        label = "RECEIPT",
+                        selected = printMode == "RECEIPT",
+                        selectedColor = Color(0xFFCCFF00),
+                        onClick = { printMode = "RECEIPT" },
+                        modifier = Modifier.weight(1f)
+                    )
+                    NeoBrutalOptionPill(
+                        label = "TICKET",
+                        selected = printMode == "TICKET",
+                        selectedColor = Color(0xFFFFD84D),
+                        onClick = { printMode = "TICKET" },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    NeoBrutalOptionPill(
+                        label = "BOARDING PASS",
+                        selected = printMode == "BOARDING",
+                        selectedColor = Color(0xFF7CD4FF),
+                        onClick = { printMode = "BOARDING" },
+                        modifier = Modifier.weight(1f)
+                    )
+                    NeoBrutalOptionPill(
+                        label = "VHS LABEL",
+                        selected = printMode == "VHS",
+                        selectedColor = Color(0xFFFF9DE2),
+                        onClick = { printMode = "VHS" },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
 
-        item {
+            if (printMode == "RECEIPT") {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    paperTints.forEachIndexed { idx, (lbl, col) ->
+                        val active = idx == paperTintIdx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(col)
+                                .border(if (active) 2.6.dp else 1.5.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                .clickable { paperTintIdx = idx }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(lbl, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
+                        }
+                    }
+                }
+            }
+
             StudioExportActionRow(
                 saveLabel = "SAVE $printMode PNG",
                 accentColor = Color(0xFFCCFF00),
@@ -919,7 +991,7 @@ private fun ReceiptAndTicketGeneratorTab(
                 }
             )
         }
-    }
+    )
 }
 
 @Composable
@@ -950,20 +1022,15 @@ private fun VinylObiStudioTab(
     val obiBg = obiThemes[obiColorIdx].second
     val obiInk = if (obiColorIdx == 5 || obiColorIdx == 2) Color.White else Color(0xFF111111)
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomInset + 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
+    ResponsiveStudioViewport(
+        bottomInset = bottomInset,
+        previewStage = {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .captureToLayer(captureLayer)
                     .background(tokens.palette.bg)
-                    .padding(10.dp)
+                    .padding(6.dp)
             ) {
                 Box(
                     modifier = Modifier.fillMaxWidth().aspectRatio(1.12f),
@@ -1022,12 +1089,9 @@ private fun VinylObiStudioTab(
                     }
                 }
             }
-        }
-
-        item {
+        },
+        controlsContent = {
             Text("OBI STRIP COLOR", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.inkMuted)
-        }
-        item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 obiThemes.chunked(3).forEachIndexed { rIdx, row ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1051,13 +1115,7 @@ private fun VinylObiStudioTab(
                     }
                 }
             }
-        }
-
-        item {
             TrackGridPicker(tracks = tracks, selectedTrack = selectedTrack, onPick = { selectedTrack = it })
-        }
-
-        item {
             StudioExportActionRow(
                 saveLabel = "SAVE VINYL OBI",
                 accentColor = Color(0xFFCCFF00),
@@ -1077,7 +1135,7 @@ private fun VinylObiStudioTab(
                 }
             )
         }
-    }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1107,20 +1165,15 @@ private fun SwissPosterStudioTab(
     val bgCol = palettes[paletteIdx].second
     val fgCol = if (paletteIdx == 0 || paletteIdx == 2 || paletteIdx == 4) Color.White else Color(0xFF111111)
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomInset + 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
+    ResponsiveStudioViewport(
+        bottomInset = bottomInset,
+        previewStage = {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .captureToLayer(captureLayer)
                     .background(tokens.palette.bg)
-                    .padding(8.dp)
+                    .padding(6.dp)
             ) {
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
                     Box(modifier = Modifier.matchParentSize().offset(x = 5.dp, y = 5.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF111111)))
@@ -1172,9 +1225,8 @@ private fun SwissPosterStudioTab(
                     }
                 }
             }
-        }
-
-        item {
+        },
+        controlsContent = {
             FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 palettes.forEachIndexed { idx, (name, col) ->
                     val txt = if (idx == 0 || idx == 2 || idx == 4) Color.White else Color(0xFF111111)
@@ -1190,9 +1242,7 @@ private fun SwissPosterStudioTab(
                     }
                 }
             }
-        }
 
-        item {
             StudioExportActionRow(
                 saveLabel = "SAVE POSTER PNG",
                 accentColor = Color(0xFFFFD84D),
@@ -1212,7 +1262,7 @@ private fun SwissPosterStudioTab(
                 }
             )
         }
-    }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1245,20 +1295,15 @@ private fun PolaroidZineStudioTab(
     val frameInk = if (frameIdx == 1) Color.White else Color(0xFF111111)
     val today = remember { SimpleDateFormat("dd.MM.yy", Locale.US).format(Date()) }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomInset + 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
+    ResponsiveStudioViewport(
+        bottomInset = bottomInset,
+        previewStage = {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .captureToLayer(captureLayer)
                     .background(tokens.palette.bg)
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(modifier = Modifier.fillMaxWidth(0.86f).padding(top = 8.dp, end = 6.dp, bottom = 6.dp)) {
@@ -1307,9 +1352,8 @@ private fun PolaroidZineStudioTab(
                     )
                 }
             }
-        }
-
-        item {
+        },
+        controlsContent = {
             OrngCard(containerColor = tokens.palette.surface) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("HANDWRITTEN CAPTION", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.inkMuted)
@@ -1346,16 +1390,12 @@ private fun PolaroidZineStudioTab(
                     }
                 }
             }
-        }
 
-        item {
             TrackGridPicker(tracks = tracks, selectedTrack = selectedTrack, onPick = {
                 selectedTrack = it
                 caption = it.title
             })
-        }
 
-        item {
             StudioExportActionRow(
                 saveLabel = "SAVE POLAROID",
                 accentColor = Color(0xFF7CD4FF),
@@ -1375,7 +1415,7 @@ private fun PolaroidZineStudioTab(
                 }
             )
         }
-    }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1424,34 +1464,22 @@ private fun StickerBombStudioTab(
         )
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomInset + 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Text(
-                text = "DRAG, PINCH & ROTATE STICKERS ON YOUR COVER",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                color = tokens.palette.inkMuted
-            )
-        }
-        item {
+    ResponsiveStudioViewport(
+        bottomInset = bottomInset,
+        previewStage = {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .captureToLayer(captureLayer)
                     .background(Color(0xFF14151C))
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(2.8.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
             ) {
                 GenerativeAlbumCover(
                     track = selectedTrack,
                     size = 320.dp,
-                    cornerRadius = 18.dp,
+                    cornerRadius = 14.dp,
                     modifier = Modifier.fillMaxSize()
                 )
                 placed.forEachIndexed { idx, st ->
@@ -1497,8 +1525,13 @@ private fun StickerBombStudioTab(
                     }
                 }
             }
-        }
-        item {
+        },
+        controlsContent = {
+            Text(
+                text = "DRAG, PINCH & ROTATE STICKERS ON YOUR COVER",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                color = tokens.palette.inkMuted
+            )
             OrngCard(containerColor = tokens.palette.surface) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1604,11 +1637,9 @@ private fun StickerBombStudioTab(
                     )
                 }
             }
-        }
-        item {
             TrackGridPicker(tracks = tracks, selectedTrack = selectedTrack, onPick = { selectedTrack = it })
         }
-    }
+    )
 }
 
 @Composable
@@ -1651,28 +1682,22 @@ private fun RisographFilterStudioTab(
         profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomInset + 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            // Opaque backing recorded inside captureToLayer guarantees zero blank white Riso PNGs
+    ResponsiveStudioViewport(
+        bottomInset = bottomInset,
+        previewStage = {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .captureToLayer(captureLayer)
                     .background(Color(0xFF14151C))
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(2.8.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
             ) {
                 GenerativeAlbumCover(
                     track = selectedTrack,
                     size = 320.dp,
-                    cornerRadius = 18.dp,
+                    cornerRadius = 14.dp,
                     modifier = Modifier.fillMaxSize()
                 )
                 if (active.pattern != "CLEAN") {
@@ -1736,9 +1761,8 @@ private fun RisographFilterStudioTab(
                     )
                 }
             }
-        }
-
-        item {
+        },
+        controlsContent = {
             OrngCard(containerColor = tokens.palette.surface) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1762,16 +1786,12 @@ private fun RisographFilterStudioTab(
                     )
                 }
             }
-        }
 
-        item {
             Text(
                 text = "RISOGRAPH INK SWATCHES (${profiles.size})",
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                 color = tokens.palette.inkMuted
             )
-        }
-        item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 profiles.chunked(2).forEach { pair ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1832,13 +1852,9 @@ private fun RisographFilterStudioTab(
                     }
                 }
             }
-        }
 
-        item {
             TrackGridPicker(tracks = tracks, selectedTrack = selectedTrack, onPick = { selectedTrack = it })
-        }
 
-        item {
             StudioExportActionRow(
                 saveLabel = "SAVE RISO PNG",
                 accentColor = Color(0xFFFFD84D),
@@ -1858,7 +1874,7 @@ private fun RisographFilterStudioTab(
                 }
             )
         }
-    }
+    )
 }
 
 @Composable
@@ -1877,20 +1893,15 @@ private fun CdBookletStudioTab(
     var showBackCover by remember { mutableStateOf(false) }
     var ultraHd by remember { mutableStateOf(true) }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomInset + 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
+    ResponsiveStudioViewport(
+        bottomInset = bottomInset,
+        previewStage = {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .captureToLayer(captureLayer)
                     .background(tokens.palette.bg)
-                    .padding(8.dp)
+                    .padding(6.dp)
             ) {
                 Box(modifier = Modifier.fillMaxWidth().aspectRatio(1.06f).padding(end = 5.dp, bottom = 5.dp)) {
                     Box(modifier = Modifier.matchParentSize().offset(x = 5.dp, y = 5.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF111111)))
@@ -1959,9 +1970,8 @@ private fun CdBookletStudioTab(
                     }
                 }
             }
-        }
-
-        item {
+        },
+        controlsContent = {
             BrutalMechanicalButton(
                 onClick = { showBackCover = !showBackCover },
                 containerColor = Color(0xFFFFD84D),
@@ -1972,9 +1982,7 @@ private fun CdBookletStudioTab(
                     Text(if (showBackCover) "VIEW FRONT COVER" else "FLIP TO BACK TRACKLIST", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
                 }
             }
-        }
 
-        item {
             StudioExportActionRow(
                 saveLabel = "SAVE CD PNG",
                 accentColor = Color(0xFFCCFF00),
@@ -1993,12 +2001,10 @@ private fun CdBookletStudioTab(
                     }
                 }
             )
-        }
 
-        item {
             TrackGridPicker(tracks = tracks, selectedTrack = selectedTrack, onPick = { selectedTrack = it })
         }
-    }
+    )
 }
 
 @Composable
