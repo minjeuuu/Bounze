@@ -65,6 +65,7 @@ object OfflineMediaDownloader {
     private const val CHUNK_SIZE_BYTES = 2L * 1024L * 1024L // 2 MB chunks to avoid CDN throttling
     private const val MAX_CHUNK_RETRIES = 3
     private const val MUX_BUFFER_BYTES = 1024 * 1024 // 1 MB sample buffer
+    private const val PROGRESS_EMIT_INTERVAL_MS = 120L
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -185,6 +186,7 @@ object OfflineMediaDownloader {
         runCatching {
             activeCalls.values.forEach { it.cancel() }
             activeCalls.clear()
+            cancelledKeys.clear()
             _activeTasks.value = emptyMap()
             File(context.filesDir, "bounze_downloads").deleteRecursively()
         }
@@ -315,8 +317,7 @@ object OfflineMediaDownloader {
                         }.getOrDefault(false)
 
                         if (muxedOk && tmpMux.exists() && tmpMux.length() > 4096L) {
-                            if (outFile.exists()) outFile.delete()
-                            tmpMux.renameTo(outFile)
+                            moveAtomically(tmpMux, outFile)
                             resolvedQualityLabel = bestAdaptiveMp4.label
                             savedViaNativeMux = true
                         }
@@ -346,8 +347,7 @@ object OfflineMediaDownloader {
                         phaseLabel = bestMuxed?.label ?: "HD video",
                         onProgress = ::updateTask
                     )
-                    if (outFile.exists()) outFile.delete()
-                    tmpFile.renameTo(outFile)
+                    moveAtomically(tmpFile, outFile)
                     resolvedQualityLabel = bestMuxed?.label ?: "MP4"
                 }
             } else {
@@ -367,8 +367,7 @@ object OfflineMediaDownloader {
                     phaseLabel = "HQ audio",
                     onProgress = ::updateTask
                 )
-                if (outFile.exists()) outFile.delete()
-                tmpFile.renameTo(outFile)
+                moveAtomically(tmpFile, outFile)
                 resolvedQualityLabel = "M4A 256K"
             }
 
@@ -407,13 +406,23 @@ object OfflineMediaDownloader {
 
             _activeTasks.value = _activeTasks.value - taskKey
             activeCalls.remove(taskKey)
+            cancelledKeys.remove(taskKey)
             refreshDownloads(context)
             Result.success(savedItem)
         } catch (e: Exception) {
             cleanupFiles.forEach { runCatching { if (it.exists()) it.delete() } }
             _activeTasks.value = _activeTasks.value - taskKey
             activeCalls.remove(taskKey)
+            cancelledKeys.remove(taskKey)
             Result.failure(e)
+        }
+    }
+
+    private fun moveAtomically(src: File, dst: File) {
+        if (dst.exists()) dst.delete()
+        if (!src.renameTo(dst)) {
+            src.copyTo(dst, overwrite = true)
+            src.delete()
         }
     }
 
@@ -438,9 +447,13 @@ object OfflineMediaDownloader {
 
         val totalLength = probeContentLength(taskKey, url, userAgent)
         val startedAt = System.currentTimeMillis()
+        var lastEmitMs = 0L
 
-        fun emitProgress(copied: Long, total: Long) {
-            val elapsedSec = ((System.currentTimeMillis() - startedAt) / 1000.0).coerceAtLeast(0.2)
+        fun emitProgress(copied: Long, total: Long, force: Boolean = false) {
+            val now = System.currentTimeMillis()
+            if (!force && now - lastEmitMs < PROGRESS_EMIT_INTERVAL_MS) return
+            lastEmitMs = now
+            val elapsedSec = ((now - startedAt) / 1000.0).coerceAtLeast(0.2)
             val speedKbps = ((copied / 1024.0) / elapsedSec).toInt().coerceAtLeast(0)
             if (total > 0L) {
                 val rawFrac = (copied.toFloat() / total.toFloat()).coerceIn(0f, 1f)
@@ -467,7 +480,6 @@ object OfflineMediaDownloader {
         }
 
         if (totalLength <= 0L) {
-            // Single-stream fallback when server doesn't advertise byte length
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)
@@ -494,6 +506,7 @@ object OfflineMediaDownloader {
                         }
                     }
                 }
+                emitProgress(copied, knownLen, force = true)
             }
             return
         }
@@ -525,25 +538,19 @@ object OfflineMediaDownloader {
                                 throw IllegalStateException("HTTP ${resp.code} on chunk $offset-$endByte")
                             }
                             val body = resp.body ?: throw IllegalStateException("Empty chunk body")
-                            val expectedBytes = (endByte - offset + 1L)
-                            var chunkWritten = 0L
                             body.byteStream().use { input ->
                                 var read: Int
                                 while (input.read(buf).also { read = it } != -1) {
                                     coroutineContext.ensureActive()
                                     if (cancelledKeys.contains(taskKey)) throw CancellationException("Download cancelled")
                                     output.write(buf, 0, read)
-                                    chunkWritten += read
                                     offset += read
                                     emitProgress(offset, totalLength)
                                     if (resp.code == 200 && offset >= totalLength) break
                                 }
                             }
                             if (resp.code == 200) {
-                                // Server returned full file ignoring Range header
                                 offset = totalLength
-                            } else if (chunkWritten < expectedBytes && offset < totalLength) {
-                                // Partial chunk; loop continues seamlessly from updated offset
                             }
                         }
                         chunkSaved = true
@@ -559,6 +566,7 @@ object OfflineMediaDownloader {
                     throw lastErr ?: IllegalStateException("Failed downloading chunk at $offset")
                 }
             }
+            emitProgress(totalLength, totalLength, force = true)
         }
     }
 
@@ -692,7 +700,6 @@ object OfflineMediaDownloader {
             put("qualityLabel", meta.qualityLabel)
         }
         File(dir, "$baseName.meta.json").writeText(json.toString())
-        // Also write legacy 4-line .meta for backwards compatibility
         File(dir, "$baseName.meta").writeText(
             listOf(meta.videoId, meta.title, meta.artist, meta.durationSec.toString()).joinToString("\n")
         )
