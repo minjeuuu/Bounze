@@ -20,7 +20,12 @@ data class AudioTelemetry(
     val overallEnergy: Float = 0f,
     val beatPulse: Float = 0f,
     val isClipping: Boolean = false
-)
+) {
+    val rms: Float get() = rmsLevel
+    val bass: Float get() = bassEnergy
+    val mid: Float get() = midEnergy
+    val treble: Float get() = trebleEnergy
+}
 
 object AudioAnalysisBus {
     private val _telemetry = MutableStateFlow(AudioTelemetry())
