@@ -1,5 +1,8 @@
 package com.example.orng.ui
 
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.view.WindowManager
@@ -158,6 +161,7 @@ private data class SettingsCategorySpec(
 
 private data class AppIconPreset(
     val id: String,
+    val aliasSuffix: String,
     val label: String,
     val bg: Color,
     val border: Color,
@@ -168,27 +172,86 @@ private data class AppIconPreset(
 )
 
 private val bounzeAppIconPresets = listOf(
-    AppIconPreset("acid_wink", "Acid Mascot", Color(0xFFCCFF00), Color(0xFF111111), Color(0xFF111111), true, true),
-    AppIconPreset("pink_pop", "Bubblegum", Color(0xFFFF9DE2), Color(0xFF111111), Color(0xFF111111), true, true),
-    AppIconPreset("cyan_wave", "Electric Cyan", Color(0xFF7CD4FF), Color(0xFF111111), Color(0xFF111111), true, true),
-    AppIconPreset("midnight_pro", "Obsidian", Color(0xFF151720), Color(0xFFCCFF00), Color(0xFFCCFF00), true, true),
-    AppIconPreset("poster_gold", "Gold Poster", Color(0xFFFFD84D), Color(0xFF111111), Color(0xFF111111), true, false),
-    AppIconPreset("matcha_cream", "Matcha Cream", Color(0xFFB7F0B1), Color(0xFF111111), Color(0xFF111111), true, true),
-    AppIconPreset("lavender_dream", "Lavender", Color(0xFFC7B8FF), Color(0xFF111111), Color(0xFF111111), true, true),
-    AppIconPreset("sunset_coral", "Sunset Coral", Color(0xFFFF785A), Color(0xFF111111), Color(0xFF111111), true, false),
-    AppIconPreset("vinyl_classic", "Vinyl Disc", Color(0xFF111111), Color(0xFFFFD84D), Color(0xFFFFD84D), false, false, Icons.Rounded.Album),
-    AppIconPreset("cyber_matrix", "Cyber Matrix", Color(0xFF0B1410), Color(0xFF00FF85), Color(0xFF00FF85), false, false, Icons.Rounded.GraphicEq),
-    AppIconPreset("y2k_chrome", "Y2K Chrome", Color(0xFFE5ECF6), Color(0xFF111111), Color(0xFF111111), false, false, Icons.Rounded.AutoAwesome),
-    AppIconPreset("cherry_soda", "Cherry Soda", Color(0xFFFF4D6D), Color(0xFF111111), Color(0xFFFFFFFF), false, false, Icons.Rounded.Favorite),
-    AppIconPreset("studio_cans", "Studio Cans", Color(0xFF1F2433), Color(0xFF7CD4FF), Color(0xFF7CD4FF), false, false, Icons.Rounded.Headphones),
-    AppIconPreset("fm_radio", "Retro FM", Color(0xFFFF9F68), Color(0xFF111111), Color(0xFF111111), false, false, Icons.Rounded.Radio),
-    AppIconPreset("volt_bolt", "High Voltage", Color(0xFF111111), Color(0xFFCCFF00), Color(0xFFCCFF00), false, false, Icons.Rounded.Bolt),
-    AppIconPreset("hires_note", "Hi-Res Note", Color(0xFFFFFBF0), Color(0xFF111111), Color(0xFF111111), false, false, Icons.Rounded.MusicNote)
+    AppIconPreset("acid_wink", "MainActivity", "Acid Mascot", Color(0xFFCCFF00), Color(0xFF111111), Color(0xFF111111), true, true),
+    AppIconPreset("pink_pop", "MainActivityPinkPop", "Bubblegum", Color(0xFFFF9DE2), Color(0xFF111111), Color(0xFF111111), true, true),
+    AppIconPreset("cyan_wave", "MainActivityCyanWave", "Electric Cyan", Color(0xFF7CD4FF), Color(0xFF111111), Color(0xFF111111), true, true),
+    AppIconPreset("midnight_pro", "MainActivityObsidian", "Obsidian", Color(0xFF151720), Color(0xFFCCFF00), Color(0xFFCCFF00), true, true),
+    AppIconPreset("poster_gold", "MainActivityPosterGold", "Gold Poster", Color(0xFFFFD84D), Color(0xFF111111), Color(0xFF111111), true, false),
+    AppIconPreset("matcha_cream", "MainActivityMatcha", "Matcha Cream", Color(0xFFB7F0B1), Color(0xFF111111), Color(0xFF111111), true, true),
+    AppIconPreset("lavender_dream", "MainActivityLavender", "Lavender", Color(0xFFC7B8FF), Color(0xFF111111), Color(0xFF111111), true, true),
+    AppIconPreset("sunset_coral", "MainActivityCoral", "Sunset Coral", Color(0xFFFF785A), Color(0xFF111111), Color(0xFF111111), true, false),
+    AppIconPreset("vinyl_classic", "MainActivityVinyl", "Vinyl Disc", Color(0xFF111111), Color(0xFFFFD84D), Color(0xFFFFD84D), false, false, Icons.Rounded.Album),
+    AppIconPreset("cyber_matrix", "MainActivityCyber", "Cyber Matrix", Color(0xFF0B1410), Color(0xFF00FF85), Color(0xFF00FF85), false, false, Icons.Rounded.GraphicEq),
+    AppIconPreset("y2k_chrome", "MainActivityChrome", "Y2K Chrome", Color(0xFFE5ECF6), Color(0xFF111111), Color(0xFF111111), false, false, Icons.Rounded.AutoAwesome),
+    AppIconPreset("cherry_soda", "MainActivityCherry", "Cherry Soda", Color(0xFFFF4D6D), Color(0xFF111111), Color(0xFFFFFFFF), false, false, Icons.Rounded.Favorite),
+    AppIconPreset("studio_cans", "MainActivityStudio", "Studio Cans", Color(0xFF1F2433), Color(0xFF7CD4FF), Color(0xFF7CD4FF), false, false, Icons.Rounded.Headphones),
+    AppIconPreset("fm_radio", "MainActivityRadio", "Retro FM", Color(0xFFFF9F68), Color(0xFF111111), Color(0xFF111111), false, false, Icons.Rounded.Radio),
+    AppIconPreset("volt_bolt", "MainActivityVolt", "High Voltage", Color(0xFF111111), Color(0xFFCCFF00), Color(0xFFCCFF00), false, false, Icons.Rounded.Bolt),
+    AppIconPreset("hires_note", "MainActivityNote", "Hi-Res Note", Color(0xFFFFFBF0), Color(0xFF111111), Color(0xFF111111), false, false, Icons.Rounded.MusicNote)
 )
 
 /**
+ * Applies the selected launcher icon via Android `<activity-alias>` components
+ * and persists the choice in SharedPreferences.
+ */
+object BounzeAppIconManager {
+    private const val PREF_NAME = "bounze_app_icon_prefs"
+    private const val KEY_ACTIVE_ICON = "active_icon_id"
+
+    fun getSelectedIconId(context: Context): String =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE_ICON, "acid_wink")
+            .orEmpty()
+            .ifBlank { "acid_wink" }
+
+    fun applyAppIcon(context: Context, iconId: String): Boolean {
+        val target = bounzeAppIconPresets.firstOrNull { it.id == iconId } ?: return false
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_ACTIVE_ICON, target.id)
+            .apply()
+
+        val pm = context.packageManager
+        val pkg = context.packageName
+        val targetComponent = ComponentName(pkg, "com.example.${target.aliasSuffix}")
+
+        // Verify the target alias exists in AndroidManifest.xml before disabling the current launcher
+        val targetExists = runCatching {
+            pm.getActivityInfo(targetComponent, PackageManager.MATCH_DISABLED_COMPONENTS)
+            true
+        }.getOrDefault(false)
+
+        if (!targetExists) return false
+
+        return runCatching {
+            // Enable the newly selected alias first so the launcher icon never disappears
+            pm.setComponentEnabledSetting(
+                targetComponent,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            // Disable all other registered aliases
+            bounzeAppIconPresets.forEach { preset ->
+                if (preset.id != target.id) {
+                    val comp = ComponentName(pkg, "com.example.${preset.aliasSuffix}")
+                    runCatching {
+                        pm.getActivityInfo(comp, PackageManager.MATCH_DISABLED_COMPONENTS)
+                        pm.setComponentEnabledSetting(
+                            comp,
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP
+                        )
+                    }
+                }
+            }
+            true
+        }.getOrDefault(false)
+    }
+}
+
+/**
  * 100% Edge-to-Edge Full-Screen Dialog wrapper:
- * - Zero floating margins, zero dim scrim, extends cleanly into display cutouts & system bars.
+ * Zero floating margins, zero dim scrim, extends cleanly behind status bar, nav bar, and display cutouts.
  */
 @Composable
 fun BounzeFullBleedDialog(
@@ -208,6 +271,8 @@ fun BounzeFullBleedDialog(
                 WindowCompat.setDecorFitsSystemWindows(w, false)
                 w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
                 w.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+                w.statusBarColor = android.graphics.Color.TRANSPARENT
+                w.navigationBarColor = android.graphics.Color.TRANSPARENT
                 w.setDimAmount(0f)
                 w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -227,7 +292,6 @@ private fun BrutalModalTopHeader(
     subtitle: String,
     headerBg: Color,
     onClose: () -> Unit,
-    stickerKind: BrutalStickerKind? = null,
     trailingAction: (@Composable () -> Unit)? = null
 ) {
     val tokens = LocalOrngTokens.current
@@ -277,15 +341,6 @@ private fun BrutalModalTopHeader(
                     color = Color(0xFF282433),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (stickerKind != null && trailingAction == null) {
-                NeoBrutalCartoonSticker(
-                    kind = stickerKind,
-                    size = 36.dp,
-                    primaryColor = Color(0xFFFFFBF0),
-                    secondaryColor = Color(0xFFCCFF00),
-                    rotationDeg = 8f
                 )
             }
             trailingAction?.invoke()
@@ -345,7 +400,7 @@ fun SettingsFullScreen(
             SettingsCategorySpec(
                 "LOOK", "Look & Feel", "16 app icons, time theme, fonts", "16 icons",
                 Icons.Rounded.Palette, Color(0xFFD2F56F),
-                "look feel skin app icon time dark mode font seekbar hide nav scroll bar motion marquee walkthrough cartoon"
+                "look feel skin app icon time dark mode font seekbar hide nav scroll bar motion marquee walkthrough"
             ),
             SettingsCategorySpec(
                 "AUDIO", "Audio Engine", "AAudio, DVC, 192kHz, ReplayGain", "18 opts",
@@ -365,7 +420,7 @@ fun SettingsFullScreen(
             SettingsCategorySpec(
                 "BACKGROUND", "Background", "Blur, saturation, dim, grid paper", "5 opts",
                 Icons.Rounded.Wallpaper, Color(0xFFFFA3EB),
-                "background blur saturation dim grid paper stickers"
+                "background blur saturation dim grid paper"
             ),
             SettingsCategorySpec(
                 "ALBUM_ART", "Album Art", "Hi-res covers, Wi-Fi fetch, tint", "5 opts",
@@ -481,31 +536,19 @@ fun SettingsFullScreen(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = (activeSpec?.title ?: "SETTINGS").uppercase(Locale.US),
-                                        style = MaterialTheme.typography.titleLarge.copy(
-                                            fontFamily = tokens.displayFont,
-                                            fontWeight = FontWeight.Black,
-                                            letterSpacing = 0.4.sp
-                                        ),
-                                        color = tokens.palette.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (activeCategory == null) {
-                                        NeoBrutalCornerStamp(
-                                            text = "PRO!",
-                                            bgColor = Color(0xFFCCFF00),
-                                            rotationDeg = -5f
-                                        )
-                                    }
-                                }
                                 Text(
-                                    text = activeSpec?.subtitle ?: "$trackCount tracks · $storageMb · 14 engines",
+                                    text = (activeSpec?.title ?: "SETTINGS").uppercase(Locale.US),
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 0.4.sp
+                                    ),
+                                    color = tokens.palette.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = activeSpec?.subtitle ?: "$trackCount tracks · $storageMb",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Bold
@@ -538,13 +581,6 @@ fun SettingsFullScreen(
                                     selected = false,
                                     onClick = { activeCategory = null }
                                 )
-                            } else {
-                                NeoBrutalCartoonSticker(
-                                    kind = BrutalStickerKind.STARBURST,
-                                    size = 34.dp,
-                                    primaryColor = Color(0xFFFFD84D),
-                                    rotationDeg = 10f
-                                )
                             }
                         }
                     }
@@ -554,78 +590,6 @@ fun SettingsFullScreen(
                             .height(2.4.dp)
                             .background(tokens.palette.borderColor)
                     )
-                }
-
-                if (activeCategory == null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = horizPad, vertical = 10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(end = 4.dp, bottom = 4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .offset(x = 4.dp, y = 4.dp)
-                                    .background(tokens.palette.ink, RoundedCornerShape(14.dp))
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(tokens.palette.surface)
-                                    .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = "Search settings",
-                                    tint = tokens.palette.ink,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Box(modifier = Modifier.weight(1f)) {
-                                    if (searchQuery.isEmpty()) {
-                                        Text(
-                                            text = "Search 65+ settings (App Icon, AAudio, DVC, Lyrics...)",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = tokens.palette.inkMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = searchQuery,
-                                        onValueChange = { searchQuery = it },
-                                        singleLine = true,
-                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                            color = tokens.palette.ink,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        cursorBrush = SolidColor(tokens.palette.accent),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("settings_search_input")
-                                    )
-                                }
-                                if (searchQuery.isNotEmpty()) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Clear search",
-                                        tint = tokens.palette.ink,
-                                        modifier = Modifier
-                                            .size(18.dp)
-                                            .clickable { searchQuery = "" }
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
 
                 AnimatedContent(
@@ -642,13 +606,85 @@ fun SettingsFullScreen(
                     label = "settings_nav_transition"
                 ) { currentCat ->
                     if (currentCat == null) {
+                        // Search bar now lives INSIDE LazyColumn so scrolling never crops behind a floating search box
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .brutalElasticOverscroll(),
-                            contentPadding = PaddingValues(start = horizPad, end = horizPad, bottom = navBottomInset + 32.dp),
+                            contentPadding = PaddingValues(
+                                start = horizPad,
+                                end = horizPad,
+                                top = 12.dp,
+                                bottom = navBottomInset + 32.dp
+                            ),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(end = 4.dp, bottom = 4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .offset(x = 4.dp, y = 4.dp)
+                                            .background(tokens.palette.ink, RoundedCornerShape(14.dp))
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(tokens.palette.surface)
+                                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
+                                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Search,
+                                            contentDescription = "Search settings",
+                                            tint = tokens.palette.ink,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            if (searchQuery.isEmpty()) {
+                                                Text(
+                                                    text = "Search settings (App Icon, AAudio, DVC, Lyrics...)",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = tokens.palette.inkMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            BasicTextField(
+                                                value = searchQuery,
+                                                onValueChange = { searchQuery = it },
+                                                singleLine = true,
+                                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                    color = tokens.palette.ink,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                cursorBrush = SolidColor(tokens.palette.accent),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("settings_search_input")
+                                            )
+                                        }
+                                        if (searchQuery.isNotEmpty()) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Clear search",
+                                                tint = tokens.palette.ink,
+                                                modifier = Modifier
+                                                    .size(18.dp)
+                                                    .clickable { searchQuery = "" }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             item {
                                 SettingsAccountSignInCard(
                                     account = account,
@@ -666,32 +702,6 @@ fun SettingsFullScreen(
                                         "EQ: ${settings.eqMode.replace('_', ' ')}"
                                     )
                                 )
-                            }
-
-                            item {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "14 AUDIO & UI ENGINES",
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontFamily = tokens.monoFont,
-                                                fontWeight = FontWeight.Black,
-                                                letterSpacing = 0.8.sp
-                                            ),
-                                            color = tokens.palette.ink
-                                        )
-                                        NeoBrutalGeometricWaveRow()
-                                    }
-                                    NeoBrutalDividerStrip(
-                                        style = BrutalDividerStyle.CHECKER,
-                                        accentColor = Color(0xFFCCFF00),
-                                        height = 8.dp
-                                    )
-                                }
                             }
 
                             val rows = filteredCategories.chunked(bentoCols)
@@ -882,7 +892,7 @@ private fun SettingsAccountSignInCard(
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = if (account.isSignedIn) account.displayName.ifBlank { "Bounze Listener" } else "SIGN IN TO BOUNZE!",
+                    text = if (account.isSignedIn) account.displayName.ifBlank { "BOUNZE Listener" } else "ACCOUNT & SYNC",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = tokens.displayFont,
                         fontWeight = FontWeight.Black
@@ -893,9 +903,9 @@ private fun SettingsAccountSignInCard(
                 )
                 Text(
                     text = if (account.isSignedIn) {
-                        account.email.ifBlank { "SUPABASE CLOUD SYNC ACTIVE" }
+                        account.email.ifBlank { "CLOUD SYNC ACTIVE" }
                     } else {
-                        "Google, microG, or Email · Sync saved streams"
+                        "Sign in with Google or Email"
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                     color = if (account.isSignedIn) Color(0xFF282433) else Color(0xFFCBD5E1),
@@ -911,7 +921,7 @@ private fun SettingsAccountSignInCard(
                     .padding(horizontal = 11.dp, vertical = 7.dp)
             ) {
                 Text(
-                    text = if (account.isSignedIn) "ACCOUNT" else "SIGN IN",
+                    text = if (account.isSignedIn) "MANAGE" else "SIGN IN",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = tokens.monoFont,
                         fontWeight = FontWeight.Black,
@@ -1058,12 +1068,6 @@ private fun SettingsGroupCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                NeoBrutalCartoonSticker(
-                    kind = BrutalStickerKind.COMIC_SPARK,
-                    size = 15.dp,
-                    primaryColor = Color(0xFFFFFBF0),
-                    rotationDeg = 0f
-                )
                 Text(
                     text = title.uppercase(Locale.US),
                     style = MaterialTheme.typography.labelLarge.copy(
@@ -1076,16 +1080,6 @@ private fun SettingsGroupCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    repeat(2) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(headerInk.copy(alpha = 0.35f))
-                        )
-                    }
-                }
             }
             Box(
                 modifier = Modifier
@@ -1204,7 +1198,9 @@ private fun LookAndFeelSettingsPage(
     onReplayWalkthrough: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    var selectedIconId by remember { mutableStateOf("acid_wink") }
+    val context = LocalContext.current
+    var selectedIconId by remember { mutableStateOf(BounzeAppIconManager.getSelectedIconId(context)) }
+    var iconStatusText by remember { mutableStateOf("") }
     var autoTimeEnabled by remember { mutableStateOf(false) }
     val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val timeRecommendation = remember(currentHour) {
@@ -1217,7 +1213,7 @@ private fun LookAndFeelSettingsPage(
 
     SettingsGroupCard("App Icon Studio (16 Styles) & Time-of-Day", Color(0xFF7CD4FF)) {
         Text(
-            text = "CHOOSE APP ICON STYLE (${bounzeAppIconPresets.size} EDITIONS)",
+            text = "CHOOSE APP ICON (${bounzeAppIconPresets.size} EDITIONS)",
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
             color = tokens.palette.inkMuted
         )
@@ -1234,7 +1230,15 @@ private fun LookAndFeelSettingsPage(
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (isSelected) Color(0xFFCCFF00) else tokens.palette.surface2)
                         .border(if (isSelected) 2.4.dp else 1.6.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
-                        .bouncyClick { selectedIconId = preset.id }
+                        .bouncyClick {
+                            selectedIconId = preset.id
+                            val applied = BounzeAppIconManager.applyAppIcon(context, preset.id)
+                            iconStatusText = if (applied) {
+                                "Applied ${preset.label} to home screen icon"
+                            } else {
+                                "Selected ${preset.label} (add activity-alias in Manifest to switch launcher icon)"
+                            }
+                        }
                         .padding(7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -1270,6 +1274,26 @@ private fun LookAndFeelSettingsPage(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+
+        if (iconStatusText.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF111111))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = iconStatusText.uppercase(Locale.US),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 9.sp
+                    ),
+                    color = Color(0xFFCCFF00)
+                )
             }
         }
 
@@ -1390,7 +1414,7 @@ private fun LookAndFeelSettingsPage(
         )
     }
 
-    SettingsGroupCard("Player Seekbar & Visual Wipes", Color(0xFFFFD84D)) {
+    SettingsGroupCard("Player Seekbar & Transitions", Color(0xFFFFD84D)) {
         NeoSettingChoiceBlock(
             title = "Now Playing Seekbar Style",
             options = SeekbarStyle.entries.map { it.id to it.label },
@@ -1403,7 +1427,7 @@ private fun LookAndFeelSettingsPage(
             checked = settings.cartoonTransitionsEnabled
         ) { on -> onUpdateSettings { it.copy(cartoonTransitionsEnabled = on) } }
         NeoSettingToggle(
-            title = "Auto-Play Neo-Brutal Visual Board",
+            title = "Auto-Play Visual Stage",
             subtitle = "Animate geometric poster visualizers on stage",
             checked = settings.cartoonTheaterAutoPlay
         ) { on -> onUpdateSettings { it.copy(cartoonTheaterAutoPlay = on) } }
@@ -1620,7 +1644,7 @@ private fun VisualizationSettingsPage(
         )
         NeoSettingChoiceBlock(
             title = "Visualizer Frame Rate Target",
-            options = listOf("30" to "30 FPS", "60" to "60 FPS", "120" to "120 FPS Pro"),
+            options = listOf("30" to "30 FPS", "60" to "60 FPS", "120" to "120 FPS"),
             selectedId = settings.visFpsCap.toString(),
             onSelect = { id -> onUpdateSettings { it.copy(visFpsCap = id.toIntOrNull() ?: 60) } }
         )
@@ -1671,8 +1695,8 @@ private fun BackgroundSettingsPage(
             checked = settings.gridPaperEnabled
         ) { on -> onUpdateSettings { it.copy(gridPaperEnabled = on) } }
         NeoSettingToggle(
-            title = "Neo-Brutal Accent Stamps",
-            subtitle = "Show crisp geometric stamps on featured theme cards",
+            title = "Architectural Corner Marks",
+            subtitle = "Show Swiss editorial registration ticks on screens",
             checked = settings.stickersEnabled
         ) { on -> onUpdateSettings { it.copy(stickersEnabled = on) } }
     }
@@ -2040,7 +2064,7 @@ private fun BackupStorageSettingsPage(
     val tokens = LocalOrngTokens.current
     SettingsGroupCard("Local Storage & Export / Import", Color(0xFFFFB3EB)) {
         NeoBrutalTickerBar(
-            items = listOf("INDEXED: $trackCount TRACKS", "STORAGE: $storageMb", "LOCAL ROOM DB + DATASTORE")
+            items = listOf("INDEXED: $trackCount TRACKS", "STORAGE: $storageMb", "LOCAL VAULT")
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onExportJson, modifier = Modifier.weight(1f).testTag("export_json_btn")) {
@@ -2094,7 +2118,7 @@ private fun BackupStorageSettingsPage(
 }
 
 // =========================================================================
-// FULL-BLEED MODAL 1: AUDIO SIGNAL PATH INSPECTOR (Non-Floating)
+// FULL-BLEED MODAL 1: AUDIO SIGNAL PATH INSPECTOR
 // =========================================================================
 
 @Composable
@@ -2119,8 +2143,7 @@ fun AudioSignalInfoDialog(
                     title = "AUDIO SIGNAL PATH",
                     subtitle = track?.title?.uppercase(Locale.US) ?: "NO ACTIVE AUDIO STREAM",
                     headerBg = Color(0xFF7CD4FF),
-                    onClose = onDismiss,
-                    stickerKind = BrutalStickerKind.LIGHTNING
+                    onClose = onDismiss
                 )
 
                 Column(
@@ -2132,11 +2155,6 @@ fun AudioSignalInfoDialog(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    NeoBrutalDividerStrip(
-                        style = BrutalDividerStyle.HAZARD,
-                        accentColor = Color(0xFFFFD84D),
-                        height = 8.dp
-                    )
                     SignalStageBlock(
                         step = "01 · SOURCE FILE",
                         detail = if (track != null) {
@@ -2254,7 +2272,7 @@ private fun SignalStageBlock(
 }
 
 // =========================================================================
-// FULL-BLEED MODAL 2: QUEUE MANAGER (Zero Nav-Bar Scroll Cropping)
+// FULL-BLEED MODAL 2: QUEUE MANAGER
 // =========================================================================
 
 @Composable
@@ -2322,12 +2340,6 @@ fun QueueManagerFullScreen(
                             color = tokens.palette.inkMuted
                         )
                     }
-                    NeoBrutalCartoonSticker(
-                        kind = BrutalStickerKind.CASSETTE,
-                        size = 38.dp,
-                        primaryColor = Color(0xFFCCFF00),
-                        rotationDeg = -8f
-                    )
                 }
 
                 Row(
@@ -2357,10 +2369,11 @@ fun QueueManagerFullScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                NeoBrutalDividerStrip(
-                    style = BrutalDividerStyle.ZIGZAG,
-                    accentColor = Color(0xFFFFD84D),
-                    height = 8.dp
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.4.dp)
+                        .background(tokens.palette.borderColor)
                 )
             }
 
@@ -2372,34 +2385,26 @@ fun QueueManagerFullScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     OrngCard(containerColor = tokens.palette.cardHighlight) {
-                        Column(
+                        Row(
                             modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            NeoBrutalComicSpeechBubble(
-                                text = "QUEUE SOME BANGERS!",
-                                bgColor = Color(0xFFFFFBF0)
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                NeoBrutalWinkingMascot(size = 64.dp, isWinking = true, beatPulse = 0.25f)
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        "QUEUE IS EMPTY",
-                                        style = MaterialTheme.typography.titleLarge.copy(
-                                            fontFamily = tokens.displayFont,
-                                            fontWeight = FontWeight.Black
-                                        ),
-                                        color = Color(0xFF111111)
-                                    )
-                                    Text(
-                                        "Tap any track in Library or Search to build your listening queue.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color(0xFF282433)
-                                    )
-                                }
+                            NeoBrutalWinkingMascot(size = 64.dp, isWinking = true, beatPulse = 0.25f)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "QUEUE IS EMPTY",
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = Color(0xFF111111)
+                                )
+                                Text(
+                                    "Tap any track in Library or Search to build your listening queue.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFF282433)
+                                )
                             }
                         }
                     }
@@ -2488,8 +2493,7 @@ fun QueueManagerFullScreen(
                         title = "SAVE QUEUE",
                         subtitle = "CREATE A NEW PLAYLIST FROM ${playback.queue.size} TRACKS",
                         headerBg = Color(0xFFCCFF00),
-                        onClose = { showSaveDialog = false },
-                        stickerKind = BrutalStickerKind.CASSETTE
+                        onClose = { showSaveDialog = false }
                     )
                     Column(
                         modifier = Modifier
@@ -2529,7 +2533,7 @@ fun QueueManagerFullScreen(
 }
 
 // =========================================================================
-// FULL-BLEED MODAL 3: EDIT TRACK TAGS (True Edge-to-Edge, Zero Crop)
+// FULL-BLEED MODAL 3: EDIT TRACK TAGS
 // =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -3025,7 +3029,7 @@ private fun BrutalTagInputField(
 }
 
 // =========================================================================
-// FULL-BLEED MODAL 4: QUICK JUMP PALETTE (Non-Floating Neo-Brutalist)
+// FULL-BLEED MODAL 4: QUICK JUMP PALETTE
 // =========================================================================
 
 @Composable
@@ -3065,84 +3069,77 @@ fun QuickJumpPaletteDialog(
                     title = "QUICK JUMP",
                     subtitle = "INSTANT TRACK, THEME & STUDIO NAVIGATION",
                     headerBg = Color(0xFFCCFF00),
-                    onClose = onDismiss,
-                    stickerKind = BrutalStickerKind.STARBURST
+                    onClose = onDismiss
                 )
-
-                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .offset(x = 4.dp, y = 4.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF111111))
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(tokens.palette.surface)
-                                .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
-                                .padding(horizontal = 14.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.ink)
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (query.isEmpty()) {
-                                    Text(
-                                        text = "Jump to track, theme, or studio...",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = tokens.palette.inkMuted
-                                    )
-                                }
-                                BasicTextField(
-                                    value = query,
-                                    onValueChange = { query = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        color = tokens.palette.ink,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    cursorBrush = SolidColor(tokens.palette.accent),
-                                    modifier = Modifier.fillMaxWidth().testTag("quick_jump_input")
-                                )
-                            }
-                            if (query.isNotEmpty()) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear",
-                                    tint = tokens.palette.ink,
-                                    modifier = Modifier.size(18.dp).clickable { query = "" }
-                                )
-                            }
-                        }
-                    }
-                }
 
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .brutalElasticOverscroll(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = navBottomInset + 24.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = navBottomInset + 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .offset(x = 4.dp, y = 4.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF111111))
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tokens.palette.surface)
+                                    .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.ink)
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (query.isEmpty()) {
+                                        Text(
+                                            text = "Jump to track, theme, or studio...",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = tokens.palette.inkMuted
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = query,
+                                        onValueChange = { query = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                            color = tokens.palette.ink,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        cursorBrush = SolidColor(tokens.palette.accent),
+                                        modifier = Modifier.fillMaxWidth().testTag("quick_jump_input")
+                                    )
+                                }
+                                if (query.isNotEmpty()) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear",
+                                        tint = tokens.palette.ink,
+                                        modifier = Modifier.size(18.dp).clickable { query = "" }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (tabs.isNotEmpty()) {
                         item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "DESTINATIONS",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                    color = tokens.palette.inkMuted
-                                )
-                                NeoBrutalGeometricWaveRow()
-                            }
+                            Text(
+                                text = "DESTINATIONS",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.inkMuted,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
                         }
                         items(tabs, key = { "tab_${it.first}" }) { (idx, label) ->
                             Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
@@ -3279,7 +3276,7 @@ fun QuickJumpPaletteDialog(
 }
 
 // =========================================================================
-// FULL-BLEED MODAL 5: LYRICS SOURCE & MANUAL SEARCH (Non-Floating)
+// FULL-BLEED MODAL 5: LYRICS SOURCE & MANUAL SEARCH
 // =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -3303,8 +3300,7 @@ fun LyricsSourceFullScreen(
                     title = "LYRICS SOURCE",
                     subtitle = "MANUAL SEARCH & SYNCED PROVIDER ENGINE",
                     headerBg = Color(0xFF7CD4FF),
-                    onClose = onDismiss,
-                    stickerKind = BrutalStickerKind.DANCING_NOTE
+                    onClose = onDismiss
                 )
                 Column(
                     modifier = Modifier
@@ -3366,7 +3362,7 @@ fun LyricsSourceFullScreen(
 }
 
 // =========================================================================
-// FULL-BLEED MODAL 6: EXPORT WAV CLIP / RINGTONE TRIMMER (Non-Floating)
+// FULL-BLEED MODAL 6: EXPORT WAV CLIP / RINGTONE TRIMMER
 // =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -3392,8 +3388,7 @@ fun ExportWavClipFullScreen(
                     title = "EXPORT WAV CLIP",
                     subtitle = "${track.title.uppercase(Locale.US)} · 24-BIT PCM TRIMMER",
                     headerBg = Color(0xFFFF9DE2),
-                    onClose = onDismiss,
-                    stickerKind = BrutalStickerKind.SYNTH_KEYS
+                    onClose = onDismiss
                 )
                 Column(
                     modifier = Modifier
@@ -3404,11 +3399,6 @@ fun ExportWavClipFullScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    NeoBrutalDividerStrip(
-                        style = BrutalDividerStyle.HAZARD,
-                        accentColor = Color(0xFFCCFF00),
-                        height = 8.dp
-                    )
                     SettingsGroupCard("Waveform Trim Preview", Color(0xFFFFD84D)) {
                         val inFrac = (startMs.toFloat() / safeDur).coerceIn(0f, 1f)
                         val outFrac = (endMs.toFloat() / safeDur).coerceIn(inFrac, 1f)
