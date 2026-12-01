@@ -17,12 +17,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -102,10 +99,10 @@ private val walkthroughDecks = listOf(
     Triple(NowPlayingSkin.NEOBRUTAL_CREAM, "Cream Brutal Card", "Chunky cream pill deck with crisp offset shadow & timecodes"),
     Triple(NowPlayingSkin.STATIONERY, "Y2K Pop-Up Window", "Retro desktop window header, pink progress & clean lines"),
     Triple(NowPlayingSkin.POWERAMP_PRO, "Studio Waveform", "Full-width waveform scrubber, centered play orb & hi-res pill"),
-    Triple(NowPlayingSkin.APPLE_GLASS, "Apple Music iOS", "Full-bleed ambient art blur, high-contrast glass & volume bar"),
+    Triple(NowPlayingSkin.APPLE_GLASS, "Glass Stage", "Full-bleed ambient art blur, high-contrast glass & volume bar"),
     Triple(NowPlayingSkin.HYBRID_POWER_APPLE, "Hybrid Wave + Glass", "Ambient art bleed paired with studio waveform transport"),
-    Triple(NowPlayingSkin.COVERFLOW_VINYL, "MD Vinyl 3D Stack", "Angled 3D album coverflow rack with frosted dock"),
-    Triple(NowPlayingSkin.VINYL_TURNTABLE, "MD Vinyl Turntable", "Spinning vinyl disc with moving stylus arm"),
+    Triple(NowPlayingSkin.COVERFLOW_VINYL, "3D Vinyl Stack", "Angled 3D album coverflow rack with tactile transport"),
+    Triple(NowPlayingSkin.VINYL_TURNTABLE, "Vinyl Turntable", "Spinning vinyl disc with moving stylus arm"),
     Triple(NowPlayingSkin.IPOD_CLASSIC, "iPod Classic Wheel", "Retro LCD display & tactile click-wheel deck")
 )
 
@@ -150,7 +147,7 @@ fun LaunchWalkthroughScreen(
                 .fillMaxSize()
                 .widthIn(max = 760.dp)
         ) {
-            // Edge-to-Edge Pinned Top Header (respects status bar cleanly, zero scroll crop)
+            // Edge-to-Edge Pinned Top Header
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -190,7 +187,6 @@ fun LaunchWalkthroughScreen(
                     )
                 }
 
-                // 5-Segment Progress Bar
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (i in 0 until totalSteps) {
                         Box(
@@ -211,7 +207,7 @@ fun LaunchWalkthroughScreen(
                     .background(tokens.palette.borderColor)
             )
 
-            // Full-Bleed Scrollable Step Content (never clips top/bottom items)
+            // Full-Bleed Scrollable Step Content
             AnimatedContent(
                 targetState = step,
                 modifier = Modifier.weight(1f),
@@ -232,7 +228,7 @@ fun LaunchWalkthroughScreen(
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = "Choose how Bounze feels.",
+                                        text = "Choose how BOUNZE feels.",
                                         style = MaterialTheme.typography.headlineMedium.copy(
                                             fontFamily = tokens.displayFont,
                                             fontWeight = FontWeight.Black
@@ -743,7 +739,7 @@ fun LaunchWalkthroughScreen(
                 }
             }
 
-            // Edge-to-Edge Pinned Bottom Navigation Footer (respects navigation bar cleanly)
+            // Edge-to-Edge Pinned Bottom Navigation Footer
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
