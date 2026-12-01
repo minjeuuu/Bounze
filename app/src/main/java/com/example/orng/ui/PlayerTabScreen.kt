@@ -30,7 +30,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -91,7 +90,6 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MicOff
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
@@ -140,12 +138,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -303,14 +297,13 @@ fun PlayerTabScreen(
         if (raw == NowPlayingSkin.APPLE_GLASS) NowPlayingSkin.POWERAMP_PRO else raw
     }
     val activeSeekbar = remember(settings.seekbarStyleId) {
-        SeekbarStyle.entries.firstOrNull { it.id == settings.seekbarStyleId } ?: SeekbarStyle.POWERAMP_WAVE
+        SeekbarStyle.entries.firstOrNull { it.id == settings.seekbarStyleId } ?: SeekbarStyle.entries.first()
     }
     val dislikedIds = remember(settings.dislikedTrackIdsJson) {
         runCatching { Json.decodeFromString<List<String>>(settings.dislikedTrackIdsJson).toSet() }.getOrDefault(emptySet())
     }
     val isDisliked = track != null && dislikedIds.contains(track.id)
 
-    // True Native Mode Support: DECK | VIDEO | LYRICS | QUEUE | EQ | INFO
     var mode by remember(initialMode, track?.id) {
         mutableStateOf(
             when (initialMode) {
@@ -320,7 +313,6 @@ fun PlayerTabScreen(
         )
     }
 
-    // Pause background audio engine when entering Native Video HD so ExoPlayer audio never overlaps
     LaunchedEffect(mode) {
         if (mode == "VIDEO" && playback.isPlaying) {
             onTogglePlay()
@@ -440,12 +432,11 @@ fun PlayerTabScreen(
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {}
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. TOP BAR — DEDICATED NATIVE VIDEO BUTTON ANCHORED IN TOP RIGHT
+            // 1. SEAMLESS EDGE-TO-EDGE TOP BAR (Zero mismatched strip behind status bar or back button)
             if (mode != "LYRICS") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (isFullScreenPanel) tokens.palette.surface else Color.Transparent)
                         .statusBarsPadding()
                 ) {
                     Row(
@@ -482,10 +473,10 @@ fun PlayerTabScreen(
 
                         Text(
                             text = when (mode) {
-                                "VIDEO" -> "NATIVE VIDEO HD"
+                                "VIDEO" -> "VIDEO"
                                 "QUEUE" -> "UP NEXT (${playback.queue.size})"
                                 "EQ" -> "EFFECTS"
-                                "INFO" -> "TRACK SPEC & CREDITS"
+                                "INFO" -> "INFO"
                                 else -> "NOW PLAYING"
                             },
                             style = MaterialTheme.typography.titleSmall.copy(
@@ -498,7 +489,7 @@ fun PlayerTabScreen(
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        // TOP-RIGHT ACTION CLUSTER: VIDEO BUTTON ALWAYS AT THE FAR TOP-RIGHT
+                        // ICON-ONLY TOP-RIGHT VIDEO BUTTON (No redundant "VIDEO" text)
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -512,13 +503,12 @@ fun PlayerTabScreen(
                                         onClick = { showQueueManageOverlay = true },
                                         modifier = Modifier.testTag("np_queue_manage_btn")
                                     )
-                                    TopRightNativeVideoButton(
+                                    TopRightVideoIconButton(
                                         isVideoActive = false,
                                         isPlaying = playback.isPlaying,
-                                        compact = true,
                                         onClick = {
                                             if (track != null) mode = "VIDEO"
-                                            else onShowToast("Select a track to watch native HD video")
+                                            else onShowToast("Select a track to watch video")
                                         }
                                     )
                                 }
@@ -544,22 +534,20 @@ fun PlayerTabScreen(
                                             modifier = Modifier.size(19.dp)
                                         )
                                     }
-                                    TopRightNativeVideoButton(
+                                    TopRightVideoIconButton(
                                         isVideoActive = true,
                                         isPlaying = playback.isPlaying,
-                                        compact = false,
                                         onClick = { mode = "DECK" }
                                     )
                                 }
 
                                 else -> {
-                                    TopRightNativeVideoButton(
+                                    TopRightVideoIconButton(
                                         isVideoActive = false,
                                         isPlaying = playback.isPlaying,
-                                        compact = false,
                                         onClick = {
                                             if (track != null) mode = "VIDEO"
-                                            else onShowToast("Play a track to open native video")
+                                            else onShowToast("Play a track to open video")
                                         }
                                     )
                                 }
@@ -570,8 +558,8 @@ fun PlayerTabScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(2.2.dp)
-                                .background(tokens.palette.borderColor)
+                                .height(2.dp)
+                                .background(tokens.palette.borderColor.copy(alpha = 0.28f))
                         )
                     }
                 }
@@ -587,29 +575,29 @@ fun PlayerTabScreen(
                     .padding(top = if (mode == "LYRICS") 8.dp else 4.dp),
                 verticalArrangement = Arrangement.spacedBy(if (isDominantHeroStage) 7.dp else 9.dp)
             ) {
-                // 1B. CLEAN CENTERED STAGE SELECTOR PILL + QUICK THEME SWITCH (Only in DECK mode)
+                // 1B. STAGE SELECTOR PILL + QUICK THEME SWITCH
                 if (mode == "DECK") {
                     val activeStageLabel = when (settings.nowPlayingStageMode) {
                         "COVER" -> "BRUTAL COVER"
-                        "ZINE_POSTER" -> "ZINE POSTER COLLAGE"
+                        "ZINE_POSTER" -> "ZINE POSTER"
                         "DOT_MATRIX_SCOPE" -> "DOT-MATRIX SCOPE"
-                        "CARTOON" -> "NEO-BRUTAL ART (24)"
+                        "CARTOON" -> "NEO-BRUTAL ART"
                         "VISUALIZER" -> "CANVAS FX (24)"
-                        "RETRO_D3" -> "RETRO D3 VISUALIZER"
+                        "RETRO_D3" -> "RETRO D3"
                         "RETRO_RADIO" -> "RETRO FM RADIO"
-                        "REEL_TO_REEL" -> "REEL-TO-REEL DECK"
+                        "REEL_TO_REEL" -> "REEL-TO-REEL"
                         "BOOMBOX" -> "80S BOOMBOX"
                         "DRUM_MACHINE" -> "MPC DRUM PAD"
                         "CRT_TV" -> "CRT MONITOR"
-                        "HOLO_CARD" -> "HOLOGRAPHIC PHOTOCARD"
-                        "POLAROID" -> "POLAROID INSTANT FILM"
-                        "HANDHELD_DMG" -> "HANDHELD DOT-MATRIX"
-                        "VU_CONSOLE" -> "ANALOG VU CONSOLE"
-                        "CLEAR_WALKMAN" -> "CLEAR-SHELL WALKMAN"
-                        "SWISS_POSTER" -> "SWISS BRUTAL POSTER"
+                        "HOLO_CARD" -> "PHOTOCARD"
+                        "POLAROID" -> "POLAROID"
+                        "HANDHELD_DMG" -> "HANDHELD LCD"
+                        "VU_CONSOLE" -> "VU CONSOLE"
+                        "CLEAR_WALKMAN" -> "WALKMAN"
+                        "SWISS_POSTER" -> "SWISS POSTER"
                         "DUAL_DJ" -> "DUAL DJ DECK"
                         "NEON_JUKEBOX" -> "NEON JUKEBOX"
-                        else -> activeSkin.label.uppercase()
+                        else -> if (activeSkin == NowPlayingSkin.CASSETTE_DECK) "CASSETTE" else activeSkin.label.uppercase()
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -638,7 +626,7 @@ fun PlayerTabScreen(
                                 val pillInk = AlbumArtPastelExtractor.ensureReadableInk(tokens.palette.ink, tokens.palette.cardHighlight)
                                 Icon(Icons.Rounded.GridView, contentDescription = "Choose stage style", tint = pillInk, modifier = Modifier.size(16.dp))
                                 Text(
-                                    text = "STAGE: $activeStageLabel",
+                                    text = activeStageLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black,
@@ -673,7 +661,7 @@ fun PlayerTabScreen(
                     }
                 }
 
-                // 2. FLEXIBLE MAIN STAGE WITH SMOOTH MODE TRANSITIONS
+                // 2. FLEXIBLE MAIN STAGE
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -706,7 +694,6 @@ fun PlayerTabScreen(
                                         .padding(top = 6.dp, bottom = 14.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    // Pure Native Media3 ExoPlayer Stage + Animated Pure-Vector Burst Layer
                                     Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                                         Box(
                                             modifier = Modifier
@@ -721,19 +708,18 @@ fun PlayerTabScreen(
                                                 directVideoUrl = track?.uriString?.takeIf {
                                                     it.startsWith("http") && !it.contains("youtube.com/watch")
                                                 },
-                                                trackTitle = track?.title ?: "Bounze Native Stream",
+                                                trackTitle = track?.title ?: "Bounze Video",
                                                 trackArtist = track?.artist ?: "Bounze",
                                                 onCloseVideo = { mode = "DECK" },
                                                 onDownloadVideo = { vid ->
                                                     onDownloadVideoById(vid)
-                                                    onTriggerSlapStamp("SAVING HD!", Color(0xFF7CD4FF))
+                                                    onTriggerSlapStamp("SAVING MP4", Color(0xFF7CD4FF))
                                                 },
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .aspectRatio(16f / 10.2f)
                                             )
 
-                                            // Floating pure-vector reaction bursts (zero emojis)
                                             Box(modifier = Modifier.matchParentSize()) {
                                                 videoVectorBursts.forEach { burst ->
                                                     PlayerVideoBurstBadge(
@@ -745,7 +731,6 @@ fun PlayerTabScreen(
                                         }
                                     }
 
-                                    // Native Video Telemetry, Peak-Hold Spectrum & Interactive Control Deck
                                     Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                                         Box(
                                             modifier = Modifier
@@ -768,25 +753,13 @@ fun PlayerTabScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    OrngPillBadge(
-                                                        text = "NATIVE EXO",
-                                                        bgColor = Color(0xFFCCFF00),
-                                                        contentColor = Color(0xFF111111),
-                                                        useMono = true
-                                                    )
-                                                    OrngPillBadge(
-                                                        text = "FULLSCREEN HD",
-                                                        bgColor = Color(0xFF7CD4FF),
-                                                        contentColor = Color(0xFF111111),
-                                                        useMono = true
-                                                    )
-                                                }
+                                                OrngPillBadge(
+                                                    text = "VIDEO",
+                                                    bgColor = Color(0xFF7CD4FF),
+                                                    contentColor = Color(0xFF111111),
+                                                    useMono = true
+                                                )
 
-                                                // Pure-vector interactive reaction triggers (zero emojis)
                                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                     VideoReactionIconChip(Icons.Rounded.Favorite, Color(0xFFFF6B8B)) {
                                                         fireVideoVectorBurst(Icons.Rounded.Favorite, Color(0xFFFF6B8B))
@@ -821,15 +794,14 @@ fun PlayerTabScreen(
                                                         )
                                                 )
                                                 Text(
-                                                    text = "${track?.artist ?: "Bounze"} · Double-tap +/-10s · Swipe Brightness & Vol in Fullscreen",
+                                                    text = track?.artist ?: "Bounze",
                                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                                     color = tokens.palette.inkMuted,
-                                                    maxLines = 2,
+                                                    maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
 
-                                            // Live Moving 24-Bar Peak-Hold Spectrum Ribbon
                                             PlayerVideoSpectrumRibbon(
                                                 telemetry = telemetry,
                                                 modifier = Modifier
@@ -866,7 +838,7 @@ fun PlayerTabScreen(
                                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                         Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
                                                         Text(
-                                                            "AUDIO DECK",
+                                                            "AUDIO",
                                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                                             color = Color(0xFF111111)
                                                         )
@@ -897,7 +869,7 @@ fun PlayerTabScreen(
                                                 BrutalMechanicalButton(
                                                     onClick = {
                                                         onDownloadCurrentTrack(true)
-                                                        onTriggerSlapStamp("DOWNLOADING HD", Color(0xFF7CD4FF))
+                                                        onTriggerSlapStamp("SAVING MP4", Color(0xFF7CD4FF))
                                                     },
                                                     containerColor = Color(0xFF7CD4FF),
                                                     modifier = Modifier.weight(1f),
@@ -906,7 +878,7 @@ fun PlayerTabScreen(
                                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                         Icon(Icons.Rounded.Download, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                                                         Text(
-                                                            "SAVE HD MP4",
+                                                            "SAVE MP4",
                                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
                                                             color = Color(0xFF111111)
                                                         )
@@ -926,7 +898,7 @@ fun PlayerTabScreen(
                                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                         Icon(Icons.Rounded.Lyrics, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                                                         Text(
-                                                            "SYNC LYRICS",
+                                                            "LYRICS",
                                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
                                                             color = Color(0xFF111111)
                                                         )
@@ -936,7 +908,6 @@ fun PlayerTabScreen(
                                         }
                                     }
 
-                                    // Compact Up-Next Video Switcher (zero horizontal scrolling)
                                     if (upNextTracks.isNotEmpty()) {
                                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Text(
@@ -948,7 +919,7 @@ fun PlayerTabScreen(
                                                 ),
                                                 color = tokens.palette.inkMuted
                                             )
-                                            upNextTracks.forEachIndexed { idx, nextTrk ->
+                                            upNextTracks.forEach { nextTrk ->
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
@@ -985,7 +956,7 @@ fun PlayerTabScreen(
                                                             .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp)),
                                                         contentAlignment = Alignment.Center
                                                     ) {
-                                                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Switch stream", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                                                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Switch track", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
                                                     }
                                                 }
                                             }
@@ -1008,7 +979,7 @@ fun PlayerTabScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    // Compact Now Playing Header — Play/Pause + Top-Right Native Video Button
+                                    // Compact Header: Tap to return, Long-press for Track Options
                                     Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                                         Box(
                                             modifier = Modifier
@@ -1076,13 +1047,12 @@ fun PlayerTabScreen(
                                                     modifier = Modifier.size(21.dp)
                                                 )
                                             }
-                                            TopRightNativeVideoButton(
+                                            TopRightVideoIconButton(
                                                 isVideoActive = false,
                                                 isPlaying = playback.isPlaying,
-                                                compact = true,
                                                 onClick = {
                                                     if (track != null) mode = "VIDEO"
-                                                    else onShowToast("Play a track to open native video")
+                                                    else onShowToast("Play a track to open video")
                                                 }
                                             )
                                         }
@@ -1220,6 +1190,18 @@ fun PlayerTabScreen(
                                                 val pronLine = parsedPronunciation.lines.getOrNull(idx)?.text
                                                     ?: parsedPronunciation.lines.firstOrNull { abs(it.timestampMs - line.timestampMs) < 900L }?.text
                                                     ?: ""
+                                                // Cleanly separate original script and translation (even if provider returned combined "orig / trans" or multiline)
+                                                val (originalScript, resolvedTranslation) = remember(line.text, line.translation) {
+                                                    val explicitTrans = line.translation.trim()
+                                                    if (explicitTrans.isNotBlank() && !explicitTrans.equals(line.text.trim(), ignoreCase = true)) {
+                                                        line.text.trim() to explicitTrans
+                                                    } else if (line.text.contains("\n")) {
+                                                        val parts = line.text.split("\n", limit = 2)
+                                                        parts[0].trim() to parts.getOrNull(1).orEmpty().trim()
+                                                    } else {
+                                                        line.text.trim() to ""
+                                                    }
+                                                }
                                                 val cardBg = if (isCurrent) Color(0xFFCCFF00) else tokens.palette.surface
                                                 val primaryInk = if (isCurrent) Color(0xFF111111) else tokens.palette.ink
                                                 val shadowDp = if (isCurrent) 4.dp else 2.dp
@@ -1242,18 +1224,19 @@ fun PlayerTabScreen(
                                                             .clip(RoundedCornerShape(14.dp))
                                                             .background(cardBg)
                                                             .border(
-                                                                width = if (isCurrent) 2.8.dp else 2.dp,
+                                                                width = if (isCurrent) 2.6.dp else 1.8.dp,
                                                                 color = tokens.palette.ink,
                                                                 shape = RoundedCornerShape(14.dp)
                                                             )
                                                             .bouncyClick {
                                                                 if (parsedLyrics.isSynced) onSeekMs(line.timestampMs)
                                                             }
-                                                            .padding(horizontal = 14.dp, vertical = if (isCurrent) 14.dp else 10.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                                            .padding(horizontal = 14.dp, vertical = if (isCurrent) 14.dp else 11.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
+                                                        // 1. ORIGINAL SCRIPT (primary)
                                                         Text(
-                                                            text = line.text,
+                                                            text = originalScript,
                                                             style = MaterialTheme.typography.titleLarge.copy(
                                                                 fontFamily = tokens.displayFont,
                                                                 fontWeight = if (isCurrent) FontWeight.Black else FontWeight.Bold,
@@ -1262,12 +1245,14 @@ fun PlayerTabScreen(
                                                             ),
                                                             color = primaryInk
                                                         )
-                                                        if (showPronunciation && pronLine.isNotBlank() && !pronLine.equals(line.text, ignoreCase = true)) {
+
+                                                        // 2. PRONUNCIATION / ROMANIZATION (optional)
+                                                        if (showPronunciation && pronLine.isNotBlank() && !pronLine.equals(originalScript, ignoreCase = true)) {
                                                             Box(
                                                                 modifier = Modifier
                                                                     .clip(RoundedCornerShape(7.dp))
                                                                     .background(Color(0xFFC7B8FF))
-                                                                    .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(7.dp))
+                                                                    .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(7.dp))
                                                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                                                             ) {
                                                                 Text(
@@ -1280,18 +1265,29 @@ fun PlayerTabScreen(
                                                                 )
                                                             }
                                                         }
-                                                        if (showTranslation && line.translation.isNotBlank()) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .clip(RoundedCornerShape(7.dp))
-                                                                    .background(if (isCurrent) Color(0xFFFFD84D) else tokens.palette.surface2)
-                                                                    .border(1.5.dp, tokens.palette.ink, RoundedCornerShape(7.dp))
-                                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+
+                                                        // 3. SEPARATE TRANSLATION BLOCK (clearly divided from original script)
+                                                        if (showTranslation && resolvedTranslation.isNotBlank()) {
+                                                            Column(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                verticalArrangement = Arrangement.spacedBy(6.dp)
                                                             ) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .height(1.2.dp)
+                                                                        .background(
+                                                                            if (isCurrent) Color(0xFF111111).copy(alpha = 0.28f)
+                                                                            else tokens.palette.ink.copy(alpha = 0.16f)
+                                                                        )
+                                                                )
                                                                 Text(
-                                                                    text = line.translation,
-                                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                                                    color = if (isCurrent) Color(0xFF111111) else tokens.palette.ink
+                                                                    text = resolvedTranslation,
+                                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                        lineHeight = 20.sp
+                                                                    ),
+                                                                    color = if (isCurrent) Color(0xFF1C1C22) else tokens.palette.inkMuted
                                                                 )
                                                             }
                                                         }
@@ -1377,7 +1373,7 @@ fun PlayerTabScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "DRAG KNOBS VERTICALLY · TAP TO RESET",
+                                            text = "DRAG KNOBS · TAP TO RESET",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = tokens.monoFont,
                                                 fontWeight = FontWeight.Bold,
@@ -1528,6 +1524,7 @@ fun PlayerTabScreen(
                             }
 
                             "INFO" -> {
+                                // REDESIGNED EDITORIAL INFO & ARTIST INFO VIEW
                                 var artistBio by remember(track?.artist) { mutableStateOf<ArtistBioInfo?>(null) }
                                 LaunchedEffect(track?.artist) {
                                     artistBio = track?.artist?.let { BounzeOnlineService.fetchArtistBio(it) }
@@ -1540,169 +1537,219 @@ fun PlayerTabScreen(
                                         .padding(top = 8.dp, bottom = 18.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(tokens.palette.surface)
-                                            .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
-                                            .padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
+                                    // 1. Editorial Track Hero Card
+                                    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                                         Box(
                                             modifier = Modifier
-                                                .size(76.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                                .matchParentSize()
+                                                .offset(x = 4.dp, y = 4.dp)
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .background(tokens.palette.ink)
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .background(tokens.palette.surface)
+                                                .border(2.4.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
+                                                .padding(14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                                         ) {
-                                            GenerativeAlbumCover(track = track, size = 76.dp, cornerRadius = 12.dp)
-                                        }
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                track?.title ?: "No Track Loaded",
-                                                style = MaterialTheme.typography.titleMedium.copy(
-                                                    fontFamily = tokens.displayFont,
-                                                    fontWeight = FontWeight.Black
-                                                ),
-                                                color = tokens.palette.ink,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                track?.artist?.ifBlank { "Unknown Artist" } ?: "—",
-                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = tokens.palette.accent,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                track?.album?.ifBlank { "Single" } ?: "",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = tokens.palette.inkMuted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(84.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                            ) {
+                                                GenerativeAlbumCover(track = track, size = 84.dp, cornerRadius = 12.dp)
+                                            }
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                OrngPillBadge(
+                                                    text = if (track?.isHiRes == true) "HI-RES MASTER" else (track?.codec?.uppercase() ?: "AUDIO"),
+                                                    bgColor = Color(0xFFCCFF00),
+                                                    contentColor = Color(0xFF111111),
+                                                    useMono = true
+                                                )
+                                                Text(
+                                                    text = track?.title ?: "No Track Loaded",
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontFamily = tokens.displayFont,
+                                                        fontWeight = FontWeight.Black
+                                                    ),
+                                                    color = tokens.palette.ink,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = track?.artist?.ifBlank { "Unknown Artist" } ?: "—",
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = tokens.palette.accent,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${track?.album?.ifBlank { "Single" } ?: "—"}${if ((track?.year ?: 0) > 0) " · ${track?.year}" else ""}",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                                    color = tokens.palette.inkMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                     }
 
                                     if (track != null) {
+                                        // 2. 2x2 Crisp Audio Specification Grid
                                         val khz = String.format(Locale.US, "%.1f kHz", track.sampleRateHz / 1000f)
-                                        FlowRow(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            OrngPillBadge(text = track.codec.uppercase(), bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
-                                            OrngPillBadge(text = "${track.bitDepth}-BIT", bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111), useMono = true)
-                                            OrngPillBadge(text = khz, bgColor = Color(0xFF7CD4FF), contentColor = Color(0xFF111111), useMono = true)
-                                            OrngPillBadge(text = "${track.bitrateKbps} KBPS", bgColor = Color(0xFFC7B8FF), contentColor = Color(0xFF111111), useMono = true)
-                                            OrngPillBadge(text = "${track.bpm} BPM", bgColor = Color(0xFFFF9DE2), contentColor = Color(0xFF111111), useMono = true)
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            InfoMetricTile("FORMAT", "${track.codec.uppercase()} · ${track.bitDepth}-BIT", Color(0xFFCCFF00), Modifier.weight(1f))
+                                            InfoMetricTile("SAMPLE RATE", "$khz · ${track.bitrateKbps} kbps", Color(0xFF7CD4FF), Modifier.weight(1f))
+                                        }
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            InfoMetricTile("TEMPO & LENGTH", "${track.bpm} BPM · ${formatDurationMs(track.durationMs)}", Color(0xFFFFD84D), Modifier.weight(1f))
+                                            InfoMetricTile("GENRE", track.genre.ifBlank { "Music" }.uppercase(), Color(0xFFFF9DE2), Modifier.weight(1f))
                                         }
 
-                                        val creditRows = listOf(
-                                            "Title" to track.title,
-                                            "Artist" to track.artist,
-                                            "Album" to track.album,
-                                            "Album Artist" to track.albumArtist.ifBlank { track.artist },
-                                            "Composer" to track.composer.ifBlank { "Not tagged — tap Fetch Credits" },
-                                            "Producer" to track.producer.ifBlank { "Not tagged — tap Fetch Credits" },
-                                            "Distributor / Label" to track.distributor.ifBlank { "Not tagged — tap Fetch Credits" },
-                                            "ISRC" to track.isrc.ifBlank { "—" },
-                                            "Genre" to track.genre.ifBlank { "—" },
-                                            "Year" to if (track.year > 0) track.year.toString() else "—",
-                                            "Track / Disc" to "Track #${track.trackNumber} · Disc ${track.discNumber.ifBlank { "1" }}",
-                                            "Duration" to formatDurationMs(track.durationMs),
-                                            "Copyright" to track.copyright.ifBlank { "—" },
-                                            "Liner Notes" to track.linerNotes.ifBlank { "—" }
-                                        )
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(tokens.palette.surface)
-                                                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
-                                                .padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(7.dp)
-                                        ) {
-                                            Text(
-                                                "CREDITS & RELEASE METADATA",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = tokens.monoFont,
-                                                    fontWeight = FontWeight.Black,
-                                                    letterSpacing = 0.8.sp
-                                                ),
-                                                color = tokens.palette.ink
-                                            )
-                                            creditRows.forEachIndexed { idx, (label, value) ->
-                                                if (idx > 0) {
+                                        // 3. Redesigned Editorial Artist Info Card
+                                        artistBio?.let { bio ->
+                                            Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .matchParentSize()
+                                                        .offset(x = 4.dp, y = 4.dp)
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .background(tokens.palette.ink)
+                                                )
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .background(Color(0xFF14151E))
+                                                        .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
+                                                        .padding(14.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = "ARTIST",
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontFamily = tokens.monoFont,
+                                                                fontWeight = FontWeight.Black,
+                                                                letterSpacing = 1.sp
+                                                            ),
+                                                            color = Color(0xFFCCFF00)
+                                                        )
+                                                        if (bio.tagline.isNotBlank()) {
+                                                            OrngPillBadge(
+                                                                text = bio.tagline.take(26).uppercase(),
+                                                                bgColor = Color(0xFF232534),
+                                                                contentColor = Color.White,
+                                                                useMono = true
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = bio.name,
+                                                        style = MaterialTheme.typography.titleLarge.copy(
+                                                            fontFamily = tokens.displayFont,
+                                                            fontWeight = FontWeight.Black
+                                                        ),
+                                                        color = Color.White
+                                                    )
                                                     Box(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .height(1.dp)
-                                                            .background(tokens.palette.ink.copy(alpha = 0.14f))
-                                                    )
-                                                }
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.Top
-                                                ) {
-                                                    Text(
-                                                        text = label.uppercase(),
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontFamily = tokens.monoFont,
-                                                            fontWeight = FontWeight.Black,
-                                                            fontSize = 10.sp
-                                                        ),
-                                                        color = tokens.palette.inkMuted,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        modifier = Modifier.width(126.dp)
+                                                            .height(1.4.dp)
+                                                            .background(Color.White.copy(alpha = 0.14f))
                                                     )
                                                     Text(
-                                                        text = value,
-                                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                                        color = tokens.palette.ink,
-                                                        textAlign = TextAlign.End,
-                                                        modifier = Modifier.weight(1f)
+                                                        text = bio.summary,
+                                                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                                                        color = Color(0xFFD8DCE8),
+                                                        maxLines = 6,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
                                             }
                                         }
 
-                                        artistBio?.let { bio ->
+                                        // 4. Clean Release & Studio Credits Table
+                                        val creditRows = listOf(
+                                            "Album Artist" to track.albumArtist.ifBlank { track.artist },
+                                            "Composer" to track.composer.ifBlank { "—" },
+                                            "Producer" to track.producer.ifBlank { "—" },
+                                            "Label" to track.distributor.ifBlank { "—" },
+                                            "ISRC" to track.isrc.ifBlank { "—" },
+                                            "Track / Disc" to "#${track.trackNumber} · Disc ${track.discNumber.ifBlank { "1" }}",
+                                            "Copyright" to track.copyright.ifBlank { "—" },
+                                            "Notes" to track.linerNotes.ifBlank { "—" }
+                                        )
+                                        Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .matchParentSize()
+                                                    .offset(x = 3.dp, y = 3.dp)
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(tokens.palette.ink)
+                                            )
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .background(tokens.palette.cardHighlight.copy(alpha = 0.35f))
-                                                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
-                                                    .padding(12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(tokens.palette.surface)
+                                                    .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
+                                                    .padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 Text(
-                                                    "ABOUT ${bio.name.uppercase()}",
+                                                    text = "CREDITS & RELEASE",
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontFamily = tokens.monoFont,
-                                                        fontWeight = FontWeight.Black
+                                                        fontWeight = FontWeight.Black,
+                                                        letterSpacing = 0.8.sp
                                                     ),
                                                     color = tokens.palette.ink
                                                 )
-                                                if (bio.tagline.isNotBlank()) {
-                                                    Text(
-                                                        bio.tagline,
-                                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                        color = tokens.palette.accent
-                                                    )
+                                                creditRows.forEachIndexed { idx, (label, value) ->
+                                                    if (idx > 0) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(1.dp)
+                                                                .background(tokens.palette.ink.copy(alpha = 0.12f))
+                                                        )
+                                                    }
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.Top
+                                                    ) {
+                                                        Text(
+                                                            text = label.uppercase(),
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontFamily = tokens.monoFont,
+                                                                fontWeight = FontWeight.Black,
+                                                                fontSize = 10.sp
+                                                            ),
+                                                            color = tokens.palette.inkMuted,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            modifier = Modifier.width(114.dp)
+                                                        )
+                                                        Text(
+                                                            text = value,
+                                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                                            color = tokens.palette.ink,
+                                                            textAlign = TextAlign.End,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
                                                 }
-                                                Text(
-                                                    bio.summary,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = tokens.palette.ink,
-                                                    maxLines = 5,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
                                             }
                                         }
 
@@ -2029,7 +2076,6 @@ fun PlayerTabScreen(
                                         }
 
                                         else -> {
-                                            // BRUTAL COVER: Crisp Neo-Brutalist frame with kinetic cover zoom
                                             BoxWithConstraints(
                                                 modifier = Modifier
                                                     .fillMaxSize()
@@ -2182,7 +2228,7 @@ fun PlayerTabScreen(
                     }
                 }
 
-                // 3. TRACK TITLE PILL CARD (Continuous marquee + Radio, Like & Track Menu)
+                // 3. CLEAN TRACK TITLE CARD (Three dots removed — long-press card or cover for Options)
                 if (!isFullScreenPanel && !isDominantIpodMode) {
                     Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                         Box(
@@ -2228,7 +2274,7 @@ fun PlayerTabScreen(
                                         )
                                 )
                                 Text(
-                                    text = track?.artist ?: "Tap menu for track options",
+                                    text = track?.artist ?: "Long-press for track options",
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = stageMuted,
                                     maxLines = 1,
@@ -2284,28 +2330,11 @@ fun PlayerTabScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(tokens.palette.surface2)
-                                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
-                                    .bouncyClick { showTrackMenuSheet = true }
-                                    .testTag("np_track_menu_btn"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.MoreHoriz,
-                                    contentDescription = "Track options",
-                                    tint = stageInk,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
                         }
                     }
                 }
 
-                // 3B. CONTINUOUS INFINITE HI-RES SPEC MARQUEE
+                // 3B. HI-RES SPEC MARQUEE
                 if (track != null && mode == "DECK" && !isDominantHeroStage) {
                     val khzText = if (track.sampleRateHz % 1000 == 0) {
                         "${track.sampleRateHz / 1000}KHZ"
@@ -2318,8 +2347,8 @@ fun PlayerTabScreen(
                         khzText,
                         "${track.bitrateKbps} KBPS",
                         "${track.bpm} BPM",
-                        if (track.id.startsWith("yt_") || track.id.startsWith("audius_") || track.id.startsWith("stream_")) "NATIVE STREAM" else "LOCAL MASTER"
-                    ).joinToString("   *   ") + "   *   "
+                        if (track.id.startsWith("yt_") || track.id.startsWith("audius_") || track.id.startsWith("stream_")) "STREAM" else "LOCAL"
+                    ).joinToString("   ·   ") + "   ·   "
 
                     Box(
                         modifier = Modifier
@@ -2352,16 +2381,20 @@ fun PlayerTabScreen(
                     }
                 }
 
-                // 4 & 5. MULTI-STYLE SCRUBBER & TRANSPORT ROW
+                // 4 & 5. ALL 12 SEEKBARS + TRANSPORT ROW
                 if (!isFullScreenPanel && !isDominantIpodMode) {
                     if (!hideExternalProgressBar) {
                         BounzeMultiStyleScrubber(
                             seekbarStyle = activeSeekbar,
+                            peaksJson = track?.waveformPeaksJson ?: "[]",
                             positionMs = playback.positionMs,
                             durationMs = playback.durationMs,
+                            abStartFrac = playback.abLoopStartMs?.let { it.toFloat() / playback.durationMs.coerceAtLeast(1L) },
+                            abEndFrac = playback.abLoopEndMs?.let { it.toFloat() / playback.durationMs.coerceAtLeast(1L) },
+                            buddyId = companionBuddyId,
+                            codecBadge = track?.codec ?: "HI-RES",
                             telemetry = telemetry,
                             isPlaying = playback.isPlaying,
-                            snapPointsMs = bookmarks.map { it.positionMs },
                             onScrubbingChanged = onScrubbingChanged,
                             onSeekMs = onSeekMs
                         )
@@ -2440,7 +2473,7 @@ fun PlayerTabScreen(
                     }
                 }
 
-                // 6. BALANCED 5-ICON BOTTOM NAV BAR (VIDEO NOW LIVES AT TOP-RIGHT)
+                // 6. SEAMLESS 5-ICON BOTTOM DOCK
                 if (mode != "LYRICS") {
                     Box(
                         modifier = Modifier
@@ -2471,7 +2504,7 @@ fun PlayerTabScreen(
                                 Triple("LYRICS", Icons.Rounded.TextFields, "Lyrics"),
                                 Triple("QUEUE", Icons.Rounded.QueueMusic, "Queue"),
                                 Triple("EQ", Icons.Rounded.Tune, "Effects"),
-                                Triple("INFO", Icons.Rounded.Info, "Track Info")
+                                Triple("INFO", Icons.Rounded.Info, "Info")
                             )
                             dockItems.forEach { (key, icon, cd) ->
                                 val active = mode == key
@@ -2505,7 +2538,7 @@ fun PlayerTabScreen(
             }
         }
 
-        // FULL-BLEED NON-FLOATING NEO-BRUTALIST UP NEXT MANAGE SCREEN
+        // TRUE EDGE-TO-EDGE MANAGE UP NEXT OVERLAY (statusBarsPadding INSIDE colored header — zero white crop!)
         AnimatedVisibility(
             visible = showQueueManageOverlay,
             enter = slideInVertically { it } + fadeIn(),
@@ -2516,12 +2549,12 @@ fun PlayerTabScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(tokens.palette.bg)
-                    .statusBarsPadding()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color(0xFFFFD84D))
+                        .statusBarsPadding()
                 ) {
                     Row(
                         modifier = Modifier
@@ -2670,7 +2703,6 @@ fun PlayerTabScreen(
         CuteSparkleOverlay(burstKey = sparkleBurstKey)
     }
 
-    // FULL-BLEED LYRICS SOURCE & MANUAL SEARCH
     if (showLyricsSourceDialog) {
         LyricsSourceFullScreen(
             initialTitle = track?.title.orEmpty(),
@@ -2683,76 +2715,114 @@ fun PlayerTabScreen(
         )
     }
 
-    // TRACK ACTION SHEET
+    // REDESIGNED LONG-PRESS TRACK ACTION SHEET (Aesthetic, clean, Neo-Brutalist)
     if (showTrackMenuSheet && track != null) {
         ModalBottomSheet(
             onDismissRequest = { showTrackMenuSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = tokens.palette.bg
+            containerColor = tokens.palette.bg,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            dragHandle = null
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .navigationBarsPadding()
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFCCFF00))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    GenerativeAlbumCover(track = track, size = 56.dp, cornerRadius = 12.dp)
-                    Column(modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                    ) {
+                        GenerativeAlbumCover(track = track, size = 54.dp, cornerRadius = 12.dp)
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            track.title,
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.ExtraBold),
-                            color = tokens.palette.ink,
+                            text = track.title,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFF111111),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(track.artist, style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted, maxLines = 1)
                         Text(
-                            "${formatDurationMs(track.durationMs)} | ${track.codec} | ${track.bitrateKbps} kbps",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                            color = tokens.palette.accent
+                            text = "${track.artist} · ${formatDurationMs(track.durationMs)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
+                            color = Color(0xFF282433),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(onClick = { onToggleFavorite(track) }) {
-                        Icon(Icons.Rounded.ThumbUp, contentDescription = "Favorite", tint = if (track.isFavorite) tokens.palette.accent else tokens.palette.inkMuted)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (track.isFavorite) Color(0xFFFF9DE2) else Color.White)
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .bouncyClick { onToggleFavorite(track) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.ThumbUp, contentDescription = "Favorite", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = { onToggleDislike(track.id) }) {
-                        Icon(Icons.Rounded.ThumbDown, contentDescription = "Dislike", tint = if (isDisliked) tokens.palette.danger else tokens.palette.inkMuted)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isDisliked) Color(0xFFFF6B6B) else Color.White)
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .bouncyClick { onToggleDislike(track.id) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.ThumbDown, contentDescription = "Dislike", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
                     }
                 }
+                Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(Color(0xFF111111)))
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PowerampMenuTile(Icons.Rounded.OndemandVideo, "Video HD", { showTrackMenuSheet = false; mode = "VIDEO" }, Modifier.weight(1f))
-                    PowerampMenuTile(Icons.Rounded.PlaylistAdd, "Playlist", { showTrackMenuSheet = false; showAddPlaylistDialog = true }, Modifier.weight(1f))
-                    PowerampMenuTile(Icons.Rounded.Info, "Spec", { showTrackMenuSheet = false; mode = "INFO" }, Modifier.weight(1f))
-                    PowerampMenuTile(Icons.Rounded.DeleteOutline, "Delete", { showTrackMenuSheet = false; showDeleteConfirm = true }, Modifier.weight(1f))
-                }
-
-                val rows = listOf(
-                    Triple(Icons.Rounded.Lyrics, "Lyrics") { showTrackMenuSheet = false; mode = "LYRICS" } to
-                        Triple(Icons.Rounded.Edit, "Edit Tags") { showTrackMenuSheet = false; onEditTags(track) },
-                    Triple(Icons.Rounded.Download, "Save Audio") { showTrackMenuSheet = false; onDownloadCurrentTrack(false) } to
-                        Triple(Icons.Rounded.OndemandVideo, "Save HD Video") { showTrackMenuSheet = false; onDownloadCurrentTrack(true) },
-                    Triple(Icons.Rounded.QueueMusic, "Manage Queue") { showTrackMenuSheet = false; showQueueManageOverlay = true } to
-                        Triple(Icons.Rounded.BookmarkAdd, "Bookmark (${bookmarks.size})") { showTrackMenuSheet = false; showBookmarkDialog = true },
-                    Triple(Icons.Rounded.ContentCut, "WAV Trim / Clip") { showTrackMenuSheet = false; showTrimmerDialog = true } to
-                        Triple(Icons.Rounded.Palette, "Seekbar Studio") { showTrackMenuSheet = false; showSkinPickerSheet = true },
-                    Triple(Icons.Rounded.AutoAwesome, "Creative Studio") { showTrackMenuSheet = false; onOpenCreativeStudio() } to
-                        Triple(Icons.Rounded.Tune, "10-Band DSP") { showTrackMenuSheet = false; onCollapse(); onOpenFullDsp() }
-                )
-                rows.forEach { (left, right) ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PowerampMenuRowTile(left.first, left.second, left.third, Modifier.weight(1f))
-                        PowerampMenuRowTile(right.first, right.second, right.third, Modifier.weight(1f))
+                        PowerampMenuTile(Icons.Rounded.OndemandVideo, "Video", { showTrackMenuSheet = false; mode = "VIDEO" }, Modifier.weight(1f))
+                        PowerampMenuTile(Icons.Rounded.PlaylistAdd, "Playlist", { showTrackMenuSheet = false; showAddPlaylistDialog = true }, Modifier.weight(1f))
+                        PowerampMenuTile(Icons.Rounded.Info, "Info", { showTrackMenuSheet = false; mode = "INFO" }, Modifier.weight(1f))
+                        PowerampMenuTile(Icons.Rounded.DeleteOutline, "Delete", { showTrackMenuSheet = false; showDeleteConfirm = true }, Modifier.weight(1f))
                     }
-                }
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val rows = listOf(
+                        Triple(Icons.Rounded.Lyrics, "Lyrics") { showTrackMenuSheet = false; mode = "LYRICS" } to
+                            Triple(Icons.Rounded.Edit, "Edit Tags") { showTrackMenuSheet = false; onEditTags(track) },
+                        Triple(Icons.Rounded.Download, "Save Audio") { showTrackMenuSheet = false; onDownloadCurrentTrack(false) } to
+                            Triple(Icons.Rounded.OndemandVideo, "Save Video") { showTrackMenuSheet = false; onDownloadCurrentTrack(true) },
+                        Triple(Icons.Rounded.QueueMusic, "Manage Queue") { showTrackMenuSheet = false; showQueueManageOverlay = true } to
+                            Triple(Icons.Rounded.BookmarkAdd, "Bookmark (${bookmarks.size})") { showTrackMenuSheet = false; showBookmarkDialog = true },
+                        Triple(Icons.Rounded.ContentCut, "Trim WAV") { showTrackMenuSheet = false; showTrimmerDialog = true } to
+                            Triple(Icons.Rounded.Palette, "Seekbars") { showTrackMenuSheet = false; showSkinPickerSheet = true },
+                        Triple(Icons.Rounded.AutoAwesome, "Export Lab") { showTrackMenuSheet = false; onOpenCreativeStudio() } to
+                            Triple(Icons.Rounded.Tune, "10-Band EQ") { showTrackMenuSheet = false; onCollapse(); onOpenFullDsp() }
+                    )
+                    rows.forEach { (left, right) ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PowerampMenuRowTile(left.first, left.second, left.third, Modifier.weight(1f))
+                            PowerampMenuRowTile(right.first, right.second, right.third, Modifier.weight(1f))
+                        }
+                    }
+
                     BrutalMechanicalButton(
                         onClick = {
                             when {
@@ -2763,7 +2833,7 @@ fun PlayerTabScreen(
                         },
                         containerColor = if (playback.abLoopStartMs != null) Color(0xFFCCFF00) else tokens.palette.surface,
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp)
                     ) {
                         Text(
                             text = when {
@@ -2777,6 +2847,7 @@ fun PlayerTabScreen(
                             softWrap = false
                         )
                     }
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BrutalMechanicalButton(
                             onClick = { showTrackMenuSheet = false; onOpenQuickJump() },
@@ -2802,12 +2873,11 @@ fun PlayerTabScreen(
                         }
                     }
                 }
-                Spacer(Modifier.navigationBarsPadding().height(12.dp))
             }
         }
     }
 
-    // PROGRESS BAR & SEEKBAR STUDIO
+    // PROGRESS BAR & SEEKBAR STUDIO (ALL 12 STYLES)
     if (showSkinPickerSheet) {
         ModalBottomSheet(
             onDismissRequest = { showSkinPickerSheet = false },
@@ -2819,7 +2889,7 @@ fun PlayerTabScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2827,12 +2897,12 @@ fun PlayerTabScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "SEEKBAR STUDIO",
+                        "SEEKBAR STUDIO (${SeekbarStyle.entries.size})",
                         style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                         color = tokens.palette.ink
                     )
                     NeoBrutalOptionPill(
-                        label = "All 28 Stages",
+                        label = "Stages",
                         selected = true,
                         selectedColor = Color(0xFFCCFF00),
                         onClick = {
@@ -2855,7 +2925,7 @@ fun PlayerTabScreen(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(st.label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = if (isSelected) Color(0xFF111111) else tokens.palette.ink)
-                                Text(st.subtitle, style = MaterialTheme.typography.labelSmall, color = if (isSelected) Color(0xFF282433) else tokens.palette.inkMuted)
+                                Text(st.id.replace('_', ' ').uppercase(Locale.US), style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = if (isSelected) Color(0xFF282433) else tokens.palette.inkMuted)
                             }
                             OrngPillBadge(text = if (isSelected) "Active" else "Use")
                         }
@@ -2866,7 +2936,7 @@ fun PlayerTabScreen(
         }
     }
 
-    // ORGANIZED CATEGORIZED STAGE STYLE PICKER
+    // STAGE STYLE PICKER (Renamed: Cassette, Walkman, Neo-Brutal Art, Photocard, Polaroid)
     if (showStageGridSheet) {
         data class StageGridItem(
             val id: String,
@@ -2880,8 +2950,8 @@ fun PlayerTabScreen(
             listOf(
                 "CORE & EDITORIAL" to listOf(
                     StageGridItem("cover", "Brutal Cover", "SQUARE ART", "COVER", null, Color(0xFFCCFF00)),
-                    StageGridItem("swiss_poster", "Swiss Brutal Poster", "TYPE + DISC", "SWISS_POSTER", null, Color(0xFFCCFF00)),
-                    StageGridItem("zine_poster", "Zine Poster Collage", "RISOGRAPH", "ZINE_POSTER", null, Color(0xFFFF9DE2)),
+                    StageGridItem("swiss_poster", "Swiss Poster", "TYPE + DISC", "SWISS_POSTER", null, Color(0xFFCCFF00)),
+                    StageGridItem("zine_poster", "Zine Poster", "RISOGRAPH", "ZINE_POSTER", null, Color(0xFFFF9DE2)),
                     StageGridItem("poster", "Editorial Poster", "ZINE PRINT", "SKIN", NowPlayingSkin.EDITORIAL.id, Color(0xFFFDA4AF)),
                     StageGridItem("book", "Photobook", "SPREAD VIEW", "SKIN", NowPlayingSkin.BOOK_SPREAD.id, Color(0xFFFDE68A)),
                     StageGridItem("coverflow", "Vinyl Coverflow", "3D STACK", "SKIN", NowPlayingSkin.COVERFLOW_VINYL.id, Color(0xFF93C5FD))
@@ -2890,14 +2960,14 @@ fun PlayerTabScreen(
                     StageGridItem("ipod", "iPod Classic", "FULL IPOD", "SKIN", NowPlayingSkin.IPOD_CLASSIC.id, Color(0xFFA8F5D4)),
                     StageGridItem("vinyl", "Vinyl Turntable", "SLEEVE + DISC", "SKIN", NowPlayingSkin.VINYL_TURNTABLE.id, Color(0xFFFF9DE2)),
                     StageGridItem("cd", "CD Discman", "ART PRINT CD", "SKIN", NowPlayingSkin.CD_DISCMAN.id, Color(0xFFC7B8FF)),
-                    StageGridItem("cassette", "Transparent Cassette", "J-CARD + VU", "SKIN", NowPlayingSkin.CASSETTE_DECK.id, Color(0xFFFFB58A)),
+                    StageGridItem("cassette", "Cassette", "J-CARD + VU", "SKIN", NowPlayingSkin.CASSETTE_DECK.id, Color(0xFFFFB58A)),
                     StageGridItem("minidisc", "Hi-Res MiniDisc", "OPTICAL MD", "SKIN", NowPlayingSkin.MINIDISC.id, Color(0xFF8BE5C9)),
-                    StageGridItem("clear_walkman", "Clear-Shell Walkman", "MEGA BASS", "CLEAR_WALKMAN", null, Color(0xFF7CD4FF)),
-                    StageGridItem("handheld_dmg", "Handheld Dot-Matrix", "8-BIT LCD", "HANDHELD_DMG", null, Color(0xFF9BBC0F)),
-                    StageGridItem("reel", "Reel-to-Reel Deck", "DUAL TAPE + VU", "REEL_TO_REEL", null, Color(0xFF7CD4FF)),
+                    StageGridItem("clear_walkman", "Walkman", "MEGA BASS", "CLEAR_WALKMAN", null, Color(0xFF7CD4FF)),
+                    StageGridItem("handheld_dmg", "Handheld LCD", "8-BIT LCD", "HANDHELD_DMG", null, Color(0xFF9BBC0F)),
+                    StageGridItem("reel", "Reel-to-Reel", "DUAL TAPE + VU", "REEL_TO_REEL", null, Color(0xFF7CD4FF)),
                     StageGridItem("boombox", "80s Boombox", "BASS WOOFERS", "BOOMBOX", null, Color(0xFFFF85C8)),
                     StageGridItem("retro_radio", "Retro FM Radio", "ANALOG DIAL", "RETRO_RADIO", null, Color(0xFFFF9F68)),
-                    StageGridItem("vu_console", "Analog VU Console", "STUDIO NEEDLES", "VU_CONSOLE", null, Color(0xFFFF9F68)),
+                    StageGridItem("vu_console", "VU Console", "STUDIO NEEDLES", "VU_CONSOLE", null, Color(0xFFFF9F68)),
                     StageGridItem("drum", "MPC Drum Pad", "16 LIVE PADS", "DRUM_MACHINE", null, Color(0xFFC7B8FF)),
                     StageGridItem("dual_dj", "Dual DJ Deck", "SYNC + FADER", "DUAL_DJ", null, Color(0xFFC7B8FF)),
                     StageGridItem("crt", "CRT Monitor", "PHOSPHOR WAVE", "CRT_TV", null, Color(0xFF4BE3B0)),
@@ -2906,13 +2976,13 @@ fun PlayerTabScreen(
                 ),
                 "LIVE AUDIO VISUALIZERS" to listOf(
                     StageGridItem("vis", "Canvas Visualizer", "24 AUDIO FX", "VISUALIZER", null, Color(0xFFBEF264)),
-                    StageGridItem("retro_d3", "Retro D3 Visualizer", "LIVE D3.JS", "RETRO_D3", null, Color(0xFFFFD84D)),
+                    StageGridItem("retro_d3", "Retro D3", "LIVE D3.JS", "RETRO_D3", null, Color(0xFFFFD84D)),
                     StageGridItem("dot_scope", "Dot-Matrix Scope", "TE LED RACK", "DOT_MATRIX_SCOPE", null, Color(0xFF00E5FF))
                 ),
                 "ART & COLLECTIBLES" to listOf(
-                    StageGridItem("cartoon", "Neo-Brutal Art Studio", "24 BOARDS", "CARTOON", null, Color(0xFFFFE14D)),
-                    StageGridItem("holo_card", "Holographic Photocard", "3D FLIPPABLE", "HOLO_CARD", null, Color(0xFFFF9DE2)),
-                    StageGridItem("polaroid", "Polaroid Instant Film", "3D FLIPPABLE", "POLAROID", null, Color(0xFFFFD84D))
+                    StageGridItem("cartoon", "Neo-Brutal Art", "24 BOARDS", "CARTOON", null, Color(0xFFFFE14D)),
+                    StageGridItem("holo_card", "Photocard", "3D FLIPPABLE", "HOLO_CARD", null, Color(0xFFFF9DE2)),
+                    StageGridItem("polaroid", "Polaroid", "3D FLIPPABLE", "POLAROID", null, Color(0xFFFFD84D))
                 )
             )
         }
@@ -2940,7 +3010,7 @@ fun PlayerTabScreen(
                             color = tokens.palette.ink
                         )
                         Text(
-                            "28 Neo-Brutalist stages · Zero horizontal scroll",
+                            "28 Neo-Brutalist stages",
                             style = MaterialTheme.typography.labelSmall,
                             color = tokens.palette.inkMuted
                         )
@@ -3038,7 +3108,6 @@ fun PlayerTabScreen(
         }
     }
 
-    // FULL-BLEED ADD BOOKMARK MODAL
     if (showBookmarkDialog && track != null) {
         var note by remember { mutableStateOf("") }
         BounzeFullBleedDialog(onDismissRequest = { showBookmarkDialog = false }) {
@@ -3069,7 +3138,7 @@ fun PlayerTabScreen(
                         }
                         Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
                     }
-                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -3106,7 +3175,6 @@ fun PlayerTabScreen(
         }
     }
 
-    // FULL-BLEED EXPORT WAV CLIP TRIMMER
     if (showTrimmerDialog && track != null) {
         val dur = playback.durationMs.coerceAtLeast(5000L)
         val startMs = playback.abLoopStartMs ?: 0L
@@ -3147,7 +3215,6 @@ fun PlayerTabScreen(
         }
     }
 
-    // FULL-BLEED ADD TO PLAYLIST MODAL
     if (showAddPlaylistDialog && track != null) {
         BounzeFullBleedDialog(onDismissRequest = { showAddPlaylistDialog = false }) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
@@ -3209,7 +3276,6 @@ fun PlayerTabScreen(
         }
     }
 
-    // FULL-BLEED REMOVE TRACK CONFIRMATION
     if (showDeleteConfirm && track != null) {
         BounzeFullBleedDialog(onDismissRequest = { showDeleteConfirm = false }) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
@@ -3236,7 +3302,7 @@ fun PlayerTabScreen(
                         }
                         Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
                     }
-                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         OrngCard(containerColor = tokens.palette.surface) {
                             Text("Remove \"${track.title}\" from your indexed music library?", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = tokens.palette.ink)
                         }
@@ -3266,16 +3332,71 @@ fun PlayerTabScreen(
     }
 }
 
+@Composable
+private fun InfoMetricTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalOrngTokens.current
+    val shape = RoundedCornerShape(14.dp)
+    Box(modifier = modifier.padding(end = 3.dp, bottom = 3.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 3.dp, y = 3.dp)
+                .clip(shape)
+                .background(tokens.palette.ink)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(tokens.palette.surface)
+                .border(2.dp, tokens.palette.ink, shape)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(accent)
+                    .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(5.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 8.5.sp
+                    ),
+                    color = Color(0xFF111111),
+                    maxLines = 1
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Black
+                ),
+                color = tokens.palette.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 /**
- * Kinetic Neo-Brutalist Top-Right Native Video Toggle Button:
- * - Anchored in the top-right header with hard offset shadow and animated signal dot.
- * - Toggles seamlessly between Native Video HD (`VIDEO`) and Audio Deck (`DECK`).
+ * Crisp icon-only top-right Video toggle button (zero redundant "VIDEO" text).
  */
 @Composable
-private fun TopRightNativeVideoButton(
+private fun TopRightVideoIconButton(
     isVideoActive: Boolean,
     isPlaying: Boolean,
-    compact: Boolean,
     onClick: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
@@ -3300,60 +3421,31 @@ private fun TopRightNativeVideoButton(
                 .clip(shape)
                 .background(tokens.palette.ink)
         )
-        if (compact) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(shape)
-                    .background(bgColor)
-                    .border(2.2.dp, Color(0xFF111111), shape)
-                    .bouncyClick(onClick = onClick)
-                    .testTag("np_top_right_video_btn"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isVideoActive) Icons.Rounded.Headphones else Icons.Rounded.OndemandVideo,
-                    contentDescription = if (isVideoActive) "Back to Audio Deck" else "Watch Native Video HD",
-                    tint = Color(0xFF111111),
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .height(40.dp)
-                    .clip(shape)
-                    .background(bgColor)
-                    .border(2.2.dp, Color(0xFF111111), shape)
-                    .bouncyClick(onClick = onClick)
-                    .padding(horizontal = 10.dp)
-                    .testTag("np_top_right_video_btn"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(shape)
+                .background(bgColor)
+                .border(2.2.dp, Color(0xFF111111), shape)
+                .bouncyClick(onClick = onClick)
+                .testTag("np_top_right_video_btn"),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isVideoActive) Icons.Rounded.Headphones else Icons.Rounded.OndemandVideo,
+                contentDescription = if (isVideoActive) "Audio Deck" else "Video",
+                tint = Color(0xFF111111),
+                modifier = Modifier.size(20.dp)
+            )
+            if (isPlaying || isVideoActive) {
                 Box(
                     modifier = Modifier
-                        .size(7.dp)
-                        .alpha(if (isPlaying || isVideoActive) dotAlpha else 0.7f)
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(6.dp)
+                        .alpha(dotAlpha)
                         .clip(CircleShape)
                         .background(if (isVideoActive) Color(0xFF111111) else Color(0xFFFF3B5C))
-                )
-                Icon(
-                    imageVector = if (isVideoActive) Icons.Rounded.Headphones else Icons.Rounded.OndemandVideo,
-                    contentDescription = if (isVideoActive) "Back to Audio Deck" else "Watch Native Video HD",
-                    tint = Color(0xFF111111),
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = if (isVideoActive) "DECK" else "VIDEO",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = tokens.monoFont,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 10.sp
-                    ),
-                    color = Color(0xFF111111),
-                    maxLines = 1,
-                    softWrap = false
                 )
             }
         }
@@ -3482,7 +3574,6 @@ private fun PlayerVideoSpectrumRibbon(
                 size = Size(bw, bh),
                 cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
             )
-            // Crisp white peak-hold cap floating slightly above each bar
             val capY = (size.height - bh - 3.dp.toPx()).coerceAtLeast(0f)
             drawRoundRect(
                 color = Color.White,
@@ -3525,212 +3616,36 @@ private fun LyricsActionChip(
 @Composable
 private fun BounzeMultiStyleScrubber(
     seekbarStyle: SeekbarStyle,
+    peaksJson: String,
     positionMs: Long,
     durationMs: Long,
+    abStartFrac: Float?,
+    abEndFrac: Float?,
+    buddyId: String,
+    codecBadge: String,
     telemetry: AudioTelemetry,
     isPlaying: Boolean,
-    snapPointsMs: List<Long>,
     onScrubbingChanged: (Boolean) -> Unit,
     onSeekMs: (Long) -> Unit
 ) {
-    val tokens = LocalOrngTokens.current
     val safeDur = durationMs.coerceAtLeast(1L)
     val frac = (positionMs.toFloat() / safeDur).coerceIn(0f, 1f)
-    val styleKey = (seekbarStyle.id + " " + seekbarStyle.label).lowercase()
 
-    fun Modifier.scrubGestures(): Modifier = this
-        .pointerInput(safeDur) {
-            detectTapGestures { offset ->
-                val f = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                onSeekMs((f * safeDur).toLong())
-            }
-        }
-        .pointerInput(safeDur) {
-            detectHorizontalDragGestures(
-                onDragStart = { onScrubbingChanged(true) },
-                onDragEnd = { onScrubbingChanged(false) },
-                onDragCancel = { onScrubbingChanged(false) },
-                onHorizontalDrag = { change, _ ->
-                    val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    onSeekMs((f * safeDur).toLong())
-                }
-            )
-        }
-
-    when {
-        styleKey.contains("wave") || styleKey.contains("poweramp") -> {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(tokens.palette.surface)
-                        .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
-                        .scrubGestures()
-                ) {
-                    val bars = 44
-                    val barW = size.width / bars
-                    val cy = size.height / 2f
-                    val fft = telemetry.fftBins
-                    for (i in 0 until bars) {
-                        val bFrac = i.toFloat() / bars
-                        val played = bFrac <= frac
-                        val baseEnvelope = (0.24f + 0.42f * abs(sin(i * 0.52f))).coerceIn(0.18f, 0.72f)
-                        val liveBin = if (isPlaying && fft.isNotEmpty()) {
-                            fft[(i * fft.size / bars).coerceIn(0, fft.lastIndex)].coerceIn(0f, 1f)
-                        } else 0f
-                        val nearHead = abs(bFrac - frac) < 0.10f
-                        val amp = if (isPlaying) {
-                            when {
-                                nearHead -> (baseEnvelope * 0.45f + liveBin * 0.72f + telemetry.beatPulse * 0.22f).coerceIn(0.20f, 0.96f)
-                                played -> (baseEnvelope * 0.65f + liveBin * 0.45f).coerceIn(0.20f, 0.92f)
-                                else -> (baseEnvelope * 0.75f + liveBin * 0.18f).coerceIn(0.16f, 0.78f)
-                            }
-                        } else baseEnvelope
-                        val barH = size.height * 0.78f * amp
-                        drawRoundRect(
-                            color = when {
-                                nearHead && isPlaying -> Color(0xFFFF4D9E)
-                                played -> Color(0xFFCCFF00)
-                                else -> tokens.palette.ink.copy(alpha = 0.24f)
-                            },
-                            topLeft = Offset(i * barW + barW * 0.18f, cy - barH / 2f),
-                            size = Size(barW * 0.64f, barH),
-                            cornerRadius = CornerRadius(4f, 4f)
-                        )
-                    }
-                    val px = frac * size.width
-                    drawLine(tokens.palette.ink, Offset(px, 4f), Offset(px, size.height - 4f), strokeWidth = 5f, cap = StrokeCap.Round)
-                }
-                ScrubberTimeLabels(positionMs, durationMs)
-            }
-        }
-
-        styleKey.contains("cartoon") || styleKey.contains("runner") -> {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(42.dp)
-                        .scrubGestures()
-                ) {
-                    val trackY = size.height * 0.66f
-                    drawLine(
-                        color = tokens.palette.ink.copy(alpha = 0.35f),
-                        start = Offset(12f, trackY),
-                        end = Offset(size.width - 12f, trackY),
-                        strokeWidth = 7f,
-                        cap = StrokeCap.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))
-                    )
-                    val px = 16f + frac * (size.width - 32f)
-                    drawLine(Color(0xFFFF4D9E), Offset(12f, trackY), Offset(px, trackY), strokeWidth = 8f, cap = StrokeCap.Round)
-                    val hop = if (isPlaying) (telemetry.beatPulse * 10f) else 0f
-                    val ry = trackY - 12f - hop
-                    drawCircle(Color(0xFF111111), radius = 15f, center = Offset(px + 2f, ry + 2f))
-                    drawCircle(Color(0xFFCCFF00), radius = 14f, center = Offset(px, ry))
-                    drawCircle(Color(0xFF111111), radius = 14f, center = Offset(px, ry), style = Stroke(3.2f))
-                    drawCircle(Color(0xFF111111), radius = 2.6f, center = Offset(px - 4.5f, ry - 2f))
-                    drawCircle(Color(0xFF111111), radius = 2.6f, center = Offset(px + 4.5f, ry - 2f))
-                }
-                ScrubberTimeLabels(positionMs, durationMs)
-            }
-        }
-
-        styleKey.contains("led") || styleKey.contains("segment") || styleKey.contains("block") -> {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF14151C))
-                        .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
-                        .scrubGestures()
-                ) {
-                    val segs = 20
-                    val pad = 6.dp.toPx()
-                    val gap = 3.dp.toPx()
-                    val segW = (size.width - pad * 2 - gap * (segs - 1)) / segs
-                    val lit = (frac * segs).toInt().coerceIn(0, segs)
-                    for (i in 0 until segs) {
-                        val col = when {
-                            i < lit && i >= segs - 3 -> Color(0xFFFF4D9E)
-                            i < lit -> Color(0xFFCCFF00)
-                            else -> Color(0xFF282B36)
-                        }
-                        drawRoundRect(
-                            color = col,
-                            topLeft = Offset(pad + i * (segW + gap), pad),
-                            size = Size(segW, size.height - pad * 2),
-                            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-                        )
-                    }
-                }
-                ScrubberTimeLabels(positionMs, durationMs)
-            }
-        }
-
-        styleKey.contains("ruler") || styleKey.contains("swiss") || styleKey.contains("minimal") -> {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFFFFFBF0))
-                        .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                        .scrubGestures()
-                ) {
-                    val ticks = 32
-                    val step = size.width / ticks
-                    val px = frac * size.width
-                    drawRect(Color(0xFFCCFF00), Offset.Zero, Size(px, size.height))
-                    for (i in 1 until ticks) {
-                        val h = if (i % 4 == 0) size.height * 0.55f else size.height * 0.28f
-                        drawLine(Color(0xFF111111), Offset(i * step, size.height - h), Offset(i * step, size.height), strokeWidth = 2f)
-                    }
-                    drawLine(Color(0xFFFF4D9E), Offset(px, 0f), Offset(px, size.height), strokeWidth = 6f)
-                }
-                ScrubberTimeLabels(positionMs, durationMs)
-            }
-        }
-
-        styleKey.contains("glass") || styleKey.contains("capsule") -> {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(26.dp)
-                        .clip(CircleShape)
-                        .background(tokens.palette.surface.copy(alpha = 0.75f))
-                        .border(2.dp, tokens.palette.ink, CircleShape)
-                        .scrubGestures()
-                        .padding(3.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(frac.coerceAtLeast(0.04f))
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                            .background(Brush.horizontalGradient(listOf(Color(0xFFC7B8FF), Color(0xFFCCFF00))))
-                    )
-                }
-                ScrubberTimeLabels(positionMs, durationMs)
-            }
-        }
-
-        else -> {
-            BrutalElasticScrubber(
-                positionMs = positionMs,
-                durationMs = durationMs,
-                snapPointsMs = snapPointsMs,
-                isBlurredGlassStage = false,
-                onScrubbingChanged = onScrubbingChanged,
-                onSeekMs = onSeekMs
-            )
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BounzeSeekbarRouter(
+            styleId = seekbarStyle.id,
+            peaksJson = peaksJson,
+            progress = frac,
+            abStartFrac = abStartFrac,
+            abEndFrac = abEndFrac,
+            buddyId = buddyId,
+            isPlaying = isPlaying,
+            beatPulse = telemetry.beatPulse,
+            codecBadge = codecBadge,
+            onSeekFraction = { f -> onSeekMs((f * safeDur).toLong()) },
+            onScrubbingChanged = onScrubbingChanged
+        )
+        ScrubberTimeLabels(positionMs, durationMs)
     }
 }
 
