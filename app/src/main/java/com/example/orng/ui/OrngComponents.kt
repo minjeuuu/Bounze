@@ -11,6 +11,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -308,7 +310,6 @@ fun OrngBackdrop(
                 }
             }
         }
-        // Global Neo-Brutalist geometric & cartoon ambient shapes across every screen & modal
         if (showAmbientDecor && !tokens.isIosGlass) {
             NeoBrutalAmbientCanvas(
                 enabled = true,
@@ -463,14 +464,7 @@ fun OrngCard(
                                     .background(barInk)
                             )
                         }
-                        Spacer(Modifier.width(5.dp))
-                        NeoBrutalCartoonSticker(
-                            kind = BrutalStickerKind.COMIC_SPARK,
-                            size = 13.dp,
-                            primaryColor = Color(0xFFFF9DE2),
-                            rotationDeg = 0f
-                        )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = windowTitle.orEmpty().uppercase(Locale.US),
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -695,11 +689,6 @@ fun OrngPillBadge(
     }
 }
 
-/**
- * Forces software bitmap decoding (`allowHardware(false)`) on Coil requests so
- * `captureLayer.toImageBitmap()` in Creative Export Lab (Riso, Sticker Bomb, Poster, Polaroid)
- * never exports blank white PNGs.
- */
 @Composable
 fun GenerativeAlbumCover(
     track: TrackEntity?,
@@ -1134,35 +1123,20 @@ fun PowerampSeekbarSwitcher(
     onScrubbingChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    when (styleId) {
-        com.example.orng.data.SeekbarStyle.CARTOON_RUNNER.id -> CartoonProgressSeekbar(
-            progress = progress,
-            buddyId = buddyId,
-            isPlaying = isPlaying,
-            beatPulse = beatPulse,
-            abStartFrac = abStartFrac,
-            abEndFrac = abEndFrac,
-            onSeekFraction = onSeekFraction,
-            onScrubbingChanged = onScrubbingChanged,
-            modifier = modifier
-        )
-        com.example.orng.data.SeekbarStyle.APPLE_CAPSULE.id -> AppleMusicGlassSeekbar(
-            progress = progress,
-            codecBadge = codecBadge,
-            onSeekFraction = onSeekFraction,
-            onScrubbingChanged = onScrubbingChanged,
-            modifier = modifier
-        )
-        else -> WaveformScrubber(
-            peaksJson = peaksJson,
-            progress = progress,
-            abStartFrac = abStartFrac,
-            abEndFrac = abEndFrac,
-            onSeekFraction = onSeekFraction,
-            onScrubbingChanged = onScrubbingChanged,
-            modifier = modifier
-        )
-    }
+    BounzeSeekbarRouter(
+        styleId = styleId,
+        peaksJson = peaksJson,
+        progress = progress,
+        abStartFrac = abStartFrac,
+        abEndFrac = abEndFrac,
+        buddyId = buddyId,
+        isPlaying = isPlaying,
+        beatPulse = beatPulse,
+        codecBadge = codecBadge,
+        onSeekFraction = onSeekFraction,
+        onScrubbingChanged = onScrubbingChanged,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -1445,20 +1419,7 @@ fun MiniPlayerBar(
                         .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box {
-                        GenerativeAlbumCover(track = track, size = 44.dp, cornerRadius = 11.dp)
-                        if (isPlaying) {
-                            NeoBrutalCartoonSticker(
-                                kind = BrutalStickerKind.COMIC_SPARK,
-                                size = 16.dp,
-                                primaryColor = Color(0xFFCCFF00),
-                                rotationDeg = 12f,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 4.dp, y = (-4).dp)
-                            )
-                        }
-                    }
+                    GenerativeAlbumCover(track = track, size = 44.dp, cornerRadius = 11.dp)
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
@@ -1516,7 +1477,7 @@ fun MiniPlayerBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.OndemandVideo,
-                                contentDescription = "Watch Native Video HD",
+                                contentDescription = "Watch Video",
                                 tint = Color(0xFF111111),
                                 modifier = Modifier
                                     .size(30.dp)
@@ -1602,9 +1563,6 @@ fun MiniPlayerBar(
     }
 }
 
-/**
- * Compact 4-bar animated Neo-Brutalist equalizer indicator for MiniPlayer and track rows.
- */
 @Composable
 fun NeoBrutalMiniEqBars(
     isPlaying: Boolean,
@@ -2068,6 +2026,7 @@ fun NeoBrutal3DCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NeoBrutalTickerBar(
     items: List<String>,
@@ -2077,7 +2036,8 @@ fun NeoBrutalTickerBar(
     val tokens = LocalOrngTokens.current
     val bg = bgColor ?: tokens.palette.cardHighlight
     val fg = AlbumArtPastelExtractor.ensureReadableInk(tokens.palette.ink, bg)
-    val joined = items.joinToString("   ✦   ")
+    val baseChunk = items.joinToString("   *   ").uppercase(Locale.US)
+    val seamlessLoop = "$baseChunk   *   $baseChunk   *   "
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
@@ -2100,7 +2060,7 @@ fun NeoBrutalTickerBar(
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Text(
-                text = joined.uppercase(Locale.US),
+                text = seamlessLoop,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = tokens.monoFont,
                     fontWeight = FontWeight.Black,
@@ -2108,7 +2068,16 @@ fun NeoBrutalTickerBar(
                 ),
                 color = fg,
                 maxLines = 1,
-                modifier = Modifier.basicMarquee()
+                softWrap = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        initialDelayMillis = 0,
+                        repeatDelayMillis = 0,
+                        spacing = MarqueeSpacing(0.dp),
+                        velocity = 44.dp
+                    )
             )
         }
     }
