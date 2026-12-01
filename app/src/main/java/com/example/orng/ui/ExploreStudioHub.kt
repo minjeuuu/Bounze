@@ -33,9 +33,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,10 +59,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -111,11 +115,14 @@ import com.example.orng.data.LyricsEntity
 import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.TrackEntity
 import com.example.orng.data.WidgetLayoutEntity
+import com.example.orng.online.AdFreeYouTubeVideoStage
 import com.example.orng.online.BounzeOnlineService
 import com.example.orng.online.DownloadTaskProgress
 import com.example.orng.online.IcyNowPlayingInfo
+import com.example.orng.online.IptvChannel
 import com.example.orng.online.OfflineDownloadItem
 import com.example.orng.online.OnlineRadioStation
+import com.example.orng.online.RadioCountryOption
 import com.example.orng.online.StreamHealthProbeResult
 import com.example.orng.online.YtMusicItem
 import com.example.ui.theme.BorderStyle
@@ -125,18 +132,20 @@ import com.example.ui.theme.OrngThemes
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
 enum class ExploreDestination(val title: String) {
     YOUTUBE_MUSIC("Video & Stream"),
-    ANALYTICS("Listening Analytics"),
+    LIVE_TV("Live TV"),
+    RADIO("World Radio"),
+    ANALYTICS("Listening Stats"),
     THEMES("Themes & Patterns"),
-    WIDGETS("Home Screen Widgets"),
-    RADIO("Live Web Radio"),
+    WIDGETS("Home Widgets"),
     ARCADE("Music Arcade"),
-    SETTINGS("Settings & Backups")
+    SETTINGS("Settings")
 }
 
 private data class StudioTile(
@@ -267,7 +276,7 @@ fun ExploreStudioHub(
                                 )
                             }
                             OrngPillBadge(
-                                text = currentDest.title.uppercase(),
+                                text = currentDest.title.uppercase(Locale.US),
                                 bgColor = Color(0xFF111111),
                                 contentColor = Color(0xFFCCFF00),
                                 useMono = true
@@ -307,6 +316,11 @@ fun ExploreStudioHub(
                         telemetry = telemetry,
                         onTogglePlay = onTogglePlay,
                         onPlayRadioStream = onPlayRadioStream,
+                        onShowToast = onShowToast
+                    )
+
+                    ExploreDestination.LIVE_TV -> AestheticLiveTvScreen(
+                        onPauseAudio = onPauseAudio,
                         onShowToast = onShowToast
                     )
 
@@ -389,9 +403,10 @@ fun ExploreStudioHub(
         } else {
             val tiles = listOf(
                 StudioTile(ExploreDestination.YOUTUBE_MUSIC, "Video & Stream", "Fullscreen & PiP Playback", "HD", Icons.Rounded.OndemandVideo, "tile_ytmusic", Color(0xFF7CD4FF)),
-                StudioTile(ExploreDestination.RADIO, "Live Web Radio", "30+ Global FM + Live ICY Airing", "LIVE FM", Icons.Rounded.Radio, "tile_radio", Color(0xFFFF9F68)),
-                StudioTile(ExploreDestination.ANALYTICS, "Listening Stats", "Monthly trends & top rotation", "CHARTS", Icons.Rounded.AutoGraph, "tile_analytics", Color(0xFFFF9DE2)),
-                StudioTile(ExploreDestination.THEMES, "Themes & Grid", paletteName, "${OrngThemes.allBuiltIn.size} FREE", Icons.Rounded.Palette, "tile_themes", Color(0xFFCCFF00)),
+                StudioTile(ExploreDestination.LIVE_TV, "Live TV", "Global IPTV · Country & Genre", "IPTV", Icons.Rounded.LiveTv, "tile_livetv", Color(0xFFFF6B9D)),
+                StudioTile(ExploreDestination.RADIO, "World Radio", "Global FM · All Countries", "LIVE FM", Icons.Rounded.Radio, "tile_radio", Color(0xFFFF9F68)),
+                StudioTile(ExploreDestination.ANALYTICS, "Listening Stats", "Trends & top rotation", "STATS", Icons.Rounded.AutoGraph, "tile_analytics", Color(0xFFFF9DE2)),
+                StudioTile(ExploreDestination.THEMES, "Themes & Grid", paletteName, "${OrngThemes.allBuiltIn.size} THEMES", Icons.Rounded.Palette, "tile_themes", Color(0xFFCCFF00)),
                 StudioTile(ExploreDestination.WIDGETS, "Home Widgets", "Album Art, iPod, Vinyl & Bento", "11 DECKS", Icons.Rounded.Widgets, "tile_widgets", Color(0xFFC7B8FF)),
                 StudioTile(ExploreDestination.ARCADE, "Music Arcade", "Block Blast, Tetris & Rhythm", "12 GAMES", Icons.Rounded.SportsEsports, "tile_arcade", Color(0xFFFFD84D)),
                 StudioTile(ExploreDestination.SETTINGS, "System Settings", "Audio, Lists, BT & Backups", "14 ENGINES", Icons.Rounded.Settings, "tile_settings", Color(0xFF8CFF9B))
@@ -404,29 +419,23 @@ fun ExploreStudioHub(
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 1. STUDIO HUB HEADER (Clean, authentic editorial Neo-Brutalism)
+                // 1. CLEAN STUDIO HUB HEADER
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "STUDIO HUB",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.8.sp
-                                ),
-                                color = tokens.palette.ink
-                            )
-                            Text(
-                                "${tracks.size} local · ${offlineDownloads.size} offline · ${OrngThemes.allBuiltIn.size} themes",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                                color = tokens.palette.inkMuted
-                            )
-                        }
+                        Text(
+                            text = "STUDIO HUB",
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = tokens.palette.ink,
+                            modifier = Modifier.weight(1f)
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             NeoBrutalCircleButton(
                                 onClick = onToggleDarkMode,
@@ -459,15 +468,7 @@ fun ExploreStudioHub(
                     }
                 }
 
-                // 2. EXPLORE ACCOUNT / SIGN-IN CARD
-                item {
-                    ExploreAccountSignInCard(
-                        account = account,
-                        onClick = onOpenAccount
-                    )
-                }
-
-                // 3. CREATIVE EXPORT LAB BANNER (Clean 2-line hierarchy, zero line-wrap cut)
+                // 2. CREATIVE EXPORT LAB BANNER
                 item {
                     Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                         Box(
@@ -541,7 +542,7 @@ fun ExploreStudioHub(
                     }
                 }
 
-                // 4. SYSTEM ENGINE TICKER
+                // 3. SYSTEM ENGINE TICKER
                 item {
                     NeoBrutalTickerBar(
                         items = listOf(
@@ -554,7 +555,7 @@ fun ExploreStudioHub(
                     )
                 }
 
-                // 5. QUICK CONTROL PILLS
+                // 4. QUICK CONTROL PILLS
                 item {
                     NeoBrutal3DCard(
                         faceColor = tokens.palette.surface,
@@ -568,14 +569,9 @@ fun ExploreStudioHub(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             NeoBrutalOptionPill(label = "All 14 Settings", selected = true, onClick = onOpenSettings)
-                            NeoBrutalOptionPill(
-                                label = if (account.isSignedIn) "Account & Sync" else "Sign In",
-                                selected = !account.isSignedIn,
-                                selectedColor = Color(0xFF7CD4FF),
-                                onClick = onOpenAccount
-                            )
+                            NeoBrutalOptionPill(label = "Live TV", selected = false, onClick = { activeDestination = ExploreDestination.LIVE_TV })
+                            NeoBrutalOptionPill(label = "World Radio", selected = false, onClick = { activeDestination = ExploreDestination.RADIO })
                             NeoBrutalOptionPill(label = "Video & Stream", selected = false, onClick = { activeDestination = ExploreDestination.YOUTUBE_MUSIC })
-                            NeoBrutalOptionPill(label = "Live Web Radio", selected = false, onClick = { activeDestination = ExploreDestination.RADIO })
                             NeoBrutalOptionPill(label = "Audio Info", selected = false, onClick = onOpenAudioInfo)
                             NeoBrutalOptionPill(label = "Queue (${playback.queue.size})", selected = false, onClick = onOpenQueue)
                             NeoBrutalOptionPill(label = "Audio Engine", selected = false, onClick = { onOpenSettingsCategory("AUDIO") })
@@ -588,7 +584,7 @@ fun ExploreStudioHub(
                     }
                 }
 
-                // 6. 2-COLUMN STUDIO TILE GRID
+                // 5. 2-COLUMN STUDIO TILE GRID
                 val rows = tiles.chunked(2)
                 items(rows.size) { rowIdx ->
                     val pair = rows[rowIdx]
@@ -687,112 +683,11 @@ fun ExploreStudioHub(
                     }
                 }
 
-                // 7. SINGLE CREATOR SIGNATURE STAMP
+                // 6. SINGLE CLEAN CREATOR SIGNATURE STAMP
                 item {
                     Spacer(Modifier.height(4.dp))
                     MatthewCorpuzCreatorStamp()
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExploreAccountSignInCard(
-    account: GoogleAccountSnapshot,
-    onClick: () -> Unit
-) {
-    val tokens = LocalOrngTokens.current
-    val shape = RoundedCornerShape(16.dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(end = 4.dp, bottom = 4.dp)
-            .bouncyClick(onClick)
-            .testTag("explore_account_signin_card")
-    ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 4.dp, y = 4.dp)
-                .clip(shape)
-                .background(tokens.palette.ink)
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF141620))
-                .border(2.4.dp, tokens.palette.ink, shape)
-                .padding(13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(if (account.isSignedIn) Color(0xFF111111) else Color(0xFF7CD4FF))
-                    .border(2.dp, Color(0xFF111111), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!account.photoUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = account.photoUrl,
-                        contentDescription = account.displayName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        imageVector = if (account.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
-                        contentDescription = null,
-                        tint = if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF111111),
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = if (account.isSignedIn) account.displayName.ifBlank { "Bounze Listener" } else "SIGN IN TO BOUNZE!",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = tokens.displayFont,
-                        fontWeight = FontWeight.Black
-                    ),
-                    color = if (account.isSignedIn) Color(0xFF111111) else Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (account.isSignedIn) {
-                        account.email.ifBlank { "CLOUD SYNC ACTIVE" }
-                    } else {
-                        "Sync streams, playlists & vault"
-                    },
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                    color = if (account.isSignedIn) Color(0xFF282433) else Color(0xFFCBD5E1),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(if (account.isSignedIn) Color(0xFF111111) else Color(0xFFCCFF00))
-                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
-                    .padding(horizontal = 11.dp, vertical = 7.dp)
-            ) {
-                Text(
-                    text = if (account.isSignedIn) "ACCOUNT" else "SIGN IN",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = tokens.monoFont,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 10.sp
-                    ),
-                    color = if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF111111),
-                    maxLines = 1,
-                    softWrap = false
-                )
             }
         }
     }
@@ -827,7 +722,7 @@ private fun ExploreYouTubeAccountStrip(
             )
             Text(
                 text = if (account.isSignedIn) {
-                    "SIGNED IN AS ${account.displayName.uppercase()}"
+                    "SIGNED IN AS ${account.displayName.uppercase(Locale.US)}"
                 } else {
                     "SIGN IN TO SYNC STREAM HISTORY"
                 },
@@ -886,63 +781,185 @@ private fun MatthewCorpuzCreatorStamp() {
                 .background(Color(0xFF111111))
                 .border(2.4.dp, Color(0xFFCCFF00), RoundedCornerShape(14.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color(0xFFCCFF00)),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(Color(0xFFCCFF00)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Verified,
-                        contentDescription = "Creator Signature",
-                        tint = Color(0xFF111111),
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(
-                        text = "MADE BY MATTHEW CORPUZ",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = tokens.displayFont,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp
-                        ),
-                        color = Color(0xFFCCFF00),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "BOUNZE! STUDIO",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 9.sp
-                        ),
-                        color = Color(0xFFCBD5E1),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Verified,
+                    contentDescription = "Creator Signature",
+                    tint = Color(0xFF111111),
+                    modifier = Modifier.size(19.dp)
+                )
             }
-
-            OrngPillBadge(
-                text = "ORIGINAL",
-                bgColor = Color(0xFFFFD84D),
-                contentColor = Color(0xFF111111),
-                useMono = true
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = "MADE BY MATTHEW CORPUZ",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp
+                    ),
+                    color = Color(0xFFCCFF00),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "BOUNZE! STUDIO",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.sp
+                    ),
+                    color = Color(0xFFCBD5E1),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
+
+// =========================================================================
+// SHARED WORLDWIDE COUNTRY & DEPENDENCY PICKER MODAL (ALL 250)
+// =========================================================================
+
+@Composable
+private fun WorldwideCountryPickerModal(
+    selectedCountry: RadioCountryOption,
+    onSelect: (RadioCountryOption) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var filter by remember { mutableStateOf("") }
+    val allCountries = remember { BounzeOnlineService.allCountriesAndDependencies }
+    val filtered = remember(filter, allCountries) {
+        val q = filter.trim().lowercase(Locale.US)
+        if (q.isEmpty()) allCountries
+        else allCountries.filter {
+            it.name.lowercase(Locale.US).contains(q) || it.code.lowercase(Locale.US).contains(q)
+        }
+    }
+
+    BounzeFullBleedDialog(onDismissRequest = onDismiss) {
+        OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFCCFF00))
+                        .statusBarsPadding()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        NeoBrutalCircleButton(
+                            onClick = onDismiss,
+                            bgColor = Color(0xFF111111),
+                            size = 42.dp
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "SELECT COUNTRY OR TERRITORY",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                color = Color(0xFF111111)
+                            )
+                            Text(
+                                text = "${allCountries.size - 1} COUNTRIES & DEPENDENCIES",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = Color(0xFF282433)
+                            )
+                        }
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(Color(0xFF111111)))
+                }
+
+                LazyColumn(
+                    modifier = Modifier.weight(1f).brutalElasticOverscroll(),
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = navBottomInset + 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(tokens.palette.surface)
+                                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.ink, modifier = Modifier.size(18.dp))
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (filter.isEmpty()) {
+                                    Text("Search country or ISO code (e.g. Philippines, JP, FR)...", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
+                                }
+                                BasicTextField(
+                                    value = filter,
+                                    onValueChange = { filter = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.Black),
+                                    cursorBrush = SolidColor(tokens.palette.accent),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (filter.isNotEmpty()) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = tokens.palette.ink, modifier = Modifier.size(16.dp).clickable { filter = "" })
+                            }
+                        }
+                    }
+
+                    items(filtered, key = { it.code }) { option ->
+                        val active = option.code == selectedCountry.code
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) Color(0xFFCCFF00) else tokens.palette.surface)
+                                .border(if (active) 2.4.dp else 1.8.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                .bouncyClick {
+                                    onSelect(option)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = option.name,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                                color = if (active) Color(0xFF111111) else tokens.palette.ink,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OrngPillBadge(
+                                text = option.code,
+                                bgColor = if (active) Color(0xFF111111) else tokens.palette.surface2,
+                                contentColor = if (active) Color(0xFFCCFF00) else tokens.palette.ink,
+                                useMono = true
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =========================================================================
+// WORLDWIDE LIVE RADIO SCREEN (ALL COUNTRIES & DEPENDENCIES + LIVE ICY)
+// =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -959,7 +976,9 @@ private fun LiveWebRadioScreen(
     val scope = rememberCoroutineScope()
     val genrePacks = remember { BounzeOnlineService.radioGenrePacks }
 
-    var selectedGenre by remember { mutableStateOf("lofi") }
+    var selectedCountry by remember { mutableStateOf(RadioCountryOption("ALL", "Worldwide")) }
+    var showCountryPicker by remember { mutableStateOf(false) }
+    var selectedGenre by remember { mutableStateOf("all") }
     var searchQuery by remember { mutableStateOf("") }
     var customStreamUrl by remember { mutableStateOf("") }
     var stations by remember { mutableStateOf<List<OnlineRadioStation>>(emptyList()) }
@@ -988,16 +1007,21 @@ private fun LiveWebRadioScreen(
         label = "radio_wave_phase"
     )
 
-    fun loadStations(tag: String, query: String = "") {
+    fun loadStations(tag: String, query: String = "", countryCode: String = selectedCountry.code) {
         scope.launch {
             isLoading = true
-            stations = BounzeOnlineService.fetchLiveRadioStations(tag = tag, query = query)
+            stations = BounzeOnlineService.fetchLiveRadioStations(
+                tag = tag,
+                query = query,
+                countryCode = countryCode,
+                limit = 80
+            )
             isLoading = false
         }
     }
 
-    LaunchedEffect(selectedGenre) {
-        loadStations(selectedGenre, searchQuery)
+    LaunchedEffect(selectedGenre, selectedCountry.code) {
+        loadStations(selectedGenre, searchQuery, selectedCountry.code)
     }
 
     LaunchedEffect(currentStreamUrl, isPlaying) {
@@ -1057,7 +1081,7 @@ private fun LiveWebRadioScreen(
                                     .background(if (isPlaying && isStreamActive) Color(0xFFFF4D6D) else Color(0xFF666A78))
                             )
                             Text(
-                                text = "LIVE FM TUNER",
+                                text = "WORLD FM TUNER",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black,
@@ -1092,7 +1116,7 @@ private fun LiveWebRadioScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = if (isStreamActive && currentStreamTitle.isNotBlank()) currentStreamTitle else "PICK A LIVE GLOBAL STATION",
+                                text = if (isStreamActive && currentStreamTitle.isNotBlank()) currentStreamTitle else "GLOBAL RADIO DIRECTORY",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = tokens.displayFont,
                                     fontWeight = FontWeight.Black
@@ -1103,8 +1127,8 @@ private fun LiveWebRadioScreen(
                             )
                             Text(
                                 text = liveIcyInfo?.let { "NOW AIRING: ${it.artist} — ${it.title}" }
-                                    ?: if (isStreamActive) "CONNECTED · 10-BAND DSP AUDIO ACTIVE"
-                                    else "30+ curated stations + Radio Browser live index",
+                                    ?: if (isStreamActive) "CONNECTED · 10-BAND DSP ACTIVE"
+                                    else "${selectedCountry.name.uppercase(Locale.US)} · ${stations.size} STATIONS",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Bold
@@ -1147,7 +1171,7 @@ private fun LiveWebRadioScreen(
                     Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(58.dp)
+                            .height(54.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF0A0B0F))
                             .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(10.dp))
@@ -1192,26 +1216,45 @@ private fun LiveWebRadioScreen(
                         drawCircle(Color(0xFFCCFF00), radius = 5.dp.toPx(), center = Offset(nx, 10.dp.toPx()))
                     }
 
+                    // Country Selector + Search Row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        BrutalMechanicalButton(
+                            onClick = { showCountryPicker = true },
+                            containerColor = Color(0xFF7CD4FF),
+                            shadowOffset = 2.dp,
+                            cornerRadius = 11.dp,
+                            modifier = Modifier.height(44.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Rounded.Public, contentDescription = "Country", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = selectedCountry.code,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = Color(0xFF111111)
+                                )
+                            }
+                        }
+
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(11.dp))
                                 .background(Color(0xFFFFFBF0))
-                                .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                                .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(11.dp))
+                                .padding(horizontal = 10.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
                             Box(modifier = Modifier.weight(1f)) {
                                 if (searchQuery.isEmpty()) {
                                     Text(
-                                        text = "Search global stations...",
+                                        text = "Search any station worldwide...",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = Color(0xFF666670),
                                         maxLines = 1,
@@ -1228,7 +1271,7 @@ private fun LiveWebRadioScreen(
                                     ),
                                     cursorBrush = SolidColor(Color(0xFF111111)),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = { loadStations(selectedGenre, searchQuery) }),
+                                    keyboardActions = KeyboardActions(onSearch = { loadStations(selectedGenre, searchQuery, selectedCountry.code) }),
                                     modifier = Modifier.fillMaxWidth().testTag("radio_search_input")
                                 )
                             }
@@ -1243,22 +1286,20 @@ private fun LiveWebRadioScreen(
                         }
 
                         BrutalMechanicalButton(
-                            onClick = { loadStations(selectedGenre, searchQuery) },
+                            onClick = { loadStations(selectedGenre, searchQuery, selectedCountry.code) },
                             containerColor = Color(0xFFCCFF00),
-                            shadowOffset = 3.dp,
-                            cornerRadius = 12.dp,
-                            modifier = Modifier.height(46.dp).testTag("radio_find_btn"),
-                            contentPadding = PaddingValues(horizontal = 12.dp)
+                            shadowOffset = 2.dp,
+                            cornerRadius = 11.dp,
+                            modifier = Modifier.height(44.dp).testTag("radio_find_btn"),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
                         ) {
                             Text(
-                                text = "FIND",
+                                text = "GO",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black
                                 ),
-                                color = Color(0xFF111111),
-                                maxLines = 1,
-                                softWrap = false
+                                color = Color(0xFF111111)
                             )
                         }
 
@@ -1268,16 +1309,16 @@ private fun LiveWebRadioScreen(
                                 if (pick != null) {
                                     onPlayRadioStream(pick.name, pick.streamUrl, pick.genre.ifBlank { selectedGenre })
                                 } else {
-                                    loadStations(selectedGenre, "")
+                                    loadStations(selectedGenre, "", selectedCountry.code)
                                 }
                             },
                             containerColor = Color(0xFFFF9DE2),
-                            shadowOffset = 3.dp,
-                            cornerRadius = 12.dp,
-                            modifier = Modifier.size(46.dp).testTag("radio_random_btn"),
+                            shadowOffset = 2.dp,
+                            cornerRadius = 11.dp,
+                            modifier = Modifier.size(44.dp).testTag("radio_random_btn"),
                             contentPadding = PaddingValues(0.dp)
                         ) {
-                            Icon(Icons.Rounded.Shuffle, contentDescription = "Random Station", tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Shuffle, contentDescription = "Random Station", tint = Color(0xFF111111), modifier = Modifier.size(19.dp))
                         }
                     }
 
@@ -1305,7 +1346,7 @@ private fun LiveWebRadioScreen(
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
-                                    text = pack.label.uppercase(),
+                                    text = pack.label.uppercase(Locale.US),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black,
@@ -1351,7 +1392,7 @@ private fun LiveWebRadioScreen(
                     ) {
                         if (customStreamUrl.isEmpty()) {
                             Text(
-                                text = "Paste .mp3 / .aac / .m3u8 / .mpd stream URL...",
+                                text = "Paste .mp3 / .aac / .m3u8 stream URL...",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = tokens.palette.inkMuted,
                                 maxLines = 1,
@@ -1411,41 +1452,37 @@ private fun LiveWebRadioScreen(
         } else if (stations.isEmpty()) {
             item {
                 OrngCard(containerColor = tokens.palette.surface) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        NeoBrutalWinkingMascot(size = 58.dp, isWinking = true, beatPulse = 0.2f)
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "NO STATIONS FOUND",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = tokens.palette.ink
-                            )
-                            Text(
-                                text = "Try another genre preset or paste a direct stream URL above.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tokens.palette.inkMuted
-                            )
-                            BrutalMechanicalButton(
-                                onClick = { loadStations(selectedGenre, searchQuery) },
-                                containerColor = Color(0xFFCCFF00),
-                                shadowOffset = 2.dp,
-                                cornerRadius = 8.dp,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(14.dp))
-                                    Text(
-                                        "RETRY",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                        color = Color(0xFF111111)
-                                    )
-                                }
+                        Text(
+                            text = "NO STATIONS FOUND",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = tokens.palette.ink
+                        )
+                        Text(
+                            text = "Try another country, genre, or paste a direct stream URL above.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.palette.inkMuted
+                        )
+                        BrutalMechanicalButton(
+                            onClick = { loadStations(selectedGenre, searchQuery, selectedCountry.code) },
+                            containerColor = Color(0xFFCCFF00),
+                            shadowOffset = 2.dp,
+                            cornerRadius = 8.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(14.dp))
+                                Text(
+                                    "RETRY",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = Color(0xFF111111)
+                                )
                             }
                         }
                     }
@@ -1518,7 +1555,7 @@ private fun LiveWebRadioScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${station.country} · ${station.genre.uppercase()} · ${station.bitrateKbps} KBPS",
+                                text = "${station.country} · ${station.genre.uppercase(Locale.US)} · ${station.bitrateKbps} KBPS",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                 color = if (isActive) Color(0xFF282433) else tokens.palette.inkMuted,
                                 maxLines = 1,
@@ -1549,5 +1586,351 @@ private fun LiveWebRadioScreen(
                 }
             }
         }
+    }
+
+    if (showCountryPicker) {
+        WorldwideCountryPickerModal(
+            selectedCountry = selectedCountry,
+            onSelect = { selectedCountry = it },
+            onDismiss = { showCountryPicker = false }
+        )
+    }
+}
+
+// =========================================================================
+// AESTHETIC WORLDWIDE LIVE TV (IPTV — COUNTRY BY COUNTRY + CATEGORIES)
+// =========================================================================
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AestheticLiveTvScreen(
+    onPauseAudio: () -> Unit,
+    onShowToast: (String) -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val scope = rememberCoroutineScope()
+    val categories = remember { BounzeOnlineService.iptvCategories }
+
+    var browseMode by remember { mutableStateOf("CATEGORY") } // CATEGORY, COUNTRY
+    var selectedCategory by remember { mutableStateOf("music") }
+    var selectedCountry by remember { mutableStateOf(RadioCountryOption("PH", "Philippines")) }
+    var showCountryPicker by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var channels by remember { mutableStateOf<List<IptvChannel>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(false) }
+    var activeChannel by remember { mutableStateOf<IptvChannel?>(null) }
+
+    fun loadChannels() {
+        scope.launch {
+            isLoading = true
+            channels = if (browseMode == "COUNTRY") {
+                BounzeOnlineService.fetchIptvChannelsByCountry(selectedCountry.code)
+            } else {
+                BounzeOnlineService.fetchIptvChannelsByCategory(selectedCategory)
+            }
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(browseMode, selectedCategory, selectedCountry.code) {
+        loadChannels()
+    }
+
+    val visibleChannels = remember(channels, searchQuery) {
+        val q = searchQuery.trim().lowercase(Locale.US)
+        if (q.isEmpty()) channels
+        else channels.filter {
+            it.name.lowercase(Locale.US).contains(q) || it.category.lowercase(Locale.US).contains(q)
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .brutalElasticOverscroll(),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 156.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Active TV Screen Preview when a channel is selected
+        activeChannel?.let { ch ->
+            item(key = "active_tv_${ch.id}") {
+                Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .offset(x = 4.dp, y = 4.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF111111))
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF12131C))
+                            .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(18.dp))
+                    ) {
+                        AdFreeYouTubeVideoStage(
+                            videoId = null,
+                            directVideoUrl = ch.streamUrl,
+                            trackTitle = ch.name,
+                            trackArtist = "${ch.countryCode} · ${ch.category}",
+                            onCloseVideo = { activeChannel = null },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9.5f)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = ch.name,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${ch.countryCode} · ${ch.category.uppercase(Locale.US)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                    color = Color(0xFFCCFF00)
+                                )
+                            }
+                            OrngPillBadge(text = "LIVE TV", bgColor = Color(0xFFFF4D6D), contentColor = Color.White, useMono = true)
+                        }
+                    }
+                }
+            }
+        }
+
+        // TV Console Header & Mode Switcher
+        item {
+            Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .offset(x = 4.dp, y = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF111111))
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF14151D))
+                        .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.LiveTv, contentDescription = null, tint = Color(0xFFFF6B9D), modifier = Modifier.size(20.dp))
+                            Text(
+                                text = "WORLDWIDE IPTV",
+                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                color = Color.White
+                            )
+                        }
+                        OrngPillBadge(
+                            text = "${visibleChannels.size} CHANNELS",
+                            bgColor = Color(0xFFCCFF00),
+                            contentColor = Color(0xFF111111),
+                            useMono = true
+                        )
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NeoBrutalOptionPill(
+                            label = "BY CATEGORY",
+                            selected = browseMode == "CATEGORY",
+                            selectedColor = Color(0xFFCCFF00),
+                            onClick = { browseMode = "CATEGORY" },
+                            modifier = Modifier.weight(1f)
+                        )
+                        NeoBrutalOptionPill(
+                            label = "COUNTRY: ${selectedCountry.code}",
+                            selected = browseMode == "COUNTRY",
+                            selectedColor = Color(0xFF7CD4FF),
+                            leadingIcon = Icons.Rounded.Public,
+                            onClick = {
+                                browseMode = "COUNTRY"
+                                showCountryPicker = true
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // Channel filter bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFFFFBF0))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (searchQuery.isEmpty()) {
+                                Text("Filter channels...", style = MaterialTheme.typography.bodySmall, color = Color(0xFF666670))
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFF111111), fontWeight = FontWeight.Black),
+                                cursorBrush = SolidColor(Color(0xFF111111)),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (searchQuery.isNotEmpty()) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = Color(0xFF111111), modifier = Modifier.size(16.dp).clickable { searchQuery = "" })
+                        }
+                    }
+
+                    if (browseMode == "CATEGORY") {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            categories.forEach { (id, label) ->
+                                val active = selectedCategory == id
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (active) Color(0xFFFF6B9D) else Color(0xFF232531))
+                                        .border(if (active) 2.dp else 1.4.dp, if (active) Color(0xFF111111) else Color(0xFF3E4255), RoundedCornerShape(8.dp))
+                                        .bouncyClick { selectedCategory = id }
+                                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = label.uppercase(Locale.US),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                        color = if (active) Color(0xFF111111) else Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isLoading) {
+            item {
+                Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = tokens.palette.accent, strokeWidth = 3.dp)
+                }
+            }
+        } else if (visibleChannels.isEmpty()) {
+            item {
+                OrngCard(containerColor = tokens.palette.surface) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("NO CHANNELS AVAILABLE", style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = tokens.palette.ink)
+                        Text("Try another country or category.", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                    }
+                }
+            }
+        } else {
+            items(visibleChannels, key = { it.id }) { ch ->
+                val isSelected = activeChannel?.id == ch.id
+                Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .offset(x = 3.dp, y = 3.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(tokens.palette.ink)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (isSelected) Color(0xFFCCFF00) else tokens.palette.surface)
+                            .border(if (isSelected) 2.4.dp else 1.8.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
+                            .bouncyClick {
+                                onPauseAudio()
+                                activeChannel = ch
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF14151C))
+                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!ch.logoUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = ch.logoUrl,
+                                    contentDescription = ch.name,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize().padding(4.dp)
+                                )
+                            } else {
+                                Icon(Icons.Rounded.LiveTv, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = ch.name,
+                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                color = if (isSelected) Color(0xFF111111) else tokens.palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${ch.countryCode} · ${ch.category.uppercase(Locale.US)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                color = if (isSelected) Color(0xFF282433) else tokens.palette.inkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isSelected) Color(0xFFFF4D6D) else Color(0xFF111111))
+                                .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (isSelected) "LIVE" else "WATCH",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                                color = if (isSelected) Color.White else Color(0xFFCCFF00),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCountryPicker) {
+        WorldwideCountryPickerModal(
+            selectedCountry = selectedCountry,
+            onSelect = {
+                selectedCountry = it
+                browseMode = "COUNTRY"
+            },
+            onDismiss = { showCountryPicker = false }
+        )
     }
 }
