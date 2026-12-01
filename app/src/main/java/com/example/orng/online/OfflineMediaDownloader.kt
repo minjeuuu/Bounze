@@ -78,13 +78,15 @@ object OfflineMediaDownloader {
             .build()
     }
 
-    private val _activeTasks = MutableStateFlow>(emptyMap())
+    private val _activeTasks: MutableStateFlow> =
+        MutableStateFlow(emptyMap())
     val activeTasks: StateFlow> = _activeTasks.asStateFlow()
 
-    private val _downloads = MutableStateFlow<List<OfflineDownloadItem>>(emptyList())
+    private val _downloads: MutableStateFlow<List<OfflineDownloadItem>> =
+        MutableStateFlow(emptyList())
     val downloads: StateFlow<List<OfflineDownloadItem>> = _downloads.asStateFlow()
 
-    private val activeCalls = ConcurrentHashMap<String, Call>()
+    private val activeCalls = ConcurrentHashMap<String,Call>()
     private val cancelledKeys = ConcurrentHashMap.newKeySet<String>()
 
     fun taskKeyFor(videoId: String, isVideo: Boolean): String =
