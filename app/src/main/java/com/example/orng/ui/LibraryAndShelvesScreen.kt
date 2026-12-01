@@ -120,7 +120,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -572,52 +571,30 @@ fun LibraryAndShelvesScreen(
                     contentPadding = PaddingValues(start = horizPad, end = horizPad, top = statusBarTop + 10.dp, bottom = 160.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // 1. NEO-BRUTALIST LIBRARY HEADER WITH DIE-CUT CASSETTE STICKER & STAMP
+                    // 1. CLEAN LIBRARY HEADER
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                NeoBrutalCartoonSticker(
-                                    kind = BrutalStickerKind.CASSETTE,
-                                    size = 38.dp,
-                                    primaryColor = Color(0xFFCCFF00),
-                                    rotationDeg = -7f
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "LIBRARY",
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 1.sp
+                                    ),
+                                    color = tokens.palette.ink
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = "LIBRARY",
-                                            style = MaterialTheme.typography.headlineMedium.copy(
-                                                fontFamily = tokens.displayFont,
-                                                fontWeight = FontWeight.Black,
-                                                letterSpacing = 1.sp
-                                            ),
-                                            color = tokens.palette.ink
-                                        )
-                                        NeoBrutalCornerStamp(
-                                            text = "CRATE!",
-                                            bgColor = Color(0xFFFFD84D),
-                                            rotationDeg = -4f
-                                        )
-                                    }
-                                    Text(
-                                        text = "${tracks.size} tracks · ${tracks.count { it.isHiRes }} Hi-Res · $autoScanStatus",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                                        color = tokens.palette.inkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = "${tracks.size} tracks · ${tracks.count { it.isHiRes }} Hi-Res · $autoScanStatus",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                    color = tokens.palette.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 NeoBrutalCircleButton(
@@ -662,52 +639,41 @@ fun LibraryAndShelvesScreen(
                         item {
                             OrngCard(
                                 containerColor = tokens.palette.cardHighlight,
-                                windowTitle = "CRATE · EMPTY",
+                                windowTitle = "LIBRARY · EMPTY",
                                 onClick = if (hasAudioPermission) onAutoRescan else onScanDevice,
                                 modifier = Modifier.testTag("empty_library_mascot")
                             ) {
-                                Box(modifier = Modifier.fillMaxWidth()) {
-                                    NeoBrutalCartoonSticker(
-                                        kind = BrutalStickerKind.STARBURST,
-                                        size = 40.dp,
-                                        primaryColor = Color(0xFFFF9DE2),
-                                        rotationDeg = 12f,
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(8.dp)
-                                    )
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    NeoBrutalWinkingMascot(size = 72.dp, isWinking = true, beatPulse = 0.25f)
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        NeoBrutalWinkingMascot(size = 76.dp, isWinking = true, beatPulse = 0.25f)
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                text = "YOUR CRATE IS READY",
-                                                style = MaterialTheme.typography.titleLarge.copy(
-                                                    fontFamily = tokens.displayFont,
-                                                    fontWeight = FontWeight.Black
-                                                ),
-                                                color = Color(0xFF141218)
-                                            )
-                                            Text(
-                                                text = "Import local files, sync a music folder, or scan your device.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = Color(0xFF282433)
-                                            )
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Button(onClick = onPickFiles, modifier = Modifier.testTag("import_files_button")) {
-                                                    Text("Import")
-                                                }
-                                                OutlinedButton(onClick = if (hasAudioPermission) onAutoRescan else onScanDevice) {
-                                                    Text("Scan")
-                                                }
+                                        Text(
+                                            text = "YOUR LIBRARY IS READY",
+                                            style = MaterialTheme.typography.titleLarge.copy(
+                                                fontFamily = tokens.displayFont,
+                                                fontWeight = FontWeight.Black
+                                            ),
+                                            color = Color(0xFF141218)
+                                        )
+                                        Text(
+                                            text = "Import local files, sync a music folder, or scan your device.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF282433)
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(onClick = onPickFiles, modifier = Modifier.testTag("import_files_button")) {
+                                                Text("Import")
+                                            }
+                                            OutlinedButton(onClick = if (hasAudioPermission) onAutoRescan else onScanDevice) {
+                                                Text("Scan")
                                             }
                                         }
                                     }
@@ -717,66 +683,59 @@ fun LibraryAndShelvesScreen(
                     } else {
                         // 2. FILING INDEX TABS
                         item {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    val indexTabs = listOf(
-                                        Triple("01", "ALL", Color(0xFFCCFF00)),
-                                        Triple("02", "ALBUMS", Color(0xFFFFD84D)),
-                                        Triple("03", "ARTISTS", Color(0xFFC7B8FF)),
-                                        Triple("04", "FOLDERS", Color(0xFF4BE3B0)),
-                                        Triple("05", "SONGS", Color(0xFF7CD4FF)),
-                                        Triple("06", "STREAM", Color(0xFFFF9DE2)),
-                                        Triple("07", "SHELVES", Color(0xFFFFB58A))
-                                    )
-                                    indexTabs.forEach { (num, label, tabColor) ->
-                                        val active = activeIndexTab == num
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
-                                                .background(if (active) tabColor else tokens.palette.surface)
-                                                .border(
-                                                    width = if (active) 2.4.dp else 1.6.dp,
-                                                    color = if (active) Color(0xFF111111) else tokens.palette.borderColor,
-                                                    shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
-                                                )
-                                                .bouncyClick {
-                                                    activeIndexTab = num
-                                                    selectedGroupKey = null
-                                                    selectedArtistAlbumKey = null
-                                                    when (num) {
-                                                        "01" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = null }
-                                                        "02" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALBUMS }
-                                                        "03" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ARTISTS }
-                                                        "04" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.FOLDERS }
-                                                        "05" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALL_SONGS }
-                                                        "06" -> onOpenYouTubeMusic()
-                                                        "07" -> { rootShowcaseMode = "SHELVES"; activeCategory = null }
-                                                    }
-                                                }
-                                                .padding(horizontal = 9.dp, vertical = 6.dp)
-                                                .testTag("filing_tab_$num")
-                                        ) {
-                                            Text(
-                                                text = "$num // $label",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = tokens.monoFont,
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 10.sp
-                                                ),
-                                                color = if (active) Color(0xFF111111) else tokens.palette.ink
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val indexTabs = listOf(
+                                    Triple("01", "ALL", Color(0xFFCCFF00)),
+                                    Triple("02", "ALBUMS", Color(0xFFFFD84D)),
+                                    Triple("03", "ARTISTS", Color(0xFFC7B8FF)),
+                                    Triple("04", "FOLDERS", Color(0xFF4BE3B0)),
+                                    Triple("05", "SONGS", Color(0xFF7CD4FF)),
+                                    Triple("06", "STREAM", Color(0xFFFF9DE2)),
+                                    Triple("07", "SHELVES", Color(0xFFFFB58A))
+                                )
+                                indexTabs.forEach { (num, label, tabColor) ->
+                                    val active = activeIndexTab == num
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                            .background(if (active) tabColor else tokens.palette.surface)
+                                            .border(
+                                                width = if (active) 2.4.dp else 1.6.dp,
+                                                color = if (active) Color(0xFF111111) else tokens.palette.borderColor,
+                                                shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
                                             )
-                                        }
+                                            .bouncyClick {
+                                                activeIndexTab = num
+                                                selectedGroupKey = null
+                                                selectedArtistAlbumKey = null
+                                                when (num) {
+                                                    "01" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = null }
+                                                    "02" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALBUMS }
+                                                    "03" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ARTISTS }
+                                                    "04" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.FOLDERS }
+                                                    "05" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALL_SONGS }
+                                                    "06" -> onOpenYouTubeMusic()
+                                                    "07" -> { rootShowcaseMode = "SHELVES"; activeCategory = null }
+                                                }
+                                            }
+                                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                                            .testTag("filing_tab_$num")
+                                    ) {
+                                        Text(
+                                            text = "$num // $label",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 10.sp
+                                            ),
+                                            color = if (active) Color(0xFF111111) else tokens.palette.ink
+                                        )
                                     }
                                 }
-                                NeoBrutalDividerStrip(
-                                    style = BrutalDividerStyle.ZIGZAG,
-                                    accentColor = Color(0xFFCCFF00),
-                                    height = 10.dp
-                                )
                             }
                         }
 
@@ -802,27 +761,15 @@ fun LibraryAndShelvesScreen(
                                         modifier = Modifier.padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = if (isPlaying) "NOW SPINNING" else "LAST PLAYED VINYL",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = tokens.monoFont,
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 9.sp
-                                                ),
-                                                color = Color(0xFF111111)
-                                            )
-                                            NeoBrutalCartoonSticker(
-                                                kind = BrutalStickerKind.VINYL_MINI,
-                                                size = 22.dp,
-                                                primaryColor = Color(0xFFFF9DE2),
-                                                rotationDeg = if (isPlaying) spinningAngle else 0f
-                                            )
-                                        }
+                                        Text(
+                                            text = if (isPlaying) "NOW SPINNING" else "LAST PLAYED VINYL",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 9.sp
+                                            ),
+                                            color = Color(0xFF111111)
+                                        )
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -888,11 +835,10 @@ fun LibraryAndShelvesScreen(
                                                 Text("${activeDaysCount}D STREAK", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
                                                 Text("${tracks.size} in vault", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFF2B2834))
                                             }
-                                            NeoBrutalCartoonSticker(
-                                                kind = BrutalStickerKind.LIGHTNING,
-                                                size = 20.dp,
-                                                primaryColor = Color(0xFFCCFF00),
-                                                rotationDeg = 8f
+                                            NeoBrutalMiniEqBars(
+                                                isPlaying = isPlaying,
+                                                barColor = Color(0xFF111111),
+                                                modifier = Modifier.size(width = 16.dp, height = 14.dp)
                                             )
                                         }
                                     }
@@ -1259,12 +1205,6 @@ fun LibraryAndShelvesScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    NeoBrutalCartoonSticker(
-                                        kind = BrutalStickerKind.COMIC_SPARK,
-                                        size = 26.dp,
-                                        primaryColor = catMeta.badgeColor,
-                                        rotationDeg = 10f
-                                    )
                                 }
 
                                 FlowRow(
@@ -1311,31 +1251,50 @@ fun LibraryAndShelvesScreen(
                                     )
                                 }
 
-                                NeoBrutalDividerStrip(
-                                    style = BrutalDividerStyle.CHECKER,
-                                    accentColor = catMeta.badgeColor,
-                                    height = 8.dp
-                                )
-
                                 if (inlineSearchOpen) {
-                                    OutlinedTextField(
-                                        value = query,
-                                        onValueChange = { query = it },
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .testTag("library_search_input"),
-                                        placeholder = { Text("Filter ${cat.label.lowercase(Locale.US)}...") },
-                                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                                        trailingIcon = {
-                                            if (query.isNotEmpty()) {
-                                                IconButton(onClick = { query = "" }) {
-                                                    Icon(Icons.Rounded.Clear, contentDescription = "Clear")
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(tokens.palette.surface)
+                                            .border(2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
+                                            .padding(horizontal = 12.dp, vertical = 11.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.inkMuted)
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                if (query.isEmpty()) {
+                                                    Text(
+                                                        "Filter ${cat.label.lowercase(Locale.US)}...",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = tokens.palette.inkMuted
+                                                    )
                                                 }
+                                                BasicTextField(
+                                                    value = query,
+                                                    onValueChange = { query = it },
+                                                    singleLine = true,
+                                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                        color = tokens.palette.ink,
+                                                        fontWeight = FontWeight.Bold
+                                                    ),
+                                                    cursorBrush = SolidColor(tokens.palette.accent),
+                                                    modifier = Modifier.fillMaxWidth().testTag("library_search_input")
+                                                )
                                             }
-                                        },
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(14.dp)
-                                    )
+                                            if (query.isNotEmpty()) {
+                                                Icon(
+                                                    Icons.Rounded.Clear,
+                                                    contentDescription = "Clear",
+                                                    tint = tokens.palette.ink,
+                                                    modifier = Modifier.size(18.dp).clickable { query = "" }
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
 
                                 if (selectMode && selectedTrackIds.isNotEmpty()) {
@@ -1941,7 +1900,7 @@ fun LibraryAndShelvesScreen(
                             color = Color(0xFF111111)
                         )
                         Text(
-                            "Auto-DJ · Stream · PNG · Print · Mixtape",
+                            "Auto-DJ · Stream · Creative Export Lab",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                             color = Color(0xFF282534)
                         )
@@ -1970,7 +1929,7 @@ fun LibraryAndShelvesScreen(
                     OrngCard(containerColor = tokens.palette.surface) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                "QUICK MIX STUDIO",
+                                "QUICK MIX",
                                 style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                 color = tokens.palette.ink
                             )
@@ -1989,7 +1948,7 @@ fun LibraryAndShelvesScreen(
                                     }
                                 )
                                 NeoBrutalOptionPill(
-                                    label = "ONLINE STREAM",
+                                    label = "STREAM",
                                     selected = true,
                                     selectedColor = Color(0xFFFF9DE2),
                                     onClick = {
@@ -2013,7 +1972,7 @@ fun LibraryAndShelvesScreen(
                     OrngCard(containerColor = tokens.palette.surface) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                "CREATIVE & EXPORT STUDIO",
+                                "CREATIVE EXPORT LAB",
                                 style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                 color = tokens.palette.ink
                             )
@@ -2022,7 +1981,7 @@ fun LibraryAndShelvesScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 NeoBrutalOptionPill(
-                                    label = "RECEIPT PNG",
+                                    label = "RECEIPT",
                                     selected = true,
                                     selectedColor = Color(0xFFFFD84D),
                                     onClick = {
@@ -2031,7 +1990,7 @@ fun LibraryAndShelvesScreen(
                                     }
                                 )
                                 NeoBrutalOptionPill(
-                                    label = "STICKER BOMB",
+                                    label = "STICKERS",
                                     selected = true,
                                     selectedColor = Color(0xFFCCFF00),
                                     onClick = {
@@ -2040,7 +1999,7 @@ fun LibraryAndShelvesScreen(
                                     }
                                 )
                                 NeoBrutalOptionPill(
-                                    label = "RISO FILTER",
+                                    label = "RISO",
                                     selected = true,
                                     selectedColor = Color(0xFF7CD4FF),
                                     onClick = {
@@ -2049,7 +2008,7 @@ fun LibraryAndShelvesScreen(
                                     }
                                 )
                                 NeoBrutalOptionPill(
-                                    label = "MIXTAPE A/B",
+                                    label = "MIXTAPE",
                                     selected = true,
                                     selectedColor = Color(0xFFFF9DE2),
                                     onClick = {
@@ -3181,32 +3140,20 @@ private fun ShelfDisplayCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    NeoBrutalCartoonSticker(
-                        kind = BrutalStickerKind.TAPE_STRIP,
-                        size = 24.dp,
-                        primaryColor = Color(0xFFFFD84D),
-                        rotationDeg = -10f
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = shelf.title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = tokens.palette.ink
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = shelf.title,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = tokens.palette.ink
-                        )
-                        Text(
-                            text = "${items.size} editions · ${shelf.category}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                            color = tokens.palette.inkMuted
-                        )
-                    }
+                    Text(
+                        text = "${items.size} editions · ${shelf.category}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                        color = tokens.palette.inkMuted
+                    )
                 }
                 OrngPillBadge(
                     text = if (spineView) "SPINE" else "SLEEVE",
