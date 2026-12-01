@@ -4,9 +4,12 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -55,6 +58,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -136,6 +140,8 @@ fun RhythmTapGame(
         var holding: Boolean = false
     )
 
+    data class HitRing(val lane: Int, var life: Float, val color: Color)
+
     val fullChart = remember(track?.id, track?.durationMs, track?.bpm) {
         val durMs = (track?.durationMs ?: 90_000L).coerceIn(30_000L, 420_000L)
         val bpm = (track?.bpm ?: 116).coerceIn(72, 180)
@@ -201,6 +207,7 @@ fun RhythmTapGame(
     }
 
     val notes = remember(track?.id) { fullChart.map { it.copy() }.toMutableList() }
+    val hitRings = remember { mutableListOf<HitRing>() }
     var score by remember { mutableIntStateOf(0) }
     var combo by remember { mutableIntStateOf(0) }
     var bestCombo by remember { mutableIntStateOf(0) }
@@ -222,6 +229,7 @@ fun RhythmTapGame(
     fun resetChart() {
         notes.clear()
         notes.addAll(fullChart.map { it.copy() })
+        hitRings.clear()
         score = 0
         combo = 0
         bestCombo = 0
@@ -246,6 +254,13 @@ fun RhythmTapGame(
                         laneFlashes[l] = (laneFlashes[l] - dtSec * 5f).coerceAtLeast(0f)
                     }
                 }
+                val rIt = hitRings.listIterator()
+                while (rIt.hasNext()) {
+                    val r = rIt.next()
+                    r.life -= dtSec * 3.2f
+                    if (r.life <= 0f) rIt.remove()
+                }
+
                 simMs = if (isPlaying) positionMs + latencyMs else simMs + (dtSec * 1000f).toLong()
 
                 notes.forEach { n ->
@@ -262,6 +277,7 @@ fun RhythmTapGame(
                                 if (combo > bestCombo) bestCombo = combo
                                 score += 200
                                 feedback = "HOLD PERFECT!"
+                                hitRings.add(HitRing(n.lane, 1f, laneColors[n.lane % 4]))
                             }
                         } else if (simMs < endMs - 240L) {
                             n.judged = true
@@ -451,6 +467,17 @@ fun RhythmTapGame(
                     drawLine(Color(0x55CCFF00), Offset(0f, hitY), Offset(size.width, hitY), 10.dp.toPx())
                     drawLine(Color(0xFFCCFF00), Offset(0f, hitY), Offset(size.width, hitY), 3.dp.toPx())
 
+                    hitRings.forEach { ring ->
+                        val cx = (ring.lane + 0.5f) * laneW
+                        val radius = (16.dp.toPx() + (1f - ring.life) * 28.dp.toPx())
+                        drawCircle(
+                            color = ring.color.copy(alpha = ring.life.coerceIn(0f, 1f)),
+                            radius = radius,
+                            center = Offset(cx, hitY),
+                            style = Stroke(3.dp.toPx())
+                        )
+                    }
+
                     notes.forEach { n ->
                         if (!n.judged) {
                             val dtStart = n.targetMs - simMs
@@ -511,6 +538,7 @@ fun RhythmTapGame(
                                         }
                                         if (hit != null) {
                                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                            hitRings.add(HitRing(lane, 1f, laneColors[lane]))
                                             if (hit.holdDurationMs > 0L) {
                                                 hit.holding = true
                                                 feedback = "HOLD..."
@@ -557,7 +585,7 @@ fun RhythmTapGame(
 }
 
 // =========================================================================
-// 2. GUESS THE TRACK (100% Spoiler-Free Full-Screen Mystery Wave Deck)
+// 2. GUESS THE TRACK (100% Spoiler-Free Mystery Wave Deck + Streak)
 // =========================================================================
 
 @Composable
@@ -572,6 +600,7 @@ fun GuessTheTrackGame(
     val view = LocalView.current
     var round by remember { mutableIntStateOf(0) }
     var score by remember { mutableIntStateOf(0) }
+    var streak by remember { mutableIntStateOf(0) }
     var correctCount by remember { mutableIntStateOf(0) }
     var snippetSec by remember { mutableIntStateOf(5) }
     var timeLeft by remember { mutableIntStateOf(snippetSec) }
@@ -623,18 +652,19 @@ fun GuessTheTrackGame(
             GameStatPill("ROUND $round/5", Color(0xFF7CD4FF))
             GameStatPill("PTS $score", Color(0xFFFFD84D))
             GameStatPill("${timeLeft}S", Color(0xFFFF9DE2))
+            if (streak > 1) GameStatPill("${streak}x", Color(0xFFCCFF00))
         }
 
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(68.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color(0xFF14151D))
                 .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
-            val bars = 22
+            val bars = 24
             val gap = 4.dp.toPx()
             val bw = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(3f)
             val active = currentTarget != null && timeLeft > 0
@@ -671,7 +701,7 @@ fun GuessTheTrackGame(
             }
         } else if (currentTarget == null) {
             BrutalMechanicalButton(
-                onClick = { round = 1; score = 0; correctCount = 0; nextRound() },
+                onClick = { round = 1; score = 0; streak = 0; correctCount = 0; nextRound() },
                 containerColor = Color(0xFFCCFF00),
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(vertical = 14.dp)
@@ -690,10 +720,12 @@ fun GuessTheTrackGame(
                         if (isCorrect) {
                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             correctCount++
-                            score += 120 + timeLeft * 15
+                            streak++
+                            score += 120 + timeLeft * 15 + streak * 20
                             statusText = "Correct! It was ${opt.title}"
                         } else {
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            streak = 0
                             statusText = "Oops! It was ${currentTarget?.title}"
                         }
                         if (round >= 5) {
@@ -726,7 +758,7 @@ fun GuessTheTrackGame(
 }
 
 // =========================================================================
-// 3. LYRIC FILL-IN-THE-BLANK (Upgraded: Cover Art, Context Lines, Streak, Hint & Feedback)
+// 3. LYRIC FILL-IN-THE-BLANK (Crash-Proof, Context Lines, Cover Art, Streak & Hint)
 // =========================================================================
 
 private data class LyricBlankQuestion(
@@ -753,44 +785,46 @@ fun LyricFillBlankGame(
     var sessionSeed by remember { mutableIntStateOf(0) }
 
     val questions = remember(lyrics, tracks, sessionSeed) {
-        val wordBank = lyrics.flatMap { le ->
-            LrcParser.parse(le.lrcText).lines.flatMap { line ->
-                line.text.split(Regex("\\s+"))
-                    .map { it.trim(',', '.', '!', '?', '"', '\'', '(', ')') }
-                    .filter { it.length in 4..12 && it.all(Char::isLetter) }
-            }
-        }.distinctBy { it.lowercase(Locale.US) }
+        runCatching {
+            val wordBank = lyrics.flatMap { le ->
+                LrcParser.parse(le.lrcText).lines.flatMap { line ->
+                    line.text.split(Regex("\\s+"))
+                        .map { it.trim(',', '.', '!', '?', '"', '\'', '(', ')') }
+                        .filter { it.length in 4..12 && it.all(Char::isLetter) }
+                }
+            }.distinctBy { it.lowercase(Locale.US) }
 
-        val fallbackBank = listOf("midnight", "melody", "rhythm", "velvet", "forever", "shadow", "electric", "memory", "horizon", "gravity")
+            val fallbackBank = listOf("midnight", "melody", "rhythm", "velvet", "forever", "shadow", "electric", "memory", "horizon", "gravity")
 
-        lyrics.flatMap { le ->
-            val parsed = LrcParser.parse(le.lrcText)
-            val trk = tracks.firstOrNull { it.id == le.trackId }
-            val tName = trk?.title ?: "Track"
-            val artistName = trk?.artist ?: "Artist"
-            parsed.lines.mapIndexedNotNull { idx, line ->
-                val cleanWords = line.text.split(Regex("\\s+"))
-                    .map { it.trim(',', '.', '!', '?', '"', '\'', '(', ')') }
-                    .filter { it.length in 4..12 && it.all(Char::isLetter) }
-                val answer = cleanWords.maxByOrNull { it.length } ?: return@mapIndexedNotNull null
-                val blanked = line.text.replaceFirst(answer, "________")
-                val pool = (wordBank + fallbackBank)
-                    .filter { !it.equals(answer, ignoreCase = true) }
-                    .distinctBy { it.lowercase(Locale.US) }
-                    .shuffled()
-                    .take(3)
-                LyricBlankQuestion(
-                    track = trk,
-                    songTitle = tName,
-                    artist = artistName,
-                    prevLine = parsed.lines.getOrNull(idx - 1)?.text.orEmpty(),
-                    blankedLine = blanked,
-                    nextLine = parsed.lines.getOrNull(idx + 1)?.text.orEmpty(),
-                    answer = answer,
-                    choices = (pool + answer).shuffled()
-                )
-            }
-        }.shuffled().take(8)
+            lyrics.flatMap { le ->
+                val parsed = LrcParser.parse(le.lrcText)
+                val trk = tracks.firstOrNull { it.id == le.trackId }
+                val tName = trk?.title?.ifBlank { "Track" } ?: "Track"
+                val artistName = trk?.artist?.ifBlank { "Artist" } ?: "Artist"
+                parsed.lines.mapIndexedNotNull { idx, line ->
+                    val cleanWords = line.text.split(Regex("\\s+"))
+                        .map { it.trim(',', '.', '!', '?', '"', '\'', '(', ')') }
+                        .filter { it.length in 4..12 && it.all(Char::isLetter) }
+                    val answer = cleanWords.maxByOrNull { it.length }?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+                    val blanked = line.text.replaceFirst(answer, "________")
+                    val pool = (wordBank + fallbackBank)
+                        .filter { !it.equals(answer, ignoreCase = true) }
+                        .distinctBy { it.lowercase(Locale.US) }
+                        .shuffled()
+                        .take(3)
+                    LyricBlankQuestion(
+                        track = trk,
+                        songTitle = tName,
+                        artist = artistName,
+                        prevLine = parsed.lines.getOrNull(idx - 1)?.text.orEmpty(),
+                        blankedLine = blanked,
+                        nextLine = parsed.lines.getOrNull(idx + 1)?.text.orEmpty(),
+                        answer = answer,
+                        choices = (pool + answer).shuffled()
+                    )
+                }
+            }.shuffled().take(8)
+        }.getOrDefault(emptyList())
     }
 
     var qIdx by remember(sessionSeed) { mutableIntStateOf(0) }
@@ -803,8 +837,8 @@ fun LyricFillBlankGame(
     var feedbackBanner by remember(sessionSeed, qIdx) { mutableStateOf<Pair<Boolean, String>?>(null) }
 
     fun submitAnswer(guess: String, isTypedBonus: Boolean) {
-        if (feedbackBanner != null || qIdx >= questions.size) return
-        val current = questions[qIdx]
+        val current = questions.getOrNull(qIdx) ?: return
+        if (feedbackBanner != null) return
         val ok = guess.trim().equals(current.answer, ignoreCase = true)
         if (ok) {
             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -851,8 +885,9 @@ fun LyricFillBlankGame(
             return@Column
         }
 
-        if (qIdx >= questions.size) {
-            val accPct = ((correct.toFloat() / questions.size) * 100).toInt()
+        val q = questions.getOrNull(qIdx)
+        if (q == null) {
+            val accPct = ((correct.toFloat() / questions.size.coerceAtLeast(1)) * 100).toInt()
             OrngCard(containerColor = Color(0xFFCCFF00)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -886,8 +921,6 @@ fun LyricFillBlankGame(
                 }
             }
         } else {
-            val q = questions[qIdx]
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -910,7 +943,6 @@ fun LyricFillBlankGame(
                 }
             }
 
-            // Song Identity Card + Context Lyric Card
             OrngCard(containerColor = Color(0xFF14151E)) {
                 Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -951,6 +983,7 @@ fun LyricFillBlankGame(
                         )
                     }
 
+                    val firstLetter = q.answer.firstOrNull()?.uppercaseChar() ?: '?'
                     if (hintRevealed) {
                         Box(
                             modifier = Modifier
@@ -959,7 +992,7 @@ fun LyricFillBlankGame(
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "STARTS WITH '${q.answer.first().uppercaseChar()}' · ${q.answer.length} LETTERS",
+                                text = "STARTS WITH '$firstLetter' · ${q.answer.length} LETTERS",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                 color = Color(0xFF111111)
                             )
@@ -1031,7 +1064,7 @@ fun LyricFillBlankGame(
 }
 
 // =========================================================================
-// 4. BEAT CATCHER (60/120 FPS Vsync + Chunky Catcher Pod + Haptics)
+// 4. BEAT CATCHER (60/120 FPS Vsync + Particles + Combo Multiplier + Haptics)
 // =========================================================================
 
 @Composable
@@ -1043,10 +1076,13 @@ fun BeatCatcherGame(
     val tokens = LocalOrngTokens.current
     val view = LocalView.current
     data class FallingDrop(val id: Int, val xFrac: Float, var yFrac: Float, val isGlitch: Boolean, val isShield: Boolean)
+    data class CatchSpark(var x: Float, var y: Float, var vx: Float, var vy: Float, var life: Float, val color: Color)
 
     val drops = remember { mutableListOf<FallingDrop>() }
+    val sparks = remember { mutableListOf<CatchSpark>() }
     var playerX by remember { mutableFloatStateOf(0.5f) }
     var score by remember { mutableIntStateOf(0) }
+    var combo by remember { mutableIntStateOf(0) }
     var lives by remember { mutableIntStateOf(3) }
     var shieldActive by remember { mutableStateOf(false) }
     var ended by remember { mutableStateOf(false) }
@@ -1055,8 +1091,10 @@ fun BeatCatcherGame(
 
     fun restartCatcher() {
         drops.clear()
+        sparks.clear()
         playerX = 0.5f
         score = 0
+        combo = 0
         lives = 3
         shieldActive = false
         catchFlash = 0f
@@ -1080,6 +1118,16 @@ fun BeatCatcherGame(
 
                 if (catchFlash > 0f) catchFlash = (catchFlash - dt * 3.5f).coerceAtLeast(0f)
 
+                val sIt = sparks.listIterator()
+                while (sIt.hasNext()) {
+                    val sp = sIt.next()
+                    sp.x += sp.vx * dt
+                    sp.y += sp.vy * dt
+                    sp.vy += 1.4f * dt
+                    sp.life -= dt * 2.6f
+                    if (sp.life <= 0f) sIt.remove()
+                }
+
                 if (spawnAccum >= spawnIntervalSec) {
                     spawnAccum -= spawnIntervalSec
                     val r = (nextId * 37) % 10
@@ -1101,16 +1149,27 @@ fun BeatCatcherGame(
                     if (d.yFrac in 0.77f..0.94f && abs(d.xFrac - playerX) < 0.18f) {
                         if (d.isGlitch) {
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            combo = 0
                             if (shieldActive) shieldActive = false else lives--
-                        } else if (d.isShield) {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            shieldActive = true
-                            score += 75
-                            catchFlash = 1f
                         } else {
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            score += 50
+                            view.performHapticFeedback(if (d.isShield) HapticFeedbackConstants.KEYBOARD_TAP else HapticFeedbackConstants.CLOCK_TICK)
+                            if (d.isShield) shieldActive = true
+                            combo++
+                            score += (if (d.isShield) 75 else 50) + combo * 5
                             catchFlash = 1f
+                            val col = if (d.isShield) Color(0xFF00E5FF) else Color(0xFFCCFF00)
+                            repeat(6) {
+                                sparks.add(
+                                    CatchSpark(
+                                        x = d.xFrac,
+                                        y = 0.86f,
+                                        vx = (Random.nextFloat() - 0.5f) * 0.7f,
+                                        vy = -Random.nextFloat() * 0.6f,
+                                        life = 1f,
+                                        color = col
+                                    )
+                                )
+                            }
                         }
                         it.remove()
                     } else if (d.yFrac > 1.05f) {
@@ -1131,6 +1190,7 @@ fun BeatCatcherGame(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GameStatPill("PTS $score", Color(0xFFCCFF00))
             GameStatPill("HP $lives", Color(0xFFFF4D9E))
+            if (combo > 1) GameStatPill("${combo}x", Color(0xFFFFD84D))
             if (shieldActive) GameStatPill("SHIELD", Color(0xFF00E5FF))
         }
         if (ended) {
@@ -1211,6 +1271,16 @@ fun BeatCatcherGame(
                         drawCircle(Color.White.copy(alpha = 0.7f), radius = dropR * 0.28f, center = Offset(cx - dropR * 0.28f, cy - dropR * 0.28f))
                     }
 
+                    sparks.forEach { sp ->
+                        val sz = (6.dp.toPx() * sp.life).coerceAtLeast(2f)
+                        drawRoundRect(
+                            color = sp.color.copy(alpha = sp.life.coerceIn(0f, 1f)),
+                            topLeft = Offset(sp.x * size.width - sz / 2f, sp.y * size.height - sz / 2f),
+                            size = Size(sz, sz),
+                            cornerRadius = CornerRadius(2f, 2f)
+                        )
+                    }
+
                     val px = playerX * size.width
                     val py = size.height * 0.88f
                     val podW = 96.dp.toPx()
@@ -1253,7 +1323,7 @@ fun BeatCatcherGame(
 }
 
 // =========================================================================
-// 5. COVER MATCH (Matches by UNIQUE COVER ART — Full-Bleed Large Covers, Zero Album Text)
+// 5. COVER MATCH (Matches by UNIQUE COVER ART — Full-Bleed Large Covers + Bounce)
 // =========================================================================
 
 @Composable
@@ -1377,10 +1447,16 @@ fun AlbumMemoryMatchGame(
                     val globalIdx = rIdx * cols + cIdx
                     val isUp = card.revealed || card.matched
                     val cardColor = AlbumArtPastelExtractor.hexToColor(card.colorHex, tokens.palette.accent2)
+                    val popScale by animateFloatAsState(
+                        targetValue = if (card.matched) 0.96f else if (isUp) 1.03f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        label = "cover_match_scale_$globalIdx"
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .aspectRatio(1f)
+                            .graphicsLayer { scaleX = popScale; scaleY = popScale }
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (isUp) cardColor else Color(0xFF181924))
                             .border(
