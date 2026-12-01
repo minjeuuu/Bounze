@@ -1,7 +1,13 @@
 package com.example.orng.lyrics
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -174,10 +180,11 @@ object LyricsTranslator {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(7, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .callTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(9, TimeUnit.SECONDS)
+            .callTimeout(14, TimeUnit.SECONDS)
             .followRedirects(true)
+            .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
             .build()
     }
 
@@ -571,14 +578,15 @@ object LyricsTranslator {
             .filter { it.isNotBlank() }
             .joinToString("\n")
 
-    /**
-     * Translates synced or plain LRC lyrics line-by-line while preserving original timestamps.
-     * - For tracks already in their original script (Korean, Japanese, Cyrillic, etc.), outputs
-     *   ONLY the pure target translation (cleanly separated from the original script in the UI).
-     * - For romanized non-Latin tracks (e.g., romanized Kazakh, Armenian, Georgian), restores the
-     *   native script online via Input Tools, translates into targetLangCode, and guarantees an
-     *   actual target-language translation is returned alongside it (never original-script-only).
-     */
+    private fun decodeHtmlEntities(raw: String): String = raw
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&#x27;", "'")
+
     suspend fun translateLrc(
         lrcText: String,
         targetLangCode: String = "en"
@@ -594,23 +602,20 @@ object LyricsTranslator {
         val isRomanized = !hasNonLatinScript(lrcText) && nonLatinScriptLangCodes.contains(detectedSource)
         val texts = parsed.lines.map { it.text.trim() }
 
-        // Only restore native script online (Input Tools) so we never feed garbled offline guesses into Translate
         val restoredNativeLines: List<String> = if (isRomanized) {
-            restoreNativeScriptOnlineOnly(texts, detectedSource)
+            restoreNativeScriptOnlineParallel(texts, detectedSource)
         } else {
             emptyList()
         }
 
         val sourceParam = if (detectedSource.equals(targetLangCode, ignoreCase = true)) "auto" else detectedSource
-
-        // Primary translation pass
         val sourceForTranslate = if (isRomanized && restoredNativeLines.any { it.isNotBlank() }) {
             texts.indices.map { i -> restoredNativeLines.getOrNull(i)?.takeIf { it.isNotBlank() } ?: texts[i] }
         } else {
             texts
         }
 
-        val translatedLines = translateBatchRobust(
+        val translatedLines = translateBatchParallel(
             lines = sourceForTranslate,
             fallbackOriginalLines = texts,
             sourceLang = sourceParam,
@@ -623,14 +628,12 @@ object LyricsTranslator {
             parsed.lines.forEachIndexed { idx, line ->
                 val rawOrig = line.text.trim()
                 val nativeScript = restoredNativeLines.getOrNull(idx).orEmpty().trim()
-                val translated = translatedLines.getOrNull(idx).orEmpty().trim()
+                val translated = decodeHtmlEntities(translatedLines.getOrNull(idx).orEmpty().trim())
 
                 val outputLine = when {
-                    // For romanized non-Latin LRC: show both restored native script AND actual translation
                     isRomanized && nativeScript.isNotBlank() && translated.isNotBlank() &&
                         !translated.equals(nativeScript, ignoreCase = true) ->
                         "$nativeScript  ·  $translated"
-                    // For standard native-script or Latin LRC: output pure translation only
                     translated.isNotBlank() && !translated.equals(rawOrig, ignoreCase = true) ->
                         translated
                     translated.isNotBlank() ->
@@ -658,15 +661,23 @@ object LyricsTranslator {
         formatted
     }
 
-    private fun restoreNativeScriptOnlineOnly(lines: List<String>, langCode: String): List<String> {
-        val itc = inputToolsCodeMap[langCode] ?: return emptyList()
-        return lines.map { raw ->
-            val clean = raw.trim()
-            if (clean.isBlank()) ""
-            else transliterateViaInputTools(clean, itc)
-                ?.takeIf { it.isNotBlank() && !it.equals(clean, ignoreCase = true) }
-                .orEmpty()
-        }
+    private suspend fun restoreNativeScriptOnlineParallel(
+        lines: List<String>,
+        langCode: String
+    ): List<String> = coroutineScope {
+        val itc = inputToolsCodeMap[langCode] ?: return@coroutineScope emptyList()
+        val sem = Semaphore(4)
+        lines.map { raw ->
+            async(Dispatchers.IO) {
+                val clean = raw.trim()
+                if (clean.isBlank()) ""
+                else sem.withPermit {
+                    transliterateViaInputTools(clean, itc)
+                        ?.takeIf { it.isNotBlank() && !it.equals(clean, ignoreCase = true) }
+                        .orEmpty()
+                }
+            }
+        }.awaitAll()
     }
 
     private fun transliterateViaInputTools(line: String, itc: String): String? = runCatching {
@@ -697,60 +708,67 @@ object LyricsTranslator {
         }
     }.getOrNull()
 
-    /**
-     * Multi-engine batch translator with untranslated-echo detection and fallback:
-     * 1. Google GTX (`translate.googleapis.com`) with detected sourceLang
-     * 2. Google Clients5 (`clients5.google.com`) with `sl=auto`
-     * 3. MyMemory API fallback
-     * If a chunk returns unchanged text (e.g. from native-script restoration mismatch),
-     * automatically retries on the raw original lines.
-     */
-    private fun translateBatchRobust(
+    private suspend fun translateBatchParallel(
         lines: List<String>,
         fallbackOriginalLines: List<String>,
         sourceLang: String,
         targetLang: String
-    ): List<String> {
-        val result = MutableList(lines.size) { "" }
-        val chunkSize = 14
-        var offset = 0
-
-        while (offset < lines.size) {
-            val end = (offset + chunkSize).coerceAtMost(lines.size)
-            val slice = lines.subList(offset, end)
-            val origSlice = fallbackOriginalLines.subList(offset, end)
-            val joined = slice.joinToString("\n")
-
-            var translatedChunk = translateChunkMultiEngine(joined, sourceLang, targetLang)
-
-            // If chunk echoed back unchanged or failed, retry using raw original lines with sl=auto
-            if (translatedChunk.isNullOrBlank() || translatedChunk.trim().equals(joined.trim(), ignoreCase = true)) {
-                val origJoined = origSlice.joinToString("\n")
-                translatedChunk = translateChunkMultiEngine(origJoined, "auto", targetLang)
-            }
-
-            if (!translatedChunk.isNullOrBlank()) {
-                val split = translatedChunk.split('\n')
-                for (i in slice.indices) {
-                    val candidate = split.getOrNull(i)?.trim().orEmpty()
-                    result[offset + i] = candidate
-                }
-            }
-
-            // Fill any individually dropped lines cleanly
-            for (i in slice.indices) {
-                val idx = offset + i
-                if (result[idx].isBlank() && slice[i].isNotBlank()) {
-                    val single = translateChunkMultiEngine(slice[i], sourceLang, targetLang)
-                        ?: translateChunkMultiEngine(origSlice[i], "auto", targetLang)
-                    if (!single.isNullOrBlank()) {
-                        result[idx] = single.lines().firstOrNull()?.trim().orEmpty()
-                    }
-                }
-            }
-            offset = end
+    ): List<String> = coroutineScope {
+        val chunkSize = 12
+        val sem = Semaphore(4)
+        val chunks = (0 until lines.size step chunkSize).map { start ->
+            val end = (start + chunkSize).coerceAtMost(lines.size)
+            start to end
         }
-        return if (result.any { it.isNotBlank() }) result else emptyList()
+
+        val chunkResults = chunks.map { (start, end) ->
+            async(Dispatchers.IO) {
+                sem.withPermit {
+                    translateSliceAligned(
+                        slice = lines.subList(start, end),
+                        origSlice = fallbackOriginalLines.subList(start, end),
+                        sourceLang = sourceLang,
+                        targetLang = targetLang
+                    )
+                }
+            }
+        }.awaitAll()
+
+        val flattened = chunkResults.flatten()
+        if (flattened.any { it.isNotBlank() }) flattened else emptyList()
+    }
+
+    private fun translateSliceAligned(
+        slice: List<String>,
+        origSlice: List<String>,
+        sourceLang: String,
+        targetLang: String
+    ): List<String> {
+        if (slice.isEmpty()) return emptyList()
+        val joined = slice.joinToString("\n")
+        var translatedChunk = translateChunkMultiEngine(joined, sourceLang, targetLang)
+
+        if (translatedChunk.isNullOrBlank() || translatedChunk.trim().equals(joined.trim(), ignoreCase = true)) {
+            val origJoined = origSlice.joinToString("\n")
+            translatedChunk = translateChunkMultiEngine(origJoined, "auto", targetLang)
+        }
+
+        val split = translatedChunk?.split('\n')?.map { it.trim() }.orEmpty()
+        if (split.size == slice.size) {
+            return split
+        }
+
+        // If engine merged/split lines, subdivide so timestamps never drift out of alignment
+        if (slice.size > 1) {
+            val mid = slice.size / 2
+            val left = translateSliceAligned(slice.subList(0, mid), origSlice.subList(0, mid), sourceLang, targetLang)
+            val right = translateSliceAligned(slice.subList(mid, slice.size), origSlice.subList(mid, origSlice.size), sourceLang, targetLang)
+            return left + right
+        }
+
+        val single = translateChunkMultiEngine(slice[0], sourceLang, targetLang)
+            ?: translateChunkMultiEngine(origSlice[0], "auto", targetLang)
+        return listOf(single?.lines()?.firstOrNull()?.trim().orEmpty())
     }
 
     private fun translateChunkMultiEngine(text: String, sourceLang: String, targetLang: String): String? {
@@ -846,7 +864,7 @@ object LyricsTranslator {
         if (parsed.lines.isEmpty()) return@withContext ""
 
         val texts = parsed.lines.map { it.text.trim() }
-        val romanized = romanizeBatch(texts)
+        val romanized = romanizeBatchParallel(texts)
         if (romanized.isEmpty()) return@withContext ""
 
         val formatted = buildString {
@@ -872,29 +890,30 @@ object LyricsTranslator {
         formatted
     }
 
-    private fun romanizeBatch(lines: List<String>): List<String> {
-        val result = MutableList(lines.size) { "" }
+    private suspend fun romanizeBatchParallel(lines: List<String>): List<String> = coroutineScope {
         val chunkSize = 14
-        var offset = 0
-        while (offset < lines.size) {
-            val end = (offset + chunkSize).coerceAtMost(lines.size)
-            val slice = lines.subList(offset, end)
-            val joined = slice.joinToString("\n")
-            val online = romanizeViaGtx(joined)
-            if (!online.isNullOrBlank()) {
-                val split = online.split('\n')
-                for (i in slice.indices) {
-                    val candidate = split.getOrNull(i)?.trim().orEmpty()
-                    result[offset + i] = candidate.ifBlank { offlinePhoneticTransliterate(slice[i]) }
-                }
-            } else {
-                for (i in slice.indices) {
-                    result[offset + i] = offlinePhoneticTransliterate(slice[i])
+        val sem = Semaphore(4)
+        val chunks = (0 until lines.size step chunkSize).map { start ->
+            start to (start + chunkSize).coerceAtMost(lines.size)
+        }
+        chunks.map { (start, end) ->
+            async(Dispatchers.IO) {
+                sem.withPermit {
+                    val slice = lines.subList(start, end)
+                    val joined = slice.joinToString("\n")
+                    val online = romanizeViaGtx(joined)
+                    if (!online.isNullOrBlank()) {
+                        val split = online.split('\n')
+                        slice.indices.map { i ->
+                            val candidate = split.getOrNull(i)?.trim().orEmpty()
+                            candidate.ifBlank { offlinePhoneticTransliterate(slice[i]) }
+                        }
+                    } else {
+                        slice.map { offlinePhoneticTransliterate(it) }
+                    }
                 }
             }
-            offset = end
-        }
-        return result
+        }.awaitAll().flatten()
     }
 
     private fun romanizeViaGtx(text: String): String? = runCatching {
