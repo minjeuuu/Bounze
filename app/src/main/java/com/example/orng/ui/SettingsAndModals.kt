@@ -227,6 +227,7 @@ private fun BrutalModalTopHeader(
     subtitle: String,
     headerBg: Color,
     onClose: () -> Unit,
+    stickerKind: BrutalStickerKind? = null,
     trailingAction: (@Composable () -> Unit)? = null
 ) {
     val tokens = LocalOrngTokens.current
@@ -276,6 +277,15 @@ private fun BrutalModalTopHeader(
                     color = Color(0xFF282433),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (stickerKind != null && trailingAction == null) {
+                NeoBrutalCartoonSticker(
+                    kind = stickerKind,
+                    size = 36.dp,
+                    primaryColor = Color(0xFFFFFBF0),
+                    secondaryColor = Color(0xFFCCFF00),
+                    rotationDeg = 8f
                 )
             }
             trailingAction?.invoke()
@@ -471,17 +481,29 @@ fun SettingsFullScreen(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Text(
-                                    text = (activeSpec?.title ?: "SETTINGS").uppercase(Locale.US),
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontFamily = tokens.displayFont,
-                                        fontWeight = FontWeight.Black,
-                                        letterSpacing = 0.4.sp
-                                    ),
-                                    color = tokens.palette.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = (activeSpec?.title ?: "SETTINGS").uppercase(Locale.US),
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontWeight = FontWeight.Black,
+                                            letterSpacing = 0.4.sp
+                                        ),
+                                        color = tokens.palette.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (activeCategory == null) {
+                                        NeoBrutalCornerStamp(
+                                            text = "PRO!",
+                                            bgColor = Color(0xFFCCFF00),
+                                            rotationDeg = -5f
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = activeSpec?.subtitle ?: "$trackCount tracks · $storageMb · 14 engines",
                                     style = MaterialTheme.typography.labelSmall.copy(
@@ -517,23 +539,12 @@ fun SettingsFullScreen(
                                     onClick = { activeCategory = null }
                                 )
                             } else {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(tokens.palette.cardHighlight)
-                                        .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
-                                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        text = "65+ PRO",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = tokens.monoFont,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 10.sp
-                                        ),
-                                        color = Color(0xFF111111)
-                                    )
-                                }
+                                NeoBrutalCartoonSticker(
+                                    kind = BrutalStickerKind.STARBURST,
+                                    size = 34.dp,
+                                    primaryColor = Color(0xFFFFD84D),
+                                    rotationDeg = 10f
+                                )
                             }
                         }
                     }
@@ -638,7 +649,6 @@ fun SettingsFullScreen(
                             contentPadding = PaddingValues(start = horizPad, end = horizPad, bottom = navBottomInset + 32.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            // BOUNZE! ACCOUNT / SIGN-IN BANNER
                             item {
                                 SettingsAccountSignInCard(
                                     account = account,
@@ -656,6 +666,32 @@ fun SettingsFullScreen(
                                         "EQ: ${settings.eqMode.replace('_', ' ')}"
                                     )
                                 )
+                            }
+
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "14 AUDIO & UI ENGINES",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black,
+                                                letterSpacing = 0.8.sp
+                                            ),
+                                            color = tokens.palette.ink
+                                        )
+                                        NeoBrutalGeometricWaveRow()
+                                    }
+                                    NeoBrutalDividerStrip(
+                                        style = BrutalDividerStyle.CHECKER,
+                                        accentColor = Color(0xFFCCFF00),
+                                        height = 8.dp
+                                    )
+                                }
                             }
 
                             val rows = filteredCategories.chunked(bentoCols)
@@ -1022,12 +1058,11 @@ private fun SettingsGroupCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(tokens.palette.surface)
-                        .border(1.6.dp, tokens.palette.borderColor, CircleShape)
+                NeoBrutalCartoonSticker(
+                    kind = BrutalStickerKind.COMIC_SPARK,
+                    size = 15.dp,
+                    primaryColor = Color(0xFFFFFBF0),
+                    rotationDeg = 0f
                 )
                 Text(
                     text = title.uppercase(Locale.US),
@@ -2084,7 +2119,8 @@ fun AudioSignalInfoDialog(
                     title = "AUDIO SIGNAL PATH",
                     subtitle = track?.title?.uppercase(Locale.US) ?: "NO ACTIVE AUDIO STREAM",
                     headerBg = Color(0xFF7CD4FF),
-                    onClose = onDismiss
+                    onClose = onDismiss,
+                    stickerKind = BrutalStickerKind.LIGHTNING
                 )
 
                 Column(
@@ -2096,6 +2132,11 @@ fun AudioSignalInfoDialog(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    NeoBrutalDividerStrip(
+                        style = BrutalDividerStyle.HAZARD,
+                        accentColor = Color(0xFFFFD84D),
+                        height = 8.dp
+                    )
                     SignalStageBlock(
                         step = "01 · SOURCE FILE",
                         detail = if (track != null) {
@@ -2281,6 +2322,12 @@ fun QueueManagerFullScreen(
                             color = tokens.palette.inkMuted
                         )
                     }
+                    NeoBrutalCartoonSticker(
+                        kind = BrutalStickerKind.CASSETTE,
+                        size = 38.dp,
+                        primaryColor = Color(0xFFCCFF00),
+                        rotationDeg = -8f
+                    )
                 }
 
                 Row(
@@ -2310,11 +2357,10 @@ fun QueueManagerFullScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.4.dp)
-                        .background(tokens.palette.borderColor)
+                NeoBrutalDividerStrip(
+                    style = BrutalDividerStyle.ZIGZAG,
+                    accentColor = Color(0xFFFFD84D),
+                    height = 8.dp
                 )
             }
 
@@ -2328,21 +2374,33 @@ fun QueueManagerFullScreen(
                     OrngCard(containerColor = tokens.palette.cardHighlight) {
                         Column(
                             modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                "QUEUE IS EMPTY",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = Color(0xFF111111)
+                            NeoBrutalComicSpeechBubble(
+                                text = "QUEUE SOME BANGERS!",
+                                bgColor = Color(0xFFFFFBF0)
                             )
-                            Text(
-                                "Tap any track in Library or Search to build your listening queue.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFF282433)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                NeoBrutalWinkingMascot(size = 64.dp, isWinking = true, beatPulse = 0.25f)
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        "QUEUE IS EMPTY",
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = Color(0xFF111111)
+                                    )
+                                    Text(
+                                        "Tap any track in Library or Search to build your listening queue.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color(0xFF282433)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2430,7 +2488,8 @@ fun QueueManagerFullScreen(
                         title = "SAVE QUEUE",
                         subtitle = "CREATE A NEW PLAYLIST FROM ${playback.queue.size} TRACKS",
                         headerBg = Color(0xFFCCFF00),
-                        onClose = { showSaveDialog = false }
+                        onClose = { showSaveDialog = false },
+                        stickerKind = BrutalStickerKind.CASSETTE
                     )
                     Column(
                         modifier = Modifier
@@ -3006,7 +3065,8 @@ fun QuickJumpPaletteDialog(
                     title = "QUICK JUMP",
                     subtitle = "INSTANT TRACK, THEME & STUDIO NAVIGATION",
                     headerBg = Color(0xFFCCFF00),
-                    onClose = onDismiss
+                    onClose = onDismiss,
+                    stickerKind = BrutalStickerKind.STARBURST
                 )
 
                 Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -3071,11 +3131,18 @@ fun QuickJumpPaletteDialog(
                 ) {
                     if (tabs.isNotEmpty()) {
                         item {
-                            Text(
-                                text = "DESTINATIONS",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                color = tokens.palette.inkMuted
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "DESTINATIONS",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = tokens.palette.inkMuted
+                                )
+                                NeoBrutalGeometricWaveRow()
+                            }
                         }
                         items(tabs, key = { "tab_${it.first}" }) { (idx, label) ->
                             Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
@@ -3236,7 +3303,8 @@ fun LyricsSourceFullScreen(
                     title = "LYRICS SOURCE",
                     subtitle = "MANUAL SEARCH & SYNCED PROVIDER ENGINE",
                     headerBg = Color(0xFF7CD4FF),
-                    onClose = onDismiss
+                    onClose = onDismiss,
+                    stickerKind = BrutalStickerKind.DANCING_NOTE
                 )
                 Column(
                     modifier = Modifier
@@ -3324,7 +3392,8 @@ fun ExportWavClipFullScreen(
                     title = "EXPORT WAV CLIP",
                     subtitle = "${track.title.uppercase(Locale.US)} · 24-BIT PCM TRIMMER",
                     headerBg = Color(0xFFFF9DE2),
-                    onClose = onDismiss
+                    onClose = onDismiss,
+                    stickerKind = BrutalStickerKind.SYNTH_KEYS
                 )
                 Column(
                     modifier = Modifier
@@ -3335,6 +3404,11 @@ fun ExportWavClipFullScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    NeoBrutalDividerStrip(
+                        style = BrutalDividerStyle.HAZARD,
+                        accentColor = Color(0xFFCCFF00),
+                        height = 8.dp
+                    )
                     SettingsGroupCard("Waveform Trim Preview", Color(0xFFFFD84D)) {
                         val inFrac = (startMs.toFloat() / safeDur).coerceIn(0f, 1f)
                         val outFrac = (endMs.toFloat() / safeDur).coerceIn(inFrac, 1f)
