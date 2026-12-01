@@ -177,7 +177,6 @@ fun DspAndToolsScreen(
         val horizPad = if (isTablet) 22.dp else 14.dp
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Icon-only Top Segmented Control
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -982,11 +981,6 @@ fun DspAndToolsScreen(
     }
 }
 
-/**
- * Unstealable circular-spin rotary knob:
- * Captures touch in `PointerEventPass.Initial` so the parent `LazyColumn` never intercepts
- * vertical/diagonal circular drags while turning Bass or Treble.
- */
 @Composable
 private fun DspPrecisionToneKnob(
     label: String,
@@ -1258,75 +1252,78 @@ private fun EqPresetManagerOverlay(
                 )
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(tokens.palette.surface)
-                        .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.inkMuted, modifier = Modifier.size(18.dp))
-                    BasicTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.SemiBold),
-                        cursorBrush = SolidColor(tokens.palette.accent),
-                        modifier = Modifier.weight(1f),
-                        decorationBox = { inner ->
-                            if (search.isEmpty()) {
-                                Text("Filter presets by name...", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.inkMuted)
-                            }
-                            inner()
-                        }
-                    )
-                    if (search.isNotEmpty()) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = "Clear",
-                            tint = tokens.palette.ink,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable { search = "" }
-                        )
-                    }
-                }
-
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(
-                        "ALL" to "All (${EqPresets.builtIn.size + customPresets.size})",
-                        "CUSTOM" to "My Profiles (${customPresets.size})",
-                        "BUILTIN" to "Studio Built-In (${EqPresets.builtIn.size})"
-                    ).forEach { (id, lbl) ->
-                        NeoBrutalOptionPill(
-                            label = lbl,
-                            selected = filterTab == id,
-                            onClick = { filterTab = id }
-                        )
-                    }
-                }
-            }
-
+            // Search bar & filter pills live INSIDE LazyColumn so scrolling never crops behind a hidden background
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .brutalElasticOverscroll(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = navBottomInset + 28.dp),
+                contentPadding = PaddingValues(
+                    start = 14.dp,
+                    end = 14.dp,
+                    top = 12.dp,
+                    bottom = navBottomInset + 96.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(tokens.palette.surface)
+                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.inkMuted, modifier = Modifier.size(18.dp))
+                        BasicTextField(
+                            value = search,
+                            onValueChange = { search = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.SemiBold),
+                            cursorBrush = SolidColor(tokens.palette.accent),
+                            modifier = Modifier.weight(1f),
+                            decorationBox = { inner ->
+                                if (search.isEmpty()) {
+                                    Text("Filter presets by name...", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.inkMuted)
+                                }
+                                inner()
+                            }
+                        )
+                        if (search.isNotEmpty()) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Clear",
+                                tint = tokens.palette.ink,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { search = "" }
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "ALL" to "All (${EqPresets.builtIn.size + customPresets.size})",
+                            "CUSTOM" to "My Profiles (${customPresets.size})",
+                            "BUILTIN" to "Studio Built-In (${EqPresets.builtIn.size})"
+                        ).forEach { (id, lbl) ->
+                            NeoBrutalOptionPill(
+                                label = lbl,
+                                selected = filterTab == id,
+                                onClick = { filterTab = id }
+                            )
+                        }
+                    }
+                }
+
                 item {
                     NeoBrutal3DCard(
                         faceColor = Color(0xFFFFD84D),
