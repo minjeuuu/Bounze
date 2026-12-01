@@ -80,9 +80,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
-/**
- * Full-bleed Neo-Brutalist Sign-In, Create Account, and Signed-In Profile Dialog.
- */
 @Composable
 fun AuthSignInDialog(
     account: GoogleAccountSnapshot,
@@ -96,7 +93,7 @@ fun AuthSignInDialog(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    var authTab by remember { mutableStateOf("SIGN_IN") } // SIGN_IN, SIGN_UP
+    var authTab by remember { mutableStateOf("SIGN_IN") }
     var displayName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -133,7 +130,6 @@ fun AuthSignInDialog(
                         .fillMaxSize()
                         .widthIn(max = 620.dp)
                 ) {
-                    // Solid Edge-to-Edge Top Header
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -198,7 +194,6 @@ fun AuthSignInDialog(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         if (account.isSignedIn) {
-                            // SIGNED-IN ACCOUNT PROFILE VIEW
                             OrngCard(containerColor = tokens.palette.surface) {
                                 Row(
                                     modifier = Modifier
@@ -239,7 +234,7 @@ fun AuthSignInDialog(
                                             useMono = true
                                         )
                                         Text(
-                                            text = account.displayName.ifBlank { "Bounze Listener" },
+                                            text = account.displayName.ifBlank { "BOUNZE Listener" },
                                             style = MaterialTheme.typography.titleLarge.copy(
                                                 fontFamily = tokens.displayFont,
                                                 fontWeight = FontWeight.Black
@@ -310,7 +305,6 @@ fun AuthSignInDialog(
                                 }
                             }
                         } else {
-                            // CLEAN EDITORIAL HEADER CARD
                             OrngCard(containerColor = Color(0xFF14151D)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -350,7 +344,6 @@ fun AuthSignInDialog(
                                 }
                             }
 
-                            // 1. GOOGLE SIGN-IN
                             BrutalMechanicalButton(
                                 onClick = {
                                     if (isBusy) return@BrutalMechanicalButton
@@ -406,7 +399,6 @@ fun AuthSignInDialog(
                                 }
                             }
 
-                            // Divider
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -424,7 +416,6 @@ fun AuthSignInDialog(
                                 Box(Modifier.weight(1f).height(2.dp).background(tokens.palette.ink.copy(alpha = 0.25f)))
                             }
 
-                            // 2. EMAIL / PASSWORD SIGN IN OR CREATE ACCOUNT
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -750,7 +741,7 @@ private object SupabaseEmailAuthHelper {
         val email = user.optString("email", fallbackEmail)
         val meta = user.optJSONObject("user_metadata")
         val name = meta?.optString("full_name")?.takeIf { it.isNotBlank() }
-            ?: email.substringBefore('@').ifBlank { "Bounze Listener" }
+            ?: email.substringBefore('@').ifBlank { "BOUNZE Listener" }
         val photo = meta?.optString("avatar_url")?.takeIf { it.isNotBlank() }
 
         return GoogleAuthManager.persistExternalSession(
