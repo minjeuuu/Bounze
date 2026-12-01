@@ -100,7 +100,7 @@ import java.util.Locale
 private enum class SearchScope(val label: String, val chipColor: Color) {
     ALL("All", Color(0xFFCCFF00)),
     ONLINE("Online Audio", Color(0xFFFF9DE2)),
-    VIDEOS("Native Video", Color(0xFF7CD4FF)),
+    VIDEOS("Video", Color(0xFF7CD4FF)),
     SONGS("Local Songs", Color(0xFFA8F5D4)),
     ALBUMS("Albums", Color(0xFFFFD84D)),
     ARTISTS("Artists", Color(0xFFC7B8FF)),
@@ -153,19 +153,6 @@ fun SearchTabScreen(
     }
     val downloadedVideoIds = remember(offlineDownloads) {
         offlineDownloads.filter { it.isVideo }.map { it.videoId }.toSet()
-    }
-
-    val quickDiscoveryChips = remember {
-        listOf(
-            "Lo-Fi Chill" to Color(0xFF7CD4FF),
-            "K-Pop Hits 2026" to Color(0xFFFF9DE2),
-            "Synthwave Drive" to Color(0xFFC7B8FF),
-            "Global Top 50" to Color(0xFFCCFF00),
-            "Indie Acoustic" to Color(0xFFFFD84D),
-            "City Pop" to Color(0xFFFF9F68),
-            "Focus Instrumental" to Color(0xFF8CFF9B),
-            "Live Sessions" to Color(0xFFFDA4AF)
-        )
     }
 
     val detectedDirectVideoId = remember(query) {
@@ -292,53 +279,31 @@ fun SearchTabScreen(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. HEADER WITH DIE-CUT STARBURST, STAMP & 1-TAP SIGN-IN
+        // 1. CLEAN HEADER WITH ACCOUNT BUTTON
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    NeoBrutalCartoonSticker(
-                        kind = BrutalStickerKind.STARBURST,
-                        size = 36.dp,
-                        primaryColor = Color(0xFFFF9DE2),
-                        rotationDeg = -10f
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "LIBRARY · AUDIO & VIDEO",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = tokens.palette.inkMuted
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "LOCAL CRATE · NATIVE HD STREAM",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = tokens.palette.inkMuted
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "SEARCH",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 2.sp
-                                ),
-                                color = tokens.palette.ink
-                            )
-                            NeoBrutalCornerStamp(
-                                text = "LIVE!",
-                                bgColor = Color(0xFFCCFF00),
-                                rotationDeg = -5f
-                            )
-                        }
-                    }
+                    Text(
+                        text = "SEARCH",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 2.sp
+                        ),
+                        color = tokens.palette.ink
+                    )
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -354,7 +319,7 @@ fun SearchTabScreen(
                     )
                     if (offlineDownloads.isNotEmpty()) {
                         OrngPillBadge(
-                            text = "${offlineDownloads.size} VAULT",
+                            text = "${offlineDownloads.size} SAVED",
                             bgColor = Color(0xFFFFD84D),
                             contentColor = Color(0xFF111111),
                             useMono = true
@@ -364,7 +329,7 @@ fun SearchTabScreen(
             }
         }
 
-        // 2. CHUNKY HARD-SHADOW NEO-BRUTALIST SEARCH BAR
+        // 2. SEARCH BAR
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                 Box(
@@ -454,15 +419,15 @@ fun SearchTabScreen(
             }
         }
 
-        // 2B. DIRECT YOUTUBE VIDEO / PLAYLIST LINK LAUNCHER BANNER
+        // 2B. DIRECT LINK LAUNCHER BANNER
         if (detectedDirectVideoId != null || detectedPlaylistId != null) {
             item {
                 val directItem = remember(detectedDirectVideoId) {
                     detectedDirectVideoId?.let { vid ->
                         YtMusicItem(
                             videoId = vid,
-                            title = "Direct Stream ($vid)",
-                            artist = "Native Stream",
+                            title = "Stream ($vid)",
+                            artist = "Online",
                             thumbnailUrl = "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
                             isVideo = true
                         )
@@ -496,23 +461,12 @@ fun SearchTabScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = if (detectedPlaylistId != null) {
-                                    "PLAYLIST URL DETECTED"
-                                } else {
-                                    "DIRECT STREAM LINK READY"
-                                },
+                                text = if (detectedPlaylistId != null) "PLAYLIST URL DETECTED" else "DIRECT LINK READY",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black
                                 ),
-                                color = Color(0xFFCCFF00),
-                                modifier = Modifier.weight(1f)
-                            )
-                            NeoBrutalCartoonSticker(
-                                kind = BrutalStickerKind.LIGHTNING,
-                                size = 24.dp,
-                                primaryColor = Color(0xFFFFD84D),
-                                rotationDeg = 10f
+                                color = Color(0xFFCCFF00)
                             )
                         }
                         Row(
@@ -532,7 +486,7 @@ fun SearchTabScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                                         Text(
-                                            "PLAY AUDIO",
+                                            "AUDIO",
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                             color = Color(0xFF111111)
                                         )
@@ -550,7 +504,7 @@ fun SearchTabScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Icon(Icons.Rounded.OndemandVideo, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                                         Text(
-                                            "WATCH HD",
+                                            "VIDEO",
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                             color = Color(0xFF111111)
                                         )
@@ -582,33 +536,26 @@ fun SearchTabScreen(
             }
         }
 
-        // 3. COLOR-CODED SCOPE PILLS + ZIGZAG ZINE DIVIDER
+        // 3. SCOPE PILLS
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    SearchScope.entries.forEach { sc ->
-                        NeoBrutalOptionPill(
-                            label = sc.label,
-                            selected = activeScope == sc,
-                            selectedColor = sc.chipColor,
-                            onClick = { activeScope = sc },
-                            modifier = Modifier.testTag("search_scope_${sc.name}")
-                        )
-                    }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SearchScope.entries.forEach { sc ->
+                    NeoBrutalOptionPill(
+                        label = sc.label,
+                        selected = activeScope == sc,
+                        selectedColor = sc.chipColor,
+                        onClick = { activeScope = sc },
+                        modifier = Modifier.testTag("search_scope_${sc.name}")
+                    )
                 }
-                NeoBrutalDividerStrip(
-                    style = BrutalDividerStyle.ZIGZAG,
-                    accentColor = activeScope.chipColor,
-                    height = 9.dp
-                )
             }
         }
 
-        // 3B. ONLINE / YOUTUBE SIGN-IN PROMPT STRIP (when signed out)
+        // 3B. SIGN-IN PROMPT STRIP (when signed out)
         if (!googleAccount.isSignedIn && (activeScope == SearchScope.ONLINE || activeScope == SearchScope.VIDEOS)) {
             item {
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
@@ -643,7 +590,7 @@ fun SearchTabScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "SIGN IN TO SYNC ONLINE STREAMS & VAULT",
+                                text = "SIGN IN TO SYNC ONLINE STREAMS",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black,
@@ -677,61 +624,8 @@ fun SearchTabScreen(
             }
         }
 
-        // 4. EMPTY / QUICK DISCOVERY / RECENT SEARCHES STATE
+        // 4. RECENT SEARCHES OR CLEAN EMPTY STATE
         if (q.isEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "INSTANT STREAM JUMPS",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp
-                            ),
-                            color = tokens.palette.inkMuted
-                        )
-                        NeoBrutalGeometricWaveRow()
-                    }
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        quickDiscoveryChips.forEach { (term, col) ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(col)
-                                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                                    .bouncyClick {
-                                        query = term
-                                        recordRecent(term)
-                                        runOnlineSearch(term)
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
-                            ) {
-                                Text(
-                                    text = term.uppercase(Locale.US),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 9.5.sp
-                                    ),
-                                    color = Color(0xFF111111),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             if (recentSearches.isNotEmpty()) {
                 item {
                     Row(
@@ -824,71 +718,50 @@ fun SearchTabScreen(
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(tokens.palette.ink)
                         )
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(tokens.palette.surface)
                                 .border(2.4.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
                                 .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
+                            NeoBrutalWinkingMascot(size = 68.dp, isWinking = true, beatPulse = 0.25f)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                NeoBrutalComicSpeechBubble(
-                                    text = "DROP A SONG, LYRIC OR URL!",
-                                    bgColor = Color(0xFFFFD84D)
+                                Text(
+                                    text = "READY TO SEARCH",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink
                                 )
-                                NeoBrutalCartoonSticker(
-                                    kind = BrutalStickerKind.LIGHTNING,
-                                    size = 30.dp,
-                                    primaryColor = Color(0xFFCCFF00),
-                                    rotationDeg = 12f
+                                Text(
+                                    text = "Search local tracks, albums, lyrics, or stream audio and video.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.palette.inkMuted
                                 )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                NeoBrutalWinkingMascot(size = 74.dp, isWinking = true, beatPulse = 0.25f)
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = "READY TO SEARCH",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontFamily = tokens.displayFont,
-                                            fontWeight = FontWeight.Black
-                                        ),
-                                        color = tokens.palette.ink
-                                    )
-                                    Text(
-                                        text = "Find local Hi-Res tracks, synced lyrics, albums, or play native HD streams with fullscreen.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = tokens.palette.inkMuted
-                                    )
-                                    if (tracks.isEmpty()) {
-                                        BrutalMechanicalButton(
-                                            onClick = onPickFiles,
-                                            containerColor = Color(0xFFCCFF00),
-                                            shadowOffset = 3.dp,
-                                            cornerRadius = 10.dp,
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                                        ) {
-                                            Text(
-                                                text = "IMPORT LOCAL AUDIO",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = tokens.monoFont,
-                                                    fontWeight = FontWeight.Black
-                                                ),
-                                                color = Color(0xFF111111)
-                                            )
-                                        }
+                                if (tracks.isEmpty()) {
+                                    BrutalMechanicalButton(
+                                        onClick = onPickFiles,
+                                        containerColor = Color(0xFFCCFF00),
+                                        shadowOffset = 3.dp,
+                                        cornerRadius = 10.dp,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = "IMPORT LOCAL AUDIO",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black
+                                            ),
+                                            color = Color(0xFF111111)
+                                        )
                                     }
                                 }
                             }
@@ -898,7 +771,7 @@ fun SearchTabScreen(
             }
         }
 
-        // 5. NATIVE ONLINE AUDIO & VIDEO RESULTS
+        // 5. ONLINE AUDIO & VIDEO RESULTS
         if (q.length >= 2 && showOnlineSection) {
             item {
                 Row(
@@ -915,7 +788,7 @@ fun SearchTabScreen(
                         )
                         Text(
                             text = onlinePlaylistTitle?.uppercase(Locale.US)
-                                ?: if (activeScope == SearchScope.VIDEOS) "NATIVE HD VIDEOS" else "ONLINE STREAMS",
+                                ?: if (activeScope == SearchScope.VIDEOS) "VIDEOS" else "ONLINE",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = tokens.displayFont,
                                 fontWeight = FontWeight.Black
@@ -929,7 +802,7 @@ fun SearchTabScreen(
                     OrngPillBadge(
                         text = when {
                             onlineLoading -> "SEARCHING"
-                            activeScope == SearchScope.VIDEOS -> "FULLSCREEN HD"
+                            activeScope == SearchScope.VIDEOS -> "VIDEO"
                             else -> "AUDIO + VIDEO"
                         },
                         useMono = true,
@@ -949,7 +822,7 @@ fun SearchTabScreen(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = tokens.palette.accent)
                             Text(
-                                text = if (detectedPlaylistId != null) "Loading playlist tracks..." else "Searching native stream catalog...",
+                                text = if (detectedPlaylistId != null) "Loading playlist..." else "Searching...",
                                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont),
                                 color = tokens.palette.inkMuted
                             )
@@ -1121,7 +994,7 @@ fun SearchTabScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.OndemandVideo,
-                                        contentDescription = "Watch Native HD",
+                                        contentDescription = "Watch Video",
                                         tint = Color(0xFF111111),
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -1168,16 +1041,6 @@ fun SearchTabScreen(
 
         // 6. LOCAL LIBRARY RESULTS
         if (q.isNotEmpty() && activeScope != SearchScope.ONLINE && activeScope != SearchScope.VIDEOS) {
-            if (showOnlineSection && onlineResults.isNotEmpty() && matchingSongs.isNotEmpty()) {
-                item {
-                    NeoBrutalDividerStrip(
-                        style = BrutalDividerStyle.CHECKER,
-                        accentColor = Color(0xFFCCFF00),
-                        height = 8.dp
-                    )
-                }
-            }
-
             if (matchingSongs.isNotEmpty()) {
                 item {
                     Row(
@@ -1382,7 +1245,7 @@ fun SearchTabScreen(
         item { Spacer(Modifier.height(12.dp)) }
     }
 
-    // NEO-BRUTALIST LONG-PRESS ACTION SHEET (Native Audio + Native HD Video + Offline Downloads)
+    // LONG-PRESS ACTION SHEET
     longPressedItem?.let { item ->
         val audioSaved = downloadedAudioIds.contains(item.videoId)
         val videoSaved = downloadedVideoIds.contains(item.videoId)
@@ -1429,12 +1292,6 @@ fun SearchTabScreen(
                             maxLines = 1
                         )
                     }
-                    NeoBrutalCartoonSticker(
-                        kind = BrutalStickerKind.CASSETTE,
-                        size = 36.dp,
-                        primaryColor = Color(0xFFFF9DE2),
-                        rotationDeg = 8f
-                    )
                 }
 
                 Row(
@@ -1454,7 +1311,7 @@ fun SearchTabScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Rounded.Headphones, null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
                             Text(
-                                "PLAY AUDIO",
+                                "AUDIO",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                 color = Color(0xFF111111)
                             )
@@ -1474,7 +1331,7 @@ fun SearchTabScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Rounded.OndemandVideo, null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
                             Text(
-                                "WATCH HD",
+                                "VIDEO",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                 color = Color(0xFF111111)
                             )
@@ -1527,7 +1384,7 @@ fun SearchTabScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                if (videoSaved) "MP4 SAVED" else "SAVE HD MP4",
+                                if (videoSaved) "MP4 SAVED" else "SAVE MP4",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
                                 color = if (videoSaved) Color(0xFF111111) else tokens.palette.ink
                             )
@@ -1548,7 +1405,7 @@ fun SearchTabScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.BookmarkAdd, null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
                         Text(
-                            "SAVE TO LIBRARY CRATE",
+                            "SAVE TO LIBRARY",
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                             color = Color(0xFF111111)
                         )
@@ -1623,7 +1480,7 @@ private fun SearchTopStreamSpotlightCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OrngPillBadge(
-                        text = "TOP STREAM MATCH",
+                        text = "TOP RESULT",
                         bgColor = Color(0xFFCCFF00),
                         contentColor = Color(0xFF111111),
                         useMono = true
@@ -1644,17 +1501,6 @@ private fun SearchTopStreamSpotlightCard(
                         )
                     }
                 }
-
-                NeoBrutalCartoonSticker(
-                    kind = BrutalStickerKind.RETRO_TV,
-                    size = 34.dp,
-                    primaryColor = Color(0xFF7CD4FF),
-                    secondaryColor = Color(0xFFCCFF00),
-                    rotationDeg = 8f,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(10.dp)
-                )
 
                 Column(
                     modifier = Modifier
@@ -1725,7 +1571,7 @@ private fun SearchTopStreamSpotlightCard(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                         Text(
-                            "PLAY AUDIO",
+                            "AUDIO",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black,
@@ -1746,7 +1592,7 @@ private fun SearchTopStreamSpotlightCard(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Icon(Icons.Rounded.OndemandVideo, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                         Text(
-                            "WATCH HD",
+                            "VIDEO",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black,
