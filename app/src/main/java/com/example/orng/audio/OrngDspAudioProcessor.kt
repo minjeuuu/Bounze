@@ -116,29 +116,37 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
     private val z1R = FloatArray(10)
     private val z2R = FloatArray(10)
 
-    // 4th-Order Linkwitz-Riley (24 dB/oct) 4-Band Crossover for Mid Channel:
-    // Band 1: Sub-Bass (< 190 Hz)
-    // Band 2: Vocal Core (190 Hz - 4200 Hz)
-    // Band 3: Vocal Presence / Sibilance (4200 Hz - 8500 Hz)
-    // Band 4: Air (> 8500 Hz)
-    private val lrLow1 = DspBiquad()
-    private val lrLow2 = DspBiquad()
-    private val lrMidHighCut1 = DspBiquad()
-    private val lrMidHighCut2 = DspBiquad()
-    private val lrAirHp1 = DspBiquad()
-    private val lrAirHp2 = DspBiquad()
+    // 5-Band 4th-Order Linkwitz-Riley (24 dB/oct) Crossover for Studio-Grade Karaoke:
+    // Band 1: Sub-Bass & Kick (< 160 Hz) — preserved 100%
+    // Band 2: Low-Mid Warmth (160 Hz - 420 Hz) — gentle vocal chest attenuation
+    // Band 3: Vocal Fundamental & Formants (420 Hz - 2400 Hz) — precision adaptive cancellation
+    // Band 4: Vocal Presence & Sibilance (2400 Hz - 5200 Hz) — adaptive de-essing & clarity
+    // Band 5: High Air & Cymbals (> 5200 Hz) — preserved for crisp stereo shimmer
+    private val lrSub1 = DspBiquad()
+    private val lrSub2 = DspBiquad()
+    private val lrWarm1 = DspBiquad()
+    private val lrWarm2 = DspBiquad()
+    private val lrBody1 = DspBiquad()
+    private val lrBody2 = DspBiquad()
+    private val lrAir1 = DspBiquad()
+    private val lrAir2 = DspBiquad()
 
-    // Anti-hollowness all-pass phase diffusers for reconstructed stereo backing track
-    private val sideAllPassL = DspBiquad()
-    private val sideAllPassR = DspBiquad()
+    // Anti-hollowness stereo body reconstruction all-pass diffusers
+    private val sideAllPassL1 = DspBiquad()
+    private val sideAllPassL2 = DspBiquad()
+    private val sideAllPassR1 = DspBiquad()
+    private val sideAllPassR2 = DspBiquad()
 
-    // Adaptive L/R correlation & click-free smoothing state
+    // Adaptive Wiener-style vocal dominance & transient preservation envelopes
     private var smoothedKaraoke = 0f
     private var envL2 = 1e-6f
     private var envR2 = 1e-6f
     private var envLR = 0f
-    private var envMidVocalSq = 1e-6f
+    private var envBodySq = 1e-6f
+    private var envPresSq = 1e-6f
     private var envSideSq = 1e-6f
+    private var fastTransientEnv = 0f
+    private var slowTransientEnv = 0f
 
     // Schroeder comb delay buffers
     private val combDelays = intArrayOf(1557, 1617, 1491, 1422)
@@ -182,15 +190,20 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         z2L.fill(0f)
         z1R.fill(0f)
         z2R.fill(0f)
-        lrLow1.reset(); lrLow2.reset()
-        lrMidHighCut1.reset(); lrMidHighCut2.reset()
-        lrAirHp1.reset(); lrAirHp2.reset()
-        sideAllPassL.reset(); sideAllPassR.reset()
+        lrSub1.reset(); lrSub2.reset()
+        lrWarm1.reset(); lrWarm2.reset()
+        lrBody1.reset(); lrBody2.reset()
+        lrAir1.reset(); lrAir2.reset()
+        sideAllPassL1.reset(); sideAllPassL2.reset()
+        sideAllPassR1.reset(); sideAllPassR2.reset()
         envL2 = 1e-6f
         envR2 = 1e-6f
         envLR = 0f
-        envMidVocalSq = 1e-6f
+        envBodySq = 1e-6f
+        envPresSq = 1e-6f
         envSideSq = 1e-6f
+        fastTransientEnv = 0f
+        slowTransientEnv = 0f
         combBufL.forEach { it.fill(0f) }
         combBufR.forEach { it.fill(0f) }
         combIdx.fill(0)
@@ -209,17 +222,22 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
 
     private fun recalculateKaraokeCrossovers() {
         val sr = sampleRate
-        lrLow1.setLowPass(sr, 190f)
-        lrLow2.setLowPass(sr, 190f)
+        lrSub1.setLowPass(sr, 160f)
+        lrSub2.setLowPass(sr, 160f)
 
-        lrMidHighCut1.setHighPass(sr, 4200f)
-        lrMidHighCut2.setHighPass(sr, 4200f)
+        lrWarm1.setLowPass(sr, 420f)
+        lrWarm2.setLowPass(sr, 420f)
 
-        lrAirHp1.setHighPass(sr, 8500f)
-        lrAirHp2.setHighPass(sr, 8500f)
+        lrBody1.setHighPass(sr, 2400f)
+        lrBody2.setHighPass(sr, 2400f)
 
-        sideAllPassL.setAllPass(sr, 680f, 0.7071f)
-        sideAllPassR.setAllPass(sr, 1340f, 0.7071f)
+        lrAir1.setHighPass(sr, 5200f)
+        lrAir2.setHighPass(sr, 5200f)
+
+        sideAllPassL1.setAllPass(sr, 480f, 0.7071f)
+        sideAllPassL2.setAllPass(sr, 1520f, 0.7071f)
+        sideAllPassR1.setAllPass(sr, 820f, 0.7071f)
+        sideAllPassR2.setAllPass(sr, 2480f, 0.7071f)
     }
 
     private fun recalculateBiquads() {
@@ -266,7 +284,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         val targetKaraoke = if (bypassAll || channelCount != 2) 0f else cfg.karaokeStrength.coerceIn(0f, 1f)
         val modeUpper = cfg.karaokeMode.trim().uppercase(Locale.US)
         val smoothStep = 0.0025f
-        val envAlpha = 0.012f
+        val envAlpha = 0.008f
 
         val reverbKey = cfg.reverbPreset.trim().uppercase(Locale.US)
         val reverbFeedback = when (reverbKey) {
@@ -315,21 +333,36 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
                 val rawSide = (l - r) * 0.5f
 
                 if (k > 0.004f && channelCount == 2) {
-                    val midSubBass = lrLow2.process(lrLow1.process(rawMid))
-                    val midAbove4k = lrMidHighCut2.process(lrMidHighCut1.process(rawMid))
-                    val midAir = lrAirHp2.process(lrAirHp1.process(midAbove4k))
-                    val midSibilance = midAbove4k - midAir
-                    val midVocalCore = rawMid - midSubBass - midAbove4k
+                    // 5-band 24dB/oct Linkwitz-Riley split of Mid channel
+                    val midSub = lrSub2.process(lrSub1.process(rawMid))
+                    val midBelow420 = lrWarm2.process(lrWarm1.process(rawMid))
+                    val midWarm = midBelow420 - midSub
+                    val midAbove2k4 = lrBody2.process(lrBody1.process(rawMid))
+                    val midAir = lrAir2.process(lrAir1.process(midAbove2k4))
+                    val midPresence = midAbove2k4 - midAir
+                    val midVocalBody = rawMid - midBelow420 - midAbove2k4
 
+                    // Stereo correlation & dual-band Wiener vocal dominance
                     envL2 += (l * l - envL2) * envAlpha
                     envR2 += (r * r - envR2) * envAlpha
                     envLR += (l * r - envLR) * envAlpha
                     val corr = (envLR / (sqrt(envL2 * envR2) + 1e-6f)).coerceIn(0f, 1f)
 
-                    envMidVocalSq += (midVocalCore * midVocalCore - envMidVocalSq) * envAlpha
+                    envBodySq += (midVocalBody * midVocalBody - envBodySq) * envAlpha
+                    envPresSq += (midPresence * midPresence - envPresSq) * envAlpha
                     envSideSq += (rawSide * rawSide - envSideSq) * envAlpha
-                    val centerRatio = (envMidVocalSq / (envMidVocalSq + envSideSq + 1e-7f)).coerceIn(0.35f, 1f)
-                    val adaptiveWeight = (0.55f + 0.25f * corr + 0.20f * centerRatio).coerceIn(0.55f, 1f)
+
+                    val bodyDominance = (envBodySq / (envBodySq + envSideSq * 1.15f + 1e-7f)).coerceIn(0.25f, 1f)
+                    val presDominance = (envPresSq / (envPresSq + envSideSq * 1.15f + 1e-7f)).coerceIn(0.25f, 1f)
+
+                    // Percussive transient detector (preserves snare/clap snap in center channel)
+                    val absMid = abs(rawMid)
+                    fastTransientEnv += (absMid - fastTransientEnv) * 0.12f
+                    slowTransientEnv += (absMid - slowTransientEnv) * 0.004f
+                    val transientBoost = ((fastTransientEnv - slowTransientEnv * 1.55f) * 2.2f).coerceIn(0f, 0.35f)
+
+                    val bodyWeight = ((0.52f + 0.28f * corr + 0.20f * bodyDominance) - transientBoost).coerceIn(0.40f, 1f)
+                    val presWeight = ((0.50f + 0.28f * corr + 0.22f * presDominance) - transientBoost * 0.6f).coerceIn(0.40f, 1f)
 
                     val processedMid: Float
                     val sideScale: Float
@@ -337,40 +370,43 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
 
                     when (modeUpper) {
                         "ACAPELLA" -> {
-                            val subKeep = (1f - k * 0.78f).coerceIn(0.18f, 1f)
-                            val vocalBoost = 1f + k * 0.34f * adaptiveWeight
-                            val sibKeep = 1f + k * 0.12f
-                            val airKeep = (1f - k * 0.45f).coerceIn(0.45f, 1f)
-                            processedMid = midSubBass * subKeep + midVocalCore * vocalBoost + midSibilance * sibKeep + midAir * airKeep
-                            sideScale = (1f - k * 0.92f).coerceIn(0.05f, 1f)
+                            val subKeep = (1f - k * 0.85f).coerceIn(0.12f, 1f)
+                            val warmKeep = (1f - k * 0.30f).coerceIn(0.60f, 1f)
+                            val bodyBoost = 1f + k * 0.38f * bodyWeight
+                            val presBoost = 1f + k * 0.26f * presWeight
+                            val airKeep = (1f - k * 0.50f).coerceIn(0.40f, 1f)
+                            processedMid = midSub * subKeep + midWarm * warmKeep + midVocalBody * bodyBoost + midPresence * presBoost + midAir * airKeep
+                            sideScale = (1f - k * 0.94f).coerceIn(0.04f, 1f)
                             diffuseMix = 0f
                         }
 
                         "GUIDE" -> {
-                            val vocalKeep = (1f - k * 0.64f * adaptiveWeight).coerceIn(0.28f, 1f)
-                            val sibKeep = (1f - k * 0.42f * adaptiveWeight).coerceIn(0.45f, 1f)
-                            val subBoost = 1f + k * 0.12f
-                            val airKeep = 1f - k * 0.08f
-                            processedMid = midSubBass * subBoost + midVocalCore * vocalKeep + midSibilance * sibKeep + midAir * airKeep
-                            sideScale = widthGain * (1f + k * 0.16f)
-                            diffuseMix = k * 0.18f
+                            val warmKeep = (1f - k * 0.32f * bodyWeight).coerceIn(0.58f, 1f)
+                            val bodyKeep = (1f - k * 0.62f * bodyWeight).coerceIn(0.30f, 1f)
+                            val presKeep = (1f - k * 0.50f * presWeight).coerceIn(0.38f, 1f)
+                            val subBoost = 1f + k * 0.14f
+                            processedMid = midSub * subBoost + midWarm * warmKeep + midVocalBody * bodyKeep + midPresence * presKeep + midAir * 0.95f
+                            sideScale = widthGain * (1f + k * 0.18f)
+                            diffuseMix = k * 0.16f
                         }
 
                         else -> {
-                            val vocalKeep = (1f - k * 0.975f * adaptiveWeight).coerceIn(0.015f, 1f)
-                            val sibKeep = (1f - k * 0.80f * adaptiveWeight).coerceIn(0.12f, 1f)
-                            val subBoost = 1f + k * 0.18f
-                            val airKeep = 1f - k * 0.10f
-                            processedMid = midSubBass * subBoost + midVocalCore * vocalKeep + midSibilance * sibKeep + midAir * airKeep
-                            sideScale = widthGain * (1f + k * 0.32f)
-                            diffuseMix = k * 0.34f
+                            // Full studio instrumental: surgical vocal removal + warm low-end + crisp cymbals
+                            val warmKeep = (1f - k * 0.56f * bodyWeight).coerceIn(0.36f, 1f)
+                            val bodyKeep = (1f - k * 0.96f * bodyWeight).coerceIn(0.03f, 1f)
+                            val presKeep = (1f - k * 0.88f * presWeight).coerceIn(0.08f, 1f)
+                            val subBoost = 1f + k * 0.20f
+                            val airKeep = 1f - k * 0.06f
+                            processedMid = midSub * subBoost + midWarm * warmKeep + midVocalBody * bodyKeep + midPresence * presKeep + midAir * airKeep
+                            sideScale = widthGain * (1f + k * 0.26f)
+                            diffuseMix = k * 0.28f
                         }
                     }
 
                     val sideRaw = rawSide * sideScale
                     if (diffuseMix > 0.01f) {
-                        val diffL = sideAllPassL.process(sideRaw)
-                        val diffR = sideAllPassR.process(-sideRaw)
+                        val diffL = sideAllPassL2.process(sideAllPassL1.process(sideRaw))
+                        val diffR = sideAllPassR2.process(sideAllPassR1.process(-sideRaw))
                         val sideL = sideRaw * (1f - diffuseMix) + diffL * diffuseMix
                         val sideR = (-sideRaw) * (1f - diffuseMix) + diffR * diffuseMix
                         l = processedMid + sideL
