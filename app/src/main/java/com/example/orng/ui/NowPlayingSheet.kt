@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
@@ -223,8 +223,8 @@ fun NowPlayingSheet(
                         directVideoUrl = track?.uriString?.takeIf {
                             it.startsWith("http") && !it.contains("youtube.com/watch")
                         },
-                        trackTitle = track?.title ?: "Bounze Video",
-                        trackArtist = track?.artist ?: "Bounze",
+                        trackTitle = track?.title ?: "BOUNZE Video",
+                        trackArtist = track?.artist ?: "BOUNZE",
                         onCloseVideo = { isVideoMode = false },
                         onDownloadVideo = onDownloadVideoById,
                         modifier = Modifier
@@ -537,7 +537,13 @@ fun NowPlayingSheet(
         }
     }
 
-    OrngBackdrop {
+    OrngBackdrop(
+        modifier = Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {}
+        )
+    ) {
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter
@@ -553,6 +559,7 @@ fun NowPlayingSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(tokens.palette.surface)
                         .statusBarsPadding()
                 ) {
                     Row(
@@ -615,7 +622,6 @@ fun NowPlayingSheet(
                                 }
                             }
 
-                            // Clean icon-only Video toggle
                             Box(modifier = Modifier.padding(end = 2.dp, bottom = 2.dp)) {
                                 Box(
                                     modifier = Modifier
@@ -655,6 +661,7 @@ fun NowPlayingSheet(
                             }
                         }
                     }
+                    Box(modifier = Modifier.fillMaxWidth().height(2.2.dp).background(tokens.palette.ink))
                 }
 
                 Column(
@@ -734,48 +741,50 @@ fun NowPlayingSheet(
                         Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(tokens.palette.surface)
-                                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 12.dp)
-                        ) {
-                            if (newPlName.isEmpty()) {
-                                Text("Save queue as playlist...", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.inkMuted)
-                            }
-                            BasicTextField(
-                                value = newPlName,
-                                onValueChange = { newPlName = it },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.Black),
-                                cursorBrush = SolidColor(tokens.palette.accent),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        BrutalMechanicalButton(
-                            onClick = {
-                                onSaveQueueAsPlaylist(newPlName.ifBlank { "Queue Mix" })
-                                newPlName = ""
-                            },
-                            containerColor = Color(0xFFCCFF00),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Text("SAVE", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
-                        }
-                    }
-
                     LazyColumn(
                         modifier = Modifier.weight(1f).brutalElasticOverscroll(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = navBottomInset + 24.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = navBottomInset + 24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(tokens.palette.surface)
+                                        .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                                ) {
+                                    if (newPlName.isEmpty()) {
+                                        Text("Save queue as playlist...", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.inkMuted)
+                                    }
+                                    BasicTextField(
+                                        value = newPlName,
+                                        onValueChange = { newPlName = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.Black),
+                                        cursorBrush = SolidColor(tokens.palette.accent),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                BrutalMechanicalButton(
+                                    onClick = {
+                                        onSaveQueueAsPlaylist(newPlName.ifBlank { "Queue Mix" })
+                                        newPlName = ""
+                                    },
+                                    containerColor = Color(0xFFCCFF00),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                                ) {
+                                    Text("SAVE", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                }
+                            }
+                        }
+
                         itemsIndexed(playback.queue, key = { idx, t -> "${t.id}_$idx" }) { idx, item ->
                             val isCur = idx == playback.queueIndex
                             Row(
@@ -818,6 +827,7 @@ fun NowPlayingSheet(
 
     if (showBookmarkDialog && track != null) {
         var note by remember { mutableStateOf("") }
+        val quickTags = remember { listOf("Chorus", "Drop", "Bridge", "Solo", "Favorite Line", "Outro") }
         BounzeFullBleedDialog(onDismissRequest = { showBookmarkDialog = false }) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize().imePadding()) {
@@ -840,42 +850,66 @@ fun NowPlayingSheet(
                                 Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("ADD BOOKMARK", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
-                                Text("AT ${formatDurationMs(playback.positionMs)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF282433))
+                                Text("BOOKMARK STUDIO", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                Text("AT ${formatDurationMs(playback.positionMs)} · ${bookmarks.size} SAVED", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF282433))
                             }
                         }
                         Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
                     }
-                    Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(tokens.palette.surface)
-                                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
-                                .padding(14.dp)
-                        ) {
-                            if (note.isEmpty()) {
-                                Text("Note at ${formatDurationMs(playback.positionMs)}...", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.inkMuted)
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).brutalElasticOverscroll(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = navBottomInset + 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        item {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                quickTags.forEach { tag ->
+                                    NeoBrutalOptionPill(
+                                        label = tag,
+                                        selected = note.equals(tag, ignoreCase = true),
+                                        selectedColor = Color(0xFFFFD84D),
+                                        onClick = { note = tag }
+                                    )
+                                }
                             }
-                            BasicTextField(
-                                value = note,
-                                onValueChange = { note = it },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.Black),
-                                cursorBrush = SolidColor(tokens.palette.accent),
-                                modifier = Modifier.fillMaxWidth()
-                            )
                         }
-                        BrutalMechanicalButton(
-                            onClick = {
-                                onAddBookmark(track.id, playback.positionMs, note)
-                                showBookmarkDialog = false
-                            },
-                            containerColor = Color(0xFFCCFF00),
-                            modifier = Modifier.fillMaxWidth().height(52.dp)
-                        ) {
-                            Text("SAVE BOOKMARK", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(tokens.palette.surface)
+                                    .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                    .padding(14.dp)
+                            ) {
+                                if (note.isEmpty()) {
+                                    Text("Note at ${formatDurationMs(playback.positionMs)}...", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.inkMuted)
+                                }
+                                BasicTextField(
+                                    value = note,
+                                    onValueChange = { note = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.Black),
+                                    cursorBrush = SolidColor(tokens.palette.accent),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                        item {
+                            BrutalMechanicalButton(
+                                onClick = {
+                                    onAddBookmark(track.id, playback.positionMs, note.ifBlank { "Bookmark" })
+                                    showBookmarkDialog = false
+                                },
+                                containerColor = Color(0xFFCCFF00),
+                                modifier = Modifier.fillMaxWidth().height(52.dp)
+                            ) {
+                                Text("SAVE BOOKMARK", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                            }
                         }
                     }
                 }
