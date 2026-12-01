@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -107,14 +107,15 @@ fun CompanionAndArcadeScreen(
 ) {
     val tokens = LocalOrngTokens.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    var section by remember { mutableStateOf("ARCADE") } // ARCADE, SCORES
+    val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var section by remember { mutableStateOf("ARCADE") }
     var activeGame by remember { mutableStateOf<String?>(null) }
 
     val games = remember {
         listOf(
-            CartridgeMeta("block_blast", "BLOCK BLAST", "Drag & clear 8x8 grid", Icons.Rounded.Apps, "PUZZLE", Color(0xFFCCFF00)),
+            CartridgeMeta("block_blast", "BLOCK BLAST", "Nonstop 8x8 line blast", Icons.Rounded.Apps, "PUZZLE", Color(0xFFCCFF00)),
             CartridgeMeta("brick_breaker", "BRICK BREAKER", "60FPS paddle & smash", Icons.Rounded.Casino, "ACTION", Color(0xFFFF9DE2)),
-            CartridgeMeta("rhythm_tap", "RHYTHM TAP", "4-lane BPM beat chart", Icons.Rounded.MusicNote, "RHYTHM", Color(0xFF7CD4FF)),
+            CartridgeMeta("rhythm_tap", "RHYTHM TAP", "Full-song chords & holds", Icons.Rounded.MusicNote, "RHYTHM", Color(0xFF7CD4FF)),
             CartridgeMeta("beat_2048", "BEAT 2048", "Swipe neon tile merge", Icons.Rounded.Grid4x4, "PUZZLE", Color(0xFFFFD84D)),
             CartridgeMeta("pastel_tetris", "TETRIS DECK", "10x18 falling blocks", Icons.Rounded.Extension, "RETRO", Color(0xFFC7B8FF)),
             CartridgeMeta("beat_catcher", "BEAT CATCHER", "60FPS beat drop arena", Icons.Rounded.CatchingPokemon, "ARCADE", Color(0xFF8CFF9B)),
@@ -122,7 +123,7 @@ fun CompanionAndArcadeScreen(
             CartridgeMeta("synth_snake", "SYNTH SNAKE", "Swipe 14x14 arcade", Icons.Rounded.Timeline, "RETRO", Color(0xFF7AE7DF)),
             CartridgeMeta("guess_track", "GUESS TRACK", "Spoiler-free clip quiz", Icons.Rounded.Quiz, "QUIZ", Color(0xFFFF85B3)),
             CartridgeMeta("lyric_blank", "LYRIC BLANK", "Synced lyric fill-in", Icons.Rounded.TextFields, "LYRICS", Color(0xFFA7C7FF)),
-            CartridgeMeta("memory_match", "COVER MATCH", "Album memory flip", Icons.Rounded.GridView, "PUZZLE", Color(0xFFFFE14D)),
+            CartridgeMeta("memory_match", "COVER MATCH", "Pure cover art flip", Icons.Rounded.GridView, "PUZZLE", Color(0xFFFFE14D)),
             CartridgeMeta("tempo_tapper", "TEMPO TAPPER", "Precision BPM reflex", Icons.Rounded.Speed, "RHYTHM", Color(0xFFD2F56F))
         )
     }
@@ -161,7 +162,7 @@ fun CompanionAndArcadeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "12 built-in music games · synced to your library",
+                            text = "12 music games synced to your library",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                             color = tokens.palette.inkMuted,
                             maxLines = 1,
@@ -378,7 +379,6 @@ fun CompanionAndArcadeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                NeoBrutalWinkingMascot(size = 64.dp, isWinking = true, beatPulse = 0.25f)
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
                                         "NO HIGH SCORES YET",
@@ -444,7 +444,7 @@ fun CompanionAndArcadeScreen(
         }
     }
 
-    // FULL-BLEED SPOILER-FREE ARCADE CABINET (Completely hides MiniPlayer & Nav Bar!)
+    // TRUE EDGE-TO-EDGE FULL-BLEED ARCADE CABINET (Header bleeds seamlessly into status bar — zero top crop!)
     activeGame?.let { runningGameId ->
         val meta = games.firstOrNull { it.id == runningGameId }
         BounzeFullBleedDialog(
@@ -458,23 +458,17 @@ fun CompanionAndArcadeScreen(
                 activeGame = null
             }
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding()
-                        .navigationBarsPadding(),
-                    contentAlignment = Alignment.TopCenter
-                ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Full-Width Solid Opaque Top Header bleeding behind Status Bar
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 680.dp)
+                            .fillMaxWidth()
+                            .background(meta?.accent ?: Color(0xFFCCFF00))
+                            .statusBarsPadding()
                     ) {
-                        // Solid Opaque Top Cabinet Header
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(meta?.accent ?: Color(0xFFCCFF00))
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -523,13 +517,21 @@ fun CompanionAndArcadeScreen(
                             }
                         }
                         Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
+                    }
 
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
                         Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
+                                .fillMaxSize()
+                                .widthIn(max = 680.dp)
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .padding(bottom = navBottomInset + 20.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             when (runningGameId) {
@@ -564,7 +566,7 @@ fun CompanionAndArcadeScreen(
                                 )
                                 "memory_match" -> AlbumMemoryMatchGame(
                                     tracks = tracks,
-                                    onFinish = { s, acc, g, _ -> onRecordArcadeScore("Memory Match", null, s, acc, g, 0) },
+                                    onFinish = { s, acc, g, _ -> onRecordArcadeScore("Cover Match", null, s, acc, g, 0) },
                                     onExit = { activeGame = null }
                                 )
                                 "block_blast" -> BlockBlastGame(
