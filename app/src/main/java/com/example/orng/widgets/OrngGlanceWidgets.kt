@@ -72,9 +72,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
@@ -285,16 +283,20 @@ object WidgetSyncManager {
         val manager = GlanceAppWidgetManager(context)
         val widgets: List<Pair<Class<out GlanceAppWidget>, GlanceAppWidget>> = listOf(
             NowPlayingGlanceWidget::class.java to NowPlayingGlanceWidget(),
+            StudioDeckProGlanceWidget::class.java to StudioDeckProGlanceWidget(),
             IpodClassicGlanceWidget::class.java to IpodClassicGlanceWidget(),
             IpodMediumGlanceWidget::class.java to IpodMediumGlanceWidget(),
             VinylRecordGlanceWidget::class.java to VinylRecordGlanceWidget(),
             CompactVinylGlanceWidget::class.java to CompactVinylGlanceWidget(),
+            CassetteTapeGlanceWidget::class.java to CassetteTapeGlanceWidget(),
+            SpectrumBarsGlanceWidget::class.java to SpectrumBarsGlanceWidget(),
             Y2kWindowGlanceWidget::class.java to Y2kWindowGlanceWidget(),
             TechTelemetryGlanceWidget::class.java to TechTelemetryGlanceWidget(),
             CandyBentoGlanceWidget::class.java to CandyBentoGlanceWidget(),
+            LyricsGlanceWidget::class.java to LyricsGlanceWidget(),
+            LyricPosterGlanceWidget::class.java to LyricPosterGlanceWidget(),
             CompanionTimerGlanceWidget::class.java to CompanionTimerGlanceWidget(),
-            MiniBookshelfGlanceWidget::class.java to MiniBookshelfGlanceWidget(),
-            LyricsGlanceWidget::class.java to LyricsGlanceWidget()
+            MiniBookshelfGlanceWidget::class.java to MiniBookshelfGlanceWidget()
         )
         for ((clazz, widget) in widgets) {
             runCatching {
@@ -378,13 +380,18 @@ class WidgetControlActionCallback : ActionCallback {
 
         val playbackWidgets = listOf(
             NowPlayingGlanceWidget(),
+            StudioDeckProGlanceWidget(),
             IpodClassicGlanceWidget(),
             IpodMediumGlanceWidget(),
             VinylRecordGlanceWidget(),
             CompactVinylGlanceWidget(),
+            CassetteTapeGlanceWidget(),
+            SpectrumBarsGlanceWidget(),
             Y2kWindowGlanceWidget(),
             TechTelemetryGlanceWidget(),
-            CandyBentoGlanceWidget()
+            CandyBentoGlanceWidget(),
+            LyricsGlanceWidget(),
+            LyricPosterGlanceWidget()
         )
 
         when (cmd) {
@@ -580,21 +587,45 @@ private fun renderStudioProgressBarBitmap(
     progressFrac: Float,
     fillColor: Color,
     trackColor: Color,
-    borderColor: Color
+    borderColor: Color? = null
 ): Bitmap {
     val w = 480
-    val h = 28
+    val h = 24
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(out)
     val rect = RectF(3f, 3f, w - 3f, h - 3f)
     val clamped = progressFrac.coerceIn(0.08f, 1f)
-    c.drawRoundRect(rect, 12f, 12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = trackColor.toArgb() })
-    c.drawRoundRect(RectF(rect.left, rect.top, rect.left + rect.width() * clamped, rect.bottom), 12f, 12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor.toArgb() })
-    c.drawRoundRect(rect, 12f, 12f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = borderColor.toArgb()
-        style = Paint.Style.STROKE
-        strokeWidth = 4.5f
-    })
+    c.drawRoundRect(rect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = trackColor.toArgb() })
+    c.drawRoundRect(RectF(rect.left, rect.top, rect.left + rect.width() * clamped, rect.bottom), 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor.toArgb() })
+    if (borderColor != null) {
+        c.drawRoundRect(rect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = borderColor.toArgb()
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+        })
+    }
+    return out
+}
+
+private fun renderStudioSpectrumBitmap(isPlaying: Boolean, revision: Int): Bitmap {
+    val w = 480
+    val h = 80
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val c = AndroidCanvas(out)
+    val heights = listOf(0.4f, 0.8f, 1.0f, 0.65f, 0.9f, 0.5f, 0.75f, 0.95f, 0.6f, 0.85f, 0.45f, 0.7f)
+    val gap = 10f
+    val bw = (w - gap * (heights.size - 1)) / heights.size
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    heights.forEachIndexed { idx, baseH ->
+        val animated = if (isPlaying) {
+            (baseH * (0.65f + 0.35f * abs(sin(revision * 0.8 + idx * 0.7)).toFloat())).coerceIn(0.22f, 1f)
+        } else {
+            baseH * 0.35f
+        }
+        p.color = if (idx % 2 == 0) Color(0xFFCCFF00).toArgb() else Color(0xFFFF9DE2).toArgb()
+        val barH = h * animated
+        c.drawRoundRect(RectF(idx * (bw + gap), h - barH, idx * (bw + gap) + bw, h.toFloat()), 8f, 8f, p)
+    }
     return out
 }
 
@@ -775,7 +806,76 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 2. CLICK-WHEEL TALL (Exact Match to Studio IPOD_CLASSIC)
+// 2. STUDIO DECK PRO (Exact Match to Studio STUDIO_DECK_PRO)
+// =========================================================================
+
+class StudioDeckProGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        provideContent {
+            val prefs = currentState<Preferences>()
+            val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze Studio"
+            val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+            val badge = prefs[WidgetKeys.TECH_BADGE] ?: "FLAC · 24-bit · 48 kHz"
+            val progressFrac = prefs[WidgetKeys.PROGRESS_FRAC] ?: 0.25f
+            val coverBmp = renderRoundedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH], Color(0xFFCCFF00))
+
+            val obsidian = Color(0xFF14151C)
+            val acidLime = Color(0xFFCCFF00)
+
+            StudioBoxFrame(
+                fillColor = obsidian,
+                borderColor = acidLime,
+                paddingDp = 12.dp,
+                onClick = actionStartActivity<MainActivity>()
+            ) {
+                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (coverBmp != null) {
+                        Image(
+                            provider = ImageProvider(coverBmp),
+                            contentDescription = title,
+                            contentScale = ContentScale.Fit,
+                            modifier = GlanceModifier.size(50.dp)
+                        )
+                        Spacer(GlanceModifier.width(10.dp))
+                    }
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(Color.White), fontSize = 14.sp, fontWeight = FontWeight.Bold))
+                        Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(Color(0xFFB4B8C8)), fontSize = 11.sp))
+                        Text(badge, maxLines = 1, style = TextStyle(color = ColorProvider(acidLime), fontSize = 9.sp, fontFamily = FontFamily.Monospace))
+                    }
+                    Spacer(GlanceModifier.width(8.dp))
+                    Box(
+                        modifier = GlanceModifier
+                            .size(38.dp)
+                            .background(acidLime)
+                            .cornerRadius(99.dp)
+                            .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            provider = ImageProvider(renderGlyphBitmap(if (isPlaying) WidgetTransportGlyph.PAUSE else WidgetTransportGlyph.PLAY, Color(0xFF111111))),
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            modifier = GlanceModifier.size(18.dp)
+                        )
+                    }
+                }
+                Spacer(GlanceModifier.height(10.dp))
+                Image(
+                    provider = ImageProvider(renderStudioProgressBarBitmap(progressFrac, acidLime, Color(0x29FFFFFF), null)),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = GlanceModifier.fillMaxWidth().height(6.dp)
+                )
+            }
+        }
+    }
+}
+
+// =========================================================================
+// 3. CLICK-WHEEL TALL (Exact Match to Studio IPOD_CLASSIC)
 // =========================================================================
 
 class IpodClassicGlanceWidget : GlanceAppWidget() {
@@ -877,7 +977,7 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 3. CLICK-WHEEL WIDE (Exact Match to Studio IPOD_MEDIUM)
+// 4. CLICK-WHEEL WIDE (Exact Match to Studio IPOD_MEDIUM)
 // =========================================================================
 
 class IpodMediumGlanceWidget : GlanceAppWidget() {
@@ -960,7 +1060,7 @@ class IpodMediumGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 4. TURNTABLE VINYL (Exact Match to Studio VINYL_RECORD)
+// 5. TURNTABLE VINYL (Exact Match to Studio VINYL_RECORD)
 // =========================================================================
 
 class VinylRecordGlanceWidget : GlanceAppWidget() {
@@ -1032,7 +1132,7 @@ class VinylRecordGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 5. SQUARE VINYL MINI (Exact Match to Studio COMPACT_VINYL)
+// 6. SQUARE VINYL MINI (Exact Match to Studio COMPACT_VINYL)
 // =========================================================================
 
 class CompactVinylGlanceWidget : GlanceAppWidget() {
@@ -1084,7 +1184,140 @@ class CompactVinylGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 6. Y2K POP-UP WINDOW (Exact Match to Studio Y2K_WINDOW)
+// 7. CASSETTE J-CARD (Exact Match to Studio CASSETTE_TAPE)
+// =========================================================================
+
+class CassetteTapeGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        provideContent {
+            val prefs = currentState<Preferences>()
+            val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
+            val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+
+            val peachShell = Color(0xFFFFB58A)
+            val ink = Color(0xFF141218)
+            val creamLabel = Color(0xFFFFFBF0)
+            val acidLime = Color(0xFFCCFF00)
+
+            StudioBoxFrame(
+                fillColor = peachShell,
+                borderColor = ink,
+                paddingDp = 10.dp,
+                onClick = actionStartActivity<MainActivity>()
+            ) {
+                Row(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .background(ink)
+                        .cornerRadius(10.dp)
+                        .padding(1.6.dp)
+                ) {
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .background(creamLabel)
+                            .cornerRadius(8.5.dp)
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(ink), fontSize = 12.sp, fontWeight = FontWeight.Bold), modifier = GlanceModifier.defaultWeight())
+                        Spacer(GlanceModifier.width(6.dp))
+                        Box(
+                            modifier = GlanceModifier
+                                .background(acidLime)
+                                .cornerRadius(99.dp)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("SIDE A", style = TextStyle(color = ColorProvider(ink), fontSize = 8.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
+                        }
+                    }
+                }
+                Spacer(GlanceModifier.height(10.dp))
+                Row(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = GlanceModifier.size(28.dp).background(ink).cornerRadius(99.dp)) {}
+                    Spacer(GlanceModifier.width(10.dp))
+                    Box(
+                        modifier = GlanceModifier
+                            .defaultWeight()
+                            .height(18.dp)
+                            .background(Color(0xFF282433))
+                            .cornerRadius(4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isPlaying) "PLAYING" else "PAUSED",
+                            style = TextStyle(color = ColorProvider(acidLime), fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        )
+                    }
+                    Spacer(GlanceModifier.width(10.dp))
+                    Box(modifier = GlanceModifier.size(28.dp).background(ink).cornerRadius(99.dp)) {}
+                }
+            }
+        }
+    }
+}
+
+// =========================================================================
+// 8. LIVE SPECTRUM DOCK (Exact Match to Studio SPECTRUM_BARS)
+// =========================================================================
+
+class SpectrumBarsGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        provideContent {
+            val prefs = currentState<Preferences>()
+            val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
+            val badge = prefs[WidgetKeys.TECH_BADGE] ?: "FLAC · 24-bit · 48 kHz"
+            val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+            val rev = prefs[WidgetKeys.REVISION] ?: 0
+
+            val darkBg = Color(0xFF11131A)
+            val cyan = Color(0xFF7CD4FF)
+
+            StudioBoxFrame(
+                fillColor = darkBg,
+                borderColor = cyan,
+                paddingDp = 12.dp,
+                onClick = actionStartActivity<MainActivity>()
+            ) {
+                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(Color.White), fontSize = 13.sp, fontWeight = FontWeight.Bold), modifier = GlanceModifier.defaultWeight())
+                    Spacer(GlanceModifier.width(6.dp))
+                    Box(
+                        modifier = GlanceModifier
+                            .background(cyan)
+                            .cornerRadius(99.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(badge.take(16), maxLines = 1, style = TextStyle(color = ColorProvider(Color(0xFF111111)), fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
+                    }
+                }
+                Spacer(GlanceModifier.height(10.dp))
+                Image(
+                    provider = ImageProvider(renderStudioSpectrumBitmap(isPlaying, rev)),
+                    contentDescription = "Spectrum Bars",
+                    contentScale = ContentScale.FillBounds,
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .clickable(actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY")))
+                )
+            }
+        }
+    }
+}
+
+// =========================================================================
+// 9. Y2K POP-UP WINDOW (Exact Match to Studio Y2K_WINDOW)
 // =========================================================================
 
 class Y2kWindowGlanceWidget : GlanceAppWidget() {
@@ -1095,7 +1328,6 @@ class Y2kWindowGlanceWidget : GlanceAppWidget() {
             val prefs = currentState<Preferences>()
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
             val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze Studio"
-            val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
             val progressFrac = prefs[WidgetKeys.PROGRESS_FRAC] ?: 0.35f
 
             val deepPlum = Color(0xFF422258)
@@ -1134,7 +1366,7 @@ class Y2kWindowGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 7. SECTOR TECH HUD (Exact Match to Studio TECH_TELEMETRY)
+// 10. SECTOR TECH HUD (Exact Match to Studio TECH_TELEMETRY)
 // =========================================================================
 
 class TechTelemetryGlanceWidget : GlanceAppWidget() {
@@ -1192,7 +1424,7 @@ class TechTelemetryGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 8. ACID LIME BENTO (Exact Match to Studio CANDY_BENTO)
+// 11. ACID LIME BENTO (Exact Match to Studio CANDY_BENTO)
 // =========================================================================
 
 class CandyBentoGlanceWidget : GlanceAppWidget() {
@@ -1270,7 +1502,117 @@ class CandyBentoGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 9. STUDY FOCUS TIMER (Exact Match to Studio COMPANION_TIMER)
+// 12. LIVE SYNCED LYRICS (Exact Match to Studio LIVE_LYRICS)
+// =========================================================================
+
+class LyricsGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        provideContent {
+            val prefs = currentState<Preferences>()
+            val colors = readWidgetColors(prefs)
+            val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
+            val cur = prefs[WidgetKeys.LYRIC_CURRENT] ?: "Synced lyric lines highlight live right on your home screen."
+            val next = prefs[WidgetKeys.LYRIC_NEXT] ?: ""
+
+            StudioBoxFrame(
+                fillColor = colors.bg,
+                borderColor = colors.ink,
+                paddingDp = 12.dp,
+                onClick = actionStartActivity<MainActivity>()
+            ) {
+                Text(
+                    text = "LYRICS · $title",
+                    maxLines = 1,
+                    style = TextStyle(color = ColorProvider(colors.accent), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                )
+                Spacer(GlanceModifier.height(6.dp))
+                Column(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .background(colors.ink)
+                        .cornerRadius(12.dp)
+                        .padding(1.5.dp)
+                ) {
+                    Column(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .background(colors.surface)
+                            .cornerRadius(10.5.dp)
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = cur,
+                            maxLines = 2,
+                            style = TextStyle(color = ColorProvider(colors.ink), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                        )
+                        if (next.isNotBlank()) {
+                            Spacer(GlanceModifier.height(3.dp))
+                            Text(
+                                text = next,
+                                maxLines = 1,
+                                style = TextStyle(color = ColorProvider(colors.ink.copy(alpha = 0.62f)), fontSize = 11.sp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =========================================================================
+// 13. ZINE LYRIC POSTER (Exact Match to Studio LYRIC_POSTER)
+// =========================================================================
+
+class LyricPosterGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        provideContent {
+            val prefs = currentState<Preferences>()
+            val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze Studio"
+            val cur = prefs[WidgetKeys.LYRIC_CURRENT] ?: "Every beat hits different in hi-fi."
+
+            val pinkBg = Color(0xFFFF9DE2)
+            val ink = Color(0xFF141218)
+            val acidLime = Color(0xFFCCFF00)
+
+            StudioBoxFrame(
+                fillColor = pinkBg,
+                borderColor = ink,
+                paddingDp = 12.dp,
+                onClick = actionStartActivity<MainActivity>()
+            ) {
+                Box(
+                    modifier = GlanceModifier
+                        .background(acidLime)
+                        .cornerRadius(99.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text("LYRIC ZINE", style = TextStyle(color = ColorProvider(ink), fontSize = 8.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
+                }
+                Spacer(GlanceModifier.height(6.dp))
+                Text(
+                    text = "“$cur”",
+                    maxLines = 2,
+                    style = TextStyle(color = ColorProvider(ink), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                )
+                Spacer(GlanceModifier.height(4.dp))
+                Text(
+                    text = "— $artist · $title",
+                    maxLines = 1,
+                    style = TextStyle(color = ColorProvider(Color(0xFF282433)), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
+                )
+            }
+        }
+    }
+}
+
+// =========================================================================
+// 14. STUDY FOCUS TIMER (Exact Match to Studio COMPANION_TIMER)
 // =========================================================================
 
 class CompanionTimerGlanceWidget : GlanceAppWidget() {
@@ -1323,7 +1665,7 @@ class CompanionTimerGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 10. ALBUM BOOKSHELF (Exact Match to Studio MINI_BOOKSHELF)
+// 15. ALBUM BOOKSHELF (Exact Match to Studio MINI_BOOKSHELF)
 // =========================================================================
 
 class MiniBookshelfGlanceWidget : GlanceAppWidget() {
@@ -1388,69 +1730,12 @@ class MiniBookshelfGlanceWidget : GlanceAppWidget() {
     }
 }
 
-// =========================================================================
-// 11. LIVE SYNCED LYRICS (Exact Match to Studio LIVE_LYRICS)
-// =========================================================================
-
-class LyricsGlanceWidget : GlanceAppWidget() {
-    override val stateDefinition = PreferencesGlanceStateDefinition
-
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent {
-            val prefs = currentState<Preferences>()
-            val colors = readWidgetColors(prefs)
-            val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
-            val cur = prefs[WidgetKeys.LYRIC_CURRENT] ?: "Synced lyric lines highlight live right on your home screen."
-            val next = prefs[WidgetKeys.LYRIC_NEXT] ?: ""
-
-            StudioBoxFrame(
-                fillColor = colors.bg,
-                borderColor = colors.ink,
-                paddingDp = 12.dp,
-                onClick = actionStartActivity<MainActivity>()
-            ) {
-                Text(
-                    text = "LYRICS · $title",
-                    maxLines = 1,
-                    style = TextStyle(color = ColorProvider(colors.accent), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                )
-                Spacer(GlanceModifier.height(6.dp))
-                Column(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .background(colors.ink)
-                        .cornerRadius(12.dp)
-                        .padding(1.5.dp)
-                ) {
-                    Column(
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .background(colors.surface)
-                            .cornerRadius(10.5.dp)
-                            .padding(10.dp)
-                    ) {
-                        Text(
-                            text = cur,
-                            maxLines = 2,
-                            style = TextStyle(color = ColorProvider(colors.ink), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                        )
-                        if (next.isNotBlank()) {
-                            Spacer(GlanceModifier.height(3.dp))
-                            Text(
-                                text = next,
-                                maxLines = 1,
-                                style = TextStyle(color = ColorProvider(colors.ink.copy(alpha = 0.62f)), fontSize = 11.sp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 class NowPlayingWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = NowPlayingGlanceWidget()
+}
+
+class StudioDeckProWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = StudioDeckProGlanceWidget()
 }
 
 class IpodClassicWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -1469,6 +1754,14 @@ class CompactVinylWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CompactVinylGlanceWidget()
 }
 
+class CassetteTapeWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = CassetteTapeGlanceWidget()
+}
+
+class SpectrumBarsWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = SpectrumBarsGlanceWidget()
+}
+
 class Y2kWindowWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = Y2kWindowGlanceWidget()
 }
@@ -1481,14 +1774,18 @@ class CandyBentoWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CandyBentoGlanceWidget()
 }
 
+class LyricsWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = LyricsGlanceWidget()
+}
+
+class LyricPosterWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = LyricPosterGlanceWidget()
+}
+
 class CompanionTimerWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CompanionTimerGlanceWidget()
 }
 
 class MiniBookshelfWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = MiniBookshelfGlanceWidget()
-}
-
-class LyricsWidgetReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = LyricsGlanceWidget()
 }
