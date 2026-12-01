@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AspectRatio
@@ -142,7 +141,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -184,11 +182,10 @@ data class YtResolvedStreams(
 )
 
 /**
- * Pure Native Streaming Engine for BOUNZE! (Zero WebView):
- * - Cleans YouTube titles & channel names for accurate synced lyrics and square album art lookup.
- * - Races verified InnerTube profiles + Piped/Invidious, extracts multi-resolution video variants
- *   (muxed + adaptive HD merged natively in ExoPlayer), and probes URLs with Range: bytes=0-1.
- * - Preserves the winning User-Agent so ExoPlayer never hits 403 rejections.
+ * Pure Client-Side Streaming Engine for BOUNZE! (Zero WebView, Zero Web-Embedded Players):
+ * - Races pure native mobile/XR InnerTube clients (ANDROID_VR, IOS, VISIONOS, IOS_MUSIC, ANDROID_MUSIC)
+ *   alongside Piped and Invidious mirrors.
+ * - Supports HLS (.m3u8), progressive MP4, and adaptive HD (MergingMediaSource) seamlessly in ExoPlayer.
  */
 object YouTubeMusicService {
 
@@ -200,7 +197,11 @@ object YouTubeMusicService {
     private const val ANDROID_VR_UA =
         "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
 
-    private const val EMBED_ORIGIN = "https://bounze.app"
+    private const val IOS_YT_UA =
+        "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+
+    private const val VISIONOS_YT_UA =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
@@ -216,8 +217,8 @@ object YouTubeMusicService {
     private val fastStreamClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .callTimeout(7, TimeUnit.SECONDS)
+            .readTimeout(7, TimeUnit.SECONDS)
+            .callTimeout(9, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
     }
@@ -535,14 +536,14 @@ object YouTubeMusicService {
     }
 
     /**
-     * Resolves ad-free direct audio & multi-quality video URLs for native ExoPlayer,
-     * probes candidates with a 2-byte Range request, preserves the matching User-Agent,
-     * cleans track metadata, and upgrades artwork to square album art when available.
+     * Resolves direct audio & multi-quality video URLs using pure native mobile/XR clients
+     * (ANDROID_VR, IOS, VISIONOS, IOS_MUSIC, ANDROID_MUSIC) + Piped/Invidious mirrors.
+     * Supports HLS (.m3u8), progressive MP4, and adaptive HD cleanly.
      */
     suspend fun resolveStreams(videoId: String): YtResolvedStreams? = withContext(Dispatchers.IO) {
         if (videoId.isBlank() || videoId.startsWith("search_")) return@withContext null
 
-        val resolved = withTimeoutOrNull(8500L) {
+        val resolved = withTimeoutOrNull(11_000L) {
             coroutineScope {
                 val winner = Channel<YtResolvedStreams>(capacity = Channel.UNLIMITED)
                 var unverifiedFallback: YtResolvedStreams? = null
@@ -564,7 +565,7 @@ object YouTubeMusicService {
                             }
                         })
                     }
-                    pipedHosts.take(3).forEach { host ->
+                    pipedHosts.forEach { host ->
                         add(launch {
                             val body = httpGet("$host/streams/$videoId", fast = true) ?: return@launch
                             val parsed = parsePipedStreams(videoId, body) ?: return@launch
@@ -574,7 +575,7 @@ object YouTubeMusicService {
                             if (audioOk || videoOk) winner.trySend(parsed)
                         })
                     }
-                    invidiousHosts.take(2).forEach { host ->
+                    invidiousHosts.forEach { host ->
                         add(launch {
                             val body = httpGet("$host/api/v1/videos/$videoId", fast = true) ?: return@launch
                             val parsed = parseInvidiousStreams(videoId, body) ?: return@launch
@@ -615,13 +616,15 @@ object YouTubeMusicService {
 
     private fun isStreamPlayable(url: String, userAgent: String): Boolean = runCatching {
         if (!url.startsWith("http")) return false
-        val req = Request.Builder()
+        val isHls = url.contains(".m3u8", ignoreCase = true) || url.contains("manifest/hls", ignoreCase = true)
+        val builder = Request.Builder()
             .url(url)
             .header("User-Agent", userAgent)
-            .header("Range", "bytes=0-1")
             .get()
-            .build()
-        fastStreamClient.newCall(req).execute().use { resp ->
+        if (!isHls) {
+            builder.header("Range", "bytes=0-1")
+        }
+        fastStreamClient.newCall(builder.build()).execute().use { resp ->
             resp.code == 200 || resp.code == 206
         }
     }.getOrDefault(false)
@@ -761,10 +764,10 @@ object YouTubeMusicService {
         val clientVersion: String,
         val clientIdHeader: String,
         val userAgent: String,
-        val extraFields: Map<String, Any> = emptyMap(),
-        val includeThirdPartyEmbed: Boolean = false
+        val extraFields: Map<String, Any> = emptyMap()
     )
 
+    // Pure native mobile / XR InnerTube clients — ZERO web-embedded players
     private val playerProfiles = listOf(
         InnerTubeClientProfile(
             clientName = "ANDROID_VR",
@@ -775,31 +778,31 @@ object YouTubeMusicService {
         ),
         InnerTubeClientProfile(
             clientName = "IOS",
-            clientVersion = "21.26.4",
+            clientVersion = "20.10.4",
             clientIdHeader = "5",
-            userAgent = "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
-            extraFields = mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.1.0.22B83")
+            userAgent = IOS_YT_UA,
+            extraFields = mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.3.2.22D82")
+        ),
+        InnerTubeClientProfile(
+            clientName = "VISIONOS",
+            clientVersion = "0.1",
+            clientIdHeader = "101",
+            userAgent = VISIONOS_YT_UA,
+            extraFields = mapOf("deviceMake" to "Apple", "deviceModel" to "RealityDevice14,1", "osName" to "visionOS", "osVersion" to "1.3.21O771")
         ),
         InnerTubeClientProfile(
             clientName = "ANDROID_MUSIC",
-            clientVersion = "7.19.52",
+            clientVersion = "7.29.52",
             clientIdHeader = "21",
-            userAgent = "com.google.android.apps.youtube.music/7.19.52 (Linux; U; Android 14) gzip",
+            userAgent = "com.google.android.apps.youtube.music/7.29.52 (Linux; U; Android 14) gzip",
             extraFields = mapOf("androidSdkVersion" to 34, "osName" to "Android", "osVersion" to "14")
         ),
         InnerTubeClientProfile(
-            clientName = "WEB_EMBEDDED_PLAYER",
-            clientVersion = "1.20260201.01.00",
-            clientIdHeader = "56",
-            userAgent = CHROME_MOBILE_UA,
-            includeThirdPartyEmbed = true
-        ),
-        InnerTubeClientProfile(
-            clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
-            clientVersion = "2.0",
-            clientIdHeader = "85",
-            userAgent = CHROME_MOBILE_UA,
-            includeThirdPartyEmbed = true
+            clientName = "IOS_MUSIC",
+            clientVersion = "7.29",
+            clientIdHeader = "26",
+            userAgent = "com.google.ios.youtubemusic/7.29 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            extraFields = mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.3.2.22D82")
         )
     )
 
@@ -811,25 +814,16 @@ object YouTubeMusicService {
             .put("gl", "US")
         profile.extraFields.forEach { (k, v) -> clientObj.put(k, v) }
 
-        val contextObj = JSONObject().put("client", clientObj)
-        if (profile.includeThirdPartyEmbed) {
-            contextObj.put("thirdParty", JSONObject().put("embedUrl", "$EMBED_ORIGIN/"))
-        }
-
         val payload = JSONObject()
             .put("videoId", videoId)
             .put("contentCheckOk", true)
             .put("racyCheckOk", true)
-            .put("context", contextObj)
+            .put("context", JSONObject().put("client", clientObj))
 
-        val headers = mutableMapOf(
+        val headers = mapOf(
             "X-YouTube-Client-Name" to profile.clientIdHeader,
             "X-YouTube-Client-Version" to profile.clientVersion
         )
-        if (profile.includeThirdPartyEmbed) {
-            headers["Referer"] = "$EMBED_ORIGIN/"
-            headers["Origin"] = EMBED_ORIGIN
-        }
 
         val body = httpPostJson(
             url = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
@@ -935,11 +929,11 @@ object YouTubeMusicService {
             }
         }
 
+        val hls = streaming.optString("hlsManifestUrl").takeIf { it.startsWith("http") }
         val sortedMuxed = muxedVariants.sortedByDescending { it.height * 10 + it.bitrateKbps }
-        if (bestAudio == null) bestAudio = sortedMuxed.firstOrNull()?.videoUrl
+        if (bestAudio == null) bestAudio = sortedMuxed.firstOrNull()?.videoUrl ?: hls
 
-        // Pair adaptive HD video-only streams with bestAudio for native ExoPlayer MergingMediaSource
-        val mergedAdaptive = if (!bestAudio.isNullOrBlank()) {
+        val mergedAdaptive = if (!bestAudio.isNullOrBlank() && !bestAudio.contains(".m3u8", ignoreCase = true)) {
             adaptiveVideoRaw
                 .sortedByDescending {
                     val mp4Bonus = if (it.id.contains("mp4")) 5000 else 0
@@ -951,12 +945,27 @@ object YouTubeMusicService {
             emptyList()
         }
 
-        val allVariants = (mergedAdaptive + sortedMuxed)
+        val hlsVariant = hls?.let {
+            listOf(
+                YtVideoVariant(
+                    id = "hls_auto",
+                    label = "AUTO HD",
+                    height = 1080,
+                    videoUrl = it,
+                    audioUrl = null,
+                    bitrateKbps = 0,
+                    fps = 60,
+                    isMuxed = true,
+                    userAgent = userAgent
+                )
+            )
+        }.orEmpty()
+
+        val allVariants = (mergedAdaptive + sortedMuxed + hlsVariant)
             .sortedByDescending { it.height * 1000 + (if (it.isMuxed) 200 else 0) + it.bitrateKbps }
             .distinctBy { "${it.height}_${it.isMuxed}" }
             .take(6)
 
-        val hls = streaming.optString("hlsManifestUrl").takeIf { it.startsWith("http") }
         val primaryVideo = sortedMuxed.firstOrNull()?.videoUrl ?: allVariants.firstOrNull()?.videoUrl ?: hls
 
         YtResolvedStreams(
@@ -1083,6 +1092,19 @@ object YouTubeMusicService {
                 }
             }
         }
+        if (hls != null) {
+            variants.add(
+                YtVideoVariant(
+                    id = "piped_hls",
+                    label = "AUTO HD",
+                    height = 1080,
+                    videoUrl = hls,
+                    audioUrl = null,
+                    isMuxed = true,
+                    userAgent = CHROME_MOBILE_UA
+                )
+            )
+        }
         val sortedVariants = variants
             .sortedByDescending { it.height * 100 + (if (it.isMuxed) 50 else 0) + it.bitrateKbps }
             .distinctBy { "${it.height}_${it.isMuxed}" }
@@ -1090,7 +1112,7 @@ object YouTubeMusicService {
         val bestMuxed = sortedVariants.firstOrNull { it.isMuxed }?.videoUrl
         YtResolvedStreams(
             videoId = videoId,
-            audioStreamUrl = bestAudio ?: bestMuxed,
+            audioStreamUrl = bestAudio ?: bestMuxed ?: hls,
             videoStreamUrl = bestMuxed ?: sortedVariants.firstOrNull()?.videoUrl ?: hls,
             title = root.optString("title"),
             artist = root.optString("uploader"),
@@ -1142,11 +1164,24 @@ object YouTubeMusicService {
                 }
             }
         }
-        val sortedVariants = variants.sortedByDescending { it.height }.distinctBy { it.height }
         val hls = root.optString("hlsUrl").takeIf { it.startsWith("http") }
+        if (hls != null) {
+            variants.add(
+                YtVideoVariant(
+                    id = "inv_hls",
+                    label = "AUTO HD",
+                    height = 1080,
+                    videoUrl = hls,
+                    audioUrl = null,
+                    isMuxed = true,
+                    userAgent = CHROME_MOBILE_UA
+                )
+            )
+        }
+        val sortedVariants = variants.sortedByDescending { it.height }.distinctBy { it.height }
         YtResolvedStreams(
             videoId = videoId,
-            audioStreamUrl = bestAudio ?: sortedVariants.firstOrNull()?.videoUrl,
+            audioStreamUrl = bestAudio ?: sortedVariants.firstOrNull()?.videoUrl ?: hls,
             videoStreamUrl = sortedVariants.firstOrNull()?.videoUrl ?: hls,
             title = root.optString("title"),
             artist = root.optString("author"),
@@ -1245,12 +1280,7 @@ private fun formatNativeClock(ms: Long): String {
 }
 
 /**
- * 100% Native Media3 ExoPlayer Stage for BOUNZE! (ZERO WebView, ZERO HTML, ZERO iframe):
- * - Hardware-accelerated TextureView surface with seamless zero-buffer Fullscreen Dialog handover.
- * - Supports online multi-quality video (1080p/720p/480p/360p via MergingMediaSource & Progressive),
- *   Audio-Deck mode with Neo-Brutalist visualizer, and offline downloaded MP4 files.
- * - Full gesture suite: double-tap +/-10s seek ripples, swipe brightness/volume, pinch aspect zoom,
- *   lock screen, speed control, loop toggle, live telemetry HUD, and automatic failover.
+ * Pure Media3 ExoPlayer Video Stage for BOUNZE! (Zero WebView, Zero Web-Embedded Players).
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -1280,7 +1310,6 @@ fun AdFreeYouTubeVideoStage(
     var resolving by remember(cleanInputId, trackTitle, trackArtist) { mutableStateOf(true) }
     var reloadNonce by remember { mutableIntStateOf(0) }
 
-    // Playback & View Modes
     var audioOnlyMode by remember(cleanInputId, trackTitle) { mutableStateOf(false) }
     var selectedVariantIndex by remember(cleanInputId, trackTitle) { mutableIntStateOf(0) }
     var isFullscreen by remember { mutableStateOf(false) }
@@ -1294,7 +1323,6 @@ fun AdFreeYouTubeVideoStage(
     var showQualityMenu by remember { mutableStateOf(false) }
     var showTelemetry by remember { mutableStateOf(false) }
 
-    // Live ExoPlayer State
     var isPlaying by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
     var positionMs by remember { mutableLongStateOf(0L) }
@@ -1306,7 +1334,6 @@ fun AdFreeYouTubeVideoStage(
     var scrubPreviewMs by remember { mutableLongStateOf(0L) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Gesture Feedback Overlay State
     var gestureHudText by remember { mutableStateOf<String?>(null) }
     var gestureHudIcon by remember { mutableStateOf<ImageVector?>(null) }
     var gestureHudNonce by remember { mutableIntStateOf(0) }
@@ -1321,10 +1348,10 @@ fun AdFreeYouTubeVideoStage(
     val exoPlayer = remember(context) {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 10_000,
-                /* maxBufferMs = */ 45_000,
-                /* bufferForPlaybackMs = */ 1_200,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_500
+                10_000,
+                45_000,
+                1_200,
+                2_500
             )
             .build()
         ExoPlayer.Builder(context)
@@ -1334,7 +1361,7 @@ fun AdFreeYouTubeVideoStage(
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                     .build(),
-                /* handleAudioFocus = */ true
+                true
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -1351,7 +1378,6 @@ fun AdFreeYouTubeVideoStage(
         hudInteractionNonce++
     }
 
-    // Build & prepare native MediaSource whenever stream, quality, or audio-only toggles
     fun prepareNativeMedia(preservePosition: Boolean) {
         val resumePos = if (preservePosition) exoPlayer.currentPosition.coerceAtLeast(0L) else 0L
         errorMessage = null
@@ -1380,7 +1406,7 @@ fun AdFreeYouTubeVideoStage(
         if (audioOnlyMode) {
             val audioUrl = streams?.audioStreamUrl ?: directVideoUrl ?: streams?.videoStreamUrl
             if (audioUrl.isNullOrBlank()) {
-                errorMessage = "No playable native audio stream found"
+                errorMessage = "Audio stream unavailable — tap Reload"
                 isBuffering = false
                 return
             }
@@ -1434,7 +1460,7 @@ fun AdFreeYouTubeVideoStage(
                 exoPlayer.setMediaSource(source, resumePos)
             }
             else -> {
-                errorMessage = "Stream unavailable — tap Reload to retry"
+                errorMessage = "Stream unavailable — tap Reload"
                 isBuffering = false
                 return
             }
@@ -1446,7 +1472,6 @@ fun AdFreeYouTubeVideoStage(
         exoPlayer.playWhenReady = true
     }
 
-    // ExoPlayer listener + automatic variant failover
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -1471,16 +1496,15 @@ fun AdFreeYouTubeVideoStage(
             override fun onPlayerError(error: PlaybackException) {
                 val variants = resolvedStreams?.videoVariants.orEmpty()
                 if (!audioOnlyMode && selectedVariantIndex + 1 < variants.size) {
-                    // Automatic seamless failover to next playable quality variant
                     selectedVariantIndex += 1
                     prepareNativeMedia(preservePosition = true)
                 } else if (!audioOnlyMode && !resolvedStreams?.audioStreamUrl.isNullOrBlank()) {
                     audioOnlyMode = true
                     prepareNativeMedia(preservePosition = true)
-                    showGestureFeedback("Switched to Native Audio", Icons.Rounded.Headphones)
+                    showGestureFeedback("Switched to Audio", Icons.Rounded.Headphones)
                 } else {
                     isBuffering = false
-                    errorMessage = "Native stream error (${error.errorCodeName}) — tap Reload"
+                    errorMessage = "Playback error (${error.errorCodeName}) — tap Reload"
                 }
             }
         }
@@ -1492,7 +1516,6 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
-    // Resolve stream URLs & local offline files
     LaunchedEffect(cleanInputId, trackTitle, trackArtist, reloadNonce) {
         resolving = true
         errorMessage = null
@@ -1500,7 +1523,7 @@ fun AdFreeYouTubeVideoStage(
         var targetId = cleanInputId
 
         if (targetId.isNullOrBlank()) {
-            val found = withTimeoutOrNull(5500L) {
+            val found = withTimeoutOrNull(6500L) {
                 YouTubeMusicService.findVideoIdForTrack(cleanTitle, cleanArtist)
             }
             targetId = found?.videoId
@@ -1518,14 +1541,13 @@ fun AdFreeYouTubeVideoStage(
                 prepareNativeMedia(preservePosition = false)
                 return@LaunchedEffect
             }
-            val streams = withTimeoutOrNull(8500L) {
+            val streams = withTimeoutOrNull(11_000L) {
                 YouTubeMusicService.resolveStreams(targetId)
             }
             resolvedStreams = streams
             if (streams == null && directVideoUrl.isNullOrBlank()) {
-                errorMessage = "Could not resolve native stream — tap Reload"
+                errorMessage = "Stream unavailable — tap Reload"
             } else {
-                // Prefer muxed 720p/360p or highest adaptive HD cleanly
                 val hasVideo = streams?.videoVariants?.isNotEmpty() == true ||
                     !streams?.videoStreamUrl.isNullOrBlank() ||
                     !directVideoUrl.isNullOrBlank()
@@ -1536,12 +1558,11 @@ fun AdFreeYouTubeVideoStage(
             audioOnlyMode = false
             prepareNativeMedia(preservePosition = false)
         } else {
-            errorMessage = "No matching stream found for $cleanTitle"
+            errorMessage = "No matching video found for $cleanTitle"
         }
         resolving = false
     }
 
-    // Apply fullscreen system bars & orientation
     LaunchedEffect(isFullscreen, preferLandscapeFullscreen) {
         applySystemFullscreen(
             activity = hostActivity,
@@ -1550,7 +1571,6 @@ fun AdFreeYouTubeVideoStage(
         )
     }
 
-    // Poll ExoPlayer position & buffer smoothly
     LaunchedEffect(exoPlayer) {
         while (isActive) {
             if (!isUserScrubbing) {
@@ -1563,7 +1583,6 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
-    // Auto-hide HUD after 3.4 seconds when playing video
     LaunchedEffect(hudInteractionNonce, isPlaying, audioOnlyMode, showQualityMenu, isLocked) {
         if (isHudVisible && isPlaying && !audioOnlyMode && !showQualityMenu) {
             delay(3_400L)
@@ -1571,7 +1590,6 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
-    // Clear gesture feedback banner
     LaunchedEffect(gestureHudNonce) {
         if (gestureHudText != null) {
             delay(850L)
@@ -1665,7 +1683,6 @@ fun AdFreeYouTubeVideoStage(
                     }
                 }
         ) {
-            // 1. NATIVE HARDWARE VIDEO SURFACE OR AUDIO DECK
             if (audioOnlyMode) {
                 NativeAudioDeckCanvas(
                     coverUrl = activeCoverUrl,
@@ -1685,7 +1702,6 @@ fun AdFreeYouTubeVideoStage(
                 )
             }
 
-            // 2. RESOLVING / BUFFERING INDICATOR
             if (resolving || (isBuffering && errorMessage == null)) {
                 Column(
                     modifier = Modifier
@@ -1703,7 +1719,7 @@ fun AdFreeYouTubeVideoStage(
                         modifier = Modifier.size(32.dp)
                     )
                     Text(
-                        text = if (resolving) "LOADING NATIVE STREAM..." else "BUFFERING HD...",
+                        text = if (resolving) "LOADING STREAM..." else "BUFFERING...",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
@@ -1714,7 +1730,6 @@ fun AdFreeYouTubeVideoStage(
                 }
             }
 
-            // 3. ERROR + 1-TAP RELOAD CARD
             if (errorMessage != null && !resolving) {
                 Column(
                     modifier = Modifier
@@ -1754,7 +1769,7 @@ fun AdFreeYouTubeVideoStage(
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                         Text(
-                            "RELOAD STREAM",
+                            "RELOAD",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black
@@ -1765,7 +1780,6 @@ fun AdFreeYouTubeVideoStage(
                 }
             }
 
-            // 4. TELEMETRY HUD OVERLAY
             AnimatedVisibility(
                 visible = showTelemetry && !resolving,
                 enter = fadeIn(),
@@ -1784,7 +1798,7 @@ fun AdFreeYouTubeVideoStage(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "BOUNZE NATIVE EXOPLAYER",
+                        text = "BOUNZE PLAYER",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
@@ -1798,14 +1812,13 @@ fun AdFreeYouTubeVideoStage(
                         color = Color.White
                     )
                     Text(
-                        text = "SRC: ${if (localOfflineFile != null) "LOCAL MP4" else if (activeVar?.isMuxed == false) "MERGED HD" else "DIRECT"} | BUF: ${(bufferedMs - positionMs).coerceAtLeast(0L)}ms",
+                        text = "SRC: ${if (localOfflineFile != null) "LOCAL MP4" else if (activeVar?.isMuxed == false) "MERGED HD" else "STREAM"} | BUF: ${(bufferedMs - positionMs).coerceAtLeast(0L)}ms",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
                         color = Color(0xFFCBD5E1)
                     )
                 }
             }
 
-            // 5. GESTURE FEEDBACK PILL (SEEK / VOLUME / BRIGHTNESS / ZOOM)
             AnimatedVisibility(
                 visible = gestureHudText != null,
                 enter = fadeIn(tween(100)),
@@ -1835,7 +1848,6 @@ fun AdFreeYouTubeVideoStage(
                 }
             }
 
-            // 6. FULL NEO-BRUTALIST NATIVE CONTROLS HUD
             AnimatedVisibility(
                 visible = isHudVisible || audioOnlyMode,
                 enter = fadeIn(tween(150)),
@@ -1881,7 +1893,6 @@ fun AdFreeYouTubeVideoStage(
                             )
                         }
                     } else {
-                        // TOP BAR
                         Row(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
@@ -1898,7 +1909,6 @@ fun AdFreeYouTubeVideoStage(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // Audio Deck <-> Video HD Toggle
                                 if (localOfflineFile == null) {
                                     NativeHudChip(
                                         icon = if (audioOnlyMode) Icons.Rounded.Headphones else Icons.Rounded.OndemandVideo,
@@ -1912,7 +1922,6 @@ fun AdFreeYouTubeVideoStage(
                                     )
                                 }
 
-                                // Quality Selector Pill
                                 if (!audioOnlyMode && variants.size > 1 && localOfflineFile == null) {
                                     NativeHudChip(
                                         icon = Icons.Rounded.HighQuality,
@@ -1935,10 +1944,9 @@ fun AdFreeYouTubeVideoStage(
                                     )
                                 }
 
-                                // Speed Pill
                                 NativeHudChip(
                                     icon = Icons.Rounded.Speed,
-                                    label = "${String.format(Locale.US, "%.2gx", playbackSpeed)}",
+                                    label = String.format(Locale.US, "%.2gx", playbackSpeed),
                                     bgColor = Color(0xFFFF9DE2),
                                     onClick = {
                                         val steps = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -1970,7 +1978,6 @@ fun AdFreeYouTubeVideoStage(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // Telemetry Toggle
                                 NativeIconBlockButton(
                                     icon = Icons.Rounded.Equalizer,
                                     contentDescription = "Stats",
@@ -1981,7 +1988,6 @@ fun AdFreeYouTubeVideoStage(
                                     }
                                 )
 
-                                // Download Button (wired to Bounze OfflineMediaDownloader)
                                 if (onDownloadVideo != null && !resolvedVideoId.isNullOrBlank() && localOfflineFile == null) {
                                     NativeIconBlockButton(
                                         icon = Icons.Rounded.Download,
@@ -1994,7 +2000,6 @@ fun AdFreeYouTubeVideoStage(
                                     )
                                 }
 
-                                // Orientation Toggle when in Fullscreen
                                 if (inFullscreen) {
                                     NativeIconBlockButton(
                                         icon = Icons.Rounded.ScreenRotation,
@@ -2007,7 +2012,6 @@ fun AdFreeYouTubeVideoStage(
                                     )
                                 }
 
-                                // Close / Exit Fullscreen
                                 NativeIconBlockButton(
                                     icon = if (inFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Close,
                                     contentDescription = if (inFullscreen) "Exit Fullscreen" else "Close Player",
@@ -2025,7 +2029,6 @@ fun AdFreeYouTubeVideoStage(
                             }
                         }
 
-                        // CENTER TRANSPORT CONTROLS
                         if (!resolving && errorMessage == null) {
                             Row(
                                 modifier = Modifier.align(Alignment.Center),
@@ -2050,7 +2053,6 @@ fun AdFreeYouTubeVideoStage(
                                     Icon(Icons.Rounded.Replay10, contentDescription = "Rewind 10s", tint = Color.White, modifier = Modifier.size(24.dp))
                                 }
 
-                                // Bold Neo-Brutalist Play/Pause Trigger
                                 Box(modifier = Modifier.size(62.dp).padding(end = 3.dp, bottom = 3.dp)) {
                                     Box(
                                         modifier = Modifier
@@ -2108,7 +2110,6 @@ fun AdFreeYouTubeVideoStage(
                             }
                         }
 
-                        // BOTTOM SCRUBBER & ACTION RAIL
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -2211,7 +2212,6 @@ fun AdFreeYouTubeVideoStage(
                                         }
                                     )
 
-                                    // Dedicated Fullscreen Toggle Button
                                     Row(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(9.dp))
@@ -2250,7 +2250,6 @@ fun AdFreeYouTubeVideoStage(
                 }
             }
 
-            // 7. FLOATING QUALITY PICKER OVERLAY
             AnimatedVisibility(
                 visible = showQualityMenu && variants.isNotEmpty(),
                 enter = fadeIn(),
@@ -2313,7 +2312,6 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
-    // INLINE PLAYER CONTAINER
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -2327,7 +2325,6 @@ fun AdFreeYouTubeVideoStage(
                 stageModifier = Modifier.fillMaxSize()
             )
         } else {
-            // Compact placeholder while live ExoPlayer surface is mounted in Fullscreen Dialog
             Column(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2345,7 +2342,6 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
-    // TRUE EDGE-TO-EDGE NATIVE FULLSCREEN DIALOG (ZERO REBUFFER HANDOVER)
     if (isFullscreen) {
         Dialog(
             onDismissRequest = { isFullscreen = false },
@@ -2605,28 +2601,24 @@ private fun NativeBrutalScrubber(
             val cy = size.height / 2f
             val corner = CornerRadius(3.dp.toPx(), 3.dp.toPx())
 
-            // Base rail
             drawRoundRect(
                 color = Color(0x4DFFFFFF),
                 topLeft = Offset(0f, cy - trackH / 2f),
                 size = Size(size.width, trackH),
                 cornerRadius = corner
             )
-            // Buffer rail
             drawRoundRect(
                 color = Color(0x997CD4FF),
                 topLeft = Offset(0f, cy - trackH / 2f),
                 size = Size(size.width * bufFrac, trackH),
                 cornerRadius = corner
             )
-            // Played acid-lime rail
             drawRoundRect(
                 color = Color(0xFFCCFF00),
                 topLeft = Offset(0f, cy - trackH / 2f),
                 size = Size((size.width * playedFrac).coerceAtLeast(2f), trackH),
                 cornerRadius = corner
             )
-            // Brutalist chunky square thumb
             val thumbSize = 13.dp.toPx()
             val tx = (size.width * playedFrac).coerceIn(thumbSize / 2f, size.width - thumbSize / 2f)
             drawRoundRect(
