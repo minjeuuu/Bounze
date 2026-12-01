@@ -62,10 +62,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.VolumeMute
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -104,7 +102,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -115,7 +112,6 @@ import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import coil.compose.AsyncImage
 import com.example.orng.OrngViewModel
 import com.example.orng.auth.GoogleAccountSnapshot
 import com.example.orng.auth.GoogleAuthManager
@@ -271,7 +267,6 @@ class MainActivity : ComponentActivity() {
                     am.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
                 }
                 syncDeviceVolumeFromSystem()
-                // Keep internal player gain un-attenuated so device volume is the single source of truth
                 if (viewModel.playback.value.isMuted && !deviceMutedState.value) {
                     viewModel.toggleMute()
                 }
@@ -291,7 +286,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         syncDeviceVolumeFromSystem()
 
-        // Handle cold-start OAuth callback deep link (bounze://auth/callback)
         GoogleAuthManager.handleOAuthCallbackUri(
             context = this,
             uri = intent?.data,
@@ -328,7 +322,6 @@ class MainActivity : ComponentActivity() {
                 val inPip by isInPipModeState
                 val account by authAccountState
 
-                // Live sync with Android system STREAM_MUSIC volume changes (Bluetooth, shade, hardware)
                 DisposableEffect(Unit) {
                     val receiver = object : BroadcastReceiver() {
                         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -679,7 +672,7 @@ private fun RetroMuseRootApp(
     }
 
     BackHandler(enabled = !settings.walkthroughCompleted) {
-        // Unskippable first-launch walkthrough — user must finish setup steps.
+        // Unskippable first-launch walkthrough
     }
     BackHandler(enabled = settings.walkthroughCompleted && nativeStreamSession.isTheaterOpen) {
         vm.closeNativeStreamTheater()
@@ -771,37 +764,6 @@ private fun RetroMuseRootApp(
                                         ),
                                         modifier = Modifier.testTag(dest.testTag)
                                     )
-                                }
-                                Spacer(Modifier.weight(1f))
-                                Box(
-                                    modifier = Modifier
-                                        .padding(bottom = 14.dp)
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(if (account.isSignedIn) Color(0xFFCCFF00) else tokens.palette.surface2)
-                                        .border(2.dp, tokens.palette.ink, CircleShape)
-                                        .clickable {
-                                            playClickFeedback()
-                                            showAuthDialog = true
-                                        }
-                                        .testTag("rail_account_btn"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (!account.photoUrl.isNullOrBlank()) {
-                                        AsyncImage(
-                                            model = account.photoUrl,
-                                            contentDescription = "Account",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AccountCircle,
-                                            contentDescription = if (account.isSignedIn) "Account" else "Sign In",
-                                            tint = if (account.isSignedIn) Color(0xFF111111) else tokens.palette.ink,
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -928,7 +890,7 @@ private fun RetroMuseRootApp(
                                                 onSmartAutoDj = { vm.startSmartAutoDjQueue() },
                                                 onBatchTagMood = { folderLabel, moodTag -> vm.batchTagFolderMood(folderLabel, moodTag) },
                                                 onOpenYouTubeMusic = { switchTab(3) },
-                                                onOpenAnalytics = { switchTab(1) },
+                                                onOpenAnalytics = { switchTab(3) },
                                                 currentTrack = playback.currentTrack,
                                                 isPlaying = playback.isPlaying,
                                                 listeningEvents = listeningEvents,
@@ -1188,7 +1150,7 @@ private fun RetroMuseRootApp(
                     }
                 }
 
-                // Bottom MiniPlayer & Capsule Dock: hidden during walkthrough, splash, theater, PiP, and modals
+                // Bottom MiniPlayer & Capsule Dock
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1255,12 +1217,7 @@ private fun RetroMuseRootApp(
                         RetroMuseCapsuleDock(
                             destinations = destinations,
                             selectedTab = selectedTab,
-                            account = account,
                             onSelectTab = { idx -> switchTab(idx) },
-                            onOpenAccount = {
-                                playClickFeedback()
-                                showAuthDialog = true
-                            },
                             onOpenCommandPalette = {
                                 playClickFeedback()
                                 showCommandPalette = true
@@ -1276,7 +1233,7 @@ private fun RetroMuseRootApp(
                     }
                 }
 
-                // NOW PLAYING FULL SCREEN (100% Edge-to-Edge)
+                // NOW PLAYING FULL SCREEN
                 AnimatedVisibility(
                     visible = isNowPlayingOpen && !nativeStreamSession.isTheaterOpen,
                     enter = slideInVertically(
@@ -1886,9 +1843,7 @@ private fun CenteredVolumeHud(
 private fun RetroMuseCapsuleDock(
     destinations: List<NavDest>,
     selectedTab: Int,
-    account: GoogleAccountSnapshot,
     onSelectTab: (Int) -> Unit,
-    onOpenAccount: () -> Unit = {},
     onOpenCommandPalette: () -> Unit = {},
     onDiceRoll: () -> Unit = {}
 ) {
@@ -1929,55 +1884,14 @@ private fun RetroMuseCapsuleDock(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val acctShape = RoundedCornerShape(18.dp)
-        Box(modifier = Modifier.padding(end = shadowDp, bottom = shadowDp)) {
-            if (shadowDp > 0.dp) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .offset(x = shadowDp, y = shadowDp)
-                        .background(Color(0xFF000000), acctShape)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(acctShape)
-                    .background(if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF7CD4FF), acctShape)
-                    .border(2.4.dp, Color(0xFF111111), acctShape)
-                    .clickable {
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        onOpenAccount()
-                    }
-                    .testTag("dock_account_signin_btn"),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!account.photoUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = account.photoUrl,
-                        contentDescription = "Account",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.AccountCircle,
-                        contentDescription = if (account.isSignedIn) "Account" else "Sign In",
-                        tint = Color(0xFF111111),
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-        }
-
         Box(
             modifier = Modifier
                 .weight(1f, fill = false)
-                .widthIn(max = 280.dp)
+                .widthIn(max = 300.dp)
                 .padding(end = shadowDp, bottom = shadowDp)
                 .pointerInput(Unit) {
                     var dragY = 0f
@@ -2069,10 +1983,7 @@ private fun RetroMuseCapsuleDock(
         }
 
         val diceShape = RoundedCornerShape(18.dp)
-        Box(
-            modifier = Modifier
-                .padding(end = shadowDp, bottom = shadowDp)
-        ) {
+        Box(modifier = Modifier.padding(end = shadowDp, bottom = shadowDp)) {
             if (shadowDp > 0.dp) {
                 Box(
                     modifier = Modifier
