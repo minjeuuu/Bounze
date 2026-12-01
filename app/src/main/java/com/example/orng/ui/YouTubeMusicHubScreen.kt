@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
@@ -46,7 +47,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -90,12 +90,6 @@ private data class Quad<A, B, C, D>(
     val fourth: D
 )
 
-/**
- * Redesigned Neo-Brutalist Native Stream Hub for BOUNZE!:
- * - Zero WebView: streams directly into Bounze's Native ExoPlayer (Audio Deck & Fullscreen Video HD).
- * - Featured #1 Hero Spotlight with 1-tap Audio, Watch Native HD, and Offline Download.
- * - Includes Moods, Charts, Curated Mixes, Drops, Radio, Smart Search/URL paste, and Offline Vault.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun YouTubeMusicHubScreen(
@@ -117,7 +111,8 @@ fun YouTubeMusicHubScreen(
     val tokens = LocalOrngTokens.current
     val scope = rememberCoroutineScope()
 
-    var section by remember { mutableStateOf("HOME") }
+    var section by remember { mutableStateOf("FOR_YOU") }
+    var selectedForYouMode by remember { mutableStateOf("FOR_YOU") } // FOR_YOU, QUICK_PICKS, DEEP_CUTS, COMMUNITY
     var selectedMood by remember { mutableStateOf("Energize") }
     var selectedChart by remember { mutableStateOf("Global Top 50") }
     var selectedCurated by remember { mutableStateOf("Midnight Drive") }
@@ -133,6 +128,19 @@ fun YouTubeMusicHubScreen(
     }
     val downloadedVideoIds = remember(offlineDownloads) {
         offlineDownloads.filter { it.isVideo }.map { it.videoId }.toSet()
+    }
+
+    val seedArtists = remember(cloudSaved, offlineDownloads) {
+        (cloudSaved.map { it.artist } + offlineDownloads.map { it.artist })
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+            .distinct()
+    }
+    val seedTitles = remember(cloudSaved, offlineDownloads) {
+        (cloudSaved.map { it.title } + offlineDownloads.map { it.title })
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+            .distinct()
     }
 
     val moodCards = remember {
@@ -205,6 +213,17 @@ fun YouTubeMusicHubScreen(
             isLoading = true
             quickFilter = ""
             items = when (section) {
+                "FOR_YOU" -> when (selectedForYouMode) {
+                    "COMMUNITY" -> {
+                        val seed = seedArtists.firstOrNull() ?: "indie pop"
+                        YouTubeMusicService.searchMusic("$seed community playlist mix official audio", videosOnly = false)
+                    }
+                    else -> YouTubeMusicService.fetchPersonalizedAlgorithmMix(
+                        mixType = selectedForYouMode,
+                        seedArtists = seedArtists,
+                        seedTitles = seedTitles
+                    )
+                }
                 "HOME" -> YouTubeMusicService.fetchMoodMix(selectedMood)
                 "CHARTS" -> {
                     val q = chartPacks.firstOrNull { it.first == selectedChart }?.third
@@ -236,7 +255,7 @@ fun YouTubeMusicHubScreen(
         }
     }
 
-    LaunchedEffect(section, selectedMood, selectedChart, selectedCurated, selectedRadioGenre) {
+    LaunchedEffect(section, selectedForYouMode, selectedMood, selectedChart, selectedCurated, selectedRadioGenre, googleAccount.isSignedIn) {
         if (section != "SEARCH" && section != "VAULT") {
             loadFeed()
         } else if (section == "SEARCH" && searchQuery.isBlank()) {
@@ -245,10 +264,10 @@ fun YouTubeMusicHubScreen(
     }
 
     val displayedItems = remember(items, quickFilter) {
-        val f = quickFilter.trim().lowercase()
+        val f = quickFilter.trim().lowercase(Locale.US)
         if (f.isEmpty()) items
         else items.filter {
-            it.title.lowercase().contains(f) || it.artist.lowercase().contains(f)
+            it.title.lowercase(Locale.US).contains(f) || it.artist.lowercase(Locale.US).contains(f)
         }
     }
 
@@ -268,7 +287,7 @@ fun YouTubeMusicHubScreen(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 156.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. REDESIGNED NATIVE STREAM STUDIO CONSOLE HEADER
+        // 1. STREAM STUDIO CONSOLE HEADER
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                 Box(
@@ -298,14 +317,8 @@ fun YouTubeMusicHubScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 OrngPillBadge(
-                                    text = "NATIVE EXO",
+                                    text = if (googleAccount.isSignedIn) "ACCOUNT SYNCED" else "HD STREAM",
                                     bgColor = Color(0xFFCCFF00),
-                                    contentColor = Color(0xFF111111),
-                                    useMono = true
-                                )
-                                OrngPillBadge(
-                                    text = "FULLSCREEN HD",
-                                    bgColor = Color(0xFF7CD4FF),
                                     contentColor = Color(0xFF111111),
                                     useMono = true
                                 )
@@ -321,32 +334,34 @@ fun YouTubeMusicHubScreen(
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = when (section) {
+                                    "FOR_YOU" -> if (googleAccount.isSignedIn) "FOR ${googleAccount.displayName.uppercase(Locale.US)}" else "FOR YOU MIX"
                                     "CHARTS" -> "TOP CHARTS"
                                     "CURATED" -> "CURATED LAB"
                                     "TRENDING" -> "VIDEO DROPS"
                                     "RADIO" -> "RADIO MIXES"
                                     "SEARCH" -> "STREAM SEARCH"
                                     "VAULT" -> "OFFLINE VAULT"
-                                    else -> "BOUNZE STREAM"
+                                    else -> "MOOD MIXES"
                                 },
                                 style = MaterialTheme.typography.headlineSmall.copy(
                                     fontFamily = tokens.displayFont,
                                     fontWeight = FontWeight.Black,
                                     letterSpacing = 1.sp
                                 ),
-                                color = tokens.palette.ink
+                                color = tokens.palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            // Vault Quick Toggle
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(if (section == "VAULT") Color(0xFFFF9DE2) else tokens.palette.surface2)
                                     .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
-                                    .bouncyClick { section = if (section == "VAULT") "HOME" else "VAULT" }
+                                    .bouncyClick { section = if (section == "VAULT") "FOR_YOU" else "VAULT" }
                                     .testTag("yt_tab_vault"),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -374,11 +389,11 @@ fun YouTubeMusicHubScreen(
                     }
 
                     val tabs = listOf(
-                        Quad("HOME", Icons.Rounded.Home, "MOODS", Color(0xFFCCFF00)),
+                        Quad("FOR_YOU", Icons.Rounded.AutoAwesome, "FOR YOU", Color(0xFFCCFF00)),
+                        Quad("HOME", Icons.Rounded.Home, "MOODS", Color(0xFFFFD84D)),
                         Quad("CHARTS", Icons.Rounded.Leaderboard, "CHARTS", Color(0xFFFF9DE2)),
-                        Quad("CURATED", Icons.Rounded.AutoAwesome, "MIXES", Color(0xFFC7B8FF)),
                         Quad("TRENDING", Icons.Rounded.LocalFireDepartment, "VIDEOS", Color(0xFF7CD4FF)),
-                        Quad("RADIO", Icons.Rounded.Radio, "RADIO", Color(0xFFFFD84D)),
+                        Quad("RADIO", Icons.Rounded.Radio, "RADIO", Color(0xFFC7B8FF)),
                         Quad("SEARCH", Icons.Rounded.Search, "SEARCH", Color(0xFF8CFF9B))
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -401,7 +416,7 @@ fun YouTubeMusicHubScreen(
                                             )
                                             .bouncyClick { section = tab.first }
                                             .padding(horizontal = 6.dp, vertical = 9.dp)
-                                            .testTag("yt_tab_${tab.first.lowercase()}"),
+                                            .testTag("yt_tab_${tab.first.lowercase(Locale.US)}"),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -432,7 +447,7 @@ fun YouTubeMusicHubScreen(
             }
         }
 
-        // 2. SECTION SELECTOR / SEARCH / VAULT CONTROLS
+        // 2. SECTION SELECTOR / ALGORITHM / SEARCH / VAULT CONTROLS
         item {
             AnimatedContent(
                 targetState = section,
@@ -440,6 +455,71 @@ fun YouTubeMusicHubScreen(
                 label = "stream_section_selector"
             ) { curSec ->
                 when (curSec) {
+                    "FOR_YOU" -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!googleAccount.isSignedIn) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF141620))
+                                        .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(12.dp))
+                                        .bouncyClick { onSignInGoogle() }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(22.dp))
+                                        Text(
+                                            text = "Sign in to sync your Google YouTube Music algorithm",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                            maxLines = 2
+                                        )
+                                    }
+                                    OrngPillBadge(text = "SIGN IN", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
+                                }
+                            }
+
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(
+                                    Triple("FOR_YOU", "MY MIX", Color(0xFFCCFF00)),
+                                    Triple("QUICK_PICKS", "QUICK PICKS", Color(0xFF7CD4FF)),
+                                    Triple("DEEP_CUTS", "DEEP CUTS", Color(0xFFFF9DE2)),
+                                    Triple("COMMUNITY", "COMMUNITY", Color(0xFFFFD84D))
+                                ).forEach { (id, lbl, col) ->
+                                    val active = selectedForYouMode == id
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (active) col else tokens.palette.surface)
+                                            .border(if (active) 2.2.dp else 1.6.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                                            .bouncyClick { selectedForYouMode = id }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = lbl,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 8.5.sp
+                                            ),
+                                            color = if (active) Color(0xFF111111) else tokens.palette.ink,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     "HOME" -> {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
@@ -568,62 +648,6 @@ fun YouTubeMusicHubScreen(
                         }
                     }
 
-                    "CURATED" -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "CURATED AESTHETIC MIXES (${curatedMixes.size})",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 1.sp
-                                ),
-                                color = tokens.palette.inkMuted
-                            )
-                            curatedMixes.chunked(3).forEach { row ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    row.forEach { mix ->
-                                        val selected = selectedCurated == mix.first
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(if (selected) mix.fourth else tokens.palette.surface)
-                                                .border(
-                                                    width = if (selected) 2.4.dp else 1.8.dp,
-                                                    color = if (selected) Color(0xFF111111) else tokens.palette.borderColor,
-                                                    shape = RoundedCornerShape(10.dp)
-                                                )
-                                                .bouncyClick { selectedCurated = mix.first }
-                                                .padding(horizontal = 8.dp, vertical = 9.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Text(
-                                                text = mix.second,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = tokens.monoFont,
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 8.sp
-                                                ),
-                                                color = if (selected) Color(0xFF282433) else tokens.palette.inkMuted
-                                            )
-                                            Text(
-                                                text = mix.first,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                                                color = if (selected) Color(0xFF111111) else tokens.palette.ink,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     "RADIO" -> {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
@@ -693,7 +717,7 @@ fun YouTubeMusicHubScreen(
                                         Box(modifier = Modifier.weight(1f)) {
                                             if (searchQuery.isEmpty()) {
                                                 Text(
-                                                    text = "Search song, video, or paste YouTube URL...",
+                                                    text = "Search song, video, or paste playlist URL...",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = tokens.palette.inkMuted,
                                                     maxLines = 1,
@@ -783,7 +807,7 @@ fun YouTubeMusicHubScreen(
                             items = listOf(
                                 "${offlineDownloads.size} OFFLINE FILES",
                                 "ZERO BUFFER PLAYBACK",
-                                "NATIVE FULLSCREEN MP4",
+                                "FULLSCREEN MP4",
                                 "LOCAL AUDIO VAULT"
                             )
                         )
@@ -792,9 +816,8 @@ fun YouTubeMusicHubScreen(
                     else -> {
                         NeoBrutalTickerBar(
                             items = listOf(
-                                "NATIVE EXOPLAYER ENGINE",
+                                "BOUNZE STREAM ENGINE",
                                 "FULLSCREEN HD + GESTURES",
-                                "ZERO WEBVIEW LATENCY",
                                 "10-BAND DSP ACTIVE"
                             )
                         )
@@ -824,7 +847,7 @@ fun YouTubeMusicHubScreen(
                                     color = tokens.palette.ink
                                 )
                                 Text(
-                                    "Tap the Download button on any stream card or inside the native fullscreen player to save audio/video offline.",
+                                    "Tap Download on any stream card or inside the fullscreen player to save audio/video offline.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = tokens.palette.inkMuted
                                 )
@@ -975,7 +998,7 @@ fun YouTubeMusicHubScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = if (section == "SEARCH") "SEARCH NATIVE CATALOG" else "NO STREAMS LOADED",
+                                    text = if (section == "SEARCH") "SEARCH CATALOG" else "NO STREAMS LOADED",
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontFamily = tokens.displayFont,
                                         fontWeight = FontWeight.Black
@@ -984,7 +1007,7 @@ fun YouTubeMusicHubScreen(
                                 )
                                 Text(
                                     text = if (section == "SEARCH") {
-                                        "Type any song, artist, or paste a YouTube / Playlist URL to play natively in HD."
+                                        "Type any song, artist, or paste a YouTube / Playlist URL to play in HD."
                                     } else {
                                         "Check your connection or tap Retry to refresh this feed."
                                     },
@@ -1430,7 +1453,6 @@ fun YouTubeMusicTrackCard(
                 )
             }
 
-            // Primary Audio Play Button
             Box(
                 modifier = Modifier
                     .size(38.dp)
@@ -1443,7 +1465,6 @@ fun YouTubeMusicTrackCard(
                 Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Audio", tint = Color(0xFF111111), modifier = Modifier.size(21.dp))
             }
 
-            // Native HD Video Button (Opens Native ExoPlayer + Fullscreen Stage)
             Box(
                 modifier = Modifier
                     .size(38.dp)
@@ -1453,10 +1474,9 @@ fun YouTubeMusicTrackCard(
                     .bouncyClick { onWatchVideo() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.OndemandVideo, contentDescription = "Watch Native HD", tint = Color(0xFF111111), modifier = Modifier.size(19.dp))
+                Icon(Icons.Rounded.OndemandVideo, contentDescription = "Watch HD", tint = Color(0xFF111111), modifier = Modifier.size(19.dp))
             }
 
-            // Save / Download / Delete Button
             Box(
                 modifier = Modifier
                     .size(38.dp)
