@@ -1,68 +1,17 @@
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-
-    <!-- Network & Live Radio / Stream Permissions -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
-
-    <!-- Foreground Media Playback & Notifications -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <!-- Local Audio Library & Live Vocal Lyrics Detection -->
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-    <uses-permission
-        android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32" />
-    <uses-permission
-        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="28" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-
-    <application
-        android:allowBackup="true"
-        android:dataExtractionRules="@xml/data_extraction_rules"
-        android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
-        android:supportsRtl="true"
-        android:theme="@style/Theme.Orng"
-        android:usesCleartextTraffic="true"
-        tools:targetApi="35">
-
-        <!-- Core Host Activity (Always Enabled; Launcher Icons Handled by Aliases Below) -->
         <activity
             android:name="com.example.MainActivity"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation"
             android:exported="true"
             android:launchMode="singleTop"
             android:supportsPictureInPicture="true"
-            android:theme="@style/Theme.Orng">
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden"
+            android:theme="@style/Theme.BOUNZE" />
 
-            <!-- Supabase / microG OAuth Browser Callback -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:host="auth"
-                    android:pathPrefix="/callback"
-                    android:scheme="bounze" />
-            </intent-filter>
-        </activity>
-
-        <!-- 16 Switchable BOUNZE! Launcher Icon Aliases -->
         <activity-alias
             android:name="com.example.MainActivityDefault"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
-            android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:icon="@mipmap/ic_launcher_acid_wink"
+            android:roundIcon="@mipmap/ic_launcher_acid_wink"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -74,9 +23,8 @@
             android:name="com.example.MainActivityPinkPop"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_pink_pop"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_pink_pop"
+            android:icon="@mipmap/ic_launcher_pink_pop"
+            android:roundIcon="@mipmap/ic_launcher_pink_pop"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -88,9 +36,8 @@
             android:name="com.example.MainActivityCyanWave"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_cyan_wave"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_cyan_wave"
+            android:icon="@mipmap/ic_launcher_cyan_wave"
+            android:roundIcon="@mipmap/ic_launcher_cyan_wave"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -102,9 +49,8 @@
             android:name="com.example.MainActivityObsidian"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_obsidian"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_obsidian"
+            android:icon="@mipmap/ic_launcher_obsidian"
+            android:roundIcon="@mipmap/ic_launcher_obsidian"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -116,9 +62,8 @@
             android:name="com.example.MainActivityPosterGold"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_poster_gold"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_poster_gold"
+            android:icon="@mipmap/ic_launcher_poster_gold"
+            android:roundIcon="@mipmap/ic_launcher_poster_gold"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -130,9 +75,8 @@
             android:name="com.example.MainActivityMatcha"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_matcha"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_matcha"
+            android:icon="@mipmap/ic_launcher_matcha"
+            android:roundIcon="@mipmap/ic_launcher_matcha"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -144,9 +88,8 @@
             android:name="com.example.MainActivityLavender"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_lavender"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_lavender"
+            android:icon="@mipmap/ic_launcher_lavender"
+            android:roundIcon="@mipmap/ic_launcher_lavender"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -158,9 +101,8 @@
             android:name="com.example.MainActivityCoral"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_coral"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_coral"
+            android:icon="@mipmap/ic_launcher_coral"
+            android:roundIcon="@mipmap/ic_launcher_coral"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -172,9 +114,8 @@
             android:name="com.example.MainActivityVinyl"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_vinyl"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_vinyl"
+            android:icon="@mipmap/ic_launcher_vinyl"
+            android:roundIcon="@mipmap/ic_launcher_vinyl"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -186,9 +127,8 @@
             android:name="com.example.MainActivityCyber"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_cyber"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_cyber"
+            android:icon="@mipmap/ic_launcher_cyber"
+            android:roundIcon="@mipmap/ic_launcher_cyber"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -200,9 +140,8 @@
             android:name="com.example.MainActivityChrome"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_chrome"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_chrome"
+            android:icon="@mipmap/ic_launcher_chrome"
+            android:roundIcon="@mipmap/ic_launcher_chrome"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -214,9 +153,8 @@
             android:name="com.example.MainActivityCherry"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_cherry"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_cherry"
+            android:icon="@mipmap/ic_launcher_cherry"
+            android:roundIcon="@mipmap/ic_launcher_cherry"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -228,9 +166,8 @@
             android:name="com.example.MainActivityStudio"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_studio"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_studio"
+            android:icon="@mipmap/ic_launcher_studio"
+            android:roundIcon="@mipmap/ic_launcher_studio"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -242,9 +179,8 @@
             android:name="com.example.MainActivityRadio"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_radio"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_radio"
+            android:icon="@mipmap/ic_launcher_radio"
+            android:roundIcon="@mipmap/ic_launcher_radio"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -256,9 +192,8 @@
             android:name="com.example.MainActivityVolt"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_volt"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_volt"
+            android:icon="@mipmap/ic_launcher_volt"
+            android:roundIcon="@mipmap/ic_launcher_volt"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -270,157 +205,11 @@
             android:name="com.example.MainActivityNote"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_bounze_note"
-            android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_bounze_note"
+            android:icon="@mipmap/ic_launcher_note"
+            android:roundIcon="@mipmap/ic_launcher_note"
             android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-
-        <!-- Background Media3 Playback Service -->
-        <service
-            android:name="com.example.orng.audio.OrngPlaybackService"
-            android:exported="true"
-            android:foregroundServiceType="mediaPlayback">
-            <intent-filter>
-                <action android:name="androidx.media3.session.MediaSessionService" />
-            </intent-filter>
-        </service>
-
-        <!-- FileProvider for Creative Export Lab PNGs & Backups -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
-
-        <!-- All 11 BOUNZE! Home Screen Glance Widgets -->
-        <receiver
-            android:name="com.example.orng.widgets.NowPlayingWidgetReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_now_playing_info" />
-        </receiver>
-
-        <receiver
-            android:name="com.example.orng.widgets.IpodClassicWidgetReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_ipod_classic_info" />
-        </receiver>
-
-        <receiver
-            android:name="com.example.orng.widgets.IpodMediumWidgetReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_ipod_medium_info" />
-        </receiver>
-
-        <receiver
-            android:name="com.example.orng.widgets.VinylRecordWidgetReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_vinyl_record_info" />
-        </receiver>
-
-        <receiver
-            android:name="com.example.orng.widgets.CompactVinylWidgetReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_compact_vinyl_info" />
-        </receiver>
-
-        <receiver
-            android:name="com.example.orng.widgets.Y2kWindowWidgetReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_y2k_window_info" />
-        </receiver>
-
-        <receiver
-            android:name="com.example.orng.widgets.TechTelemetryWidgetReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_tech_telemetry_info" />
-        </receiver>
-
-        <receiver
-            android:name="com.example.orng.widgets.CandyBentoWidgetReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_candy_bento_info" />
-        </receiver>
-
-        <receiver
-            android:name="com.example.orng.widgets.CompanionTimerWidgetReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_companion_timer_info" />
-        </receiver>
-
-        <receiver
-            android:name="com.example.orng.widgets.MiniBookshelfWidgetReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_bookshelf_info" />
-        </receiver>
-
-        <receiver
-            android:name="com.example.orng.widgets.LyricsWidgetReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_lyrics_info" />
-        </receiver>
-    </application>
-</manifest>
