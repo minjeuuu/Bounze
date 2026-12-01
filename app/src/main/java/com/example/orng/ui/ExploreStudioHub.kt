@@ -56,7 +56,6 @@ import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
@@ -83,7 +82,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -132,7 +130,7 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 enum class ExploreDestination(val title: String) {
-    YOUTUBE_MUSIC("Native Stream HD"),
+    YOUTUBE_MUSIC("Video & Stream"),
     ANALYTICS("Listening Analytics"),
     THEMES("Themes & Patterns"),
     WIDGETS("Home Screen Widgets"),
@@ -390,7 +388,7 @@ fun ExploreStudioHub(
             }
         } else {
             val tiles = listOf(
-                StudioTile(ExploreDestination.YOUTUBE_MUSIC, "Native Stream HD", "Zero WebView · Fullscreen + PiP", "EXO HD", Icons.Rounded.OndemandVideo, "tile_ytmusic", Color(0xFF7CD4FF)),
+                StudioTile(ExploreDestination.YOUTUBE_MUSIC, "Video & Stream", "Fullscreen & PiP Playback", "HD", Icons.Rounded.OndemandVideo, "tile_ytmusic", Color(0xFF7CD4FF)),
                 StudioTile(ExploreDestination.RADIO, "Live Web Radio", "30+ Global FM + Live ICY Airing", "LIVE FM", Icons.Rounded.Radio, "tile_radio", Color(0xFFFF9F68)),
                 StudioTile(ExploreDestination.ANALYTICS, "Listening Stats", "Monthly trends & top rotation", "CHARTS", Icons.Rounded.AutoGraph, "tile_analytics", Color(0xFFFF9DE2)),
                 StudioTile(ExploreDestination.THEMES, "Themes & Grid", paletteName, "${OrngThemes.allBuiltIn.size} FREE", Icons.Rounded.Palette, "tile_themes", Color(0xFFCCFF00)),
@@ -406,50 +404,28 @@ fun ExploreStudioHub(
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 1. STUDIO HUB HEADER WITH STARBURST STICKER & STAMP
+                // 1. STUDIO HUB HEADER (Clean, authentic editorial Neo-Brutalism)
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            NeoBrutalCartoonSticker(
-                                kind = BrutalStickerKind.STARBURST,
-                                size = 36.dp,
-                                primaryColor = Color(0xFFCCFF00),
-                                rotationDeg = -8f
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "STUDIO HUB",
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = tokens.palette.ink
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        "STUDIO HUB",
-                                        style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontFamily = tokens.displayFont,
-                                            fontWeight = FontWeight.Black,
-                                            letterSpacing = 0.8.sp
-                                        ),
-                                        color = tokens.palette.ink
-                                    )
-                                    NeoBrutalCornerStamp(
-                                        text = "HUB!",
-                                        bgColor = Color(0xFFFF9DE2),
-                                        rotationDeg = -5f
-                                    )
-                                }
-                                Text(
-                                    "${tracks.size} local · ${offlineDownloads.size} offline · ${OrngThemes.allBuiltIn.size} themes",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                                    color = tokens.palette.inkMuted
-                                )
-                            }
+                            Text(
+                                "${tracks.size} local · ${offlineDownloads.size} offline · ${OrngThemes.allBuiltIn.size} themes",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                color = tokens.palette.inkMuted
+                            )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             NeoBrutalCircleButton(
@@ -483,7 +459,7 @@ fun ExploreStudioHub(
                     }
                 }
 
-                // 1B. EXPLORE ACCOUNT / SIGN-IN CARD
+                // 2. EXPLORE ACCOUNT / SIGN-IN CARD
                 item {
                     ExploreAccountSignInCard(
                         account = account,
@@ -491,21 +467,7 @@ fun ExploreStudioHub(
                     )
                 }
 
-                // 2. NATIVE STREAM ENGINE QUICK LAUNCHER CARD (WITH BEAT-REACTIVE BOOMBOX)
-                item {
-                    NativeStreamHubConsoleCard(
-                        offlineCount = offlineDownloads.size,
-                        activeDownloadCount = activeDownloadTasks.size,
-                        activeTrackTitle = playback.currentTrack?.title,
-                        isPlaying = playback.isPlaying,
-                        beatPulse = telemetry.beatPulse,
-                        onOpenNativeStream = { activeDestination = ExploreDestination.YOUTUBE_MUSIC },
-                        onOpenLiveRadio = { activeDestination = ExploreDestination.RADIO },
-                        onOpenEqualizer = onOpenEqualizer
-                    )
-                }
-
-                // 3. CREATIVE EXPORT LAB BANNER WITH RETRO TV STICKER
+                // 3. CREATIVE EXPORT LAB BANNER (Clean 2-line hierarchy, zero line-wrap cut)
                 item {
                     Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                         Box(
@@ -524,28 +486,29 @@ fun ExploreStudioHub(
                                 .bouncyClick { onOpenCreativeStudio("RECEIPT") }
                                 .padding(14.dp)
                                 .testTag("menu_creative_studio_banner"),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            NeoBrutalCartoonSticker(
-                                kind = BrutalStickerKind.RETRO_TV,
-                                size = 38.dp,
-                                primaryColor = Color(0xFFFF9DE2),
-                                secondaryColor = Color(0xFF7CD4FF),
-                                rotationDeg = -6f
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
-                                    text = "CREATIVE EXPORT LAB (8 STUDIOS)",
+                                    text = "CREATIVE EXPORT LAB",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontFamily = tokens.displayFont,
                                         fontWeight = FontWeight.Black
                                     ),
-                                    color = Color(0xFF111111)
+                                    color = Color(0xFF111111),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Receipts · Vinyl OBI · Posters · Polaroids · Riso · Mixtape A/B",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                    text = "(8 STUDIOS)",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
                                     color = Color(0xFF23202A)
                                 )
                             }
@@ -582,8 +545,8 @@ fun ExploreStudioHub(
                 item {
                     NeoBrutalTickerBar(
                         items = listOf(
-                            "NATIVE EXOPLAYER",
-                            "ENGINE: ${settings.audioOutputPlugin}",
+                            "BOUNZE AUDIO ENGINE",
+                            "OUTPUT: ${settings.audioOutputPlugin}",
                             "QUEUE: ${playback.queue.size} TRACKS",
                             "${settings.bitDepth}-BIT DSP",
                             "THEME: $paletteName"
@@ -611,7 +574,7 @@ fun ExploreStudioHub(
                                 selectedColor = Color(0xFF7CD4FF),
                                 onClick = onOpenAccount
                             )
-                            NeoBrutalOptionPill(label = "Native Stream", selected = false, onClick = { activeDestination = ExploreDestination.YOUTUBE_MUSIC })
+                            NeoBrutalOptionPill(label = "Video & Stream", selected = false, onClick = { activeDestination = ExploreDestination.YOUTUBE_MUSIC })
                             NeoBrutalOptionPill(label = "Live Web Radio", selected = false, onClick = { activeDestination = ExploreDestination.RADIO })
                             NeoBrutalOptionPill(label = "Audio Info", selected = false, onClick = onOpenAudioInfo)
                             NeoBrutalOptionPill(label = "Queue (${playback.queue.size})", selected = false, onClick = onOpenQueue)
@@ -622,33 +585,6 @@ fun ExploreStudioHub(
                             NeoBrutalOptionPill(label = "Lyrics Sources", selected = false, onClick = { onOpenSettingsCategory("LYRICS") })
                             NeoBrutalOptionPill(label = "Replay Setup", selected = false, onClick = onReplayWalkthrough)
                         }
-                    }
-                }
-
-                // 5B. ANIMATED GEOMETRIC WAVE ROW + CHECKER ZINE DIVIDER
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "ALL STUDIOS",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 1.sp
-                                ),
-                                color = tokens.palette.ink
-                            )
-                            NeoBrutalGeometricWaveRow()
-                        }
-                        NeoBrutalDividerStrip(
-                            style = BrutalDividerStyle.CHECKER,
-                            accentColor = Color(0xFFCCFF00),
-                            height = 8.dp
-                        )
                     }
                 }
 
@@ -751,11 +687,9 @@ fun ExploreStudioHub(
                     }
                 }
 
-                // 7. CREATOR SIGNATURE BLOCK — MADE BY MATTHEW CORPUZ
+                // 7. SINGLE CREATOR SIGNATURE STAMP
                 item {
                     Spacer(Modifier.height(4.dp))
-                    BounzeCreatorSignatureCard()
-                    Spacer(Modifier.height(8.dp))
                     MatthewCorpuzCreatorStamp()
                 }
             }
@@ -833,7 +767,7 @@ private fun ExploreAccountSignInCard(
                     text = if (account.isSignedIn) {
                         account.email.ifBlank { "CLOUD SYNC ACTIVE" }
                     } else {
-                        "Sync YouTube streams, playlists & vault"
+                        "Sync streams, playlists & vault"
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                     color = if (account.isSignedIn) Color(0xFF282433) else Color(0xFFCBD5E1),
@@ -895,7 +829,7 @@ private fun ExploreYouTubeAccountStrip(
                 text = if (account.isSignedIn) {
                     "SIGNED IN AS ${account.displayName.uppercase()}"
                 } else {
-                    "SIGN IN TO SYNC YOUTUBE & STREAM HISTORY"
+                    "SIGN IN TO SYNC STREAM HISTORY"
                 },
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = tokens.monoFont,
@@ -932,189 +866,6 @@ private fun ExploreYouTubeAccountStrip(
             .height(2.dp)
             .background(Color(0xFF111111))
     )
-}
-
-@Composable
-private fun NativeStreamHubConsoleCard(
-    offlineCount: Int,
-    activeDownloadCount: Int,
-    activeTrackTitle: String?,
-    isPlaying: Boolean,
-    beatPulse: Float = 0f,
-    onOpenNativeStream: () -> Unit,
-    onOpenLiveRadio: () -> Unit,
-    onOpenEqualizer: () -> Unit
-) {
-    val tokens = LocalOrngTokens.current
-    val pulse = rememberInfiniteTransition(label = "hubStreamPulse")
-    val dotAlpha by pulse.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(780, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "hubDotAlpha"
-    )
-
-    Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 5.dp, y = 5.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(tokens.palette.ink)
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF13151E))
-                .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .alpha(if (isPlaying) dotAlpha else 0.7f)
-                                .clip(CircleShape)
-                                .background(if (isPlaying) Color(0xFFCCFF00) else Color(0xFF7CD4FF))
-                        )
-                        Text(
-                            text = "BOUNZE NATIVE STREAM ENGINE",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.8.sp
-                            ),
-                            color = Color(0xFFCCFF00)
-                        )
-                    }
-
-                    Text(
-                        text = if (!activeTrackTitle.isNullOrBlank()) {
-                            "ACTIVE: $activeTrackTitle"
-                        } else {
-                            "Zero WebView · Hardware ExoPlayer HD & Live Radio"
-                        },
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (offlineCount > 0 || activeDownloadCount > 0) {
-                        OrngPillBadge(
-                            text = if (activeDownloadCount > 0) "DL $activeDownloadCount" else "$offlineCount VAULT",
-                            bgColor = Color(0xFFFF9DE2),
-                            contentColor = Color(0xFF111111),
-                            useMono = true
-                        )
-                    }
-                    NeoBrutalBouncingBoombox(
-                        isPlaying = isPlaying,
-                        beatPulse = beatPulse,
-                        size = 52.dp,
-                        bodyColor = Color(0xFF7CD4FF),
-                        speakerColor = Color(0xFFCCFF00)
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                BrutalMechanicalButton(
-                    onClick = onOpenNativeStream,
-                    containerColor = Color(0xFF7CD4FF),
-                    shadowOffset = 3.dp,
-                    cornerRadius = 11.dp,
-                    modifier = Modifier.weight(1.2f),
-                    contentPadding = PaddingValues(vertical = 10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Icon(Icons.Rounded.OndemandVideo, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                        Text(
-                            "STREAM HD",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 9.5.sp
-                            ),
-                            color = Color(0xFF111111),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                BrutalMechanicalButton(
-                    onClick = onOpenLiveRadio,
-                    containerColor = Color(0xFFFF9F68),
-                    shadowOffset = 3.dp,
-                    cornerRadius = 11.dp,
-                    modifier = Modifier.weight(1.1f),
-                    contentPadding = PaddingValues(vertical = 10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Icon(Icons.Rounded.Radio, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                        Text(
-                            "LIVE FM",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 9.5.sp
-                            ),
-                            color = Color(0xFF111111),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                BrutalMechanicalButton(
-                    onClick = onOpenEqualizer,
-                    containerColor = Color(0xFFCCFF00),
-                    shadowOffset = 3.dp,
-                    cornerRadius = 11.dp,
-                    modifier = Modifier.weight(0.85f),
-                    contentPadding = PaddingValues(vertical = 10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                        Text(
-                            "DSP",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 9.5.sp
-                            ),
-                            color = Color(0xFF111111),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -1170,7 +921,7 @@ private fun MatthewCorpuzCreatorStamp() {
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "BOUNZE! NATIVE AUDIO & STREAM STUDIO",
+                        text = "BOUNZE! STUDIO",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Bold,
@@ -1192,11 +943,6 @@ private fun MatthewCorpuzCreatorStamp() {
         }
     }
 }
-
-// =========================================================================
-// REDESIGNED NEO-BRUTALIST ANALOG FM / LIVE WEB RADIO TUNER
-// WITH LIVE ICY NOW-AIRING METADATA + REAL-TIME LATENCY PROBER
-// =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -1304,15 +1050,14 @@ private fun LiveWebRadioScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            NeoBrutalCartoonSticker(
-                                kind = BrutalStickerKind.BOOMBOX,
-                                size = 28.dp,
-                                primaryColor = Color(0xFFFF9F68),
-                                secondaryColor = Color(0xFFCCFF00),
-                                rotationDeg = -4f
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isPlaying && isStreamActive) Color(0xFFFF4D6D) else Color(0xFF666A78))
                             )
                             Text(
-                                text = "FM TUNER // NATIVE OKHTTP",
+                                text = "LIVE FM TUNER",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black,
@@ -1578,14 +1323,6 @@ private fun LiveWebRadioScreen(
         }
 
         item {
-            NeoBrutalDividerStrip(
-                style = BrutalDividerStyle.HAZARD,
-                accentColor = Color(0xFFFFD84D),
-                height = 9.dp
-            )
-        }
-
-        item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                 Box(
                     modifier = Modifier
@@ -1637,7 +1374,7 @@ private fun LiveWebRadioScreen(
                         onClick = {
                             val url = customStreamUrl.trim()
                             if (url.startsWith("http://") || url.startsWith("https://")) {
-                                onPlayRadioStream("Custom Native Stream", url, "Live Stream")
+                                onPlayRadioStream("Custom Stream", url, "Live Stream")
                             } else {
                                 onShowToast("Enter a valid http:// or https:// audio stream URL")
                             }
