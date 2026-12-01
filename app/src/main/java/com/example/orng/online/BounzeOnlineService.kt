@@ -8,6 +8,7 @@ import java.io.BufferedInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 data class OnlineMetadataMatch(
@@ -27,6 +28,21 @@ data class OnlineRadioStation(
     val country: String,
     val bitrateKbps: Int,
     val faviconUrl: String?
+)
+
+data class RadioCountryOption(
+    val code: String,
+    val name: String,
+    val stationCount: Int = 0
+)
+
+data class IptvChannel(
+    val id: String,
+    val name: String,
+    val streamUrl: String,
+    val logoUrl: String?,
+    val category: String,
+    val countryCode: String
 )
 
 data class StreamHealthProbeResult(
@@ -55,33 +71,306 @@ data class RadioGenrePack(
     val accentHex: Long
 )
 
-/**
- * Online metadata enrichment, live ICY stream metadata reader, latency prober,
- * and global live radio client running on Dispatchers.IO.
- * Combines Radio Browser live stations with 30+ curated global streams and
- * gracefully falls back when offline or rate-limited.
- */
 object BounzeOnlineService {
 
-    private const val BOUNZE_UA = "BounzeAudioStudio/2.5 (Android; NativeExo; contact@bounze.app)"
+    private const val BOUNZE_UA = "BounzeAudioStudio/2.5 (Android; contact@bounze.app)"
 
     private val artworkCache = ConcurrentHashMap<String, List<OnlineMetadataMatch>>()
     private val creditsCache = ConcurrentHashMap<String, TrackCreditsInfo>()
     private val artistBioCache = ConcurrentHashMap<String, ArtistBioInfo>()
+    private val iptvCache = ConcurrentHashMap<String, List<IptvChannel>>()
+
+    private val radioBrowserHosts = listOf(
+        "https://de1.api.radio-browser.info",
+        "https://nl1.api.radio-browser.info",
+        "https://at1.api.radio-browser.info",
+        "https://fr1.api.radio-browser.info"
+    )
 
     val radioGenrePacks: List<RadioGenrePack> = listOf(
-        RadioGenrePack("all", "Global All", "WORLD", 0xFFCCFF00),
+        RadioGenrePack("all", "Global Top", "WORLD", 0xFFCCFF00),
         RadioGenrePack("lofi", "Lo-Fi & Chill", "STUDY", 0xFF7CD4FF),
-        RadioGenrePack("synthwave", "Synthwave", "NEON", 0xFFFF9DE2),
-        RadioGenrePack("electronic", "Electronic", "CLUB", 0xFF4BE3B0),
-        RadioGenrePack("jazz", "Jazz Lounge", "VINYL", 0xFFFFD84D),
-        RadioGenrePack("ambient", "Ambient Space", "DRIFT", 0xFFC7B8FF),
         RadioGenrePack("pop", "Pop & Hits", "TOP", 0xFFFF9F68),
-        RadioGenrePack("kpop", "K-Pop & Asian", "SEOUL", 0xFFFDA4AF),
+        RadioGenrePack("kpop", "K-Pop", "SEOUL", 0xFFFDA4AF),
         RadioGenrePack("citypop", "City Pop & J-Pop", "TOKYO", 0xFFFFE548),
+        RadioGenrePack("electronic", "Electronic", "CLUB", 0xFF4BE3B0),
+        RadioGenrePack("synthwave", "Synthwave", "NEON", 0xFFFF9DE2),
+        RadioGenrePack("jazz", "Jazz Lounge", "VINYL", 0xFFFFD84D),
+        RadioGenrePack("ambient", "Ambient", "DRIFT", 0xFFC7B8FF),
         RadioGenrePack("rock", "Indie & Rock", "STAGE", 0xFFFF6B57),
         RadioGenrePack("hiphop", "Hip-Hop & R&B", "BEATS", 0xFFA8F5D4),
-        RadioGenrePack("classical", "Classical & Score", "ORCH", 0xFFE0E7FF)
+        RadioGenrePack("classical", "Classical", "ORCH", 0xFFE0E7FF),
+        RadioGenrePack("news", "News & Talk", "LIVE", 0xFFD9F99D)
+    )
+
+    val allCountriesAndDependencies: List<RadioCountryOption> = listOf(
+        RadioCountryOption("ALL", "Worldwide"),
+        RadioCountryOption("AF", "Afghanistan"),
+        RadioCountryOption("AX", "Aland Islands"),
+        RadioCountryOption("AL", "Albania"),
+        RadioCountryOption("DZ", "Algeria"),
+        RadioCountryOption("AS", "American Samoa"),
+        RadioCountryOption("AD", "Andorra"),
+        RadioCountryOption("AO", "Angola"),
+        RadioCountryOption("AI", "Anguilla"),
+        RadioCountryOption("AQ", "Antarctica"),
+        RadioCountryOption("AG", "Antigua and Barbuda"),
+        RadioCountryOption("AR", "Argentina"),
+        RadioCountryOption("AM", "Armenia"),
+        RadioCountryOption("AW", "Aruba"),
+        RadioCountryOption("AU", "Australia"),
+        RadioCountryOption("AT", "Austria"),
+        RadioCountryOption("AZ", "Azerbaijan"),
+        RadioCountryOption("BS", "Bahamas"),
+        RadioCountryOption("BH", "Bahrain"),
+        RadioCountryOption("BD", "Bangladesh"),
+        RadioCountryOption("BB", "Barbados"),
+        RadioCountryOption("BY", "Belarus"),
+        RadioCountryOption("BE", "Belgium"),
+        RadioCountryOption("BZ", "Belize"),
+        RadioCountryOption("BJ", "Benin"),
+        RadioCountryOption("BM", "Bermuda"),
+        RadioCountryOption("BT", "Bhutan"),
+        RadioCountryOption("BO", "Bolivia"),
+        RadioCountryOption("BQ", "Bonaire, Sint Eustatius and Saba"),
+        RadioCountryOption("BA", "Bosnia and Herzegovina"),
+        RadioCountryOption("BW", "Botswana"),
+        RadioCountryOption("BV", "Bouvet Island"),
+        RadioCountryOption("BR", "Brazil"),
+        RadioCountryOption("IO", "British Indian Ocean Territory"),
+        RadioCountryOption("VG", "British Virgin Islands"),
+        RadioCountryOption("BN", "Brunei"),
+        RadioCountryOption("BG", "Bulgaria"),
+        RadioCountryOption("BF", "Burkina Faso"),
+        RadioCountryOption("BI", "Burundi"),
+        RadioCountryOption("CV", "Cabo Verde"),
+        RadioCountryOption("KH", "Cambodia"),
+        RadioCountryOption("CM", "Cameroon"),
+        RadioCountryOption("CA", "Canada"),
+        RadioCountryOption("KY", "Cayman Islands"),
+        RadioCountryOption("CF", "Central African Republic"),
+        RadioCountryOption("TD", "Chad"),
+        RadioCountryOption("CL", "Chile"),
+        RadioCountryOption("CN", "China"),
+        RadioCountryOption("CX", "Christmas Island"),
+        RadioCountryOption("CC", "Cocos (Keeling) Islands"),
+        RadioCountryOption("CO", "Colombia"),
+        RadioCountryOption("KM", "Comoros"),
+        RadioCountryOption("CG", "Congo"),
+        RadioCountryOption("CD", "Congo (DRC)"),
+        RadioCountryOption("CK", "Cook Islands"),
+        RadioCountryOption("CR", "Costa Rica"),
+        RadioCountryOption("CI", "Cote d'Ivoire"),
+        RadioCountryOption("HR", "Croatia"),
+        RadioCountryOption("CU", "Cuba"),
+        RadioCountryOption("CW", "Curacao"),
+        RadioCountryOption("CY", "Cyprus"),
+        RadioCountryOption("CZ", "Czechia"),
+        RadioCountryOption("DK", "Denmark"),
+        RadioCountryOption("DJ", "Djibouti"),
+        RadioCountryOption("DM", "Dominica"),
+        RadioCountryOption("DO", "Dominican Republic"),
+        RadioCountryOption("EC", "Ecuador"),
+        RadioCountryOption("EG", "Egypt"),
+        RadioCountryOption("SV", "El Salvador"),
+        RadioCountryOption("GQ", "Equatorial Guinea"),
+        RadioCountryOption("ER", "Eritrea"),
+        RadioCountryOption("EE", "Estonia"),
+        RadioCountryOption("SZ", "Eswatini"),
+        RadioCountryOption("ET", "Ethiopia"),
+        RadioCountryOption("FK", "Falkland Islands"),
+        RadioCountryOption("FO", "Faroe Islands"),
+        RadioCountryOption("FJ", "Fiji"),
+        RadioCountryOption("FI", "Finland"),
+        RadioCountryOption("FR", "France"),
+        RadioCountryOption("GF", "French Guiana"),
+        RadioCountryOption("PF", "French Polynesia"),
+        RadioCountryOption("TF", "French Southern Territories"),
+        RadioCountryOption("GA", "Gabon"),
+        RadioCountryOption("GM", "Gambia"),
+        RadioCountryOption("GE", "Georgia"),
+        RadioCountryOption("DE", "Germany"),
+        RadioCountryOption("GH", "Ghana"),
+        RadioCountryOption("GI", "Gibraltar"),
+        RadioCountryOption("GR", "Greece"),
+        RadioCountryOption("GL", "Greenland"),
+        RadioCountryOption("GD", "Grenada"),
+        RadioCountryOption("GP", "Guadeloupe"),
+        RadioCountryOption("GU", "Guam"),
+        RadioCountryOption("GT", "Guatemala"),
+        RadioCountryOption("GG", "Guernsey"),
+        RadioCountryOption("GN", "Guinea"),
+        RadioCountryOption("GW", "Guinea-Bissau"),
+        RadioCountryOption("GY", "Guyana"),
+        RadioCountryOption("HT", "Haiti"),
+        RadioCountryOption("HM", "Heard Island and McDonald Islands"),
+        RadioCountryOption("HN", "Honduras"),
+        RadioCountryOption("HK", "Hong Kong"),
+        RadioCountryOption("HU", "Hungary"),
+        RadioCountryOption("IS", "Iceland"),
+        RadioCountryOption("IN", "India"),
+        RadioCountryOption("ID", "Indonesia"),
+        RadioCountryOption("IR", "Iran"),
+        RadioCountryOption("IQ", "Iraq"),
+        RadioCountryOption("IE", "Ireland"),
+        RadioCountryOption("IM", "Isle of Man"),
+        RadioCountryOption("IL", "Israel"),
+        RadioCountryOption("IT", "Italy"),
+        RadioCountryOption("JM", "Jamaica"),
+        RadioCountryOption("JP", "Japan"),
+        RadioCountryOption("JE", "Jersey"),
+        RadioCountryOption("JO", "Jordan"),
+        RadioCountryOption("KZ", "Kazakhstan"),
+        RadioCountryOption("KE", "Kenya"),
+        RadioCountryOption("KI", "Kiribati"),
+        RadioCountryOption("XK", "Kosovo"),
+        RadioCountryOption("KW", "Kuwait"),
+        RadioCountryOption("KG", "Kyrgyzstan"),
+        RadioCountryOption("LA", "Laos"),
+        RadioCountryOption("LV", "Latvia"),
+        RadioCountryOption("LB", "Lebanon"),
+        RadioCountryOption("LS", "Lesotho"),
+        RadioCountryOption("LR", "Liberia"),
+        RadioCountryOption("LY", "Libya"),
+        RadioCountryOption("LI", "Liechtenstein"),
+        RadioCountryOption("LT", "Lithuania"),
+        RadioCountryOption("LU", "Luxembourg"),
+        RadioCountryOption("MO", "Macau"),
+        RadioCountryOption("MG", "Madagascar"),
+        RadioCountryOption("MW", "Malawi"),
+        RadioCountryOption("MY", "Malaysia"),
+        RadioCountryOption("MV", "Maldives"),
+        RadioCountryOption("ML", "Mali"),
+        RadioCountryOption("MT", "Malta"),
+        RadioCountryOption("MH", "Marshall Islands"),
+        RadioCountryOption("MQ", "Martinique"),
+        RadioCountryOption("MR", "Mauritania"),
+        RadioCountryOption("MU", "Mauritius"),
+        RadioCountryOption("YT", "Mayotte"),
+        RadioCountryOption("MX", "Mexico"),
+        RadioCountryOption("FM", "Micronesia"),
+        RadioCountryOption("MD", "Moldova"),
+        RadioCountryOption("MC", "Monaco"),
+        RadioCountryOption("MN", "Mongolia"),
+        RadioCountryOption("ME", "Montenegro"),
+        RadioCountryOption("MS", "Montserrat"),
+        RadioCountryOption("MA", "Morocco"),
+        RadioCountryOption("MZ", "Mozambique"),
+        RadioCountryOption("MM", "Myanmar"),
+        RadioCountryOption("NA", "Namibia"),
+        RadioCountryOption("NR", "Nauru"),
+        RadioCountryOption("NP", "Nepal"),
+        RadioCountryOption("NL", "Netherlands"),
+        RadioCountryOption("NC", "New Caledonia"),
+        RadioCountryOption("NZ", "New Zealand"),
+        RadioCountryOption("NI", "Nicaragua"),
+        RadioCountryOption("NE", "Niger"),
+        RadioCountryOption("NG", "Nigeria"),
+        RadioCountryOption("NU", "Niue"),
+        RadioCountryOption("NF", "Norfolk Island"),
+        RadioCountryOption("KP", "North Korea"),
+        RadioCountryOption("MK", "North Macedonia"),
+        RadioCountryOption("MP", "Northern Mariana Islands"),
+        RadioCountryOption("NO", "Norway"),
+        RadioCountryOption("OM", "Oman"),
+        RadioCountryOption("PK", "Pakistan"),
+        RadioCountryOption("PW", "Palau"),
+        RadioCountryOption("PS", "Palestine"),
+        RadioCountryOption("PA", "Panama"),
+        RadioCountryOption("PG", "Papua New Guinea"),
+        RadioCountryOption("PY", "Paraguay"),
+        RadioCountryOption("PE", "Peru"),
+        RadioCountryOption("PH", "Philippines"),
+        RadioCountryOption("PN", "Pitcairn Islands"),
+        RadioCountryOption("PL", "Poland"),
+        RadioCountryOption("PT", "Portugal"),
+        RadioCountryOption("PR", "Puerto Rico"),
+        RadioCountryOption("QA", "Qatar"),
+        RadioCountryOption("RE", "Reunion"),
+        RadioCountryOption("RO", "Romania"),
+        RadioCountryOption("RU", "Russia"),
+        RadioCountryOption("RW", "Rwanda"),
+        RadioCountryOption("BL", "Saint Barthelemy"),
+        RadioCountryOption("SH", "Saint Helena, Ascension and Tristan da Cunha"),
+        RadioCountryOption("KN", "Saint Kitts and Nevis"),
+        RadioCountryOption("LC", "Saint Lucia"),
+        RadioCountryOption("MF", "Saint Martin"),
+        RadioCountryOption("PM", "Saint Pierre and Miquelon"),
+        RadioCountryOption("VC", "Saint Vincent and the Grenadines"),
+        RadioCountryOption("WS", "Samoa"),
+        RadioCountryOption("SM", "San Marino"),
+        RadioCountryOption("ST", "Sao Tome and Principe"),
+        RadioCountryOption("SA", "Saudi Arabia"),
+        RadioCountryOption("SN", "Senegal"),
+        RadioCountryOption("RS", "Serbia"),
+        RadioCountryOption("SC", "Seychelles"),
+        RadioCountryOption("SL", "Sierra Leone"),
+        RadioCountryOption("SG", "Singapore"),
+        RadioCountryOption("SX", "Sint Maarten"),
+        RadioCountryOption("SK", "Slovakia"),
+        RadioCountryOption("SI", "Slovenia"),
+        RadioCountryOption("SB", "Solomon Islands"),
+        RadioCountryOption("SO", "Somalia"),
+        RadioCountryOption("ZA", "South Africa"),
+        RadioCountryOption("GS", "South Georgia and the South Sandwich Islands"),
+        RadioCountryOption("KR", "South Korea"),
+        RadioCountryOption("SS", "South Sudan"),
+        RadioCountryOption("ES", "Spain"),
+        RadioCountryOption("LK", "Sri Lanka"),
+        RadioCountryOption("SD", "Sudan"),
+        RadioCountryOption("SR", "Suriname"),
+        RadioCountryOption("SJ", "Svalbard and Jan Mayen"),
+        RadioCountryOption("SE", "Sweden"),
+        RadioCountryOption("CH", "Switzerland"),
+        RadioCountryOption("SY", "Syria"),
+        RadioCountryOption("TW", "Taiwan"),
+        RadioCountryOption("TJ", "Tajikistan"),
+        RadioCountryOption("TZ", "Tanzania"),
+        RadioCountryOption("TH", "Thailand"),
+        RadioCountryOption("TL", "Timor-Leste"),
+        RadioCountryOption("TG", "Togo"),
+        RadioCountryOption("TK", "Tokelau"),
+        RadioCountryOption("TO", "Tonga"),
+        RadioCountryOption("TT", "Trinidad and Tobago"),
+        RadioCountryOption("TN", "Tunisia"),
+        RadioCountryOption("TR", "Turkey"),
+        RadioCountryOption("TM", "Turkmenistan"),
+        RadioCountryOption("TC", "Turks and Caicos Islands"),
+        RadioCountryOption("TV", "Tuvalu"),
+        RadioCountryOption("UG", "Uganda"),
+        RadioCountryOption("UA", "Ukraine"),
+        RadioCountryOption("AE", "United Arab Emirates"),
+        RadioCountryOption("GB", "United Kingdom"),
+        RadioCountryOption("US", "United States"),
+        RadioCountryOption("UM", "United States Minor Outlying Islands"),
+        RadioCountryOption("VI", "United States Virgin Islands"),
+        RadioCountryOption("UY", "Uruguay"),
+        RadioCountryOption("UZ", "Uzbekistan"),
+        RadioCountryOption("VU", "Vanuatu"),
+        RadioCountryOption("VA", "Vatican City"),
+        RadioCountryOption("VE", "Venezuela"),
+        RadioCountryOption("VN", "Vietnam"),
+        RadioCountryOption("WF", "Wallis and Futuna"),
+        RadioCountryOption("EH", "Western Sahara"),
+        RadioCountryOption("YE", "Yemen"),
+        RadioCountryOption("ZM", "Zambia"),
+        RadioCountryOption("ZW", "Zimbabwe")
+    )
+
+    val featuredCountries: List<RadioCountryOption>
+        get() = allCountriesAndDependencies
+
+    val iptvCategories: List<Pair<String, String>> = listOf(
+        "music" to "Music TV",
+        "entertainment" to "Entertainment",
+        "movies" to "Movies",
+        "news" to "World News",
+        "sports" to "Sports",
+        "animation" to "Anime & Cartoons",
+        "documentary" to "Documentary",
+        "kids" to "Kids",
+        "classic" to "Classic TV",
+        "general" to "General"
     )
 
     private val curatedGlobalStations: List<OnlineRadioStation> = listOf(
@@ -192,40 +481,51 @@ object BounzeOnlineService {
 
     suspend fun fetchLiveRadioStations(
         tag: String = "lofi",
-        query: String = ""
+        query: String = "",
+        countryCode: String = "ALL",
+        limit: Int = 80
     ): List<OnlineRadioStation> = withContext(Dispatchers.IO) {
-        val cleanTag = tag.trim().lowercase()
-        val cleanQuery = query.trim().lowercase()
+        val cleanTag = tag.trim().lowercase(Locale.US)
+        val cleanQuery = query.trim()
+        val cleanCountry = countryCode.trim().uppercase(Locale.US)
 
         val matchingCurated = curatedGlobalStations.filter { st ->
-            when {
+            val countryOk = cleanCountry == "ALL" || st.country.equals(cleanCountry, ignoreCase = true)
+            val queryOk = when {
                 cleanQuery.isNotBlank() ->
-                    st.name.lowercase().contains(cleanQuery) ||
-                        st.genre.lowercase().contains(cleanQuery) ||
-                        st.country.lowercase().contains(cleanQuery)
-                cleanTag == "radio-garden" || cleanTag == "radiogarden" || cleanTag == "global" || cleanTag == "all" || cleanTag.isBlank() -> true
-                else -> st.genre.equals(cleanTag, ignoreCase = true) || st.name.lowercase().contains(cleanTag)
+                    st.name.contains(cleanQuery, ignoreCase = true) ||
+                        st.genre.contains(cleanQuery, ignoreCase = true) ||
+                        st.country.contains(cleanQuery, ignoreCase = true)
+                cleanTag == "all" || cleanTag == "global" || cleanTag.isBlank() -> true
+                else -> st.genre.equals(cleanTag, ignoreCase = true) || st.name.contains(cleanTag, ignoreCase = true)
             }
+            countryOk && queryOk
         }
 
-        val hosts = listOf(
-            "https://de1.api.radio-browser.info",
-            "https://nl1.api.radio-browser.info",
-            "https://at1.api.radio-browser.info"
-        )
-        for (host in hosts) {
+        for (host in radioBrowserHosts) {
             val remote = runCatching {
                 val url = when {
-                    query.isNotBlank() -> {
-                        val q = URLEncoder.encode(query.trim(), "UTF-8")
-                        "$host/json/stations/search?name=$q&limit=24&hidebroken=true&order=clickcount&reverse=true"
+                    cleanQuery.isNotBlank() && cleanCountry != "ALL" && cleanCountry.length == 2 -> {
+                        val q = URLEncoder.encode(cleanQuery, "UTF-8")
+                        "$host/json/stations/search?name=$q&countrycode=$cleanCountry&limit=$limit&hidebroken=true&order=clickcount&reverse=true"
+                    }
+                    cleanQuery.isNotBlank() -> {
+                        val q = URLEncoder.encode(cleanQuery, "UTF-8")
+                        "$host/json/stations/search?name=$q&limit=$limit&hidebroken=true&order=clickcount&reverse=true"
+                    }
+                    cleanCountry != "ALL" && cleanCountry.length == 2 && cleanTag != "all" && cleanTag.isNotBlank() -> {
+                        val t = URLEncoder.encode(cleanTag, "UTF-8")
+                        "$host/json/stations/search?countrycode=$cleanCountry&tag=$t&limit=$limit&hidebroken=true&order=clickcount&reverse=true"
+                    }
+                    cleanCountry != "ALL" && cleanCountry.length == 2 -> {
+                        "$host/json/stations/bycountrycodeexact/$cleanCountry?limit=$limit&hidebroken=true&order=clickcount&reverse=true"
                     }
                     cleanTag == "all" || cleanTag == "global" || cleanTag.isBlank() -> {
-                        "$host/json/stations/topclick/24"
+                        "$host/json/stations/topclick/$limit"
                     }
                     else -> {
                         val t = URLEncoder.encode(cleanTag, "UTF-8")
-                        "$host/json/stations/bytag/$t?limit=24&hidebroken=true&order=clickcount&reverse=true"
+                        "$host/json/stations/bytag/$t?limit=$limit&hidebroken=true&order=clickcount&reverse=true"
                     }
                 }
                 val body = httpGet(url) ?: return@runCatching emptyList()
@@ -242,7 +542,7 @@ object BounzeOnlineService {
                                 name = name,
                                 streamUrl = resolved,
                                 genre = o.optString("tags").split(',').firstOrNull()?.trim().orEmpty().ifBlank { cleanTag.ifBlank { "radio" } },
-                                country = o.optString("countrycode").trim().ifBlank { "INTL" },
+                                country = o.optString("countrycode").trim().ifBlank { cleanCountry.takeIf { it != "ALL" } ?: "INTL" },
                                 bitrateKbps = o.optInt("bitrate", 128).coerceAtLeast(64),
                                 faviconUrl = o.optString("favicon").trim().takeIf { it.startsWith("http") }
                             )
@@ -259,10 +559,73 @@ object BounzeOnlineService {
         matchingCurated.ifEmpty { curatedGlobalStations }
     }
 
-    /**
-     * Measures real connection latency, HTTP status, content type, and ICY headers
-     * for any live audio/video stream URL before or during native ExoPlayer playback.
-     */
+    suspend fun fetchIptvChannelsByCountry(countryCode: String): List<IptvChannel> = withContext(Dispatchers.IO) {
+        val cc = countryCode.trim().lowercase(Locale.US)
+        if (cc.isBlank() || cc == "all") {
+            return@withContext fetchIptvChannelsByCategory("music")
+        }
+        val cacheKey = "country_$cc"
+        iptvCache[cacheKey]?.let { return@withContext it }
+
+        val url = "https://iptv-org.github.io/iptv/countries/$cc.m3u"
+        val raw = httpGet(url, accept = "*/*") ?: return@withContext emptyList()
+        val parsed = parseM3uChannels(raw, defaultCountry = cc.uppercase(Locale.US))
+        if (parsed.isNotEmpty()) iptvCache[cacheKey] = parsed
+        parsed
+    }
+
+    suspend fun fetchIptvChannelsByCategory(category: String): List<IptvChannel> = withContext(Dispatchers.IO) {
+        val cat = category.trim().lowercase(Locale.US).ifBlank { "music" }
+        val cacheKey = "cat_$cat"
+        iptvCache[cacheKey]?.let { return@withContext it }
+
+        val url = "https://iptv-org.github.io/iptv/categories/$cat.m3u"
+        val raw = httpGet(url, accept = "*/*") ?: return@withContext emptyList()
+        val parsed = parseM3uChannels(raw, defaultCountry = "WORLD", defaultCategory = cat.uppercase(Locale.US))
+        if (parsed.isNotEmpty()) iptvCache[cacheKey] = parsed
+        parsed
+    }
+
+    private fun parseM3uChannels(
+        m3uText: String,
+        defaultCountry: String = "WORLD",
+        defaultCategory: String = "LIVE TV"
+    ): List<IptvChannel> {
+        val lines = m3uText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        val out = mutableListOf<IptvChannel>()
+        val logoRegex = Regex("""tvg-logo="([^"]+)"""")
+        val groupRegex = Regex("""group-title="([^"]+)"""")
+        val idRegex = Regex("""tvg-id="([^"]+)"""")
+
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i]
+            if (line.startsWith("#EXTINF")) {
+                val nextUrl = lines.getOrNull(i + 1).orEmpty()
+                if (nextUrl.startsWith("http://") || nextUrl.startsWith("https://")) {
+                    val name = line.substringAfterLast(',', "").trim().ifBlank { "Live Channel" }
+                    val logo = logoRegex.find(line)?.groupValues?.getOrNull(1)?.takeIf { it.startsWith("http") }
+                    val group = groupRegex.find(line)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() } ?: defaultCategory
+                    val cid = idRegex.find(line)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "tv_${out.size}_${name.hashCode()}"
+                    out.add(
+                        IptvChannel(
+                            id = cid,
+                            name = name,
+                            streamUrl = nextUrl,
+                            logoUrl = logo,
+                            category = group,
+                            countryCode = defaultCountry
+                        )
+                    )
+                    i += 2
+                    continue
+                }
+            }
+            i++
+        }
+        return out.distinctBy { it.streamUrl }.take(250)
+    }
+
     suspend fun probeStreamHealth(streamUrl: String): StreamHealthProbeResult = withContext(Dispatchers.IO) {
         val startMs = System.currentTimeMillis()
         var conn: HttpURLConnection? = null
@@ -303,10 +666,6 @@ object BounzeOnlineService {
         }
     }
 
-    /**
-     * Reads Shoutcast/Icecast inline ICY metadata (`StreamTitle='Artist - Song';`)
-     * directly from a live radio stream so Bounze displays what's currently airing in real time.
-     */
     suspend fun fetchIcyNowPlaying(streamUrl: String): IcyNowPlayingInfo? = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
@@ -368,14 +727,14 @@ object BounzeOnlineService {
         }
     }
 
-    private fun httpGet(endpoint: String): String? {
+    private fun httpGet(endpoint: String, accept: String = "application/json"): String? {
         val conn = (URL(endpoint).openConnection() as? HttpURLConnection) ?: return null
         return try {
             conn.requestMethod = "GET"
-            conn.connectTimeout = 5000
-            conn.readTimeout = 6000
+            conn.connectTimeout = 6000
+            conn.readTimeout = 8000
             conn.setRequestProperty("User-Agent", BOUNZE_UA)
-            conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("Accept", accept)
             if (conn.responseCode in 200..299) {
                 conn.inputStream.bufferedReader().use { it.readText() }
             } else null
