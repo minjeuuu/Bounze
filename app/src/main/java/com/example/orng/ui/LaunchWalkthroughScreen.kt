@@ -1,22 +1,34 @@
 package com.example.orng.ui
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,22 +37,27 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,64 +65,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.orng.data.NowPlayingSkin
 import com.example.orng.data.OrngSettingsState
-import com.example.orng.lyrics.LyricsProvider
-import com.example.ui.theme.AlbumArtPastelExtractor
-import com.example.ui.theme.ChromeStyle
-import com.example.ui.theme.FontPairing
+import com.example.orng.data.SeekbarStyle
 import com.example.ui.theme.LocalOrngTokens
 import com.example.ui.theme.OrngThemes
-import java.util.Calendar
+import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
-private data class WorldChoice(
-    val themeId: String,
-    val title: String,
-    val subtitle: String,
-    val tag: String,
-    val chrome: ChromeStyle
-)
-
-private val walkthroughWorlds = listOf(
-    WorldChoice("brain_orely_grid", "Brain Grid Acid", "Graph grid cream, vibrant coral & acid lime", "GRID", ChromeStyle.NEOBRUTAL_CANDY),
-    WorldChoice("brodish_cream_poster", "Brodish Cream", "Editorial cream poster, sunny yellow & cobalt", "POSTER", ChromeStyle.NEOBRUTAL_CANDY),
-    WorldChoice("acid_lime_brutal", "Acid Lime Studio", "Electric lime, crisp white cards & coral", "BRUTAL", ChromeStyle.NEOBRUTAL_CANDY),
-    WorldChoice("split_pink_brutal", "Split Pink Brutal", "Bubblegum pink, mint punch & thick black ink", "ZINE", ChromeStyle.NEOBRUTAL_CANDY),
-    WorldChoice("y2k_popup_window", "Y2K Pop-Up Pastel", "Desktop window bars, cream & pink", "Y2K OS", ChromeStyle.NEOBRUTAL_WINDOW),
-    WorldChoice("sector_tech_brutal", "Sector Tech Mono", "Stark obsidian, paper white & signal lime", "TECH", ChromeStyle.NEOBRUTAL_CANDY),
-    WorldChoice("poweramp_dark_pro", "Obsidian Hi-Fi", "Pitch dark audio deck & neon mint rails", "HI-FI", ChromeStyle.POWERAMP_PRO),
-    WorldChoice("apple_ios_light_frost", "iOS Frost Light", "Pearl white frosted glass & crimson pop", "iOS", ChromeStyle.IOS_LIQUID_GLASS)
-)
-
-private val walkthroughAccentSwatches = listOf(
-    "" to "Theme Auto",
-    "#FF6B57" to "Hot Coral",
-    "#FF3B5C" to "iOS Crimson",
-    "#CCFF00" to "Acid Lime",
-    "#5CF28B" to "Signal Mint",
-    "#FF5BA8" to "Bubblegum",
-    "#3300FF" to "Cobalt Ink",
-    "#00F5D4" to "Arcade Cyan"
-)
-
-private val walkthroughDecks = listOf(
-    Triple(NowPlayingSkin.NEOBRUTAL_CREAM, "Cream Brutal Card", "Chunky cream pill deck with crisp offset shadow & timecodes"),
-    Triple(NowPlayingSkin.STATIONERY, "Y2K Pop-Up Window", "Retro desktop window header, pink progress & clean lines"),
-    Triple(NowPlayingSkin.POWERAMP_PRO, "Studio Waveform", "Full-width waveform scrubber, centered play orb & hi-res pill"),
-    Triple(NowPlayingSkin.APPLE_GLASS, "Glass Stage", "Full-bleed ambient art blur, high-contrast glass & volume bar"),
-    Triple(NowPlayingSkin.HYBRID_POWER_APPLE, "Hybrid Wave + Glass", "Ambient art bleed paired with studio waveform transport"),
-    Triple(NowPlayingSkin.COVERFLOW_VINYL, "3D Vinyl Stack", "Angled 3D album coverflow rack with tactile transport"),
-    Triple(NowPlayingSkin.VINYL_TURNTABLE, "Vinyl Turntable", "Spinning vinyl disc with moving stylus arm"),
-    Triple(NowPlayingSkin.IPOD_CLASSIC, "iPod Classic Wheel", "Retro LCD display & tactile click-wheel deck")
-)
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LaunchWalkthroughScreen(
     settings: OrngSettingsState,
@@ -114,729 +98,303 @@ fun LaunchWalkthroughScreen(
     onFinishWalkthrough: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     var step by remember { mutableIntStateOf(0) } // 0..4
-    var timeMatchedEnabled by remember { mutableStateOf(false) }
+    var demoProgress by remember { mutableFloatStateOf(0.42f) }
+    var demoPlaying by remember { mutableStateOf(true) }
+    val totalSteps = 5
 
-    val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
-    val timeSlotInfo = remember(currentHour) {
-        when (currentHour) {
-            in 6..16 -> Triple("DAYLIGHT STUDIO", "acid_lime_brutal", "Bright high-contrast Acid Lime for daytime")
-            in 17..19 -> Triple("GOLDEN HOUR", "brodish_cream_poster", "Warm editorial cream poster for evening")
-            else -> Triple("NIGHT SESSION", "poweramp_dark_pro", "Deep obsidian dark deck for late-night listening")
+    LaunchedEffect(step, demoPlaying) {
+        if (step == 2 && demoPlaying) {
+            while (step == 2 && demoPlaying) {
+                demoProgress = (demoProgress + 0.008f) % 1f
+                delay(45L)
+            }
         }
     }
 
-    val stepTitles = listOf(
-        "01 / PICK YOUR WORLD",
-        "02 / PAPER, INK & TYPE",
-        "03 / NOW PLAYING DECK",
-        "04 / AUDIO & DSP ENGINE",
-        "05 / LYRICS & LIBRARY"
+    val stepAccents = remember {
+        listOf(
+            Color(0xFFCCFF00),
+            Color(0xFFFF9DE2),
+            Color(0xFF7CD4FF),
+            Color(0xFFFFD84D),
+            Color(0xFFC7B8FF)
+        )
+    }
+    val stepTitles = remember {
+        listOf(
+            "WELCOME TO BOUNZE!",
+            "PICK YOUR WORLD",
+            "CHOOSE YOUR SEEKBAR",
+            "DIAL THE AUDIO ENGINE",
+            "READY TO SPIN"
+        )
+    }
+    val activeAccent = stepAccents[step.coerceIn(0, stepAccents.lastIndex)]
+    val progressFrac by animateFloatAsState(
+        targetValue = (step + 1).toFloat() / totalSteps.toFloat(),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "walkthrough_progress"
     )
-    val totalSteps = stepTitles.size
 
-    Box(
+    val demoPeaksJson = remember {
+        "[0.25,0.42,0.68,0.84,0.52,0.91,0.74,0.36,0.61,0.88,0.95,0.72,0.48,0.64,0.86,0.55,0.38,0.79,0.92,0.66,0.44,0.71,0.85,0.59,0.31,0.62,0.89,0.77,0.46,0.83,0.96,0.69,0.51,0.75,0.82,0.41]"
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(tokens.palette.bg)
-            .testTag("launch_walkthrough_root"),
+            .testTag("launch_walkthrough_screen"),
         contentAlignment = Alignment.TopCenter
     ) {
+        val isWide = maxWidth >= 680.dp
+        val horizPad = if (isWide) 28.dp else 16.dp
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 760.dp)
+                .widthIn(max = 860.dp)
         ) {
-            // Edge-to-Edge Pinned Top Header
+            // 1. SOLID NEO-BRUTALIST HEADER WITH INTERACTIVE STEP PILLS
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.palette.surface)
+                    .background(activeAccent)
                     .statusBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizPad, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "BOUNZE! SETUP",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = tokens.displayFont,
+                            text = "SETUP · 0${step + 1} / 0$totalSteps",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black,
-                                letterSpacing = 0.8.sp
+                                letterSpacing = 1.sp
                             ),
-                            color = tokens.palette.ink
+                            color = Color(0xFF282433)
                         )
                         Text(
                             text = stepTitles[step],
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
                             ),
-                            color = tokens.palette.inkMuted
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    OrngPillBadge(
-                        text = "STEP ${step + 1} / $totalSteps",
-                        useMono = true,
-                        bgColor = tokens.palette.cardHighlight
-                    )
+                    NeoBrutalGeometricWaveRow()
                 }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Tappable Step Indicators + Progress Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizPad)
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     for (i in 0 until totalSteps) {
+                        val isDone = i < step
+                        val isCurrent = i == step
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(9.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(if (i <= step) tokens.palette.accent else tokens.palette.surface2)
-                                .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(50))
+                                .height(22.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    when {
+                                        isCurrent -> Color(0xFF111111)
+                                        isDone -> Color(0xFF111111).copy(alpha = 0.22f)
+                                        else -> Color(0x33FFFFFF)
+                                    }
+                                )
+                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
+                                .clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    step = i
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "0${i + 1}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.sp
+                                ),
+                                color = if (isCurrent) activeAccent else Color(0xFF111111)
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizPad)
+                        .padding(bottom = 10.dp)
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0x33111111))
+                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(4.dp))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progressFrac)
+                            .fillMaxHeight()
+                            .background(Color(0xFF111111))
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.6.dp)
+                        .background(Color(0xFF111111))
+                )
+            }
+
+            // 2. INTERACTIVE STEP STAGE
+            AnimatedContent(
+                targetState = step,
+                transitionSpec = {
+                    val forward = targetState >= initialState
+                    val enter = slideInHorizontally(
+                        spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
+                    ) { if (forward) it / 2 else -it / 2 } + fadeIn(tween(180))
+                    val exit = slideOutHorizontally(tween(150)) { if (forward) -it / 3 else it / 3 } + fadeOut(tween(130))
+                    enter togetherWith exit
+                },
+                modifier = Modifier.weight(1f),
+                label = "walkthrough_step_anim"
+            ) { activeStep ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = horizPad, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    when (activeStep) {
+                        0 -> WalkthroughWelcomeStep()
+                        1 -> WalkthroughThemeAndBackdropStep(
+                            settings = settings,
+                            onSelectTheme = {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                onSelectTheme(it)
+                            },
+                            onUpdateSettings = onUpdateSettings
+                        )
+                        2 -> WalkthroughSeekbarStep(
+                            settings = settings,
+                            demoProgress = demoProgress,
+                            demoPlaying = demoPlaying,
+                            demoPeaksJson = demoPeaksJson,
+                            onToggleDemoPlay = { demoPlaying = !demoPlaying },
+                            onSeekDemo = { demoProgress = it },
+                            onUpdateSettings = onUpdateSettings
+                        )
+                        3 -> WalkthroughAudioEngineStep(
+                            settings = settings,
+                            onUpdateSettings = onUpdateSettings
+                        )
+                        else -> WalkthroughReadyStep(
+                            settings = settings,
+                            paletteName = tokens.palette.name
                         )
                     }
                 }
             }
-            Box(
+
+            // 3. SOLID BOTTOM NAVIGATION BAR
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp)
-                    .background(tokens.palette.borderColor)
-            )
-
-            // Full-Bleed Scrollable Step Content
-            AnimatedContent(
-                targetState = step,
-                modifier = Modifier.weight(1f),
-                transitionSpec = {
-                    val dir = if (targetState > initialState) 1 else -1
-                    (slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.82f)) { dir * it / 3 } + fadeIn()) togetherWith
-                        (slideOutHorizontally { -dir * it / 4 } + fadeOut())
-                },
-                label = "walkthrough_step"
-            ) { currentStep ->
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .background(tokens.palette.surface)
+                    .navigationBarsPadding()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.4.dp)
+                        .background(tokens.palette.ink)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizPad, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    when (currentStep) {
-                        0 -> {
-                            item {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = "Choose how BOUNZE feels.",
-                                        style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontFamily = tokens.displayFont,
-                                            fontWeight = FontWeight.Black
-                                        ),
-                                        color = tokens.palette.ink
-                                    )
-                                    Text(
-                                        text = "Every button, sheet, EQ bar, and border updates live right now.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = tokens.palette.inkMuted
-                                    )
-                                }
-                            }
-
-                            item {
-                                OrngCard(containerColor = tokens.palette.surface) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(34.dp)
-                                                        .clip(RoundedCornerShape(9.dp))
-                                                        .background(Color(0xFF7CD4FF))
-                                                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(9.dp)),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(Icons.Rounded.Schedule, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                                                }
-                                                Column {
-                                                    Text(
-                                                        text = "Match Time of Day (${timeSlotInfo.first})",
-                                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-                                                        color = tokens.palette.ink
-                                                    )
-                                                    Text(
-                                                        text = timeSlotInfo.third,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = tokens.palette.inkMuted
-                                                    )
-                                                }
-                                            }
-                                            NeoBrutalSwitch(
-                                                checked = timeMatchedEnabled,
-                                                onCheckedChange = { on ->
-                                                    timeMatchedEnabled = on
-                                                    if (on) {
-                                                        onSelectTheme(timeSlotInfo.second)
-                                                        onUpdateSettings {
-                                                            it.copy(
-                                                                chromeStyleOverrideId = "auto",
-                                                                customAccentHex = ""
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            )
-                                        }
-
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(1.4.dp)
-                                                .background(tokens.palette.ink.copy(alpha = 0.14f))
-                                        )
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(34.dp)
-                                                        .clip(RoundedCornerShape(9.dp))
-                                                        .background(Color(0xFFFF9DE2))
-                                                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(9.dp)),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                                                }
-                                                Column {
-                                                    Text(
-                                                        text = "Album-Art Adaptive Palette",
-                                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-                                                        color = tokens.palette.ink
-                                                    )
-                                                    Text(
-                                                        text = "Extract high-contrast colors from the playing cover art",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = tokens.palette.inkMuted
-                                                    )
-                                                }
-                                            }
-                                            NeoBrutalSwitch(
-                                                checked = settings.albumArtTintEnabled,
-                                                onCheckedChange = { on ->
-                                                    onUpdateSettings { it.copy(albumArtTintEnabled = on) }
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            walkthroughWorlds.chunked(2).forEach { pair ->
-                                item {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        pair.forEach { world ->
-                                            val pal = OrngThemes.byId(world.themeId)
-                                            val selected = settings.activeThemeId == world.themeId
-                                            OrngCard(
-                                                containerColor = pal.bg,
-                                                onClick = {
-                                                    timeMatchedEnabled = false
-                                                    onSelectTheme(world.themeId)
-                                                    onUpdateSettings {
-                                                        it.copy(
-                                                            chromeStyleOverrideId = "auto",
-                                                            borderThicknessOverrideDp = -1f,
-                                                            shadowOffsetOverrideDp = -1f,
-                                                            customAccentHex = ""
-                                                        )
-                                                    }
-                                                },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("walkthrough_world_${world.themeId}")
-                                            ) {
-                                                Column(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(12.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                            Box(Modifier.size(16.dp).clip(CircleShape).background(pal.accent).border(1.4.dp, pal.ink, CircleShape))
-                                                            Box(Modifier.size(16.dp).clip(CircleShape).background(pal.surface).border(1.4.dp, pal.ink, CircleShape))
-                                                            Box(Modifier.size(16.dp).clip(CircleShape).background(pal.cardHighlight).border(1.4.dp, pal.ink, CircleShape))
-                                                        }
-                                                        OrngPillBadge(
-                                                            text = if (selected) "ON" else world.tag,
-                                                            useMono = true,
-                                                            bgColor = if (selected) pal.accent else pal.surface,
-                                                            contentColor = if (selected) pal.onAccent else pal.ink
-                                                        )
-                                                    }
-                                                    Text(
-                                                        text = world.title,
-                                                        style = MaterialTheme.typography.titleSmall.copy(
-                                                            fontFamily = tokens.displayFont,
-                                                            fontWeight = FontWeight.Black
-                                                        ),
-                                                        color = pal.ink,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = world.subtitle,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = pal.inkMuted,
-                                                        maxLines = 2,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-
-                        1 -> {
-                            item {
+                    if (step > 0) {
+                        BrutalMechanicalButton(
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                step--
+                            },
+                            containerColor = tokens.palette.surface2,
+                            modifier = Modifier.weight(0.75f).height(54.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = tokens.palette.ink, modifier = Modifier.size(18.dp))
                                 Text(
-                                    text = "Tune borders, accents & fonts.",
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontFamily = tokens.displayFont,
+                                    text = "BACK",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black
                                     ),
                                     color = tokens.palette.ink
                                 )
                             }
-                            item {
-                                OrngCard {
-                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text("Accent Color Pop", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            walkthroughAccentSwatches.take(4).forEach { (hex, label) ->
-                                                AccentSwatchChip(
-                                                    hex = hex,
-                                                    label = label,
-                                                    selected = settings.customAccentHex == hex,
-                                                    onClick = { onUpdateSettings { it.copy(customAccentHex = hex) } },
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                        }
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            walkthroughAccentSwatches.drop(4).forEach { (hex, label) ->
-                                                AccentSwatchChip(
-                                                    hex = hex,
-                                                    label = label,
-                                                    selected = settings.customAccentHex == hex,
-                                                    onClick = { onUpdateSettings { it.copy(customAccentHex = hex) } },
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            item {
-                                OrngCard {
-                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        val borderVal = if (settings.borderThicknessOverrideDp < 0f) tokens.borderWidth.value else settings.borderThicknessOverrideDp
-                                        val shadowVal = if (settings.shadowOffsetOverrideDp < 0f) tokens.shadowOffset.value else settings.shadowOffsetOverrideDp
-                                        Text(
-                                            "Ink Border Weight: ${String.format(Locale.US, "%.1f", borderVal)} dp",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-                                            color = tokens.palette.ink
-                                        )
-                                        NeoBrutalSlider(
-                                            value = borderVal.coerceIn(0f, 3.8f),
-                                            onValueChange = { v -> onUpdateSettings { it.copy(borderThicknessOverrideDp = v) } },
-                                            valueRange = 0f..3.8f
-                                        )
-                                        Text(
-                                            "Hard Offset Shadow: ${String.format(Locale.US, "%.1f", shadowVal)} dp",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-                                            color = tokens.palette.ink
-                                        )
-                                        NeoBrutalSlider(
-                                            value = shadowVal.coerceIn(0f, 7f),
-                                            onValueChange = { v -> onUpdateSettings { it.copy(shadowOffsetOverrideDp = v) } },
-                                            valueRange = 0f..7f
-                                        )
-                                    }
-                                }
-                            }
-                            item {
-                                OrngCard {
-                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("Paper & Grid Backdrop", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
-                                        listOf(
-                                            "GRAPH_GRID" to "Graph Grid",
-                                            "SQUARES_CHECKER" to "Checker Grid",
-                                            "DOT_MATRIX" to "Dot Matrix",
-                                            "NOTEBOOK_RULED" to "Notebook Paper",
-                                            "VINTAGE_NEWSPRINT" to "Newsprint Zine",
-                                            "FLAT_BOLD" to "Flat Bold"
-                                        ).chunked(2).forEach { pair ->
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                pair.forEach { (id, lbl) ->
-                                                    NeoBrutalOptionPill(
-                                                        label = lbl,
-                                                        selected = settings.paperBackdropStyle == id,
-                                                        onClick = {
-                                                            onUpdateSettings {
-                                                                it.copy(paperBackdropStyle = id, gridPaperEnabled = id != "FLAT_BOLD")
-                                                            }
-                                                        },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            item {
-                                OrngCard {
-                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("Typography", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
-                                        FontPairing.neoBrutalCurated.forEach { fp ->
-                                            val sel = settings.fontPairingId == fp.id
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(if (sel) tokens.palette.cardHighlight else tokens.palette.surface2)
-                                                    .border(if (sel) 2.2.dp else 1.2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
-                                                    .clickable {
-                                                        onUpdateSettings {
-                                                            it.copy(fontPairingId = fp.id, autoThemeFont = fp == FontPairing.AUTO_THEME)
-                                                        }
-                                                    }
-                                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(fp.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
-                                                    Text(fp.subtitle, style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
-                                                }
-                                                if (sel) OrngPillBadge(text = "ON", useMono = true, bgColor = tokens.palette.accent, contentColor = tokens.palette.onAccent)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        2 -> {
-                            item {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = "Pick your Now Playing deck.",
-                                        style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontFamily = tokens.displayFont,
-                                            fontWeight = FontWeight.Black
-                                        ),
-                                        color = tokens.palette.ink
-                                    )
-                                    Text(
-                                        text = "Switch between Cream Brutal, Y2K Pop-Up, Studio Waveform, Vinyl, Cassette, and iPod anytime.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = tokens.palette.inkMuted
-                                    )
-                                }
-                            }
-                            walkthroughDecks.forEach { (skin, title, desc) ->
-                                item {
-                                    val sel = settings.activeSkinId == skin.id
-                                    OrngCard(
-                                        containerColor = if (sel) tokens.palette.cardHighlight else tokens.palette.surface,
-                                        onClick = { onUpdateSettings { it.copy(activeSkinId = skin.id) } },
-                                        modifier = Modifier.testTag("walkthrough_deck_${skin.id}")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(13.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    text = title,
-                                                    style = MaterialTheme.typography.titleMedium.copy(
-                                                        fontFamily = tokens.displayFont,
-                                                        fontWeight = FontWeight.Black
-                                                    ),
-                                                    color = if (sel) Color(0xFF111111) else tokens.palette.ink
-                                                )
-                                                Text(
-                                                    text = desc,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                                    color = if (sel) Color(0xFF282433) else tokens.palette.inkMuted
-                                                )
-                                            }
-                                            Spacer(Modifier.width(8.dp))
-                                            OrngPillBadge(
-                                                text = if (sel) "SELECTED" else skin.shortName.uppercase(Locale.US),
-                                                useMono = true,
-                                                bgColor = if (sel) tokens.palette.accent else tokens.palette.surface2,
-                                                contentColor = if (sel) tokens.palette.onAccent else tokens.palette.ink
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        3 -> {
-                            item {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = "Tune your Audio & DSP engine.",
-                                        style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontFamily = tokens.displayFont,
-                                            fontWeight = FontWeight.Black
-                                        ),
-                                        color = tokens.palette.ink
-                                    )
-                                    Text(
-                                        text = "Configure 10-band EQ, gapless playback, and tactile feedback.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = tokens.palette.inkMuted
-                                    )
-                                }
-                            }
-                            item {
-                                OrngCard {
-                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Icon(Icons.Rounded.Equalizer, contentDescription = null, tint = tokens.palette.accent)
-                                            Text("Audio Pipeline", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
-                                        }
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("10-Band Equalizer", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                                            NeoBrutalSwitch(
-                                                checked = settings.eqEnabled,
-                                                onCheckedChange = { on -> onUpdateSettings { it.copy(eqEnabled = on) } }
-                                            )
-                                        }
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Gapless Playback", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                                            NeoBrutalSwitch(
-                                                checked = settings.gaplessPlayback,
-                                                onCheckedChange = { on -> onUpdateSettings { it.copy(gaplessPlayback = on) } }
-                                            )
-                                        }
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Loudness Normalization", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                                            NeoBrutalSwitch(
-                                                checked = settings.loudnessNormalize,
-                                                onCheckedChange = { on -> onUpdateSettings { it.copy(loudnessNormalize = on) } }
-                                            )
-                                        }
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Tactile Click Sounds", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                                            NeoBrutalSwitch(
-                                                checked = settings.tactileUiSounds,
-                                                onCheckedChange = { on -> onUpdateSettings { it.copy(tactileUiSounds = on) } }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        else -> {
-                            item {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = "Lyrics & Library Preferences.",
-                                        style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontFamily = tokens.displayFont,
-                                            fontWeight = FontWeight.Black
-                                        ),
-                                        color = tokens.palette.ink
-                                    )
-                                    Text(
-                                        text = "Choose your default synced lyrics source and library scanner behavior.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = tokens.palette.inkMuted
-                                    )
-                                }
-                            }
-                            item {
-                                OrngCard {
-                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("Online Lyrics Source", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Auto-Fetch Missing Lyrics", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                                            NeoBrutalSwitch(
-                                                checked = settings.autoFetchOnlineLyrics,
-                                                onCheckedChange = { on -> onUpdateSettings { it.copy(autoFetchOnlineLyrics = on) } }
-                                            )
-                                        }
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Show Bilingual Translations", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                                            NeoBrutalSwitch(
-                                                checked = settings.lyricsShowTranslation,
-                                                onCheckedChange = { on -> onUpdateSettings { it.copy(lyricsShowTranslation = on) } }
-                                            )
-                                        }
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Auto-Scan Music on Launch", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                                            NeoBrutalSwitch(
-                                                checked = settings.autoScanOnLaunch,
-                                                onCheckedChange = { on -> onUpdateSettings { it.copy(autoScanOnLaunch = on) } }
-                                            )
-                                        }
-                                        LyricsProvider.entries.chunked(2).forEach { row ->
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                row.forEach { prov ->
-                                                    val sel = settings.preferredLyricsProviderId == prov.id
-                                                    NeoBrutalOptionPill(
-                                                        label = prov.label,
-                                                        selected = sel,
-                                                        onClick = { onUpdateSettings { it.copy(preferredLyricsProviderId = prov.id) } },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                }
-                                                if (row.size == 1) Spacer(Modifier.weight(1f))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
-                }
-            }
 
-            // Edge-to-Edge Pinned Bottom Navigation Footer
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(tokens.palette.borderColor)
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(tokens.palette.surface)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (step > 0) {
-                    Box(
+                    BrutalMechanicalButton(
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            if (step < totalSteps - 1) {
+                                step++
+                            } else {
+                                onFinishWalkthrough()
+                            }
+                        },
+                        containerColor = if (step == totalSteps - 1) Color(0xFFCCFF00) else activeAccent,
                         modifier = Modifier
-                            .weight(0.38f)
+                            .weight(1.4f)
                             .height(54.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(tokens.palette.surface)
-                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
-                            .bouncyClick { step -= 1 }
-                            .testTag("walkthrough_back_btn"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = null,
-                                tint = tokens.palette.ink,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "BACK",
-                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                color = tokens.palette.ink,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-                val shadowDp = if (tokens.shadowOffset > 0.dp) 4.dp else 0.dp
-                Box(
-                    modifier = Modifier
-                        .weight(if (step > 0) 0.62f else 1f)
-                        .height(54.dp + shadowDp)
-                        .padding(end = shadowDp, bottom = shadowDp)
-                ) {
-                    if (shadowDp > 0.dp) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .offset(x = shadowDp, y = shadowDp)
-                                .background(tokens.palette.ink, RoundedCornerShape(16.dp))
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(tokens.palette.accent)
-                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
-                            .bouncyClick {
-                                if (step < totalSteps - 1) step += 1 else onFinishWalkthrough()
-                            }
-                            .testTag("walkthrough_next_btn"),
-                        contentAlignment = Alignment.Center
+                            .testTag(if (step == totalSteps - 1) "walkthrough_finish_btn" else "walkthrough_next_btn")
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = if (step < totalSteps - 1) "CONTINUE" else "ENTER BOUNZE!",
-                                style = MaterialTheme.typography.titleMedium.copy(
+                                text = if (step == totalSteps - 1) "LAUNCH BOUNZE!" else "NEXT STEP",
+                                style = MaterialTheme.typography.titleSmall.copy(
                                     fontFamily = tokens.displayFont,
                                     fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.8.sp
+                                    letterSpacing = 0.6.sp
                                 ),
-                                color = tokens.palette.onAccent,
-                                maxLines = 1,
-                                softWrap = false
+                                color = Color(0xFF111111)
                             )
-                            if (step < totalSteps - 1) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                    contentDescription = null,
-                                    tint = tokens.palette.onAccent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = if (step == totalSteps - 1) Icons.Rounded.PlayArrow else Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null,
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
@@ -846,38 +404,566 @@ fun LaunchWalkthroughScreen(
 }
 
 @Composable
-private fun AccentSwatchChip(
-    hex: String,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+private fun WalkthroughWelcomeStep() {
     val tokens = LocalOrngTokens.current
-    val swatchCol = if (hex.isBlank()) tokens.palette.accent else AlbumArtPastelExtractor.hexToColor(hex, tokens.palette.accent)
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) tokens.palette.cardHighlight else tokens.palette.surface2)
-            .border(if (selected) 2.2.dp else 1.2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+    val view = LocalView.current
+    var tapCount by remember { mutableIntStateOf(0) }
+    val inf = rememberInfiniteTransition(label = "wt_welcome_hero")
+    val spin by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
+        label = "wt_orbit"
+    )
+    val bob by inf.animateFloat(
+        initialValue = -6f,
+        targetValue = 6f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "wt_bob"
+    )
+    val tapScale by animateFloatAsState(
+        targetValue = if (tapCount % 2 == 1) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "wt_tap_scale"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(228.dp)
+            .padding(end = 5.dp, bottom = 5.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(swatchCol)
-                .border(1.5.dp, tokens.palette.ink, CircleShape)
+                .matchParentSize()
+                .offset(x = 5.dp, y = 5.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(tokens.palette.ink)
         )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-            color = tokens.palette.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFF14151E))
+                .border(3.dp, tokens.palette.ink, RoundedCornerShape(22.dp))
+                .clickable {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    tapCount++
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.5f
+                val orbitR = size.minDimension * 0.39f
+                val cols = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF), Color(0xFFFF6B57))
+                for (i in 0 until 6) {
+                    val a = (spin + i * 60f) * (PI / 180f).toFloat()
+                    val ox = cx + cos(a) * orbitR
+                    val oy = cy + sin(a) * orbitR
+                    val r = 13.dp.toPx()
+                    rotate(spin * (if (i % 2 == 0) 1.5f else -1.5f), Offset(ox, oy)) {
+                        when (i % 3) {
+                            0 -> {
+                                val star = Path().apply {
+                                    for (k in 0 until 8) {
+                                        val sr = if (k % 2 == 0) r else r * 0.36f
+                                        val sa = k * (PI.toFloat() / 4f)
+                                        val px = ox + cos(sa) * sr
+                                        val py = oy + sin(sa) * sr
+                                        if (k == 0) moveTo(px, py) else lineTo(px, py)
+                                    }
+                                    close()
+                                }
+                                drawPath(star, cols[i])
+                                drawPath(star, Color(0xFF111111), style = Stroke(2.dp.toPx()))
+                            }
+                            1 -> {
+                                drawCircle(cols[i], r * 0.72f, Offset(ox, oy))
+                                drawCircle(Color(0xFF111111), r * 0.72f, Offset(ox, oy), style = Stroke(2.dp.toPx()))
+                            }
+                            else -> {
+                                drawRect(cols[i], Offset(ox - r * 0.65f, oy - r * 0.65f), Size(r * 1.3f, r * 1.3f))
+                                drawRect(Color(0xFF111111), Offset(ox - r * 0.65f, oy - r * 0.65f), Size(r * 1.3f, r * 1.3f), style = Stroke(2.dp.toPx()))
+                            }
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    translationY = bob
+                    scaleX = tapScale
+                    scaleY = tapScale
+                }
+            ) {
+                NeoBrutalWinkingMascot(size = 104.dp, isWinking = tapCount % 2 == 0, beatPulse = 0.45f)
+            }
+
+            NeoBrutalCornerStamp(
+                text = "HI-RES 24-BIT",
+                bgColor = Color(0xFFCCFF00),
+                rotationDeg = -6f,
+                modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
+            )
+            NeoBrutalCornerStamp(
+                text = "NEO-BRUTAL",
+                bgColor = Color(0xFFFF9DE2),
+                rotationDeg = 5f,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
+            )
+        }
+    }
+
+    NeoBrutalTickerBar(
+        items = listOf("32-BIT FLOAT DSP", "12 WAVEFORM SEEKBARS", "15 HOME WIDGETS", "10 LYRICS SOURCES", "12 ARCADE GAMES")
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        val pillars = listOf(
+            Triple("Hi-Res Audio & Studio Karaoke", "10-band EQ, phase-coherent vocal remover, reverb & speed control", BrutalStickerKind.BOOMBOX to Color(0xFFCCFF00)),
+            Triple("Synced Bilingual Lyrics", "10 live lyric sources with side-by-side translation & pronunciation", BrutalStickerKind.STARBURST to Color(0xFF7CD4FF)),
+            Triple("28 Stages & 15 Home Widgets", "Vinyl, Cassette, iPod Click-Wheel, Photocard & exact home widgets", BrutalStickerKind.VINYL_MINI to Color(0xFFFF9DE2))
         )
+        pillars.forEach { (title, desc, badge) ->
+            OrngCard(containerColor = tokens.palette.surface) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    NeoBrutalCartoonSticker(
+                        kind = badge.first,
+                        size = 38.dp,
+                        primaryColor = badge.second,
+                        secondaryColor = Color(0xFF111111)
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = tokens.palette.ink
+                        )
+                        Text(
+                            text = desc,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.palette.inkMuted
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WalkthroughThemeAndBackdropStep(
+    settings: OrngSettingsState,
+    onSelectTheme: (String) -> Unit,
+    onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val featuredThemes = remember {
+        listOf(
+            "acid_lime_brutal",
+            "brodish_cream_poster",
+            "poweramp_dark_pro",
+            "y2k_popup_window",
+            "bubblegum_comic_zine",
+            "lavender_lime_brutal",
+            "sector_tech_brutal",
+            "midnight_editorial_lime"
+        ).mapNotNull { id -> OrngThemes.allBuiltIn.firstOrNull { it.id == id } }
+    }
+
+    // Live Mini-Deck Preview reflecting the chosen theme
+    OrngCard(containerColor = tokens.palette.surface) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tokens.palette.accent)
+                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                NeoBrutalMiniEqBars(isPlaying = true, barColor = tokens.palette.onAccent, modifier = Modifier.size(22.dp))
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = tokens.palette.name.uppercase(Locale.US),
+                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                    color = tokens.palette.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "LIVE PREVIEW · ${settings.paperBackdropStyle.replace('_', ' ')}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                    color = tokens.palette.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            OrngPillBadge(text = if (tokens.palette.isDark) "DARK" else "LIGHT", bgColor = tokens.palette.cardHighlight, contentColor = Color(0xFF111111), useMono = true)
+        }
+    }
+
+    OrngCard(containerColor = tokens.palette.surface) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Palette, contentDescription = null, tint = tokens.palette.accent)
+                Text(
+                    text = "SELECT THEME PALETTE",
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                    color = tokens.palette.ink
+                )
+            }
+
+            featuredThemes.chunked(2).forEach { pair ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { pal ->
+                        val active = settings.activeThemeId == pal.id
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 3.dp, bottom = 3.dp)
+                                .bouncyClick { onSelectTheme(pal.id) }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .offset(x = 3.dp, y = 3.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF111111))
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(pal.surface)
+                                    .border(if (active) 2.8.dp else 1.8.dp, if (active) Color(0xFFCCFF00) else pal.borderColor, RoundedCornerShape(12.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Box(Modifier.size(14.dp).clip(CircleShape).background(pal.bg).border(1.2.dp, pal.ink, CircleShape))
+                                        Box(Modifier.size(14.dp).clip(CircleShape).background(pal.accent).border(1.2.dp, pal.ink, CircleShape))
+                                        Box(Modifier.size(14.dp).clip(CircleShape).background(pal.cardHighlight).border(1.2.dp, pal.ink, CircleShape))
+                                    }
+                                    if (active) {
+                                        Icon(Icons.Rounded.Check, contentDescription = "Active", tint = pal.accent, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                                Text(
+                                    text = pal.name,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                    color = pal.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    OrngCard(containerColor = tokens.palette.surface) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "PAPER & GRID BACKDROP",
+                style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                color = tokens.palette.ink
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "SQUARES_CHECKER" to "Brutal Squares",
+                    "GRAPH_GRID" to "Graph Grid",
+                    "DOT_MATRIX" to "Dot Matrix",
+                    "NOTEBOOK_RULED" to "Notebook",
+                    "VINTAGE_NEWSPRINT" to "Newsprint",
+                    "FLAT_BOLD" to "Flat Bold"
+                ).forEach { (id, label) ->
+                    NeoBrutalOptionPill(
+                        label = label,
+                        selected = settings.paperBackdropStyle == id,
+                        selectedColor = Color(0xFFCCFF00),
+                        onClick = {
+                            onUpdateSettings {
+                                it.copy(paperBackdropStyle = id, gridPaperEnabled = id != "FLAT_BOLD")
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WalkthroughSeekbarStep(
+    settings: OrngSettingsState,
+    demoProgress: Float,
+    demoPlaying: Boolean,
+    demoPeaksJson: String,
+    onToggleDemoPlay: () -> Unit,
+    onSeekDemo: (Float) -> Unit,
+    onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val activeStyle = remember(settings.seekbarStyleId) {
+        SeekbarStyle.entries.firstOrNull { it.id == settings.seekbarStyleId } ?: SeekbarStyle.POWERAMP_WAVE
+    }
+
+    OrngCard(containerColor = tokens.palette.surface) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tokens.palette.accent)
+                    Column {
+                        Text(
+                            text = activeStyle.label.uppercase(Locale.US),
+                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                            color = tokens.palette.ink
+                        )
+                        Text(
+                            text = activeStyle.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.palette.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                NeoBrutalCircleButton(
+                    onClick = onToggleDemoPlay,
+                    bgColor = Color(0xFFCCFF00),
+                    size = 38.dp
+                ) {
+                    Icon(
+                        imageVector = if (demoPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (demoPlaying) "Pause preview" else "Play preview",
+                        tint = Color(0xFF111111),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(tokens.palette.bg)
+                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
+                    .padding(14.dp)
+            ) {
+                BounzeSeekbarRouter(
+                    styleId = settings.seekbarStyleId,
+                    peaksJson = demoPeaksJson,
+                    progress = demoProgress,
+                    abStartFrac = null,
+                    abEndFrac = null,
+                    buddyId = "mochi_cat",
+                    isPlaying = demoPlaying,
+                    beatPulse = 0.45f,
+                    codecBadge = "FLAC · 24-BIT",
+                    onSeekFraction = onSeekDemo
+                )
+            }
+
+            Text(
+                text = "ALL 12 REAL-WAVEFORM SEEKBARS",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                color = tokens.palette.inkMuted
+            )
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SeekbarStyle.entries.forEach { st ->
+                    NeoBrutalOptionPill(
+                        label = st.label,
+                        selected = settings.seekbarStyleId == st.id,
+                        selectedColor = Color(0xFF7CD4FF),
+                        onClick = { onUpdateSettings { it.copy(seekbarStyleId = st.id) } }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WalkthroughAudioEngineStep(
+    settings: OrngSettingsState,
+    onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+
+    OrngCard(containerColor = tokens.palette.surface) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Equalizer, contentDescription = null, tint = tokens.palette.accent)
+                Text(
+                    text = "SOUND SIGNATURE & ENGINE",
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                    color = tokens.palette.ink
+                )
+            }
+
+            Text("OUTPUT PIPELINE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.inkMuted)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("AAUDIO" to "AAudio Hi-Res", "HI_RES_DIRECT" to "Direct Hi-Res", "OPENSL_ES" to "OpenSL ES").forEach { (id, lbl) ->
+                    NeoBrutalOptionPill(
+                        label = lbl,
+                        selected = settings.audioOutputPlugin == id,
+                        selectedColor = Color(0xFFFFD84D),
+                        onClick = { onUpdateSettings { it.copy(audioOutputPlugin = id) } }
+                    )
+                }
+            }
+
+            Text("DSP PRECISION", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.inkMuted)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(16 to "16-BIT", 24 to "24-BIT HI-RES", 32 to "32-BIT FLOAT").forEach { (bits, lbl) ->
+                    NeoBrutalOptionPill(
+                        label = lbl,
+                        selected = settings.bitDepth == bits,
+                        selectedColor = Color(0xFFCCFF00),
+                        onClick = { onUpdateSettings { it.copy(bitDepth = bits) } }
+                    )
+                }
+            }
+
+            NeoBrutalDividerStrip(style = BrutalDividerStyle.ZIGZAG)
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Gapless Playback", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                    Text("Seamless album & live set transitions", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                }
+                NeoBrutalSwitch(checked = settings.gaplessPlayback, onCheckedChange = { on -> onUpdateSettings { it.copy(gaplessPlayback = on) } })
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Auto-Fetch Synced Lyrics", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                    Text("Search 10 online providers automatically", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                }
+                NeoBrutalSwitch(checked = settings.autoFetchOnlineLyrics, onCheckedChange = { on -> onUpdateSettings { it.copy(autoFetchOnlineLyrics = on) } })
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Direct Volume Control (DVC)", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                    Text("Extra bass & EQ headroom without clipping", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                }
+                NeoBrutalSwitch(checked = settings.directVolumeControl, onCheckedChange = { on -> onUpdateSettings { it.copy(directVolumeControl = on) } })
+            }
+        }
+    }
+}
+
+@Composable
+private fun WalkthroughReadyStep(
+    settings: OrngSettingsState,
+    paletteName: String
+) {
+    val tokens = LocalOrngTokens.current
+    val seekbarLabel = SeekbarStyle.entries.firstOrNull { it.id == settings.seekbarStyleId }?.label ?: "Hi-Res Waveform"
+
+    Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 5.dp, y = 5.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(tokens.palette.ink)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF14151E))
+                .border(2.8.dp, tokens.palette.ink, RoundedCornerShape(20.dp))
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                NeoBrutalMiniEqBars(isPlaying = true, barColor = Color(0xFF7CD4FF), modifier = Modifier.size(width = 24.dp, height = 28.dp))
+                NeoBrutalBouncingBoombox(isPlaying = true, beatPulse = 0.65f, size = 76.dp)
+                NeoBrutalMiniEqBars(isPlaying = true, barColor = Color(0xFFFF9DE2), modifier = Modifier.size(width = 24.dp, height = 28.dp))
+            }
+            Text(
+                text = "CALIBRATION COMPLETE",
+                style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp),
+                color = Color(0xFFCCFF00),
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = "Your Neo-Brutalist audio studio is dialed in. Tap Launch below to start spinning.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.82f),
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+
+    OrngCard(containerColor = tokens.palette.surface) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "STUDIO CONFIGURATION",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                color = tokens.palette.inkMuted
+            )
+            listOf(
+                "THEME" to paletteName,
+                "BACKDROP" to settings.paperBackdropStyle.replace('_', ' '),
+                "SEEKBAR" to seekbarLabel,
+                "AUDIO ENGINE" to "${settings.audioOutputPlugin} · ${settings.bitDepth}-BIT",
+                "LYRICS" to if (settings.autoFetchOnlineLyrics) "AUTO (10 SOURCES)" else "MANUAL"
+            ).forEach { (k, v) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(k, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold), color = tokens.palette.inkMuted)
+                    OrngPillBadge(text = v.uppercase(Locale.US), bgColor = tokens.palette.surface2, useMono = true)
+                }
+            }
+        }
     }
 }
