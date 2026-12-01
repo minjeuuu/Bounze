@@ -53,7 +53,7 @@ data class GoogleAccountSnapshot(
     val isSignedIn: Boolean get() = uid.isNotBlank()
 }
 
-private data class StoredAuthSession(
+internal data class StoredAuthSession(
     val uid: String,
     val displayName: String,
     val email: String,
@@ -661,9 +661,9 @@ class YouTubeCloudRepository(context: Context) {
 
     private fun readLocalVault(uid: String): List<SavedYouTubeTrackDoc> = runCatching {
         val file = vaultFile(uid)
-        if (!file.exists()) return@runCatching emptyList()
+        if (!file.exists()) return@runCatching emptyList<SavedYouTubeTrackDoc>()
         val arr = JSONArray(file.readText())
-        buildList {
+        buildList<SavedYouTubeTrackDoc> {
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val doc = SavedYouTubeTrackDoc.fromJsonObject(obj)
@@ -754,7 +754,7 @@ class YouTubeCloudRepository(context: Context) {
     private fun fetchSupabaseTracks(uid: String): List<SavedYouTubeTrackDoc>? {
         val cfg = GoogleAuthManager.resolveSupabaseConfig(appContext) ?: return null
         val token = GoogleAuthManager.currentSession(appContext)?.accessToken?.takeIf { it.isNotBlank() } ?: return null
-        return runCatching {
+        return try {
             val encodedUid = URLEncoder.encode(uid, "UTF-8")
             val req = Request.Builder()
                 .url("${cfg.first}/rest/v1/youtube_saved?user_id=eq.$encodedUid&order=updated_at_ms.desc")
@@ -763,15 +763,18 @@ class YouTubeCloudRepository(context: Context) {
                 .get()
                 .build()
             GoogleAuthManager.httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching null
+                if (!resp.isSuccessful) return null
                 val arr = JSONArray(resp.body?.string().orEmpty())
-                buildList {
-                    for (i in 0 until arr.length()) {
-                        arr.optJSONObject(i)?.let { add(SavedYouTubeTrackDoc.fromJsonObject(it)) }
-                    }
+                val results = mutableListOf<SavedYouTubeTrackDoc>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    results.add(SavedYouTubeTrackDoc.fromJsonObject(obj))
                 }
+                results
             }
-        }.getOrNull()
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun upsertSupabaseTrack(doc: SavedYouTubeTrackDoc) {
