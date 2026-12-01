@@ -240,12 +240,6 @@ private fun resolveGridColumns(viewMode: String, isTablet: Boolean, isLargeTable
     else -> 1
 }
 
-/**
- * Zero-lag Poweramp-style two-finger pinch-to-zoom modifier:
- * - Uses rememberUpdatedState + pointerInput(Unit) so the gesture coroutine never restarts on mode change.
- * - Never consumes single-finger scroll events (0% scroll interference).
- * - Fires a crisp haptic tick and snaps smoothly across all 5 density levels.
- */
 private fun Modifier.powerampPinchZoom(
     currentMode: String,
     onChangeMode: (String) -> Unit
@@ -436,7 +430,7 @@ fun LibraryAndShelvesScreen(
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     var activeCategory by remember { mutableStateOf<LibraryFilterTab?>(null) }
-    var rootShowcaseMode by remember { mutableStateOf("CATEGORIES") } // CATEGORIES, SHELVES, CD_COVERS, PHOTO_BOOK, VINYL_DECK
+    var rootShowcaseMode by remember { mutableStateOf("CATEGORIES") }
     var activeIndexTab by remember { mutableStateOf("01") }
     var showRawSpecs by remember { mutableStateOf(true) }
     var selectedGroupKey by remember { mutableStateOf<String?>(null) }
@@ -578,30 +572,52 @@ fun LibraryAndShelvesScreen(
                     contentPadding = PaddingValues(start = horizPad, end = horizPad, top = statusBarTop + 10.dp, bottom = 160.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // 1. CLEAN LIBRARY HEADER (Reads "LIBRARY" only)
+                    // 1. NEO-BRUTALIST LIBRARY HEADER WITH DIE-CUT CASSETTE STICKER & STAMP
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "LIBRARY",
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontFamily = tokens.displayFont,
-                                        fontWeight = FontWeight.Black,
-                                        letterSpacing = 1.sp
-                                    ),
-                                    color = tokens.palette.ink
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                NeoBrutalCartoonSticker(
+                                    kind = BrutalStickerKind.CASSETTE,
+                                    size = 38.dp,
+                                    primaryColor = Color(0xFFCCFF00),
+                                    rotationDeg = -7f
                                 )
-                                Text(
-                                    text = "${tracks.size} tracks · ${tracks.count { it.isHiRes }} Hi-Res · $autoScanStatus",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                                    color = tokens.palette.inkMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "LIBRARY",
+                                            style = MaterialTheme.typography.headlineMedium.copy(
+                                                fontFamily = tokens.displayFont,
+                                                fontWeight = FontWeight.Black,
+                                                letterSpacing = 1.sp
+                                            ),
+                                            color = tokens.palette.ink
+                                        )
+                                        NeoBrutalCornerStamp(
+                                            text = "CRATE!",
+                                            bgColor = Color(0xFFFFD84D),
+                                            rotationDeg = -4f
+                                        )
+                                    }
+                                    Text(
+                                        text = "${tracks.size} tracks · ${tracks.count { it.isHiRes }} Hi-Res · $autoScanStatus",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                        color = tokens.palette.inkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 NeoBrutalCircleButton(
@@ -650,37 +666,48 @@ fun LibraryAndShelvesScreen(
                                 onClick = if (hasAudioPermission) onAutoRescan else onScanDevice,
                                 modifier = Modifier.testTag("empty_library_mascot")
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    NeoBrutalWinkingMascot(size = 76.dp, isWinking = true, beatPulse = 0.25f)
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    NeoBrutalCartoonSticker(
+                                        kind = BrutalStickerKind.STARBURST,
+                                        size = 40.dp,
+                                        primaryColor = Color(0xFFFF9DE2),
+                                        rotationDeg = 12f,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(8.dp)
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        Text(
-                                            text = "YOUR CRATE IS READY",
-                                            style = MaterialTheme.typography.titleLarge.copy(
-                                                fontFamily = tokens.displayFont,
-                                                fontWeight = FontWeight.Black
-                                            ),
-                                            color = Color(0xFF141218)
-                                        )
-                                        Text(
-                                            text = "Import local files, sync a music folder, or scan your device.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0xFF282433)
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Button(onClick = onPickFiles, modifier = Modifier.testTag("import_files_button")) {
-                                                Text("Import")
-                                            }
-                                            OutlinedButton(onClick = if (hasAudioPermission) onAutoRescan else onScanDevice) {
-                                                Text("Scan")
+                                        NeoBrutalWinkingMascot(size = 76.dp, isWinking = true, beatPulse = 0.25f)
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "YOUR CRATE IS READY",
+                                                style = MaterialTheme.typography.titleLarge.copy(
+                                                    fontFamily = tokens.displayFont,
+                                                    fontWeight = FontWeight.Black
+                                                ),
+                                                color = Color(0xFF141218)
+                                            )
+                                            Text(
+                                                text = "Import local files, sync a music folder, or scan your device.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFF282433)
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button(onClick = onPickFiles, modifier = Modifier.testTag("import_files_button")) {
+                                                    Text("Import")
+                                                }
+                                                OutlinedButton(onClick = if (hasAudioPermission) onAutoRescan else onScanDevice) {
+                                                    Text("Scan")
+                                                }
                                             }
                                         }
                                     }
@@ -745,11 +772,10 @@ fun LibraryAndShelvesScreen(
                                         }
                                     }
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(2.2.dp)
-                                        .background(tokens.palette.borderColor)
+                                NeoBrutalDividerStrip(
+                                    style = BrutalDividerStyle.ZIGZAG,
+                                    accentColor = Color(0xFFCCFF00),
+                                    height = 10.dp
                                 )
                             }
                         }
@@ -790,15 +816,11 @@ fun LibraryAndShelvesScreen(
                                                 ),
                                                 color = Color(0xFF111111)
                                             )
-                                            Icon(
-                                                Icons.Rounded.Album,
-                                                contentDescription = null,
-                                                tint = Color(0xFF111111),
-                                                modifier = Modifier
-                                                    .size(18.dp)
-                                                    .graphicsLayer {
-                                                        if (isPlaying) rotationZ = spinningAngle
-                                                    }
+                                            NeoBrutalCartoonSticker(
+                                                kind = BrutalStickerKind.VINYL_MINI,
+                                                size = 22.dp,
+                                                primaryColor = Color(0xFFFF9DE2),
+                                                rotationDeg = if (isPlaying) spinningAngle else 0f
                                             )
                                         }
                                         Row(
@@ -866,7 +888,12 @@ fun LibraryAndShelvesScreen(
                                                 Text("${activeDaysCount}D STREAK", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
                                                 Text("${tracks.size} in vault", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFF2B2834))
                                             }
-                                            Icon(Icons.Rounded.TrendingUp, contentDescription = "Stats", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                                            NeoBrutalCartoonSticker(
+                                                kind = BrutalStickerKind.LIGHTNING,
+                                                size = 20.dp,
+                                                primaryColor = Color(0xFFCCFF00),
+                                                rotationDeg = 8f
+                                            )
                                         }
                                     }
                                 }
@@ -963,7 +990,6 @@ fun LibraryAndShelvesScreen(
                         }
 
                         else -> {
-                            // Root Categories — fully pinchable & tablet-adaptive
                             val cols = when {
                                 libraryViewMode == "LIST" || libraryViewMode == "COMPACT" -> if (isTablet) 2 else 1
                                 else -> resolveGridColumns(libraryViewMode, isTablet, isLargeTablet)
@@ -1074,7 +1100,6 @@ fun LibraryAndShelvesScreen(
                     }
                 }
 
-                // Compute A-Z fast-scroll jump targets for BOTH track lists AND grouped views (Albums/Artists/Genres/Folders)
                 val gridCols = resolveGridColumns(libraryViewMode, isTablet, isLargeTablet)
                 val fastScrollEntries = remember(
                     cat, selectedGroupKey, selectedArtistAlbumKey, currentTrackListForActions, filteredTracks, gridCols
@@ -1234,6 +1259,12 @@ fun LibraryAndShelvesScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    NeoBrutalCartoonSticker(
+                                        kind = BrutalStickerKind.COMIC_SPARK,
+                                        size = 26.dp,
+                                        primaryColor = catMeta.badgeColor,
+                                        rotationDeg = 10f
+                                    )
                                 }
 
                                 FlowRow(
@@ -1279,6 +1310,12 @@ fun LibraryAndShelvesScreen(
                                         }
                                     )
                                 }
+
+                                NeoBrutalDividerStrip(
+                                    style = BrutalDividerStyle.CHECKER,
+                                    accentColor = catMeta.badgeColor,
+                                    height = 8.dp
+                                )
 
                                 if (inlineSearchOpen) {
                                     OutlinedTextField(
@@ -1462,7 +1499,6 @@ fun LibraryAndShelvesScreen(
                                     .mapValues { (_, list) -> sortAlbumTracks(list) }
 
                                 if (selectedGroupKey != null && selectedArtistAlbumKey != null) {
-                                    // Level 3: Specific Album inside Artist
                                     val albumTracks = sortAlbumTracks(
                                         groupedByArtist[selectedGroupKey].orEmpty().filter { it.album == selectedArtistAlbumKey }
                                     )
@@ -1490,7 +1526,6 @@ fun LibraryAndShelvesScreen(
                                         onTriggerSlapStamp = onTriggerSlapStamp
                                     )
                                 } else if (selectedGroupKey != null) {
-                                    // Level 2: Inside an Artist -> Artist Hero Banner + ALBUMS first + ALL SONGS (Poweramp style)
                                     val artistTracks = groupedByArtist[selectedGroupKey].orEmpty()
                                     val artistAlbums = artistTracks
                                         .groupBy { it.album.ifBlank { "Singles" } }
@@ -1634,7 +1669,6 @@ fun LibraryAndShelvesScreen(
                                         onTriggerSlapStamp = onTriggerSlapStamp
                                     )
                                 } else {
-                                    // Level 1: All Artists
                                     PastelGroupOrDrilldown(
                                         grouped = groupedByArtist,
                                         selectedKey = null,
@@ -1826,7 +1860,6 @@ fun LibraryAndShelvesScreen(
             }
         }
 
-        // Floating Neo-Brutalist Pinch-Zoom Indicator Stamp with Live Step Dots
         AnimatedVisibility(
             visible = pinchHudLabel != null,
             enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
@@ -1868,7 +1901,6 @@ fun LibraryAndShelvesScreen(
         }
     }
 
-    // Dedicated Studio Tools Sheet
     if (showStudioToolsSheet) {
         @OptIn(ExperimentalMaterial3Api::class)
         val studioSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -2033,7 +2065,6 @@ fun LibraryAndShelvesScreen(
         }
     }
 
-    // FULL-BLEED TABBED NEO-BRUTALIST LIBRARY OPTIONS (Zero Floating / Zero Cropping)
     if (showListOptionsDialog) {
         BounzeFullBleedDialog(onDismissRequest = { showListOptionsDialog = false }) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
@@ -2360,7 +2391,6 @@ fun LibraryAndShelvesScreen(
         }
     }
 
-    // FULL-BLEED LIBRARY SWEEPER (Non-Floating)
     if (showSweeperDialog) {
         val duplicateGroups = remember(tracks) {
             tracks.groupBy { "${it.title.trim().lowercase(Locale.US)}::${it.artist.trim().lowercase(Locale.US)}" }
@@ -2453,7 +2483,6 @@ fun LibraryAndShelvesScreen(
         }
     }
 
-    // FULL-BLEED BATCH PLAYLIST PICKER (Non-Floating)
     if (showBatchPlaylistPicker) {
         BounzeFullBleedDialog(onDismissRequest = { showBatchPlaylistPicker = false }) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
@@ -2528,7 +2557,6 @@ fun LibraryAndShelvesScreen(
         )
     }
 
-    // FULL-BLEED CREATE PLAYLIST MIX (Non-Floating)
     if (showCreatePlaylistDialog) {
         var newName by remember { mutableStateOf("") }
         var selectedIds by remember { mutableStateOf(selectedTrackIds) }
@@ -2604,7 +2632,6 @@ fun LibraryAndShelvesScreen(
         }
     }
 
-    // FULL-BLEED BATCH FOLDER MOOD TAGGER (Non-Floating)
     batchTagFolderTarget?.let { folder ->
         val moodOptions = listOf("Cozy", "Focus", "Dreamy", "Hype", "Midnight", "Retro", "Workout", "Chill")
         BounzeFullBleedDialog(onDismissRequest = { batchTagFolderTarget = null }) {
@@ -2954,11 +2981,6 @@ private fun PowerampActionPill(
     }
 }
 
-/**
- * Upgraded Large, Touch-Friendly Neo-Brutalist A–Z Letter Navigator:
- * - Wide 32.dp rail with 11.sp bold monospace letters and tactile haptic clicks on each letter change.
- * - Floating 58.dp hard-shadow letter stamp bubble while dragging.
- */
 @Composable
 private fun FastAlphabetScroller(
     letters: List<Char>,
@@ -3159,20 +3181,32 @@ private fun ShelfDisplayCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = shelf.title,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = tokens.displayFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = tokens.palette.ink
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NeoBrutalCartoonSticker(
+                        kind = BrutalStickerKind.TAPE_STRIP,
+                        size = 24.dp,
+                        primaryColor = Color(0xFFFFD84D),
+                        rotationDeg = -10f
                     )
-                    Text(
-                        text = "${items.size} editions · ${shelf.category}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                        color = tokens.palette.inkMuted
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = shelf.title,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = tokens.palette.ink
+                        )
+                        Text(
+                            text = "${items.size} editions · ${shelf.category}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                            color = tokens.palette.inkMuted
+                        )
+                    }
                 }
                 OrngPillBadge(
                     text = if (spineView) "SPINE" else "SLEEVE",
@@ -4012,7 +4046,6 @@ internal fun TrackRowCard(
         }
     }
 
-    // FULL-BLEED DELETE TRACK CONFIRMATION (Non-Floating)
     if (confirmDelete) {
         BounzeFullBleedDialog(onDismissRequest = { confirmDelete = false }) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
