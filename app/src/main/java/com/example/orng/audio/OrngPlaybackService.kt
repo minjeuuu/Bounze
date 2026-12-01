@@ -37,7 +37,7 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.example.MainActivity
-import com.example.orng.R
+import com.example.R
 import com.example.orng.data.OrngPreferences
 import com.example.orng.data.parseFloatList
 import com.example.orng.widgets.WidgetSyncManager
@@ -178,7 +178,6 @@ class OrngPlaybackService : MediaSessionService() {
             })
             .build()
 
-        // Custom Neo-Brutalist BOUNZE! Notification Provider
         setMediaNotificationProvider(object : MediaNotification.Provider {
             override fun createNotification(
                 mediaSession: MediaSession,
