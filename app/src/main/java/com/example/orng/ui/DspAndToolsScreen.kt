@@ -86,6 +86,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -176,6 +177,7 @@ fun DspAndToolsScreen(
         val horizPad = if (isTablet) 22.dp else 14.dp
 
         Column(modifier = Modifier.fillMaxSize()) {
+            // Icon-only Top Segmented Control
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -196,7 +198,7 @@ fun DspAndToolsScreen(
                     )
                     segs.forEach { (key, icon, popColor) ->
                         val selected = activeSection == key
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp)
@@ -209,26 +211,13 @@ fun DspAndToolsScreen(
                                 )
                                 .bouncyClick { activeSection = key }
                                 .testTag("dsp_seg_${key.lowercase(Locale.US)}"),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = key,
                                 tint = if (selected) Color(0xFF111111) else tokens.palette.ink,
-                                modifier = Modifier.size(19.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = key,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 10.sp
-                                ),
-                                color = if (selected) Color(0xFF111111) else tokens.palette.ink,
-                                maxLines = 1,
-                                softWrap = false
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
@@ -994,10 +983,9 @@ fun DspAndToolsScreen(
 }
 
 /**
- * True circular-spin rotary knob:
- * - Captures touch immediately via `awaitEachGesture` so parent `LazyColumn` never steals drags.
- * - Uses relative `atan2` angular deltas for effortless 1:1 circular turning (with linear fallback near center).
- * - Clamps cleanly at 0%..100% without bottom-deadzone wraparound glitches.
+ * Unstealable circular-spin rotary knob:
+ * Captures touch in `PointerEventPass.Initial` so the parent `LazyColumn` never intercepts
+ * vertical/diagonal circular drags while turning Bass or Treble.
  */
 @Composable
 private fun DspPrecisionToneKnob(
@@ -1044,7 +1032,8 @@ private fun DspPrecisionToneKnob(
                 }
                 .pointerInput(Unit) {
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        down.consume()
                         val cx = size.width * 0.5f
                         val cy = size.height * 0.5f
                         var prevPos = down.position
@@ -1055,27 +1044,27 @@ private fun DspPrecisionToneKnob(
                         isSpinning = true
 
                         while (true) {
-                            val event = awaitPointerEvent()
+                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) break
+                            change.consume()
 
                             val pos = change.position
                             val dx = pos.x - prevPos.x
                             val dy = pos.y - prevPos.y
-                            if (abs(dx) > 0.25f || abs(dy) > 0.25f) {
-                                change.consume()
+                            if (abs(dx) > 0.2f || abs(dy) > 0.2f) {
                                 val dist = hypot((pos.x - cx).toDouble(), (pos.y - cy).toDouble()).toFloat()
                                 val curAngleDeg = Math.toDegrees(
                                     atan2((pos.y - cy).toDouble(), (pos.x - cx).toDouble())
                                 ).toFloat()
 
-                                val deltaFraction = if (dist > size.width * 0.14f) {
+                                val deltaFraction = if (dist > size.width * 0.12f) {
                                     var dAngle = curAngleDeg - prevAngleDeg
                                     if (dAngle > 180f) dAngle -= 360f
                                     if (dAngle < -180f) dAngle += 360f
                                     dAngle / 270f
                                 } else {
-                                    (-dy + dx * 0.65f) / 180f
+                                    (-dy + dx * 0.65f) / 160f
                                 }
 
                                 currentVal = (currentVal + deltaFraction).coerceIn(0f, 1f)
