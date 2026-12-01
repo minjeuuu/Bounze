@@ -50,6 +50,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -57,21 +58,27 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
@@ -121,6 +128,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
 import com.example.orng.PlaybackUiState
+import com.example.orng.auth.GoogleAccountSnapshot
 import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.SeekbarStyle
 import com.example.orng.data.TrackEntity
@@ -153,15 +161,29 @@ private data class AppIconPreset(
     val label: String,
     val bg: Color,
     val border: Color,
-    val isWinking: Boolean
+    val fg: Color,
+    val useMascot: Boolean = true,
+    val isWinking: Boolean = true,
+    val glyph: ImageVector? = null
 )
 
 private val bounzeAppIconPresets = listOf(
-    AppIconPreset("acid_wink", "Acid Mascot", Color(0xFFCCFF00), Color(0xFF111111), true),
-    AppIconPreset("pink_pop", "Bubblegum", Color(0xFFFF9DE2), Color(0xFF111111), true),
-    AppIconPreset("cyan_wave", "Electric Cyan", Color(0xFF7CD4FF), Color(0xFF111111), true),
-    AppIconPreset("midnight_pro", "Obsidian", Color(0xFF151720), Color(0xFFCCFF00), true),
-    AppIconPreset("poster_gold", "Gold Poster", Color(0xFFFFD84D), Color(0xFF111111), false)
+    AppIconPreset("acid_wink", "Acid Mascot", Color(0xFFCCFF00), Color(0xFF111111), Color(0xFF111111), true, true),
+    AppIconPreset("pink_pop", "Bubblegum", Color(0xFFFF9DE2), Color(0xFF111111), Color(0xFF111111), true, true),
+    AppIconPreset("cyan_wave", "Electric Cyan", Color(0xFF7CD4FF), Color(0xFF111111), Color(0xFF111111), true, true),
+    AppIconPreset("midnight_pro", "Obsidian", Color(0xFF151720), Color(0xFFCCFF00), Color(0xFFCCFF00), true, true),
+    AppIconPreset("poster_gold", "Gold Poster", Color(0xFFFFD84D), Color(0xFF111111), Color(0xFF111111), true, false),
+    AppIconPreset("matcha_cream", "Matcha Cream", Color(0xFFB7F0B1), Color(0xFF111111), Color(0xFF111111), true, true),
+    AppIconPreset("lavender_dream", "Lavender", Color(0xFFC7B8FF), Color(0xFF111111), Color(0xFF111111), true, true),
+    AppIconPreset("sunset_coral", "Sunset Coral", Color(0xFFFF785A), Color(0xFF111111), Color(0xFF111111), true, false),
+    AppIconPreset("vinyl_classic", "Vinyl Disc", Color(0xFF111111), Color(0xFFFFD84D), Color(0xFFFFD84D), false, false, Icons.Rounded.Album),
+    AppIconPreset("cyber_matrix", "Cyber Matrix", Color(0xFF0B1410), Color(0xFF00FF85), Color(0xFF00FF85), false, false, Icons.Rounded.GraphicEq),
+    AppIconPreset("y2k_chrome", "Y2K Chrome", Color(0xFFE5ECF6), Color(0xFF111111), Color(0xFF111111), false, false, Icons.Rounded.AutoAwesome),
+    AppIconPreset("cherry_soda", "Cherry Soda", Color(0xFFFF4D6D), Color(0xFF111111), Color(0xFFFFFFFF), false, false, Icons.Rounded.Favorite),
+    AppIconPreset("studio_cans", "Studio Cans", Color(0xFF1F2433), Color(0xFF7CD4FF), Color(0xFF7CD4FF), false, false, Icons.Rounded.Headphones),
+    AppIconPreset("fm_radio", "Retro FM", Color(0xFFFF9F68), Color(0xFF111111), Color(0xFF111111), false, false, Icons.Rounded.Radio),
+    AppIconPreset("volt_bolt", "High Voltage", Color(0xFF111111), Color(0xFFCCFF00), Color(0xFFCCFF00), false, false, Icons.Rounded.Bolt),
+    AppIconPreset("hires_note", "Hi-Res Note", Color(0xFFFFFBF0), Color(0xFF111111), Color(0xFF111111), false, false, Icons.Rounded.MusicNote)
 )
 
 /**
@@ -273,6 +295,8 @@ fun SettingsFullScreen(
     settings: OrngSettingsState,
     trackCount: Int,
     initialCategory: String? = null,
+    account: GoogleAccountSnapshot = GoogleAccountSnapshot(),
+    onOpenAccount: () -> Unit = {},
     onDismiss: () -> Unit,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit,
     onScanDevice: () -> Unit = {},
@@ -309,7 +333,7 @@ fun SettingsFullScreen(
     val categories = remember {
         listOf(
             SettingsCategorySpec(
-                "LOOK", "Look & Feel", "App icon, time theme, fonts, seekbar", "16 opts",
+                "LOOK", "Look & Feel", "16 app icons, time theme, fonts", "16 icons",
                 Icons.Rounded.Palette, Color(0xFFD2F56F),
                 "look feel skin app icon time dark mode font seekbar hide nav scroll bar motion marquee walkthrough cartoon"
             ),
@@ -614,6 +638,14 @@ fun SettingsFullScreen(
                             contentPadding = PaddingValues(start = horizPad, end = horizPad, bottom = navBottomInset + 32.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            // BOUNZE! ACCOUNT / SIGN-IN BANNER
+                            item {
+                                SettingsAccountSignInCard(
+                                    account = account,
+                                    onClick = onOpenAccount
+                                )
+                            }
+
                             item {
                                 NeoBrutalTickerBar(
                                     items = listOf(
@@ -752,6 +784,107 @@ fun SettingsFullScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsAccountSignInCard(
+    account: GoogleAccountSnapshot,
+    onClick: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = 4.dp, bottom = 4.dp)
+            .bouncyClick(onClick)
+            .testTag("settings_account_signin_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 4.dp, y = 4.dp)
+                .clip(shape)
+                .background(tokens.palette.ink)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF141620))
+                .border(2.4.dp, tokens.palette.ink, shape)
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(if (account.isSignedIn) Color(0xFF111111) else Color(0xFF7CD4FF))
+                    .border(2.dp, Color(0xFF111111), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!account.photoUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = account.photoUrl,
+                        contentDescription = account.displayName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (account.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
+                        contentDescription = null,
+                        tint = if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF111111),
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (account.isSignedIn) account.displayName.ifBlank { "Bounze Listener" } else "SIGN IN TO BOUNZE!",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black
+                    ),
+                    color = if (account.isSignedIn) Color(0xFF111111) else Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (account.isSignedIn) {
+                        account.email.ifBlank { "SUPABASE CLOUD SYNC ACTIVE" }
+                    } else {
+                        "Google, microG, or Email · Sync saved streams"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                    color = if (account.isSignedIn) Color(0xFF282433) else Color(0xFFCBD5E1),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (account.isSignedIn) Color(0xFF111111) else Color(0xFFCCFF00))
+                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                    .padding(horizontal = 11.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = if (account.isSignedIn) "ACCOUNT" else "SIGN IN",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 10.sp
+                    ),
+                    color = if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF111111),
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }
@@ -1047,9 +1180,9 @@ private fun LookAndFeelSettingsPage(
         }
     }
 
-    SettingsGroupCard("App Icon Studio & Auto Time-of-Day", Color(0xFF7CD4FF)) {
+    SettingsGroupCard("App Icon Studio (16 Styles) & Time-of-Day", Color(0xFF7CD4FF)) {
         Text(
-            text = "CHOOSE APP ICON STYLE",
+            text = "CHOOSE APP ICON STYLE (${bounzeAppIconPresets.size} EDITIONS)",
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
             color = tokens.palette.inkMuted
         )
@@ -1062,31 +1195,40 @@ private fun LookAndFeelSettingsPage(
                 val isSelected = selectedIconId == preset.id
                 Column(
                     modifier = Modifier
-                        .width(92.dp)
+                        .width(88.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (isSelected) Color(0xFFCCFF00) else tokens.palette.surface2)
                         .border(if (isSelected) 2.4.dp else 1.6.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
                         .bouncyClick { selectedIconId = preset.id }
-                        .padding(8.dp),
+                        .padding(7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(50.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(preset.bg)
                             .border(2.2.dp, preset.border, RoundedCornerShape(14.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        NeoBrutalWinkingMascot(size = 42.dp, isWinking = preset.isWinking, beatPulse = 0.25f)
+                        if (preset.useMascot) {
+                            NeoBrutalWinkingMascot(size = 40.dp, isWinking = preset.isWinking, beatPulse = 0.25f)
+                        } else if (preset.glyph != null) {
+                            Icon(
+                                imageVector = preset.glyph,
+                                contentDescription = preset.label,
+                                tint = preset.fg,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
                     }
                     Text(
                         text = preset.label,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
-                            fontSize = 9.sp
+                            fontSize = 8.5.sp
                         ),
                         color = if (isSelected) Color(0xFF111111) else tokens.palette.ink,
                         maxLines = 1,
@@ -2867,7 +3009,6 @@ fun QuickJumpPaletteDialog(
                     onClose = onDismiss
                 )
 
-                // Chunky Hard-Shadow Search Input
                 Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                         Box(
