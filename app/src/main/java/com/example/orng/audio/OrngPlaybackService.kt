@@ -1,10 +1,16 @@
 package com.example.orng.audio
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.os.Build
 import android.os.Bundle
+import android.widget.RemoteViews
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -24,14 +30,18 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.metadata.icy.IcyInfo
+import androidx.media3.session.CommandButton
+import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.example.MainActivity
+import com.example.orng.R
 import com.example.orng.data.OrngPreferences
 import com.example.orng.data.parseFloatList
 import com.example.orng.widgets.WidgetSyncManager
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +54,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 @OptIn(UnstableApi::class)
@@ -51,6 +62,11 @@ class OrngPlaybackService : MediaSessionService() {
 
     companion object {
         const val CMD_UPDATE_DSP = "orng.UPDATE_DSP"
+        private const val NOTIF_CHANNEL_ID = "bounze_brutal_playback"
+        private const val NOTIF_ID = 2026
+        private const val ACTION_NOTIF_PREV = "com.example.orng.NOTIF_PREV"
+        private const val ACTION_NOTIF_TOGGLE = "com.example.orng.NOTIF_TOGGLE"
+        private const val ACTION_NOTIF_NEXT = "com.example.orng.NOTIF_NEXT"
         private const val MAX_STREAM_RETRIES = 3
         private const val STREAM_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -70,6 +86,7 @@ class OrngPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        ensureNotificationChannel()
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -97,16 +114,8 @@ class OrngPlaybackService : MediaSessionService() {
         }
 
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                18_000,
-                60_000,
-                1_000,
-                2_200
-            )
-            .setBackBuffer(
-                8_000,
-                true
-            )
+            .setBufferDurationsMs(18_000, 60_000, 1_000, 2_200)
+            .setBackBuffer(8_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
@@ -168,6 +177,62 @@ class OrngPlaybackService : MediaSessionService() {
                 }
             })
             .build()
+
+        // Custom Neo-Brutalist BOUNZE! Notification Provider
+        setMediaNotificationProvider(object : MediaNotification.Provider {
+            override fun createNotification(
+                mediaSession: MediaSession,
+                customLayout: ImmutableList<CommandButton>,
+                actionFactory: MediaNotification.ActionFactory,
+                onNotificationChangedCallback: MediaNotification.Provider.Callback
+            ): MediaNotification {
+                val p = mediaSession.player
+                val title = p.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() } ?: "No Track Loaded"
+                val artist = p.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() } ?: "BOUNZE Studio"
+                val isPlaying = p.isPlaying
+
+                val views = RemoteViews(packageName, R.layout.notification_bounze_brutal).apply {
+                    setTextViewText(R.id.notif_title, title)
+                    setTextViewText(R.id.notif_artist, artist)
+                    setTextViewText(R.id.notif_badge, if (isPlaying) "BOUNZE! ON AIR" else "BOUNZE! PAUSED")
+                    setImageViewResource(
+                        R.id.notif_play_pause,
+                        if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+                    )
+                    setOnClickPendingIntent(R.id.notif_prev, buildServiceActionIntent(ACTION_NOTIF_PREV, 101))
+                    setOnClickPendingIntent(R.id.notif_play_pause, buildServiceActionIntent(ACTION_NOTIF_TOGGLE, 102))
+                    setOnClickPendingIntent(R.id.notif_next, buildServiceActionIntent(ACTION_NOTIF_NEXT, 103))
+
+                    val coverFile = File(cacheDir, "widget_cover_active.png")
+                    if (coverFile.exists()) {
+                        runCatching { BitmapFactory.decodeFile(coverFile.absolutePath) }
+                            .getOrNull()
+                            ?.let { setImageViewBitmap(R.id.notif_cover, it) }
+                    }
+                }
+
+                val notif = NotificationCompat.Builder(this@OrngPlaybackService, NOTIF_CHANNEL_ID)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle(title)
+                    .setContentText(artist)
+                    .setContentIntent(pendingIntent)
+                    .setCustomContentView(views)
+                    .setCustomBigContentView(views)
+                    .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                    .setOngoing(isPlaying)
+                    .setOnlyAlertOnce(true)
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .build()
+
+                return MediaNotification(NOTIF_ID, notif)
+            }
+
+            override fun handleCustomCommand(
+                session: MediaSession,
+                action: String,
+                extras: Bundle
+            ): Boolean = false
+        })
 
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -274,6 +339,42 @@ class OrngPlaybackService : MediaSessionService() {
                 )
                 player.skipSilenceEnabled = settings.skipSilence
             }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_NOTIF_PREV -> if (::player.isInitialized) player.seekToPreviousMediaItem()
+            ACTION_NOTIF_TOGGLE -> if (::player.isInitialized) {
+                if (player.isPlaying) player.pause() else player.play()
+            }
+            ACTION_NOTIF_NEXT -> if (::player.isInitialized) player.seekToNextMediaItem()
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun buildServiceActionIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, OrngPlaybackService::class.java).setAction(action)
+        return PendingIntent.getService(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val ch = NotificationChannel(
+                NOTIF_CHANNEL_ID,
+                "BOUNZE! Now Playing",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Custom Neo-Brutalist playback controls"
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(ch)
         }
     }
 
