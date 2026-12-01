@@ -172,7 +172,7 @@ private data class AppIconPreset(
 )
 
 private val bounzeAppIconPresets = listOf(
-    AppIconPreset("acid_wink", "MainActivity", "Acid Mascot", Color(0xFFCCFF00), Color(0xFF111111), Color(0xFF111111), true, true),
+    AppIconPreset("acid_wink", "MainActivityDefault", "Acid Mascot", Color(0xFFCCFF00), Color(0xFF111111), Color(0xFF111111), true, true),
     AppIconPreset("pink_pop", "MainActivityPinkPop", "Bubblegum", Color(0xFFFF9DE2), Color(0xFF111111), Color(0xFF111111), true, true),
     AppIconPreset("cyan_wave", "MainActivityCyanWave", "Electric Cyan", Color(0xFF7CD4FF), Color(0xFF111111), Color(0xFF111111), true, true),
     AppIconPreset("midnight_pro", "MainActivityObsidian", "Obsidian", Color(0xFF151720), Color(0xFFCCFF00), Color(0xFFCCFF00), true, true),
