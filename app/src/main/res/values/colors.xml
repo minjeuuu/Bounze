@@ -1,10 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="purple_200">#FFBB86FC</color>
-    <color name="purple_500">#FF6200EE</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="icon_bg_acid_wink">#CCFF00</color>
+    <color name="icon_bg_pink_pop">#FF9DE2</color>
+    <color name="icon_bg_cyan_wave">#7CD4FF</color>
+    <color name="icon_bg_obsidian">#151720</color>
+    <color name="icon_bg_poster_gold">#FFD84D</color>
+    <color name="icon_bg_matcha">#B7F0B1</color>
+    <color name="icon_bg_lavender">#C7B8FF</color>
+    <color name="icon_bg_coral">#FF785A</color>
+    <color name="icon_bg_vinyl">#111111</color>
+    <color name="icon_bg_cyber">#0B1410</color>
+    <color name="icon_bg_chrome">#E5ECF6</color>
+    <color name="icon_bg_cherry">#FF4D6D</color>
+    <color name="icon_bg_studio">#1F2433</color>
+    <color name="icon_bg_radio">#FF9F68</color>
+    <color name="icon_bg_volt">#111111</color>
+    <color name="icon_bg_note">#FFFBF0</color>
 </resources>
