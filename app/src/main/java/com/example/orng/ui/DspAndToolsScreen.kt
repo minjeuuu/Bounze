@@ -260,33 +260,56 @@ fun DspAndToolsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "ACTIVE DSP PROFILE",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = tokens.monoFont,
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 10.sp
-                                                ),
-                                                color = Color(0xFF282828)
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            NeoBrutalBouncingBoombox(
+                                                isPlaying = playback.isPlaying,
+                                                beatPulse = telemetry.beatPulse,
+                                                size = 48.dp,
+                                                bodyColor = Color(0xFFFF9DE2),
+                                                speakerColor = Color(0xFFFFD84D)
                                             )
-                                            Text(
-                                                text = settings.eqPresetName.uppercase(Locale.US),
-                                                style = MaterialTheme.typography.titleLarge.copy(
-                                                    fontFamily = tokens.displayFont,
-                                                    fontWeight = FontWeight.Black
-                                                ),
-                                                color = Color(0xFF111111),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "ACTIVE DSP",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black,
+                                                            fontSize = 10.sp
+                                                        ),
+                                                        color = Color(0xFF282828)
+                                                    )
+                                                    NeoBrutalCornerStamp(
+                                                        text = "64-BIT!",
+                                                        bgColor = Color(0xFFFFD84D),
+                                                        rotationDeg = -4f
+                                                    )
+                                                }
+                                                Text(
+                                                    text = settings.eqPresetName.uppercase(Locale.US),
+                                                    style = MaterialTheme.typography.titleLarge.copy(
+                                                        fontFamily = tokens.displayFont,
+                                                        fontWeight = FontWeight.Black
+                                                    ),
+                                                    color = Color(0xFF111111),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                         EqMiniBarsPreview(
                                             bands = bands,
                                             barColor = Color(0xFF111111),
                                             bgColor = Color(0xFFFFFFFF),
                                             modifier = Modifier
-                                                .width(86.dp)
+                                                .width(82.dp)
                                                 .height(40.dp)
                                         )
                                     }
@@ -493,6 +516,12 @@ fun DspAndToolsScreen(
                                         }
                                     }
 
+                                    NeoBrutalDividerStrip(
+                                        style = BrutalDividerStyle.HAZARD,
+                                        accentColor = Color(0xFFFFD84D),
+                                        height = 8.dp
+                                    )
+
                                     Text(
                                         text = "DRAG KNOBS SMOOTHLY · USE -/+ FOR FINE STEP · DOUBLE-TAP TO RESET",
                                         style = MaterialTheme.typography.labelSmall.copy(
@@ -624,11 +653,24 @@ fun DspAndToolsScreen(
                             val speedCard: @Composable () -> Unit = {
                                 OrngCard(windowTitle = "SPEED & VIBE PRESETS") {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text(
-                                            "Speed, Pitch & Vibe Presets",
-                                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                            color = tokens.palette.ink
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "Speed, Pitch & Vibe Presets",
+                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                                color = tokens.palette.ink,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            NeoBrutalCartoonSticker(
+                                                kind = BrutalStickerKind.SYNTH_KEYS,
+                                                size = 36.dp,
+                                                primaryColor = Color(0xFFCCFF00),
+                                                rotationDeg = -6f
+                                            )
+                                        }
                                         FlowRow(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -672,13 +714,25 @@ fun DspAndToolsScreen(
                             val spatialCard: @Composable () -> Unit = {
                                 OrngCard(windowTitle = "SPATIAL & REVERB") {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Rounded.Mic, contentDescription = null, tint = tokens.palette.accent)
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                "Spatial, Karaoke & Reverb",
-                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                                color = tokens.palette.ink
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                                Icon(Icons.Rounded.Mic, contentDescription = null, tint = tokens.palette.accent)
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    "Spatial, Karaoke & Reverb",
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                                    color = tokens.palette.ink
+                                                )
+                                            }
+                                            NeoBrutalCartoonSticker(
+                                                kind = BrutalStickerKind.LIGHTNING,
+                                                size = 30.dp,
+                                                primaryColor = Color(0xFFFFD84D),
+                                                rotationDeg = 8f
                                             )
                                         }
                                         DspSliderRow("Karaoke Vocal Cancel", "${(settings.karaokeStrength * 100).toInt()}%", settings.karaokeStrength, 0f..1f) { v ->
@@ -747,6 +801,11 @@ fun DspAndToolsScreen(
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     speedCard()
+                                    NeoBrutalDividerStrip(
+                                        style = BrutalDividerStyle.ZIGZAG,
+                                        accentColor = Color(0xFFFF9DE2),
+                                        height = 9.dp
+                                    )
                                     spatialCard()
                                 }
                             }
@@ -763,17 +822,29 @@ fun DspAndToolsScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Column {
-                                                Text(
-                                                    text = if (playback.pomodoroRunning) "Focus Session Active" else "Study & Focus Timer",
-                                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                                    color = tokens.palette.ink
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                NeoBrutalCartoonSticker(
+                                                    kind = BrutalStickerKind.HAPPY_CLOUD,
+                                                    size = 38.dp,
+                                                    primaryColor = Color(0xFFFFD84D),
+                                                    rotationDeg = -5f
                                                 )
-                                                Text(
-                                                    text = "Completed sessions: ${playback.pomodoroSessionsCompleted}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = tokens.palette.inkMuted
-                                                )
+                                                Column {
+                                                    Text(
+                                                        text = if (playback.pomodoroRunning) "Focus Session Active" else "Study & Focus Timer",
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                                        color = tokens.palette.ink
+                                                    )
+                                                    Text(
+                                                        text = "Completed sessions: ${playback.pomodoroSessionsCompleted}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = tokens.palette.inkMuted
+                                                    )
+                                                }
                                             }
                                             OrngPillBadge(
                                                 text = if (playback.pomodoroRunning) "RUNNING" else "READY",
@@ -801,13 +872,25 @@ fun DspAndToolsScreen(
                             val ambientCard: @Composable () -> Unit = {
                                 OrngCard(windowTitle = "AMBIENT MIXER") {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tokens.palette.accent)
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                "Offline Ambient Sound Mixer",
-                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                                color = tokens.palette.ink
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tokens.palette.accent)
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    "Offline Ambient Sound Mixer",
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                                    color = tokens.palette.ink
+                                                )
+                                            }
+                                            NeoBrutalCartoonSticker(
+                                                kind = BrutalStickerKind.SMILEY_BOMB,
+                                                size = 30.dp,
+                                                primaryColor = Color(0xFF7CD4FF),
+                                                rotationDeg = 7f
                                             )
                                         }
                                         DspSliderRow("Soft Rain", "${(settings.ambientRain * 100).toInt()}%", settings.ambientRain, 0f..1f) { v -> onUpdateSettings { it.copy(ambientRain = v) } }
@@ -831,6 +914,14 @@ fun DspAndToolsScreen(
                                     ambientCard()
                                 }
                             }
+                        }
+
+                        item {
+                            NeoBrutalDividerStrip(
+                                style = BrutalDividerStyle.CHECKER,
+                                accentColor = Color(0xFF7CD4FF),
+                                height = 8.dp
+                            )
                         }
 
                         item {
@@ -1183,6 +1274,12 @@ private fun EqPresetManagerOverlay(
                         color = tokens.palette.inkMuted
                     )
                 }
+                NeoBrutalCartoonSticker(
+                    kind = BrutalStickerKind.STARBURST,
+                    size = 34.dp,
+                    primaryColor = Color(0xFFCCFF00),
+                    rotationDeg = 10f
+                )
             }
 
             Column(
@@ -1806,10 +1903,22 @@ fun OrngWrappedCard(tracks: List<TrackEntity>, events: List<ListeningEventEntity
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OrngCard(windowTitle = "WRAPPED") {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.AutoGraph, contentDescription = null, tint = tokens.palette.accent)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Listening Wrapped", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AutoGraph, contentDescription = null, tint = tokens.palette.accent)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Listening Wrapped", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black))
+                    }
+                    NeoBrutalCartoonSticker(
+                        kind = BrutalStickerKind.DANCING_NOTE,
+                        size = 32.dp,
+                        primaryColor = Color(0xFFFF9DE2),
+                        rotationDeg = 8f
+                    )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
@@ -1825,6 +1934,8 @@ fun OrngWrappedCard(tracks: List<TrackEntity>, events: List<ListeningEventEntity
                         Text("Hi-Res Tracks", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
                     }
                 }
+
+                NeoBrutalGeometricWaveRow()
 
                 Text("Listening Heatmap (Last 28 Days)", style = MaterialTheme.typography.labelLarge)
                 val dayCounts = remember(events) { events.groupBy { it.dayKey }.mapValues { it.value.size } }
