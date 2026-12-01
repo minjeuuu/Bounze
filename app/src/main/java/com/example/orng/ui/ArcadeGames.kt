@@ -68,6 +68,7 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.random.Random
 
 @Composable
 private fun GameStatPill(
@@ -99,7 +100,7 @@ private fun GameStatPill(
 }
 
 // =========================================================================
-// 1. RHYTHM TAP (60/120 FPS 4-Lane Neon Neo-Brutalist Beat Chart + Haptics)
+// 1. RHYTHM TAP — FULL-SONG MULTI-PATTERN CHART (Singles, Doubles, Stairs & Hold Notes)
 // =========================================================================
 
 @Composable
@@ -119,17 +120,85 @@ fun RhythmTapGame(
     val laneColors = remember {
         listOf(Color(0xFFCCFF00), Color(0xFFFF4D9E), Color(0xFF00E5FF), Color(0xFFFFD84D))
     }
-    val onsets = remember(track?.id) {
-        val raw = runCatching { Json.decodeFromString<List<Long>>(track?.beatOnsetsJson ?: "[]") }.getOrDefault(emptyList())
-        if (raw.isNotEmpty()) raw else List(28) { (it + 1) * 650L }
+
+    data class BeatNote(
+        val id: Int,
+        val targetMs: Long,
+        val lane: Int,
+        val holdDurationMs: Long = 0L, // > 0 = Long/Hold Note
+        var judged: Boolean = false,
+        var holding: Boolean = false
+    )
+
+    val fullChart = remember(track?.id, track?.durationMs, track?.bpm) {
+        val durMs = (track?.durationMs ?: 90_000L).coerceIn(30_000L, 420_000L)
+        val bpm = (track?.bpm ?: 116).coerceIn(72, 180)
+        val beatMs = (60_000L / bpm).coerceIn(320L, 820L)
+        val rawOnsets = runCatching {
+            Json.decodeFromString<List<Long>>(track?.beatOnsetsJson ?: "[]")
+        }.getOrDefault(emptyList())
+
+        val timeline = if (rawOnsets.size >= 40) {
+            rawOnsets.filter { it in 1200L..(durMs - 1200L) }
+        } else {
+            buildList {
+                var t = 1400L
+                while (t < durMs - 1400L) {
+                    add(t)
+                    t += beatMs
+                }
+            }
+        }
+
+        val rng = Random((track?.id?.hashCode() ?: 42))
+        val generated = mutableListOf<BeatNote>()
+        var idCounter = 0
+        var prevLane = rng.nextInt(4)
+        var i = 0
+        while (i < timeline.size) {
+            val ms = timeline[i]
+            val phraseBeat = i % 16
+            when {
+                // Every 8th beat: Double Chord (2 lanes at once)
+                phraseBeat == 4 || phraseBeat == 12 -> {
+                    val l1 = rng.nextInt(4)
+                    val l2 = (l1 + 1 + rng.nextInt(3)) % 4
+                    generated.add(BeatNote(idCounter++, ms, l1))
+                    generated.add(BeatNote(idCounter++, ms, l2))
+                    prevLane = l2
+                    i++
+                }
+                // Every 16th beat (if room): Long Hold Note
+                phraseBeat == 8 && i + 2 < timeline.size -> {
+                    val holdLen = (timeline[i + 2] - ms).coerceIn(450L, 1400L)
+                    val lane = (prevLane + 1 + rng.nextInt(3)) % 4
+                    generated.add(BeatNote(idCounter++, ms, lane, holdDurationMs = holdLen))
+                    prevLane = lane
+                    i += 2
+                }
+                // Ascending / Descending 4-note stair run
+                phraseBeat == 0 && i + 3 < timeline.size -> {
+                    val ascending = rng.nextBoolean()
+                    for (step in 0..3) {
+                        val lane = if (ascending) step else (3 - step)
+                        generated.add(BeatNote(idCounter++, timeline[i + step], lane))
+                        prevLane = lane
+                    }
+                    i += 4
+                }
+                // Varied rhythmic single / zigzag
+                else -> {
+                    val lane = (prevLane + 1 + rng.nextInt(3)) % 4
+                    generated.add(BeatNote(idCounter++, ms, lane))
+                    prevLane = lane
+                    i++
+                }
+            }
+        }
+        generated
     }
 
-    data class BeatNote(val id: Int, val targetMs: Long, val lane: Int, var judged: Boolean = false)
-
-    fun buildNotes(): MutableList<BeatNote> =
-        onsets.take(28).mapIndexed { idx, ms -> BeatNote(idx, ms, (idx * 3 + (track?.bpm ?: 92)) % 4) }.toMutableList()
-
-    val notes = remember(track?.id) { buildNotes() }
+    val notes = remember(track?.id) { fullChart.map { it.copy() }.toMutableList() }
     var score by remember { mutableIntStateOf(0) }
     var combo by remember { mutableIntStateOf(0) }
     var bestCombo by remember { mutableIntStateOf(0) }
@@ -142,10 +211,15 @@ fun RhythmTapGame(
     var simMs by remember { mutableLongStateOf(0L) }
     var frameTick by remember { mutableLongStateOf(0L) }
     val laneFlashes = remember { FloatArray(4) }
+    val laneHeld = remember { BooleanArray(4) }
+
+    val chartEndMs = remember(fullChart) {
+        (fullChart.maxOfOrNull { it.targetMs + it.holdDurationMs } ?: 30_000L) + 1200L
+    }
 
     fun resetChart() {
         notes.clear()
-        notes.addAll(buildNotes())
+        notes.addAll(fullChart.map { it.copy() })
         score = 0
         combo = 0
         bestCombo = 0
@@ -156,6 +230,7 @@ fun RhythmTapGame(
         paused = false
         finished = false
         laneFlashes.fill(0f)
+        laneHeld.fill(false)
     }
 
     LaunchedEffect(running, paused, finished) {
@@ -164,19 +239,53 @@ fun RhythmTapGame(
             withFrameNanos { now ->
                 val dtSec = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNanos = now
-                for (i in 0..3) {
-                    if (laneFlashes[i] > 0f) laneFlashes[i] = (laneFlashes[i] - dtSec * 5f).coerceAtLeast(0f)
+                for (l in 0..3) {
+                    if (laneFlashes[l] > 0f && !laneHeld[l]) {
+                        laneFlashes[l] = (laneFlashes[l] - dtSec * 5f).coerceAtLeast(0f)
+                    }
                 }
                 simMs = if (isPlaying) positionMs + latencyMs else simMs + (dtSec * 1000f).toLong()
+
                 notes.forEach { n ->
-                    if (!n.judged && simMs > n.targetMs + 280L) {
+                    if (n.holding && !n.judged) {
+                        val endMs = n.targetMs + n.holdDurationMs
+                        if (laneHeld[n.lane]) {
+                            score += (dtSec * 160f).toInt()
+                            if (simMs >= endMs - 80L) {
+                                n.judged = true
+                                n.holding = false
+                                totalJudged++
+                                hits++
+                                combo++
+                                if (combo > bestCombo) bestCombo = combo
+                                score += 200
+                                feedback = "HOLD PERFECT!"
+                            }
+                        } else if (simMs < endMs - 240L) {
+                            n.judged = true
+                            n.holding = false
+                            totalJudged++
+                            combo = 0
+                            feedback = "HOLD DROPPED"
+                        } else {
+                            n.judged = true
+                            n.holding = false
+                            totalJudged++
+                            hits++
+                            combo++
+                            if (combo > bestCombo) bestCombo = combo
+                            score += 120
+                            feedback = "HOLD GOOD!"
+                        }
+                    } else if (!n.judged && simMs > n.targetMs + 280L) {
                         n.judged = true
                         totalJudged++
                         combo = 0
                         feedback = "MISS"
                     }
                 }
-                if (notes.all { it.judged } || simMs > (onsets.take(28).lastOrNull() ?: 12_000L) + 900L) {
+
+                if (notes.all { it.judged } || simMs > chartEndMs) {
                     finished = true
                     val acc = if (totalJudged > 0) hits.toFloat() / totalJudged else 1f
                     val grade = when {
@@ -204,14 +313,22 @@ fun RhythmTapGame(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 GenerativeAlbumCover(track = track, size = 34.dp, cornerRadius = 8.dp)
-                Text(
-                    text = track?.title ?: "Demo Beat",
-                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                    color = tokens.palette.ink,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Column {
+                    Text(
+                        text = track?.title ?: "Demo Beat",
+                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                        color = tokens.palette.ink,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${notes.size} notes · Singles, Doubles & Holds",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                        color = tokens.palette.inkMuted,
+                        maxLines = 1
+                    )
+                }
             }
             if (running && !finished) {
                 BrutalMechanicalButton(
@@ -256,14 +373,14 @@ fun RhythmTapGame(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
-                    Text("START CHART", style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                    Text("START FULL SONG", style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
                 }
             }
         } else if (finished) {
             val accPct = if (totalJudged > 0) ((hits.toFloat() / totalJudged) * 100).toInt() else 100
             OrngCard(containerColor = Color(0xFFCCFF00)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("STAGE CLEAR!", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                    Text("SONG CLEAR!", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
                     Text("SCORE $score · HITS $hits/${notes.size} · ACC $accPct% · MAX ${bestCombo}x", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BrutalMechanicalButton(
@@ -302,7 +419,7 @@ fun RhythmTapGame(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(310.dp)
+                        .height(320.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF12131C))
                         .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
@@ -314,6 +431,7 @@ fun RhythmTapGame(
                     val noteH = 20.dp.toPx()
                     val noteCorner = 8.dp.toPx()
                     val strokeW = 2.2.dp.toPx()
+                    val lookAheadMs = 1600f
 
                     for (l in 0..3) {
                         val flash = laneFlashes[l]
@@ -333,20 +451,35 @@ fun RhythmTapGame(
 
                     notes.forEach { n ->
                         if (!n.judged) {
-                            val dt = n.targetMs - simMs
-                            if (dt in -260L..1600L) {
-                                val y = hitY - (dt / 1600f) * (hitY - noteH)
+                            val dtStart = n.targetMs - simMs
+                            val dtEnd = (n.targetMs + n.holdDurationMs) - simMs
+                            if (dtEnd >= -260L && dtStart <= lookAheadMs.toLong()) {
+                                val headY = (hitY - (dtStart / lookAheadMs) * (hitY - noteH)).coerceAtMost(hitY)
                                 val x = n.lane * laneW + laneW * 0.09f
                                 val noteColor = laneColors[n.lane % 4]
+
+                                // Draw glowing Hold Tail if this is a Long Note
+                                if (n.holdDurationMs > 0L) {
+                                    val tailY = (hitY - (dtEnd / lookAheadMs) * (hitY - noteH)).coerceAtLeast(0f)
+                                    val tailTop = minOf(tailY, headY)
+                                    val tailH = abs(headY - tailTop).coerceAtLeast(4f)
+                                    drawRoundRect(
+                                        color = noteColor.copy(alpha = if (n.holding) 0.88f else 0.45f),
+                                        topLeft = Offset(n.lane * laneW + laneW * 0.28f, tailTop),
+                                        size = Size(laneW * 0.44f, tailH),
+                                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                                    )
+                                }
+
                                 drawRoundRect(
                                     color = noteColor,
-                                    topLeft = Offset(x, y - noteH / 2f),
+                                    topLeft = Offset(x, headY - noteH / 2f),
                                     size = Size(laneW * 0.82f, noteH),
                                     cornerRadius = CornerRadius(noteCorner, noteCorner)
                                 )
                                 drawRoundRect(
                                     color = Color(0xFF111111),
-                                    topLeft = Offset(x, y - noteH / 2f),
+                                    topLeft = Offset(x, headY - noteH / 2f),
                                     size = Size(laneW * 0.82f, noteH),
                                     cornerRadius = CornerRadius(noteCorner, noteCorner),
                                     style = Stroke(strokeW)
@@ -357,40 +490,65 @@ fun RhythmTapGame(
                 }
             }
 
+            // 4-Lane Multi-Touch Tap & Hold Pads
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("1", "2", "3", "4").forEachIndexed { lane, keyLabel ->
-                    BrutalMechanicalButton(
-                        onClick = {
-                            if (paused) return@BrutalMechanicalButton
-                            laneFlashes[lane] = 1f
-                            val hit = notes.firstOrNull { note -> !note.judged && note.lane == lane && abs(note.targetMs - simMs) <= 260L }
-                            if (hit != null) {
-                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                hit.judged = true
-                                totalJudged++
-                                hits++
-                                val diff = abs(hit.targetMs - simMs)
-                                if (diff <= 110L) {
-                                    combo++
-                                    if (combo > bestCombo) bestCombo = combo
-                                    score += 150 + combo * 10
-                                    feedback = "PERFECT!"
-                                } else {
-                                    combo++
-                                    if (combo > bestCombo) bestCombo = combo
-                                    score += 80 + combo * 5
-                                    feedback = "GOOD!"
-                                }
-                            } else {
-                                combo = 0
-                                feedback = "MISS"
-                            }
-                        },
-                        containerColor = laneColors[lane],
-                        modifier = Modifier.weight(1f).height(64.dp),
-                        contentPadding = PaddingValues(0.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(66.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(laneColors[lane])
+                            .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                            .pointerInput(lane, paused) {
+                                detectTapGestures(
+                                    onPress = {
+                                        if (paused) return@detectTapGestures
+                                        laneHeld[lane] = true
+                                        laneFlashes[lane] = 1f
+                                        val hit = notes.firstOrNull { note ->
+                                            !note.judged && !note.holding && note.lane == lane && abs(note.targetMs - simMs) <= 260L
+                                        }
+                                        if (hit != null) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                            if (hit.holdDurationMs > 0L) {
+                                                hit.holding = true
+                                                feedback = "HOLD..."
+                                            } else {
+                                                hit.judged = true
+                                                totalJudged++
+                                                hits++
+                                                val diff = abs(hit.targetMs - simMs)
+                                                if (diff <= 110L) {
+                                                    combo++
+                                                    if (combo > bestCombo) bestCombo = combo
+                                                    score += 150 + combo * 10
+                                                    feedback = "PERFECT!"
+                                                } else {
+                                                    combo++
+                                                    if (combo > bestCombo) bestCombo = combo
+                                                    score += 80 + combo * 5
+                                                    feedback = "GOOD!"
+                                                }
+                                            }
+                                        } else {
+                                            combo = 0
+                                            feedback = "MISS"
+                                        }
+                                        tryAwaitRelease()
+                                        laneHeld[lane] = false
+                                    }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(keyLabel, style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                        Text(
+                            text = keyLabel,
+                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -467,7 +625,6 @@ fun GuessTheTrackGame(
             GameStatPill("${timeLeft}S", Color(0xFFFF9DE2))
         }
 
-        // Mystery Spoiler-Free Audio Wave Card
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -715,7 +872,7 @@ fun LyricFillBlankGame(
 }
 
 // =========================================================================
-// 4. BEAT CATCHER (60/120 FPS Vsync + Chunky 96dp Catcher Pod + Haptics)
+// 4. BEAT CATCHER (60/120 FPS Vsync + Chunky Catcher Pod + Haptics)
 // =========================================================================
 
 @Composable
@@ -878,7 +1035,6 @@ fun BeatCatcherGame(
                         drawLine(Color(0x16FFFFFF), Offset(i * gridStep, 0f), Offset(i * gridStep, size.height), 1.dp.toPx())
                     }
 
-                    // Large, chunky DPI-scaled falling beat drops
                     val dropR = 16.dp.toPx()
                     val strokeW = 2.6.dp.toPx()
                     val shadowOff = 3.5.dp.toPx()
@@ -896,7 +1052,6 @@ fun BeatCatcherGame(
                         drawCircle(Color.White.copy(alpha = 0.7f), radius = dropR * 0.28f, center = Offset(cx - dropR * 0.28f, cy - dropR * 0.28f))
                     }
 
-                    // Chunky 96dp Neo-Brutalist Catcher Pod
                     val px = playerX * size.width
                     val py = size.height * 0.88f
                     val podW = 96.dp.toPx()
@@ -925,9 +1080,6 @@ fun BeatCatcherGame(
                         cornerRadius = CornerRadius(podCorner, podCorner),
                         style = Stroke(2.8.dp.toPx())
                     )
-                    val eyeR = 3.5.dp.toPx()
-                    drawCircle(Color(0xFF111111), radius = eyeR, center = Offset(px - 14.dp.toPx(), py))
-                    drawCircle(Color(0xFF111111), radius = eyeR, center = Offset(px + 14.dp.toPx(), py))
                 }
             }
             Text(
@@ -942,7 +1094,7 @@ fun BeatCatcherGame(
 }
 
 // =========================================================================
-// 5. ALBUM COVER MEMORY MATCH
+// 5. COVER MATCH (Matches by UNIQUE COVER ART — Full-Bleed Large Covers, Zero Album Text)
 // =========================================================================
 
 @Composable
@@ -965,24 +1117,32 @@ fun AlbumMemoryMatchGame(
         else -> 3
     }
 
-    data class MemoryCard(
+    data class CoverCard(
         val uid: Int,
-        val label: String,
+        val matchKey: String,
         val colorHex: String,
         val sampleTrack: TrackEntity? = null,
         var revealed: Boolean = false,
         var matched: Boolean = false
     )
 
-    fun buildDeck(): List<MemoryCard> {
+    fun buildDeck(): List<CoverCard> {
+        // Deduplicate strictly by unique cover art URI (not album name!)
+        val uniqueCoverTracks = tracks
+            .filter { !it.artUri.isNullOrBlank() }
+            .distinctBy { it.artUri }
+            .shuffled()
+        val fallbackTracks = tracks.distinctBy { it.id }.shuffled()
+        val pool = (uniqueCoverTracks + fallbackTracks).distinctBy { it.artUri?.takeIf { u -> u.isNotBlank() } ?: it.id }
+
         val base = List(pairCount) { idx ->
-            val t = if (tracks.isNotEmpty()) tracks[idx % tracks.size] else null
-            val label = t?.album?.take(8) ?: "Vol.${idx + 1}"
+            val t = if (pool.isNotEmpty()) pool[idx % pool.size] else null
+            val key = t?.artUri?.takeIf { it.isNotBlank() } ?: t?.id ?: "card_$idx"
             val hex = t?.artSeedColorHex ?: "#D7C5F9"
-            Triple(label, hex, t)
+            Triple(key, hex, t)
         }
-        return (base + base).shuffled().mapIndexed { uid, (lbl, hex, trk) ->
-            MemoryCard(uid = uid, label = lbl, colorHex = hex, sampleTrack = trk)
+        return (base + base).shuffled().mapIndexed { uid, (key, hex, trk) ->
+            CoverCard(uid = uid, matchKey = key, colorHex = hex, sampleTrack = trk)
         }
     }
 
@@ -998,7 +1158,7 @@ fun AlbumMemoryMatchGame(
         if (a != null && b != null) {
             delay(560L)
             val list = cards.toMutableList()
-            if (list[a].label == list[b].label) {
+            if (list[a].matchKey == list[b].matchKey) {
                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 list[a] = list[a].copy(matched = true)
                 list[b] = list[b].copy(matched = true)
@@ -1066,7 +1226,7 @@ fun AlbumMemoryMatchGame(
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (isUp) cardColor else Color(0xFF181924))
                             .border(
-                                width = if (card.matched) 2.6.dp else 2.dp,
+                                width = if (card.matched) 2.8.dp else 2.dp,
                                 color = if (card.matched) Color(0xFFCCFF00) else Color(0xFF111111),
                                 shape = RoundedCornerShape(12.dp)
                             )
@@ -1083,31 +1243,25 @@ fun AlbumMemoryMatchGame(
                                         secondIdx = globalIdx
                                     }
                                 }
-                            }
-                            .padding(4.dp),
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         if (isUp && card.sampleTrack != null) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                GenerativeAlbumCover(track = card.sampleTrack, size = 36.dp, cornerRadius = 6.dp)
-                                Text(
-                                    text = card.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Black),
-                                    color = Color(0xFF111111),
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            // Full-bleed large cover art filling the entire tile — zero album name text!
+                            GenerativeAlbumCover(
+                                track = card.sampleTrack,
+                                size = 120.dp,
+                                cornerRadius = 10.dp,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         } else {
                             Text(
-                                text = if (isUp) card.label else "?",
-                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                color = if (isUp) Color(0xFF111111) else Color(0xFFCCFF00),
+                                text = "?",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFFCCFF00),
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 softWrap = false
