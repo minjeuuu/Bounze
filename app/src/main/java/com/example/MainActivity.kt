@@ -2,9 +2,13 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
@@ -80,8 +84,10 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -152,14 +158,76 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToInt
 
 private data class NavDest(val label: String, val icon: ImageVector, val testTag: String)
 
 class MainActivity : ComponentActivity() {
     private val viewModel: OrngViewModel by viewModels()
     private val volumePulseTrigger = mutableStateOf<Pair<Long, Boolean>?>(null)
+    private val deviceVolumeState = mutableFloatStateOf(0.5f)
+    private val deviceMutedState = mutableStateOf(false)
     private val isInPipModeState = mutableStateOf(false)
     private val authAccountState = mutableStateOf(GoogleAccountSnapshot())
+
+    private fun readSystemMusicVolume(): Pair<Float, Boolean> {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 0.5f to false
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
+        val isMuted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            am.isStreamMute(AudioManager.STREAM_MUSIC) || curVol == 0
+        } else {
+            curVol == 0
+        }
+        return (curVol.toFloat() / maxVol.toFloat()).coerceIn(0f, 1f) to isMuted
+    }
+
+    private fun syncDeviceVolumeFromSystem() {
+        val (frac, muted) = readSystemMusicVolume()
+        deviceVolumeState.floatValue = frac
+        deviceMutedState.value = muted
+    }
+
+    private fun setSystemMusicVolume(fraction: Float) {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val targetIndex = (fraction.coerceIn(0f, 1f) * maxVol).roundToInt().coerceIn(0, maxVol)
+        runCatching {
+            if (targetIndex > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+            }
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, targetIndex, 0)
+        }
+        syncDeviceVolumeFromSystem()
+    }
+
+    private fun toggleSystemMusicMute() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val currentlyMuted = am.isStreamMute(AudioManager.STREAM_MUSIC) || am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+                if (currentlyMuted) {
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                    if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+                        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                        am.setStreamVolume(AudioManager.STREAM_MUSIC, (maxVol * 0.35f).roundToInt().coerceAtLeast(1), 0)
+                    }
+                } else {
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+                }
+            } else {
+                val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, if (cur > 0) 0 else (maxVol * 0.35f).roundToInt().coerceAtLeast(1), 0)
+            }
+        }
+        syncDeviceVolumeFromSystem()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        syncDeviceVolumeFromSystem()
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -185,8 +253,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        // Only enter Picture-in-Picture for active video theater playback — never for pure audio tracks.
         val session = runCatching { viewModel.nativeStreamSession.value }.getOrNull()
-        if (session != null && (session.isTheaterOpen || session.isVideoMode)) {
+        val isPlaying = runCatching { viewModel.playback.value.isPlaying }.getOrDefault(false)
+        if (session != null && session.isTheaterOpen && session.isVideoMode && isPlaying) {
             NativePictureInPictureHelper.enterNativePiP(this, 16, 9)
         }
     }
@@ -194,16 +264,23 @@ class MainActivity : ComponentActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             val isUp = keyCode == KeyEvent.KEYCODE_VOLUME_UP
-            val curPb = viewModel.playback.value
-            val step = (1f / viewModel.settings.value.volumeSteps.coerceAtLeast(15)).coerceAtLeast(0.02f)
-            val baseVol = if (curPb.isMuted) 0f else curPb.volume
-            val nextVol = if (isUp) (baseVol + step).coerceIn(0f, 1f) else (baseVol - step).coerceIn(0f, 1f)
-            if (curPb.isMuted && nextVol > 0f) {
-                viewModel.toggleMute()
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            if (am != null) {
+                val direction = if (isUp) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+                runCatching {
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
+                }
+                syncDeviceVolumeFromSystem()
+                // Keep internal player gain un-attenuated so device volume is the single source of truth
+                if (viewModel.playback.value.isMuted && !deviceMutedState.value) {
+                    viewModel.toggleMute()
+                }
+                if (viewModel.playback.value.volume < 0.99f) {
+                    viewModel.setVolume(1f)
+                }
+                volumePulseTrigger.value = System.nanoTime() to isUp
+                return true
             }
-            viewModel.setVolume(nextVol)
-            volumePulseTrigger.value = System.nanoTime() to isUp
-            return true
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -212,7 +289,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        syncDeviceVolumeFromSystem()
 
+        // Handle cold-start OAuth callback deep link (bounze://auth/callback)
         GoogleAuthManager.handleOAuthCallbackUri(
             context = this,
             uri = intent?.data,
@@ -244,12 +323,38 @@ class MainActivity : ComponentActivity() {
             } else {
                 val windowSizeClass = calculateWindowSizeClass(this)
                 val pulse by volumePulseTrigger
+                val deviceVol by deviceVolumeState
+                val deviceMuted by deviceMutedState
                 val inPip by isInPipModeState
                 val account by authAccountState
+
+                // Live sync with Android system STREAM_MUSIC volume changes (Bluetooth, shade, hardware)
+                DisposableEffect(Unit) {
+                    val receiver = object : BroadcastReceiver() {
+                        override fun onReceive(ctx: Context?, intent: Intent?) {
+                            syncDeviceVolumeFromSystem()
+                        }
+                    }
+                    val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+                    ContextCompat.registerReceiver(
+                        this@MainActivity,
+                        receiver,
+                        filter,
+                        ContextCompat.RECEIVER_NOT_EXPORTED
+                    )
+                    onDispose {
+                        runCatching { unregisterReceiver(receiver) }
+                    }
+                }
+
                 RetroMuseRootApp(
                     vm = vm,
                     widthSizeClass = windowSizeClass.widthSizeClass,
                     volumePulse = pulse,
+                    deviceVolume = deviceVol,
+                    deviceMuted = deviceMuted,
+                    onDeviceVolumeChange = { setSystemMusicVolume(it) },
+                    onDeviceToggleMute = { toggleSystemMusicMute() },
                     isInPipMode = inPip,
                     account = account,
                     onAccountChanged = { authAccountState.value = it }
@@ -264,6 +369,10 @@ private fun RetroMuseRootApp(
     vm: OrngViewModel,
     widthSizeClass: WindowWidthSizeClass,
     volumePulse: Pair<Long, Boolean>? = null,
+    deviceVolume: Float = 0.5f,
+    deviceMuted: Boolean = false,
+    onDeviceVolumeChange: (Float) -> Unit = {},
+    onDeviceToggleMute: () -> Unit = {},
     isInPipMode: Boolean = false,
     account: GoogleAccountSnapshot = GoogleAccountSnapshot(),
     onAccountChanged: (GoogleAccountSnapshot) -> Unit = {}
@@ -1167,7 +1276,7 @@ private fun RetroMuseRootApp(
                     }
                 }
 
-                // NOW PLAYING FULL SCREEN
+                // NOW PLAYING FULL SCREEN (100% Edge-to-Edge)
                 AnimatedVisibility(
                     visible = isNowPlayingOpen && !nativeStreamSession.isTheaterOpen,
                     enter = slideInVertically(
@@ -1257,8 +1366,8 @@ private fun RetroMuseRootApp(
                                 onCycleRepeat = { vm.cycleRepeatMode() },
                                 onCycleShuffle = { vm.cycleShuffleMode() },
                                 onSpeedChange = { vm.setPlaybackSpeed(it) },
-                                onVolumeChange = { vm.setVolume(it) },
-                                onToggleMute = { vm.toggleMute() },
+                                onVolumeChange = { onDeviceVolumeChange(it) },
+                                onToggleMute = { onDeviceToggleMute() },
                                 onToggleFavorite = { vm.toggleFavorite(it) },
                                 onToggleDislike = { id -> vm.toggleDislike(id) },
                                 onDeleteTrack = { trk -> vm.deleteTrack(trk) },
@@ -1370,7 +1479,7 @@ private fun RetroMuseRootApp(
                     }
                 }
 
-                // NATIVE STREAM THEATER FULLSCREEN OVERLAY (ZERO WEBVIEW)
+                // VIDEO THEATER FULLSCREEN OVERLAY
                 AnimatedVisibility(
                     visible = nativeStreamSession.isTheaterOpen,
                     enter = slideInVertically(
@@ -1551,6 +1660,7 @@ private fun RetroMuseRootApp(
                     )
                 }
 
+                // REAL DEVICE-SYNCED CENTERED VOLUME HUD
                 AnimatedVisibility(
                     visible = showCenteredVolumeHud && !isInPipMode,
                     enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(120)),
@@ -1558,13 +1668,10 @@ private fun RetroMuseRootApp(
                     modifier = Modifier.align(Alignment.Center)
                 ) {
                     CenteredVolumeHud(
-                        volume = if (playback.isMuted) 0f else playback.volume,
-                        isMuted = playback.isMuted,
-                        onVolumeChange = { v ->
-                            if (playback.isMuted && v > 0f) vm.toggleMute()
-                            vm.setVolume(v)
-                        },
-                        onToggleMute = { vm.toggleMute() }
+                        volume = if (deviceMuted) 0f else deviceVolume,
+                        isMuted = deviceMuted,
+                        onVolumeChange = { v -> onDeviceVolumeChange(v) },
+                        onToggleMute = { onDeviceToggleMute() }
                     )
                 }
 
@@ -1649,9 +1756,9 @@ private fun CenteredVolumeHud(
 ) {
     val tokens = LocalOrngTokens.current
     val clamped = (if (isMuted) 0f else volume).coerceIn(0f, 1f)
-    val pct = (clamped * 100).toInt()
+    val pct = (clamped * 100).roundToInt()
     val segments = 16
-    val activeSegs = ((pct / 100f) * segments).toInt().coerceIn(0, segments)
+    val activeSegs = ((pct / 100f) * segments).roundToInt().coerceIn(0, segments)
     val cardShape = RoundedCornerShape(22.dp)
     val levelAccent = when {
         isMuted || pct == 0 -> Color(0xFFFF6B6B)
@@ -1701,7 +1808,7 @@ private fun CenteredVolumeHud(
                 }
 
                 Text(
-                    text = if (isMuted) "MUTE" else "$pct%",
+                    text = if (isMuted || pct == 0) "MUTE" else "$pct%",
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontFamily = tokens.displayFont,
                         fontWeight = FontWeight.Black,
@@ -1718,7 +1825,7 @@ private fun CenteredVolumeHud(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (isMuted) "0 dB" else "${((clamped - 1f) * 36f).toInt()} dB",
+                        text = if (isMuted || pct == 0) "0 dB" else "${((clamped - 1f) * 36f).roundToInt()} dB",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
