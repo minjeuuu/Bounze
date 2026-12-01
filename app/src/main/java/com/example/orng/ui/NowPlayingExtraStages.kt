@@ -176,10 +176,6 @@ private fun InStageBrutalGridPicker(
     }
 }
 
-/**
- * 24-BOARD SWISS / BAUHAUS / CONSTRUCTIVIST NEO-BRUTAL ART STUDIO
- * Authentic architectural & op-art geometric compositions — zero clipart.
- */
 @Composable
 fun NeoBrutalArtStudioStage(
     selectedBoardIdx: Int,
@@ -193,12 +189,12 @@ fun NeoBrutalArtStudioStage(
     val tokens = LocalOrngTokens.current
     val boards = remember {
         listOf(
-            "Swiss Pillars", "Bauhaus Arc", "De Stijl Grid", "Constructivist",
-            "Kinetic Rings", "Op-Art Check", "Radial Disc", "Modular Matrix",
-            "Brutal Wedge", "Spiral Torsion", "Target Study", "Split Monolith",
-            "Dual Spools", "Phase Split", "Stepped Arch", "Chrono Dial",
-            "Mirrored Fold", "Zigzag Relief", "Optical Tunnel", "Triad Stack",
-            "Horizon Bands", "Orbital Planes", "Faceted Rhomb", "Quadrat Study"
+            "Acid Smiley", "Winking Burst", "Swiss Pillars", "Bauhaus Arc",
+            "De Stijl Grid", "Constructivist", "Kinetic Rings", "Op-Art Check",
+            "Radial Disc", "Modular Matrix", "Brutal Wedge", "Spiral Torsion",
+            "Target Study", "Split Monolith", "Dual Spools", "Phase Split",
+            "Stepped Arch", "Chrono Dial", "Mirrored Fold", "Zigzag Relief",
+            "Optical Tunnel", "Triad Stack", "Horizon Bands", "Quadrat Study"
         )
     }
     var showGridPicker by remember { mutableStateOf(false) }
@@ -209,7 +205,6 @@ fun NeoBrutalArtStudioStage(
     val mid = if (isPlaying) telemetry.midEnergy.coerceIn(0f, 1f) else 0f
     val treble = if (isPlaying) telemetry.trebleEnergy.coerceIn(0f, 1f) else 0f
     val beat = if (isPlaying) telemetry.beatPulse.coerceIn(0f, 1f) else 0f
-    val loudness = ((bass + mid + treble) / 3f).coerceIn(0f, 1f)
 
     var spinDeg by remember { mutableFloatStateOf(0f) }
     var phase by remember { mutableFloatStateOf(0f) }
@@ -319,10 +314,95 @@ fun NeoBrutalArtStudioStage(
                     val cobalt = Color(0xFF2B59C3)
                     val ochre = Color(0xFFFFD84D)
                     val cyan = Color(0xFF7CD4FF)
+                    val pink = Color(0xFFFF9DE2)
 
                     when (safeIdx) {
                         0 -> {
-                            // Swiss Pillars: 10 architectural columns with horizontal datum rule
+                            val orbitR = r * 1.48f
+                            val orbitColors = listOf(pink, cyan, ochre, swissRed, Color(0xFFC7B8FF), acidLime)
+                            for (i in 0 until 6) {
+                                val ang = (spinDeg + i * 60f) * (PI / 180f).toFloat()
+                                val ox = cx + cos(ang) * orbitR
+                                val oy = cy + sin(ang) * orbitR
+                                val sz = r * (0.24f + (if (i % 2 == 0) treble else bass) * 0.14f)
+                                rotate(spinDeg * (if (i % 2 == 0) 1.5f else -1.5f), Offset(ox, oy)) {
+                                    when (i % 3) {
+                                        0 -> {
+                                            val star = Path().apply {
+                                                moveTo(ox, oy - sz)
+                                                lineTo(ox + sz * 0.32f, oy - sz * 0.32f)
+                                                lineTo(ox + sz, oy)
+                                                lineTo(ox + sz * 0.32f, oy + sz * 0.32f)
+                                                lineTo(ox, oy + sz)
+                                                lineTo(ox - sz * 0.32f, oy + sz * 0.32f)
+                                                lineTo(ox - sz, oy)
+                                                lineTo(ox - sz * 0.32f, oy - sz * 0.32f)
+                                                close()
+                                            }
+                                            drawPath(star, orbitColors[i])
+                                            drawPath(star, ink, style = Stroke(3.2f))
+                                        }
+                                        1 -> {
+                                            drawRect(orbitColors[i], Offset(ox - sz * 0.7f, oy - sz * 0.7f), Size(sz * 1.4f, sz * 1.4f))
+                                            drawRect(ink, Offset(ox - sz * 0.7f, oy - sz * 0.7f), Size(sz * 1.4f, sz * 1.4f), style = Stroke(3.2f))
+                                        }
+                                        else -> {
+                                            drawCircle(orbitColors[i], sz * 0.72f, Offset(ox, oy))
+                                            drawCircle(ink, sz * 0.72f, Offset(ox, oy), style = Stroke(3.2f))
+                                        }
+                                    }
+                                }
+                            }
+                            drawCircle(ink, r * 0.96f, Offset(cx + 8f, cy + 8f))
+                            drawCircle(acidLime, r * 0.96f, Offset(cx, cy))
+                            drawCircle(ink, r * 0.96f, Offset(cx, cy), style = Stroke(6f))
+                            drawOval(ink, Offset(cx - r * 0.38f, cy - r * 0.34f), Size(r * 0.18f, r * 0.30f))
+                            if (beat > 0.55f) {
+                                val wink = Path().apply {
+                                    moveTo(cx + r * 0.16f, cy - r * 0.22f)
+                                    lineTo(cx + r * 0.42f, cy - r * 0.16f)
+                                    lineTo(cx + r * 0.16f, cy - r * 0.08f)
+                                }
+                                drawPath(wink, ink, style = Stroke(6f, cap = StrokeCap.Round))
+                            } else {
+                                drawOval(ink, Offset(cx + r * 0.20f, cy - r * 0.34f), Size(r * 0.18f, r * 0.30f))
+                            }
+                            drawRoundRect(pink, Offset(cx - r * 0.62f, cy + r * 0.02f), Size(r * 0.24f, r * 0.13f), CornerRadius(6f, 6f))
+                            drawRoundRect(pink, Offset(cx + r * 0.38f, cy + r * 0.02f), Size(r * 0.24f, r * 0.13f), CornerRadius(6f, 6f))
+                            drawArc(
+                                color = ink,
+                                startAngle = 20f,
+                                sweepAngle = 140f,
+                                useCenter = false,
+                                topLeft = Offset(cx - r * 0.48f, cy - r * 0.18f),
+                                size = Size(r * 0.96f, r * 0.72f),
+                                style = Stroke(width = 7f, cap = StrokeCap.Round)
+                            )
+                        }
+                        1 -> {
+                            rotate(spinDeg * 0.65f, Offset(cx, cy)) {
+                                val spikes = 12
+                                val outer = r * 1.42f
+                                val inner = r * 1.04f
+                                val burst = Path()
+                                for (i in 0 until spikes * 2) {
+                                    val rad = if (i % 2 == 0) outer else inner
+                                    val a = (i * PI / spikes).toFloat()
+                                    val px = cx + cos(a) * rad
+                                    val py = cy + sin(a) * rad
+                                    if (i == 0) burst.moveTo(px, py) else burst.lineTo(px, py)
+                                }
+                                burst.close()
+                                drawPath(burst, pink)
+                                drawPath(burst, Color.White, style = Stroke(4f))
+                            }
+                            drawCircle(ochre, r * 0.78f, Offset(cx, cy))
+                            drawCircle(ink, r * 0.78f, Offset(cx, cy), style = Stroke(5.5f))
+                            drawCircle(ink, r * 0.11f, Offset(cx - r * 0.24f, cy - r * 0.14f))
+                            drawLine(ink, Offset(cx + r * 0.12f, cy - r * 0.14f), Offset(cx + r * 0.36f, cy - r * 0.14f), strokeWidth = 6f, cap = StrokeCap.Round)
+                            drawArc(ink, 18f, 144f, false, Offset(cx - r * 0.34f, cy - r * 0.08f), Size(r * 0.68f, r * 0.52f), style = Stroke(6f, cap = StrokeCap.Round))
+                        }
+                        2 -> {
                             val cols = 10
                             val pad = size.width * 0.08f
                             val bw = (size.width - pad * 2f) / cols
@@ -335,16 +415,14 @@ fun NeoBrutalArtStudioStage(
                             }
                             drawLine(ink, Offset(pad, cy), Offset(size.width - pad, cy), strokeWidth = 3f)
                         }
-                        1 -> {
-                            // Bauhaus Arc: Intersecting quarter-circles & bold grid lines
+                        3 -> {
                             drawArc(acidLime, 180f, 90f, true, Offset(cx - r * 1.4f, cy - r * 1.4f), Size(r * 2.8f, r * 2.8f))
                             drawArc(swissRed, 0f, 90f, true, Offset(cx - r * 1.4f, cy - r * 1.4f), Size(r * 2.8f, r * 2.8f))
                             drawCircle(cobalt, r * 0.65f, Offset(cx + balanceShift, cy))
                             drawLine(lineCol, Offset(0f, cy), Offset(size.width, cy), strokeWidth = 3.5f)
                             drawLine(lineCol, Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 3.5f)
                         }
-                        2 -> {
-                            // De Stijl Grid: Asymmetric Mondrian planes reacting to bass/mid/treble
+                        4 -> {
                             val vx = size.width * (0.34f + bass * 0.08f)
                             val hy = size.height * (0.42f + mid * 0.08f)
                             drawRect(swissRed, Offset.Zero, Size(vx, hy))
@@ -354,8 +432,7 @@ fun NeoBrutalArtStudioStage(
                             drawLine(ink, Offset(0f, hy), Offset(size.width, hy), strokeWidth = 8f)
                             drawLine(ink, Offset(vx * 0.5f, hy), Offset(vx * 0.5f, size.height), strokeWidth = 6f)
                         }
-                        3 -> {
-                            // Constructivist: Diagonal red wedge piercing an off-center circle
+                        5 -> {
                             drawCircle(acidLime, r * 1.05f, Offset(cx - r * 0.25f, cy))
                             val wedge = Path().apply {
                                 moveTo(cx - r * 1.4f, cy + r * 0.9f)
@@ -366,8 +443,7 @@ fun NeoBrutalArtStudioStage(
                             drawPath(wedge, swissRed)
                             drawPath(wedge, lineCol, style = stroke)
                         }
-                        4 -> {
-                            // Kinetic Rings: Eccentric nested Swiss rings
+                        6 -> {
                             for (i in 6 downTo 1) {
                                 val rr = r * (i / 4.2f)
                                 val shift = (6 - i) * balanceShift * 0.28f
@@ -375,8 +451,7 @@ fun NeoBrutalArtStudioStage(
                             }
                             drawCircle(swissRed, r * 0.25f, Offset(cx, cy))
                         }
-                        5 -> {
-                            // Op-Art Check: Pulsing high-contrast checkerboard grid
+                        7 -> {
                             val cols = 6; val rows = 4
                             val cw = size.width / cols; val ch = size.height / rows
                             for (c in 0 until cols) for (rr in 0 until rows) {
@@ -389,8 +464,7 @@ fun NeoBrutalArtStudioStage(
                                 )
                             }
                         }
-                        6 -> {
-                            // Radial Disc: Clean vinyl-inspired concentric color bands
+                        8 -> {
                             val cols = listOf(ink, ochre, cobalt, swissRed, acidLime, ink)
                             for (i in 6 downTo 1) {
                                 val rr = r * (i / 4f) * (1f + treble * 0.14f)
@@ -398,8 +472,7 @@ fun NeoBrutalArtStudioStage(
                                 drawCircle(ink, rr, Offset(cx, cy), style = Stroke(3.5f))
                             }
                         }
-                        7 -> {
-                            // Modular Matrix: 5x5 perforated geometric grid
+                        9 -> {
                             val n = 5
                             val cell = minOf(size.width, size.height) * 0.15f
                             val startX = cx - (n * cell) * 0.5f
@@ -414,8 +487,7 @@ fun NeoBrutalArtStudioStage(
                                 )
                             }
                         }
-                        8 -> {
-                            // Brutal Wedge: Layered geometric triangles
+                        10 -> {
                             for (i in 0..4) {
                                 val sc = 1.4f - i * 0.24f
                                 val yOff = if (isPlaying) -bass * 16f * (i / 4f) else 0f
@@ -429,8 +501,7 @@ fun NeoBrutalArtStudioStage(
                                 drawPath(p, ink, style = Stroke(4f))
                             }
                         }
-                        9 -> {
-                            // Spiral Torsion: Archimedean logarithmic stroke
+                        11 -> {
                             rotate(spinDeg, Offset(cx, cy)) {
                                 val spiral = Path()
                                 for (i in 0..72) {
@@ -441,23 +512,20 @@ fun NeoBrutalArtStudioStage(
                                 drawPath(spiral, acidLime, style = Stroke(width = 7f + bass * 7f, cap = StrokeCap.Butt))
                             }
                         }
-                        10 -> {
-                            // Target Study: Jasper Johns inspired concentric rings
+                        12 -> {
                             listOf(swissRed to 1.3f, ochre to 0.92f, cobalt to 0.56f, ink to 0.24f).forEach { (col, mult) ->
                                 drawCircle(col, r * mult, Offset(cx, cy))
                                 drawCircle(ink, r * mult, Offset(cx, cy), style = Stroke(4f))
                             }
                         }
-                        11 -> {
-                            // Split Monolith: Two heavy vertical slabs shifting on stereo balance
+                        13 -> {
                             val w = r * 0.85f
                             val h = r * 1.9f
                             drawRect(acidLime, Offset(cx - w - 8f + balanceShift, cy - h * 0.5f), Size(w, h))
                             drawRect(cyan, Offset(cx + 8f - balanceShift, cy - h * 0.5f), Size(w, h))
                             drawLine(Color.White, Offset(cx, cy - h * 0.55f), Offset(cx, cy + h * 0.55f), strokeWidth = 4f)
                         }
-                        12 -> {
-                            // Dual Spools: Minimal geometric tape reels
+                        14 -> {
                             val w = r * 2.3f; val h = r * 1.45f
                             drawRect(ochre, Offset(cx - w * 0.5f, cy - h * 0.5f), Size(w, h))
                             drawRect(ink, Offset(cx - w * 0.5f, cy - h * 0.5f), Size(w, h), style = stroke)
@@ -469,8 +537,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
                         }
-                        13 -> {
-                            // Phase Split: Minimal geometric Yin-Yang / half-disc rotation
+                        15 -> {
                             rotate(spinDeg, Offset(cx, cy)) {
                                 drawCircle(acidLime, r * 1.15f, Offset(cx, cy))
                                 drawArc(Color(0xFF1F2230), -90f, 180f, true, Offset(cx - r * 1.15f, cy - r * 1.15f), Size(r * 2.3f, r * 2.3f))
@@ -478,8 +545,7 @@ fun NeoBrutalArtStudioStage(
                                 drawLine(Color.White, Offset(cx, cy - r * 1.15f), Offset(cx, cy + r * 1.15f), strokeWidth = 3f)
                             }
                         }
-                        14 -> {
-                            // Stepped Arch: Brutalist concrete archways
+                        16 -> {
                             for (i in 0..3) {
                                 val aw = r * (2.2f - i * 0.42f)
                                 val ah = r * (1.8f - i * 0.30f)
@@ -491,8 +557,7 @@ fun NeoBrutalArtStudioStage(
                                 )
                             }
                         }
-                        15 -> {
-                            // Chrono Dial: Minimal Braun watch-face geometry
+                        17 -> {
                             drawCircle(Color(0xFF1B1D26), r * 1.15f, Offset(cx, cy))
                             drawCircle(Color.White, r * 1.15f, Offset(cx, cy), style = Stroke(4f))
                             for (t in 0 until 12) {
@@ -508,8 +573,7 @@ fun NeoBrutalArtStudioStage(
                             drawLine(acidLime, Offset(cx, cy), Offset(cx + cos(mAng) * r * 0.82f, cy + sin(mAng) * r * 0.82f), strokeWidth = 6f, cap = StrokeCap.Butt)
                             drawCircle(swissRed, 8f, Offset(cx, cy))
                         }
-                        16 -> {
-                            // Mirrored Fold: Symmetrical architectural wing planes
+                        18 -> {
                             val open = 0.55f + bass * 0.45f
                             val leftPlane = Path().apply {
                                 moveTo(cx, cy - r * 0.9f)
@@ -530,8 +594,7 @@ fun NeoBrutalArtStudioStage(
                             drawPath(leftPlane, ink, style = stroke)
                             drawPath(rightPlane, ink, style = stroke)
                         }
-                        17 -> {
-                            // Zigzag Relief: Stacked bold Swiss chevrons
+                        19 -> {
                             for (row in -2..2) {
                                 val y = cy + row * (r * 0.36f)
                                 val p = Path().apply {
@@ -544,8 +607,7 @@ fun NeoBrutalArtStudioStage(
                                 drawPath(p, if (row % 2 == 0) acidLime else cyan, style = Stroke(width = 10f + bass * 4f))
                             }
                         }
-                        18 -> {
-                            // Optical Tunnel: Rotating nested squares
+                        20 -> {
                             val layers = 7
                             val cols = listOf(ink, ochre, cobalt, swissRed, acidLime)
                             for (i in layers downTo 1) {
@@ -557,8 +619,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
                         }
-                        19 -> {
-                            // Triad Stack: Three balanced Bauhaus primitives (circle, square, triangle)
+                        21 -> {
                             drawCircle(swissRed, r * 0.52f, Offset(cx - r * 0.85f, cy))
                             drawRect(ochre, Offset(cx - r * 0.48f, cy - r * 0.48f), Size(r * 0.96f, r * 0.96f))
                             val tri = Path().apply {
@@ -569,40 +630,14 @@ fun NeoBrutalArtStudioStage(
                             }
                             drawPath(tri, acidLime)
                         }
-                        20 -> {
-                            // Horizon Bands: Progressive-weight Swiss horizontal stripes
+                        22 -> {
                             for (s in 0..7) {
                                 val y = size.height * (0.14f + s * 0.095f)
                                 val h = (4f + s * 3.5f + bass * 5f)
                                 drawRect(if (s % 2 == 0) ink else swissRed, Offset(size.width * 0.12f, y), Size(size.width * 0.76f, h))
                             }
                         }
-                        21 -> {
-                            // Orbital Planes: Clean intersecting elliptical paths
-                            val cols = listOf(acidLime, cyan, ochre)
-                            for (k in 0..2) {
-                                rotate(k * 60f + spinDeg * 0.6f, Offset(cx, cy)) {
-                                    drawOval(cols[k], Offset(cx - r * 1.4f, cy - r * 0.42f), Size(r * 2.8f, r * 0.84f), style = Stroke(4.5f))
-                                }
-                            }
-                            drawCircle(Color.White, r * 0.24f * beatScale, Offset(cx, cy))
-                        }
-                        22 -> {
-                            // Faceted Rhomb: Architectural diamond prism
-                            val d = Path().apply {
-                                moveTo(cx, cy - r * 1.3f)
-                                lineTo(cx + r * 1.05f, cy)
-                                lineTo(cx, cy + r * 1.3f)
-                                lineTo(cx - r * 1.05f, cy)
-                                close()
-                            }
-                            drawPath(d, cyan)
-                            drawPath(d, ink, style = stroke)
-                            drawLine(ink, Offset(cx - r * 1.05f, cy), Offset(cx + r * 1.05f, cy), strokeWidth = 4f)
-                            drawLine(ink, Offset(cx, cy - r * 1.3f), Offset(cx, cy + r * 1.3f), strokeWidth = 4f)
-                        }
                         else -> {
-                            // Quadrat Study: 4-quadrant Josef Albers / Swiss color study
                             val hw = size.width * 0.5f; val hh = size.height * 0.5f
                             drawRect(acidLime, Offset(0f, 0f), Size(hw, hh))
                             drawRect(cobalt, Offset(hw, 0f), Size(hw, hh))
@@ -653,9 +688,6 @@ fun NeoBrutalArtStudioStage(
     }
 }
 
-/**
- * 24 AUDIO-REACTIVE CANVAS VISUALIZERS
- */
 @Composable
 fun NeoBrutalCanvasVisualizerStage(
     selectedStyleIdx: Int,
@@ -1329,7 +1361,6 @@ fun CrtMonitorBrutalStage(
     }
 }
 
-/** 1. 3D Flippable Photocard */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HolographicPhotocardStage(
@@ -1468,7 +1499,6 @@ fun HolographicPhotocardStage(
     }
 }
 
-/** 2. 3D Flippable Polaroid Stage */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PolaroidInstantFilmStage(
@@ -1588,7 +1618,6 @@ fun PolaroidInstantFilmStage(
     }
 }
 
-/** 3. Handheld Dot-Matrix DMG LCD Stage */
 @Composable
 fun HandheldDotMatrixStage(
     track: TrackEntity,
@@ -1660,7 +1689,6 @@ fun HandheldDotMatrixStage(
     }
 }
 
-/** 4. Analog Studio VU Console Stage */
 @Composable
 fun AnalogVuConsoleStage(
     track: TrackEntity,
@@ -1704,7 +1732,6 @@ fun AnalogVuConsoleStage(
     }
 }
 
-/** 5. Walkman Stage */
 @Composable
 fun ClearShellWalkmanStage(
     track: TrackEntity,
@@ -1764,7 +1791,6 @@ fun ClearShellWalkmanStage(
     }
 }
 
-/** 6. Swiss Brutalist Typography Poster Stage */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SwissBrutalPosterStage(
@@ -1913,7 +1939,6 @@ fun SwissBrutalPosterStage(
     }
 }
 
-/** 7. Dual DJ Turntables Stage with Smooth Crossfader */
 @Composable
 fun DualDjDeckStage(
     track: TrackEntity,
@@ -1980,7 +2005,6 @@ fun DualDjDeckStage(
     }
 }
 
-/** 8. Interactive Neon Jukebox Stage */
 @Composable
 fun NeonJukeboxStage(
     track: TrackEntity,
