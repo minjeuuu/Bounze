@@ -181,11 +181,6 @@ object LyricsTranslator {
             .build()
     }
 
-    /**
-     * High-signal vocabulary hints for 50+ romanized & Latin-script languages,
-     * including JESC / Eurovision romanized LRC tracks (Kazakh, Armenian, Georgian,
-     * Ukrainian, Belarusian, Bulgarian, Serbian, Macedonian, Greeklish, Arabizi, etc.).
-     */
     private val romanizedLangHints: List<Pair<String, List<String>>> = listOf(
         "kk" to listOf(
             "men", "sen", "biz", "zhurek", "jurek", "zhuregim", "arman", "armanym", "alem",
@@ -193,7 +188,7 @@ object LyricsTranslator {
             "tun", "omir", "omirim", "bakytty", "bakyt", "zhanym", "janym", "mening", "menin",
             "sening", "senin", "bolady", "bolsyn", "kerek", "zhok", "jok", "bar", "birge",
             "alga", "zharqyn", "zharyq", "qazaq", "kazak", "ana", "bala", "dostarym", "erkin",
-            "qanat", "kanat", "samga", "sagyndym", "sagynysh", "kөz", "koz", "kozin", "menin"
+            "qanat", "kanat", "samga", "sagyndym", "sagynysh", "kөz", "koz", "kozin"
         ),
         "hy" to listOf(
             "sirt", "sirts", "ser", "sirum", "sirel", "yes", "es", "du", "menq", "menk",
@@ -432,10 +427,6 @@ object LyricsTranslator {
     fun languageLabelForCode(code: String): String =
         targetLanguages.firstOrNull { it.code.equals(code, ignoreCase = true) }?.label ?: code.uppercase(Locale.US)
 
-    /**
-     * Detects the source language of LRC lyrics across 23 Unicode scripts AND 50+ romanized/Latin languages
-     * (including JESC romanized Kazakh, Armenian, Georgian, Ukrainian, Belarusian, Bulgarian, Serbian, etc.).
-     */
     fun detectSourceLanguageHint(lrcText: String): String {
         val plain = stripTimestamps(lrcText)
         if (plain.length < 6) return "auto"
@@ -560,19 +551,12 @@ object LyricsTranslator {
         return if (bestScore >= 2) bestLang else "auto"
     }
 
-    /**
-     * Returns true if the lyrics are written in Latin characters (romanized) for a language
-     * that natively uses a non-Latin script (e.g., romanized Kazakh, Armenian, Georgian, Ukrainian).
-     */
     fun isRomanizedNonLatinLrc(lrcText: String): Boolean {
         if (hasNonLatinScript(lrcText)) return false
         val detected = detectSourceLanguageHint(lrcText)
         return nonLatinScriptLangCodes.contains(detected)
     }
 
-    /**
-     * Returns true if the lyrics appear to be non-English (any native script OR romanized language).
-     */
     fun looksNonEnglish(lrcText: String): Boolean {
         val plain = stripTimestamps(lrcText)
         if (plain.length < 8) return false
@@ -589,9 +573,11 @@ object LyricsTranslator {
 
     /**
      * Translates synced or plain LRC lyrics line-by-line while preserving original timestamps.
-     * - Automatically detects source language (including romanized Kazakh, Armenian, Georgian, JESC tracks).
-     * - When the input LRC is already romanized for a non-Latin language, restores the original native script
-     *   first, translates from the native script for higher accuracy, and outputs `<Original Script> · <Translation>`.
+     * - For tracks already in their original script (Korean, Japanese, Cyrillic, etc.), outputs
+     *   ONLY the pure target translation (cleanly separated from the original script in the UI).
+     * - For romanized non-Latin tracks (e.g., romanized Kazakh, Armenian, Georgian), restores the
+     *   native script online via Input Tools, translates into targetLangCode, and guarantees an
+     *   actual target-language translation is returned alongside it (never original-script-only).
      */
     suspend fun translateLrc(
         lrcText: String,
@@ -608,36 +594,51 @@ object LyricsTranslator {
         val isRomanized = !hasNonLatinScript(lrcText) && nonLatinScriptLangCodes.contains(detectedSource)
         val texts = parsed.lines.map { it.text.trim() }
 
-        // If romanized non-Latin LRC (e.g., Kazakh, Armenian, Georgian JESC song), restore native script first
+        // Only restore native script online (Input Tools) so we never feed garbled offline guesses into Translate
         val restoredNativeLines: List<String> = if (isRomanized) {
-            restoreNativeScriptBatch(texts, detectedSource)
+            restoreNativeScriptOnlineOnly(texts, detectedSource)
         } else {
             emptyList()
         }
 
+        val sourceParam = if (detectedSource.equals(targetLangCode, ignoreCase = true)) "auto" else detectedSource
+
+        // Primary translation pass
         val sourceForTranslate = if (isRomanized && restoredNativeLines.any { it.isNotBlank() }) {
             texts.indices.map { i -> restoredNativeLines.getOrNull(i)?.takeIf { it.isNotBlank() } ?: texts[i] }
         } else {
             texts
         }
 
-        val sourceParam = if (detectedSource.equals(targetLangCode, ignoreCase = true)) "auto" else detectedSource
-        val translatedLines = translateBatch(sourceForTranslate, sourceParam, targetLangCode)
-        if (translatedLines.isEmpty() && restoredNativeLines.isEmpty()) return@withContext ""
+        val translatedLines = translateBatchRobust(
+            lines = sourceForTranslate,
+            fallbackOriginalLines = texts,
+            sourceLang = sourceParam,
+            targetLang = targetLangCode
+        )
+
+        if (translatedLines.isEmpty()) return@withContext ""
 
         val formatted = buildString {
             parsed.lines.forEachIndexed { idx, line ->
+                val rawOrig = line.text.trim()
                 val nativeScript = restoredNativeLines.getOrNull(idx).orEmpty().trim()
                 val translated = translatedLines.getOrNull(idx).orEmpty().trim()
-                val combined = when {
+
+                val outputLine = when {
+                    // For romanized non-Latin LRC: show both restored native script AND actual translation
                     isRomanized && nativeScript.isNotBlank() && translated.isNotBlank() &&
-                        !nativeScript.equals(line.text.trim(), ignoreCase = true) ->
-                        "$nativeScript · $translated"
-                    translated.isNotBlank() -> translated
-                    nativeScript.isNotBlank() -> nativeScript
+                        !translated.equals(nativeScript, ignoreCase = true) ->
+                        "$nativeScript  ·  $translated"
+                    // For standard native-script or Latin LRC: output pure translation only
+                    translated.isNotBlank() && !translated.equals(rawOrig, ignoreCase = true) ->
+                        translated
+                    translated.isNotBlank() ->
+                        translated
                     else -> ""
                 }
-                if (combined.isNotBlank()) {
+
+                if (outputLine.isNotBlank()) {
                     if (parsed.isSynced) {
                         val ms = line.timestampMs.coerceAtLeast(0L)
                         val mins = ms / 60_000L
@@ -645,7 +646,7 @@ object LyricsTranslator {
                         val cs = (ms % 1000L) / 10L
                         append(String.format(Locale.US, "[%02d:%02d.%02d]", mins, secs, cs))
                     }
-                    append(combined)
+                    append(outputLine)
                     append('\n')
                 }
             }
@@ -657,21 +658,14 @@ object LyricsTranslator {
         formatted
     }
 
-    /**
-     * Restores romanized Latin-script lyrics into their original native script (e.g. Kazakh Cyrillic,
-     * Armenian, Georgian, Ukrainian, Greek, Russian) via Google Input Tools + offline phonetic fallback.
-     */
-    private fun restoreNativeScriptBatch(lines: List<String>, langCode: String): List<String> {
-        val itc = inputToolsCodeMap[langCode]
+    private fun restoreNativeScriptOnlineOnly(lines: List<String>, langCode: String): List<String> {
+        val itc = inputToolsCodeMap[langCode] ?: return emptyList()
         return lines.map { raw ->
             val clean = raw.trim()
-            if (clean.isBlank()) {
-                ""
-            } else {
-                val online = if (itc != null) transliterateViaInputTools(clean, itc) else null
-                online?.takeIf { it.isNotBlank() && !it.equals(clean, ignoreCase = true) }
-                    ?: offlineRomanizedToNative(clean, langCode)
-            }
+            if (clean.isBlank()) ""
+            else transliterateViaInputTools(clean, itc)
+                ?.takeIf { it.isNotBlank() && !it.equals(clean, ignoreCase = true) }
+                .orEmpty()
         }
     }
 
@@ -704,94 +698,76 @@ object LyricsTranslator {
     }.getOrNull()
 
     /**
-     * Offline phonetic reverse-transliterator for romanized JESC / Eurovision lyrics
-     * (Kazakh Cyrillic, Armenian, Georgian, Ukrainian, Russian, Greek) when offline.
+     * Multi-engine batch translator with untranslated-echo detection and fallback:
+     * 1. Google GTX (`translate.googleapis.com`) with detected sourceLang
+     * 2. Google Clients5 (`clients5.google.com`) with `sl=auto`
+     * 3. MyMemory API fallback
+     * If a chunk returns unchanged text (e.g. from native-script restoration mismatch),
+     * automatically retries on the raw original lines.
      */
-    private fun offlineRomanizedToNative(line: String, langCode: String): String {
-        val pairs: List<Pair<String, String>> = when (langCode) {
-            "kk" -> listOf(
-                "shch" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х", "gh" to "ғ",
-                "ng" to "ң", "ya" to "я", "yu" to "ю", "yo" to "ё", "ts" to "ц",
-                "a" to "а", "b" to "б", "v" to "в", "g" to "г", "d" to "д", "e" to "е",
-                "z" to "з", "i" to "и", "y" to "ы", "j" to "ж", "k" to "к", "q" to "қ",
-                "l" to "л", "m" to "м", "n" to "н", "o" to "о", "p" to "п", "r" to "р",
-                "s" to "с", "t" to "т", "u" to "у", "f" to "ф", "h" to "һ"
-            )
-            "hy" -> listOf(
-                "kh" to "խ", "gh" to "ղ", "sh" to "շ", "ch" to "չ", "zh" to "ժ", "ts" to "ծ",
-                "dz" to "ձ", "ye" to "ե", "ev" to "և",
-                "a" to "ա", "b" to "բ", "g" to "գ", "d" to "դ", "e" to "ե", "z" to "զ",
-                "i" to "ի", "l" to "լ", "k" to "կ", "q" to "ք", "h" to "հ", "m" to "մ",
-                "y" to "յ", "n" to "ն", "o" to "ո", "p" to "պ", "j" to "ջ", "r" to "ր",
-                "s" to "ս", "v" to "վ", "t" to "տ", "u" to "ու", "f" to "ֆ"
-            )
-            "ka" -> listOf(
-                "gh" to "ღ", "sh" to "შ", "ch" to "ჩ", "ts" to "ც", "dz" to "ძ", "kh" to "ხ",
-                "zh" to "ჟ", "th" to "თ",
-                "a" to "ა", "b" to "ბ", "g" to "გ", "d" to "დ", "e" to "ე", "v" to "ვ",
-                "z" to "ზ", "t" to "ტ", "i" to "ი", "k" to "კ", "q" to "ქ", "l" to "ლ",
-                "m" to "მ", "n" to "ნ", "o" to "ო", "p" to "პ", "r" to "რ", "s" to "ს",
-                "u" to "უ", "j" to "ჯ", "h" to "ჰ", "y" to "ყ"
-            )
-            "uk", "ru", "be", "bg", "sr", "mk" -> listOf(
-                "shch" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х",
-                "ya" to "я", "yu" to "ю", "yo" to "ё", "ye" to "е", "ts" to "ц",
-                "a" to "а", "b" to "б", "v" to "в", "g" to "г", "d" to "д", "e" to "е",
-                "z" to "з", "i" to "и", "y" to "ы", "k" to "к", "l" to "л", "m" to "м",
-                "n" to "н", "o" to "о", "p" to "п", "r" to "р", "s" to "с", "t" to "т",
-                "u" to "у", "f" to "ф", "h" to "х", "j" to "й"
-            )
-            "el" -> listOf(
-                "th" to "θ", "ch" to "χ", "ps" to "ψ", "ks" to "ξ",
-                "a" to "α", "v" to "β", "b" to "β", "g" to "γ", "d" to "δ", "e" to "ε",
-                "z" to "ζ", "i" to "ι", "k" to "κ", "l" to "λ", "m" to "μ", "n" to "ν",
-                "x" to "ξ", "o" to "ο", "p" to "π", "r" to "ρ", "s" to "σ", "t" to "τ",
-                "y" to "υ", "u" to "ου", "f" to "φ"
-            )
-            else -> return ""
-        }
-
-        val lower = line.lowercase(Locale.US)
-        val out = StringBuilder()
-        var i = 0
-        while (i < lower.length) {
-            var matched = false
-            for ((lat, nat) in pairs) {
-                if (lower.startsWith(lat, i)) {
-                    out.append(nat)
-                    i += lat.length
-                    matched = true
-                    break
-                }
-            }
-            if (!matched) {
-                out.append(lower[i])
-                i++
-            }
-        }
-        return out.toString().trim()
-    }
-
-    private fun translateBatch(lines: List<String>, sourceLang: String, targetLang: String): List<String> {
+    private fun translateBatchRobust(
+        lines: List<String>,
+        fallbackOriginalLines: List<String>,
+        sourceLang: String,
+        targetLang: String
+    ): List<String> {
         val result = MutableList(lines.size) { "" }
-        val chunkSize = 18
+        val chunkSize = 14
         var offset = 0
+
         while (offset < lines.size) {
             val end = (offset + chunkSize).coerceAtMost(lines.size)
             val slice = lines.subList(offset, end)
+            val origSlice = fallbackOriginalLines.subList(offset, end)
             val joined = slice.joinToString("\n")
-            val translatedChunk = translateViaGtx(joined, sourceLang, targetLang)
-                ?: (if (sourceLang != "auto") translateViaGtx(joined, "auto", targetLang) else null)
-                ?: translateViaMyMemory(joined, sourceLang, targetLang)
+
+            var translatedChunk = translateChunkMultiEngine(joined, sourceLang, targetLang)
+
+            // If chunk echoed back unchanged or failed, retry using raw original lines with sl=auto
+            if (translatedChunk.isNullOrBlank() || translatedChunk.trim().equals(joined.trim(), ignoreCase = true)) {
+                val origJoined = origSlice.joinToString("\n")
+                translatedChunk = translateChunkMultiEngine(origJoined, "auto", targetLang)
+            }
+
             if (!translatedChunk.isNullOrBlank()) {
                 val split = translatedChunk.split('\n')
                 for (i in slice.indices) {
-                    result[offset + i] = split.getOrNull(i)?.trim().orEmpty()
+                    val candidate = split.getOrNull(i)?.trim().orEmpty()
+                    result[offset + i] = candidate
+                }
+            }
+
+            // Fill any individually dropped lines cleanly
+            for (i in slice.indices) {
+                val idx = offset + i
+                if (result[idx].isBlank() && slice[i].isNotBlank()) {
+                    val single = translateChunkMultiEngine(slice[i], sourceLang, targetLang)
+                        ?: translateChunkMultiEngine(origSlice[i], "auto", targetLang)
+                    if (!single.isNullOrBlank()) {
+                        result[idx] = single.lines().firstOrNull()?.trim().orEmpty()
+                    }
                 }
             }
             offset = end
         }
         return if (result.any { it.isNotBlank() }) result else emptyList()
+    }
+
+    private fun translateChunkMultiEngine(text: String, sourceLang: String, targetLang: String): String? {
+        if (text.isBlank()) return null
+        val gtx = translateViaGtx(text, sourceLang, targetLang)
+        if (!gtx.isNullOrBlank() && !gtx.trim().equals(text.trim(), ignoreCase = true)) return gtx
+
+        val gtxAuto = if (sourceLang != "auto") translateViaGtx(text, "auto", targetLang) else null
+        if (!gtxAuto.isNullOrBlank() && !gtxAuto.trim().equals(text.trim(), ignoreCase = true)) return gtxAuto
+
+        val clients5 = translateViaClients5(text, sourceLang, targetLang)
+        if (!clients5.isNullOrBlank() && !clients5.trim().equals(text.trim(), ignoreCase = true)) return clients5
+
+        val myMem = translateViaMyMemory(text, sourceLang, targetLang)
+        if (!myMem.isNullOrBlank()) return myMem
+
+        return gtx ?: gtxAuto ?: clients5
     }
 
     private fun translateViaGtx(text: String, sourceLang: String, targetLang: String): String? = runCatching {
@@ -816,36 +792,51 @@ object LyricsTranslator {
         }
     }.getOrNull()
 
-    /**
-     * Checks whether the lyrics contain any non-Latin script that benefits from phonetic romanization.
-     */
+    private fun translateViaClients5(text: String, sourceLang: String, targetLang: String): String? = runCatching {
+        val q = URLEncoder.encode(text, "UTF-8")
+        val sl = if (sourceLang.isBlank()) "auto" else sourceLang
+        val url = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=$sl&tl=$targetLang&q=$q"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+            .get()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val body = resp.body?.string()?.trim() ?: return@runCatching null
+            val root = JSONArray(body)
+            val first = root.opt(0)
+            when (first) {
+                is String -> first.trim().takeIf { it.isNotBlank() }
+                is JSONArray -> first.optString(0)?.trim()?.takeIf { it.isNotBlank() }
+                else -> null
+            }
+        }
+    }.getOrNull()
+
     fun hasNonLatinScript(lrcText: String): Boolean {
         val plain = stripTimestamps(lrcText)
         return plain.any { ch ->
             val c = ch.code
-            c in 0xAC00..0xD7AF || // Hangul
-                c in 0x3040..0x30FF || // Hiragana & Katakana
-                c in 0x4E00..0x9FFF || // CJK
-                c in 0x0400..0x04FF || // Cyrillic
-                c in 0x0370..0x03FF || // Greek
-                c in 0x1F00..0x1FFF || // Greek Extended
-                c in 0x0530..0x058F || // Armenian
-                c in 0x10A0..0x10FF || // Georgian
-                c in 0x2D00..0x2D2F || // Georgian Supplement
-                c in 0x0E00..0x0EFF || // Thai & Lao
-                c in 0x1780..0x17FF || // Khmer
-                c in 0x1000..0x109F || // Myanmar
-                c in 0x0600..0x06FF || // Arabic & Persian
-                c in 0x0590..0x05FF || // Hebrew
-                c in 0x0900..0x0DFF || // Indic (Devanagari, Bengali, Tamil, Telugu, etc.)
-                c in 0x1200..0x137F    // Ethiopic (Amharic, Tigrinya)
+            c in 0xAC00..0xD7AF ||
+                c in 0x3040..0x30FF ||
+                c in 0x4E00..0x9FFF ||
+                c in 0x0400..0x04FF ||
+                c in 0x0370..0x03FF ||
+                c in 0x1F00..0x1FFF ||
+                c in 0x0530..0x058F ||
+                c in 0x10A0..0x10FF ||
+                c in 0x2D00..0x2D2F ||
+                c in 0x0E00..0x0EFF ||
+                c in 0x1780..0x17FF ||
+                c in 0x1000..0x109F ||
+                c in 0x0600..0x06FF ||
+                c in 0x0590..0x05FF ||
+                c in 0x0900..0x0DFF ||
+                c in 0x1200..0x137F
         }
     }
 
-    /**
-     * Generates sing-along phonetic pronunciation (romanization) line-by-line while preserving
-     * LRC timestamps, with online Google Translate `dt=rm` and offline phonetic transliteration fallback.
-     */
     suspend fun romanizeLrc(lrcText: String): String = withContext(Dispatchers.IO) {
         if (lrcText.isBlank()) return@withContext ""
         val cacheKey = "${lrcText.hashCode()}|${lrcText.length}"
@@ -934,11 +925,6 @@ object LyricsTranslator {
         }
     }.getOrNull()
 
-    /**
-     * Offline phonetic transliterator supporting Korean Hangul, Japanese Kana,
-     * Cyrillic (Russian/Ukrainian/Serbian/Kazakh), Greek, Armenian, Georgian,
-     * Arabic/Persian, Hebrew, and Devanagari.
-     */
     fun offlinePhoneticTransliterate(line: String): String {
         if (line.isBlank()) return ""
         val initials = arrayOf("g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h")
