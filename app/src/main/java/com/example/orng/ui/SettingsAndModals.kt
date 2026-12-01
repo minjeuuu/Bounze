@@ -190,10 +190,6 @@ private val bounzeAppIconPresets = listOf(
     AppIconPreset("hires_note", "MainActivityNote", "Hi-Res Note", Color(0xFFFFFBF0), Color(0xFF111111), Color(0xFF111111), false, false, Icons.Rounded.MusicNote)
 )
 
-/**
- * Applies the selected launcher icon via Android `<activity-alias>` components
- * and persists the choice in SharedPreferences.
- */
 object BounzeAppIconManager {
     private const val PREF_NAME = "bounze_app_icon_prefs"
     private const val KEY_ACTIVE_ICON = "active_icon_id"
@@ -215,7 +211,6 @@ object BounzeAppIconManager {
         val pkg = context.packageName
         val targetComponent = ComponentName(pkg, "com.example.${target.aliasSuffix}")
 
-        // Verify the target alias exists in AndroidManifest.xml before disabling the current launcher
         val targetExists = runCatching {
             pm.getActivityInfo(targetComponent, PackageManager.MATCH_DISABLED_COMPONENTS)
             true
@@ -224,13 +219,11 @@ object BounzeAppIconManager {
         if (!targetExists) return false
 
         return runCatching {
-            // Enable the newly selected alias first so the launcher icon never disappears
             pm.setComponentEnabledSetting(
                 targetComponent,
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP
             )
-            // Disable all other registered aliases
             bounzeAppIconPresets.forEach { preset ->
                 if (preset.id != target.id) {
                     val comp = ComponentName(pkg, "com.example.${preset.aliasSuffix}")
@@ -250,8 +243,9 @@ object BounzeAppIconManager {
 }
 
 /**
- * 100% Edge-to-Edge Full-Screen Dialog wrapper:
- * Zero floating margins, zero dim scrim, extends cleanly behind status bar, nav bar, and display cutouts.
+ * True 100% Edge-to-Edge Full-Screen Dialog wrapper:
+ * Eliminates top crop on Android 14/15 by setting FLAG_LAYOUT_NO_LIMITS,
+ * zeroing decorView padding, and extending into display cutouts.
  */
 @Composable
 fun BounzeFullBleedDialog(
@@ -265,16 +259,21 @@ fun BounzeFullBleedDialog(
             decorFitsSystemWindows = false
         )
     ) {
-        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val view = LocalView.current
+        val window = (view.parent as? DialogWindowProvider)?.window
         SideEffect {
             window?.let { w ->
                 WindowCompat.setDecorFitsSystemWindows(w, false)
                 w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
                 w.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
-                w.statusBarColor = android.graphics.Color.TRANSPARENT
-                w.navigationBarColor = android.graphics.Color.TRANSPARENT
-                w.setDimAmount(0f)
+                w.decorView.setPadding(0, 0, 0, 0)
+                w.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
                 w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                w.setDimAmount(0f)
+                @Suppress("DEPRECATION")
+                w.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                w.navigationBarColor = android.graphics.Color.TRANSPARENT
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     val attrs = w.attributes
                     attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -448,7 +447,7 @@ fun SettingsFullScreen(
                 "lock screen notification pinned wake colored accent blur"
             ),
             SettingsCategorySpec(
-                "LYRICS", "Lyrics Engine", "7 providers, size, translations", "6 opts",
+                "LYRICS", "Lyrics Engine", "Providers, size, translations", "6 opts",
                 Icons.Rounded.Lyrics, Color(0xFFFF85B3),
                 "lyrics lrclib kugou netease provider auto fetch font size translation screen"
             ),
@@ -547,16 +546,18 @@ fun SettingsFullScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = activeSpec?.subtitle ?: "$trackCount tracks · $storageMb",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = tokens.palette.inkMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (activeSpec != null) {
+                                    Text(
+                                        text = activeSpec.subtitle,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = tokens.palette.inkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
 
                             if (onToggleDarkMode != null) {
@@ -606,7 +607,6 @@ fun SettingsFullScreen(
                     label = "settings_nav_transition"
                 ) { currentCat ->
                     if (currentCat == null) {
-                        // Search bar now lives INSIDE LazyColumn so scrolling never crops behind a floating search box
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -650,7 +650,7 @@ fun SettingsFullScreen(
                                         Box(modifier = Modifier.weight(1f)) {
                                             if (searchQuery.isEmpty()) {
                                                 Text(
-                                                    text = "Search settings (App Icon, AAudio, DVC, Lyrics...)",
+                                                    text = "Search settings",
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = tokens.palette.inkMuted,
                                                     maxLines = 1,
@@ -1236,7 +1236,7 @@ private fun LookAndFeelSettingsPage(
                             iconStatusText = if (applied) {
                                 "Applied ${preset.label} to home screen icon"
                             } else {
-                                "Selected ${preset.label} (add activity-alias in Manifest to switch launcher icon)"
+                                "Selected ${preset.label}"
                             }
                         }
                         .padding(7.dp),
