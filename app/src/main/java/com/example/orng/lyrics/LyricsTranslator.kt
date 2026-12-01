@@ -20,7 +20,8 @@ import java.util.concurrent.TimeUnit
 data class TranslationLanguage(val code: String, val label: String)
 
 object LyricsTranslator {
-    val targetLanguages = listOf(
+
+    val targetLanguages: List<TranslationLanguage> = listOf(
         // Global & Major
         TranslationLanguage("en", "English"),
         TranslationLanguage("es", "Spanish"),
@@ -150,7 +151,8 @@ object LyricsTranslator {
     private val nonLatinScriptLangCodes = setOf(
         "kk", "hy", "ka", "ru", "uk", "be", "bg", "sr", "mk", "el",
         "ko", "ja", "zh-CN", "zh-TW", "ar", "fa", "hi", "th", "iw",
-        "bn", "pa", "gu", "mr", "ta", "te", "kn", "ml", "si", "ne", "am", "ur"
+        "bn", "pa", "gu", "mr", "ta", "te", "kn", "ml", "si", "ne",
+        "am", "ur", "ky", "tg", "mn", "km", "lo", "my", "dv"
     )
 
     private val inputToolsCodeMap = mapOf(
@@ -171,20 +173,38 @@ object LyricsTranslator {
         "bn" to "bn-t-i0-und",
         "ta" to "ta-t-i0-und",
         "te" to "te-t-i0-und",
+        "kn" to "kn-t-i0-und",
+        "ml" to "ml-t-i0-und",
+        "mr" to "mr-t-i0-und",
+        "gu" to "gu-t-i0-und",
+        "pa" to "pa-t-i0-und",
+        "ne" to "ne-t-i0-und",
+        "si" to "si-t-i0-und",
         "ur" to "ur-t-i0-und",
-        "am" to "am-t-i0-und"
+        "am" to "am-t-i0-und",
+        "th" to "th-t-i0-und",
+        "ja" to "ja-t-i0-und",
+        "ko" to "ko-t-i0-und",
+        "zh-CN" to "zh-t-i0-pinyin"
+    )
+
+    private val lingvaHosts = listOf(
+        "https://lingva.ml",
+        "https://lingva.lunar.icu",
+        "https://translate.plausibility.cloud"
     )
 
     private val translationCache = ConcurrentHashMap<String, String>()
     private val romanizationCache = ConcurrentHashMap<String, String>()
+    private val nativeScriptCache = ConcurrentHashMap<String, String>()
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(9, TimeUnit.SECONDS)
-            .callTimeout(14, TimeUnit.SECONDS)
+            .connectTimeout(7, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
-            .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
             .build()
     }
 
@@ -195,26 +215,29 @@ object LyricsTranslator {
             "tun", "omir", "omirim", "bakytty", "bakyt", "zhanym", "janym", "mening", "menin",
             "sening", "senin", "bolady", "bolsyn", "kerek", "zhok", "jok", "bar", "birge",
             "alga", "zharqyn", "zharyq", "qazaq", "kazak", "ana", "bala", "dostarym", "erkin",
-            "qanat", "kanat", "samga", "sagyndym", "sagynysh", "kөz", "koz", "kozin"
+            "qanat", "kanat", "samga", "sagyndym", "sagynysh", "koz", "kozin", "sezim", "uly",
+            "dala", "zher", "zherim", "elim", "tughan", "tugan", "zhol", "zholdar", "bary"
         ),
         "hy" to listOf(
             "sirt", "sirts", "ser", "sirum", "sirel", "yes", "es", "du", "menq", "menk",
             "qez", "kez", "indz", "kianq", "kyanq", "kyank", "luys", "gisher", "arev",
             "ashxarh", "ashkharh", "kam", "chem", "im", "qo", "ko", "mer", "hogi", "achqer",
             "achker", "eraz", "yeraz", "erg", "yerg", "misht", "ov", "inchu", "barev",
-            "jan", "djan", "ari", "gnum", "uzum", "karot", "hayastan", "qami", "kami", "par"
+            "jan", "djan", "ari", "gnum", "uzum", "karot", "hayastan", "qami", "kami", "par",
+            "imn", "qonn", "sirelis", "txur", "urax", "shat", "miayn", "het", "nor", "hin"
         ),
         "ka" to listOf(
             "shen", "me", "chven", "guli", "guls", "siyvaruli", "miyvarxar", "miyvarhar",
             "mze", "game", "ghame", "dge", "dghe", "zghva", "varskvlavi", "roca", "rom",
             "chemi", "sheni", "tvali", "suli", "simgera", "simghera", "qari", "kari",
-            "tsvim", "ocneba", "otsneba", "gza", "kvela", "yvela", "aravin", "modi", "sad"
+            "tsvim", "ocneba", "otsneba", "gza", "kvela", "yvela", "aravin", "modi", "sad",
+            "rogor", "ratom", "minda", "vici", "ara", "ki", "kidev", "axla", "akhla", "dges"
         ),
         "uk" to listOf(
             "kokhayu", "kohayu", "tebe", "mene", "sertse", "nich", "zavzhdy", "nikoly",
             "zori", "misto", "svitlo", "moya", "tvoya", "tut", "koly", "chomu", "dyakuyu",
             "shcho", "scho", "yak", "mriya", "mriyi", "nebo", "sonce", "sontse", "razom",
-            "serce", "volya", "dusha", "pisnya", "lyubov", "zhyttya", "svit"
+            "serce", "volya", "dusha", "pisnya", "lyubov", "zhyttya", "svit", "vse", "tilky"
         ),
         "be" to listOf(
             "kakhayu", "kahayu", "cyabe", "tsyabe", "myane", "serca", "noch", "zaysyody",
@@ -586,7 +609,17 @@ object LyricsTranslator {
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&#x27;", "'")
+        .replace("&#x2F;", "/")
+        .replace("&nbsp;", " ")
 
+    /**
+     * Translates synced or plain LRC lyrics line-by-line while preserving exact timestamps.
+     * - For romanized non-Latin lyrics (Kazakh, Armenian, Georgian, Russian, Greek, etc.):
+     *   1. Restores the native script (Google Input Tools online + offline digraph fallback).
+     *   2. Translates the restored native script into [targetLangCode] across 4 resilient engines.
+     *   3. Separates Original Script and Translation with a NEWLINE (`\n`) so they stack cleanly
+     *      on separate lines below the lyric, and never repeats romanization as a fake translation.
+     */
     suspend fun translateLrc(
         lrcText: String,
         targetLangCode: String = "en"
@@ -603,7 +636,7 @@ object LyricsTranslator {
         val texts = parsed.lines.map { it.text.trim() }
 
         val restoredNativeLines: List<String> = if (isRomanized) {
-            restoreNativeScriptOnlineParallel(texts, detectedSource)
+            restoreNativeScriptParallel(texts, detectedSource)
         } else {
             emptyList()
         }
@@ -622,22 +655,23 @@ object LyricsTranslator {
             targetLang = targetLangCode
         )
 
-        if (translatedLines.isEmpty()) return@withContext ""
+        if (translatedLines.isEmpty() && restoredNativeLines.isEmpty()) return@withContext ""
 
         val formatted = buildString {
             parsed.lines.forEachIndexed { idx, line ->
                 val rawOrig = line.text.trim()
                 val nativeScript = restoredNativeLines.getOrNull(idx).orEmpty().trim()
-                val translated = decodeHtmlEntities(translatedLines.getOrNull(idx).orEmpty().trim())
+                val rawTrans = decodeHtmlEntities(translatedLines.getOrNull(idx).orEmpty().trim())
+                val cleanTrans = if (isRomanized && rawTrans.equals(rawOrig, ignoreCase = true)) "" else rawTrans
 
                 val outputLine = when {
-                    isRomanized && nativeScript.isNotBlank() && translated.isNotBlank() &&
-                        !translated.equals(nativeScript, ignoreCase = true) ->
-                        "$nativeScript  ·  $translated"
-                    translated.isNotBlank() && !translated.equals(rawOrig, ignoreCase = true) ->
-                        translated
-                    translated.isNotBlank() ->
-                        translated
+                    isRomanized && nativeScript.isNotBlank() && cleanTrans.isNotBlank() &&
+                        !cleanTrans.equals(nativeScript, ignoreCase = true) ->
+                        "$nativeScript\n$cleanTrans"
+                    isRomanized && nativeScript.isNotBlank() ->
+                        nativeScript
+                    cleanTrans.isNotBlank() ->
+                        cleanTrans
                     else -> ""
                 }
 
@@ -661,21 +695,31 @@ object LyricsTranslator {
         formatted
     }
 
-    private suspend fun restoreNativeScriptOnlineParallel(
+    private suspend fun restoreNativeScriptParallel(
         lines: List<String>,
         langCode: String
     ): List<String> = coroutineScope {
-        val itc = inputToolsCodeMap[langCode] ?: return@coroutineScope emptyList()
+        val itc = inputToolsCodeMap[langCode]
         val sem = Semaphore(4)
         lines.map { raw ->
             async(Dispatchers.IO) {
                 val clean = raw.trim()
-                if (clean.isBlank()) ""
-                else sem.withPermit {
-                    transliterateViaInputTools(clean, itc)
-                        ?.takeIf { it.isNotBlank() && !it.equals(clean, ignoreCase = true) }
-                        .orEmpty()
+                if (clean.isBlank()) return@async ""
+                val key = "$langCode|${clean.lowercase(Locale.US)}"
+                nativeScriptCache[key]?.let { return@async it }
+
+                val online = if (itc != null) {
+                    sem.withPermit {
+                        transliterateViaInputTools(clean, itc)
+                            ?.takeIf { it.isNotBlank() && !it.equals(clean, ignoreCase = true) }
+                    }
+                } else null
+
+                val restored = online ?: offlineReverseTransliterate(clean, langCode)
+                if (restored.isNotBlank()) {
+                    nativeScriptCache[key] = restored
                 }
+                restored
             }
         }.awaitAll()
     }
@@ -708,6 +752,75 @@ object LyricsTranslator {
         }
     }.getOrNull()
 
+    /**
+     * Offline digraph-aware reverse transliterator for Kazakh, Armenian, Georgian, Russian, Ukrainian, and Greek
+     * used only as a fallback when Google Input Tools cannot convert a line.
+     */
+    private fun offlineReverseTransliterate(line: String, langCode: String): String {
+        val table: List<Pair<String, String>> = when (langCode) {
+            "kk" -> listOf(
+                "shch" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х", "gh" to "ғ",
+                "ng" to "ң", "ya" to "я", "yu" to "ю", "yo" to "ё", "ts" to "ц",
+                "a" to "а", "b" to "б", "v" to "в", "g" to "г", "d" to "д", "e" to "е",
+                "z" to "з", "i" to "и", "y" to "ы", "k" to "к", "q" to "қ", "l" to "л",
+                "m" to "м", "n" to "н", "o" to "о", "p" to "п", "r" to "р", "s" to "с",
+                "t" to "т", "u" to "у", "f" to "ф", "h" to "һ", "j" to "ж"
+            )
+            "hy" -> listOf(
+                "sh" to "շ", "ch" to "չ", "zh" to "ժ", "kh" to "խ", "gh" to "ղ", "ts" to "ց",
+                "dz" to "ձ", "ye" to "ե", "ev" to "և", "dj" to "ջ",
+                "a" to "ա", "b" to "բ", "g" to "գ", "d" to "դ", "e" to "ե", "z" to "զ",
+                "i" to "ի", "l" to "լ", "k" to "կ", "h" to "հ", "m" to "մ", "y" to "յ",
+                "n" to "ն", "o" to "ո", "p" to "պ", "j" to "ջ", "r" to "ր", "s" to "ս",
+                "v" to "վ", "t" to "տ", "u" to "ու", "q" to "ք", "f" to "ֆ", "x" to "խ"
+            )
+            "ka" -> listOf(
+                "sh" to "შ", "ch" to "ჩ", "zh" to "ჟ", "kh" to "ხ", "gh" to "ღ", "ts" to "ც",
+                "dz" to "ძ", "th" to "თ", "ph" to "ფ",
+                "a" to "ა", "b" to "ბ", "g" to "გ", "d" to "დ", "e" to "ე", "v" to "ვ",
+                "z" to "ზ", "t" to "ტ", "i" to "ი", "k" to "კ", "l" to "ლ", "m" to "მ",
+                "n" to "ნ", "o" to "ო", "p" to "პ", "r" to "რ", "s" to "ს", "u" to "უ",
+                "q" to "ქ", "y" to "ყ", "c" to "ც", "j" to "ჯ", "h" to "ჰ", "x" to "ხ"
+            )
+            "ru", "uk", "be", "bg" -> listOf(
+                "shch" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х", "ts" to "ц",
+                "ya" to "я", "yu" to "ю", "yo" to "ё", "ye" to "е",
+                "a" to "а", "b" to "б", "v" to "в", "g" to "г", "d" to "д", "e" to "е",
+                "z" to "з", "i" to "и", "y" to "ы", "k" to "к", "l" to "л", "m" to "м",
+                "n" to "н", "o" to "о", "p" to "п", "r" to "р", "s" to "с", "t" to "т",
+                "u" to "у", "f" to "ф", "h" to "х", "j" to "й"
+            )
+            "el" -> listOf(
+                "th" to "θ", "ch" to "χ", "ps" to "ψ", "ks" to "ξ",
+                "a" to "α", "b" to "β", "v" to "β", "g" to "γ", "d" to "δ", "e" to "ε",
+                "z" to "ζ", "i" to "ι", "k" to "κ", "l" to "λ", "m" to "μ", "n" to "ν",
+                "x" to "ξ", "o" to "ο", "p" to "π", "r" to "ρ", "s" to "σ", "t" to "τ",
+                "y" to "υ", "u" to "ου", "f" to "φ"
+            )
+            else -> return ""
+        }
+
+        val lower = line.lowercase(Locale.US)
+        val out = StringBuilder()
+        var i = 0
+        while (i < lower.length) {
+            var matched = false
+            for ((lat, nat) in table) {
+                if (lower.startsWith(lat, i)) {
+                    out.append(nat)
+                    i += lat.length
+                    matched = true
+                    break
+                }
+            }
+            if (!matched) {
+                out.append(line[i])
+                i++
+            }
+        }
+        return out.toString().trim()
+    }
+
     private suspend fun translateBatchParallel(
         lines: List<String>,
         fallbackOriginalLines: List<String>,
@@ -717,8 +830,7 @@ object LyricsTranslator {
         val chunkSize = 12
         val sem = Semaphore(4)
         val chunks = (0 until lines.size step chunkSize).map { start ->
-            val end = (start + chunkSize).coerceAtMost(lines.size)
-            start to end
+            start to (start + chunkSize).coerceAtMost(lines.size)
         }
 
         val chunkResults = chunks.map { (start, end) ->
@@ -758,7 +870,6 @@ object LyricsTranslator {
             return split
         }
 
-        // If engine merged/split lines, subdivide so timestamps never drift out of alignment
         if (slice.size > 1) {
             val mid = slice.size / 2
             val left = translateSliceAligned(slice.subList(0, mid), origSlice.subList(0, mid), sourceLang, targetLang)
@@ -773,6 +884,7 @@ object LyricsTranslator {
 
     private fun translateChunkMultiEngine(text: String, sourceLang: String, targetLang: String): String? {
         if (text.isBlank()) return null
+
         val gtx = translateViaGtx(text, sourceLang, targetLang)
         if (!gtx.isNullOrBlank() && !gtx.trim().equals(text.trim(), ignoreCase = true)) return gtx
 
@@ -782,10 +894,13 @@ object LyricsTranslator {
         val clients5 = translateViaClients5(text, sourceLang, targetLang)
         if (!clients5.isNullOrBlank() && !clients5.trim().equals(text.trim(), ignoreCase = true)) return clients5
 
+        val lingva = translateViaLingva(text, sourceLang, targetLang)
+        if (!lingva.isNullOrBlank() && !lingva.trim().equals(text.trim(), ignoreCase = true)) return lingva
+
         val myMem = translateViaMyMemory(text, sourceLang, targetLang)
         if (!myMem.isNullOrBlank()) return myMem
 
-        return gtx ?: gtxAuto ?: clients5
+        return gtx ?: gtxAuto ?: clients5 ?: lingva
     }
 
     private fun translateViaGtx(text: String, sourceLang: String, targetLang: String): String? = runCatching {
@@ -829,6 +944,49 @@ object LyricsTranslator {
                 is JSONArray -> first.optString(0)?.trim()?.takeIf { it.isNotBlank() }
                 else -> null
             }
+        }
+    }.getOrNull()
+
+    private fun translateViaLingva(text: String, sourceLang: String, targetLang: String): String? {
+        val sl = if (sourceLang.isBlank()) "auto" else sourceLang
+        val q = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+        for (host in lingvaHosts) {
+            val res = runCatching {
+                val url = "$host/api/v1/$sl/$targetLang/$q"
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "Bounze/2.5 (Android)")
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val body = resp.body?.string() ?: return@runCatching null
+                    JSONObject(body).optString("translation").trim().takeIf { it.isNotBlank() }
+                }
+            }.getOrNull()
+            if (!res.isNullOrBlank()) return res
+        }
+        return null
+    }
+
+    private fun translateViaMyMemory(text: String, sourceLang: String, targetLang: String): String? = runCatching {
+        val clipped = text.take(460)
+        val q = URLEncoder.encode(clipped, "UTF-8")
+        val pairSrc = if (sourceLang == "auto") "autodetect" else sourceLang
+        val url = "https://api.mymemory.translated.net/get?q=$q&langpair=$pairSrc|$targetLang"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Bounze/2.5 (Android)")
+            .get()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val body = resp.body?.string() ?: return@runCatching null
+            val obj = JSONObject(body)
+            obj.optJSONObject("responseData")
+                ?.optString("translatedText")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
         }
     }.getOrNull()
 
@@ -1050,62 +1208,17 @@ object LyricsTranslator {
                         out.append(rom)
                     } else out.append(ch)
                 }
-                kanaMap.containsKey(ch) -> {
-                    changed = true
-                    out.append(kanaMap[ch])
-                }
-                cyrillicMap.containsKey(lower) -> {
-                    changed = true
-                    out.append(cyrillicMap[lower])
-                }
-                greekMap.containsKey(lower) -> {
-                    changed = true
-                    out.append(greekMap[lower])
-                }
-                armenianMap.containsKey(lower) -> {
-                    changed = true
-                    out.append(armenianMap[lower])
-                }
-                georgianMap.containsKey(ch) -> {
-                    changed = true
-                    out.append(georgianMap[ch])
-                }
-                arabicMap.containsKey(ch) -> {
-                    changed = true
-                    out.append(arabicMap[ch])
-                }
-                hebrewMap.containsKey(ch) -> {
-                    changed = true
-                    out.append(hebrewMap[ch])
-                }
-                devanagariMap.containsKey(ch) -> {
-                    changed = true
-                    out.append(devanagariMap[ch])
-                }
+                kanaMap.containsKey(ch) -> { changed = true; out.append(kanaMap[ch]) }
+                cyrillicMap.containsKey(lower) -> { changed = true; out.append(cyrillicMap[lower]) }
+                greekMap.containsKey(lower) -> { changed = true; out.append(greekMap[lower]) }
+                armenianMap.containsKey(lower) -> { changed = true; out.append(armenianMap[lower]) }
+                georgianMap.containsKey(ch) -> { changed = true; out.append(georgianMap[ch]) }
+                arabicMap.containsKey(ch) -> { changed = true; out.append(arabicMap[ch]) }
+                hebrewMap.containsKey(ch) -> { changed = true; out.append(hebrewMap[ch]) }
+                devanagariMap.containsKey(ch) -> { changed = true; out.append(devanagariMap[ch]) }
                 else -> out.append(ch)
             }
         }
         return if (changed) out.toString().replace(" -", " ").trim() else ""
     }
-
-    private fun translateViaMyMemory(text: String, sourceLang: String, targetLang: String): String? = runCatching {
-        val clipped = text.take(460)
-        val q = URLEncoder.encode(clipped, "UTF-8")
-        val pairSrc = if (sourceLang == "auto") "autodetect" else sourceLang
-        val url = "https://api.mymemory.translated.net/get?q=$q&langpair=$pairSrc|$targetLang"
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", "Bounze/2.5 (Android)")
-            .get()
-            .build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@runCatching null
-            val body = resp.body?.string() ?: return@runCatching null
-            val obj = JSONObject(body)
-            obj.optJSONObject("responseData")
-                ?.optString("translatedText")
-                ?.trim()
-                ?.takeIf { it.isNotBlank() }
-        }
-    }.getOrNull()
 }
