@@ -457,21 +457,18 @@ private fun renderFramedCoverBitmap(
     val scaled = Bitmap.createScaledBitmap(src, size - 18, size - 18, true)
     if (scaled !== src) src.recycle()
 
-    // Hard Neo-Brutalist offset shadow
     c.drawRoundRect(
         RectF(14f, 14f, size.toFloat(), size.toFloat()),
         28f, 28f,
         Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderArgb }
     )
 
-    // Rounded album cover
     val artRect = RectF(4f, 4f, (size - 14).toFloat(), (size - 14).toFloat())
     val shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     val matrix = Matrix().apply { setTranslate(4f, 4f) }
     shader.setLocalMatrix(matrix)
     c.drawRoundRect(artRect, 26f, 26f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader })
 
-    // Thick Neo-Brutalist ink outline
     c.drawRoundRect(
         artRect, 26f, 26f,
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -485,10 +482,124 @@ private fun renderFramedCoverBitmap(
 }
 
 /**
- * Renders a spinning vinyl turntable disc with rotated album-art center label,
- * concentric grooves, 24-dot strobe rim, dual specular sheen, and an articulated
- * tonearm with counterweight that engages onto the groove while playing.
+ * Renders a crisp Swiss / Neo-Brutalist live progress bar with architectural ticks & chunky playhead.
  */
+private fun renderBrutalProgressBarBitmap(
+    progressFrac: Float,
+    fillColor: Color,
+    trackColor: Color,
+    borderColor: Color = Color(0xFF111111)
+): Bitmap {
+    val w = 480
+    val h = 24
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val c = AndroidCanvas(out)
+    val clamped = progressFrac.coerceIn(0f, 1f)
+    val rect = RectF(3f, 3f, w - 3f, h - 3f)
+
+    c.drawRoundRect(rect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = trackColor.toArgb() })
+
+    val fillW = (rect.width() * clamped).coerceAtLeast(10f)
+    c.drawRoundRect(
+        RectF(rect.left, rect.top, rect.left + fillW, rect.bottom),
+        7f, 7f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor.toArgb() }
+    )
+
+    // Subtle Swiss quarter ticks
+    val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = borderColor.copy(alpha = 0.28f).toArgb()
+        strokeWidth = 2.5f
+    }
+    for (i in 1..3) {
+        val tx = rect.left + rect.width() * (i / 4f)
+        c.drawLine(tx, rect.top + 4f, tx, rect.bottom - 4f, tickPaint)
+    }
+
+    // Playhead cap
+    val headX = (rect.left + fillW).coerceIn(rect.left + 6f, rect.right - 6f)
+    c.drawRect(
+        RectF(headX - 4f, rect.top, headX + 4f, rect.bottom),
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor.toArgb() }
+    )
+
+    // Outer ink frame
+    c.drawRoundRect(
+        rect, 8f, 8f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = borderColor.toArgb()
+            style = Paint.Style.STROKE
+            strokeWidth = 4.5f
+        }
+    )
+    return out
+}
+
+/**
+ * Renders a Braun / Swiss precision radial Focus Timer dial (replaces cartoon mascot).
+ */
+private fun renderFocusTimerDialBitmap(
+    isRunning: Boolean,
+    accentColor: Color
+): Bitmap {
+    val s = 148
+    val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+    val c = AndroidCanvas(out)
+    val cx = s * 0.5f
+    val cy = s * 0.5f
+    val r = s * 0.41f
+    val ink = android.graphics.Color.parseColor("#111111")
+
+    // Offset shadow
+    c.drawCircle(cx + 5f, cy + 5f, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
+    // Dial face
+    c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#14151D") })
+    c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ink
+        style = Paint.Style.STROKE
+        strokeWidth = 6f
+    })
+
+    // 12 precision minute ticks
+    val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(140, 255, 255, 255)
+        strokeWidth = 3.5f
+        strokeCap = Paint.Cap.ROUND
+    }
+    for (i in 0 until 12) {
+        val a = (i * 30.0) * (PI / 180.0)
+        val inner = if (i % 3 == 0) r * 0.68f else r * 0.78f
+        c.drawLine(
+            (cx + cos(a) * inner).toFloat(),
+            (cy + sin(a) * inner).toFloat(),
+            (cx + cos(a) * (r * 0.88f)).toFloat(),
+            (cy + sin(a) * (r * 0.88f)).toFloat(),
+            tickPaint
+        )
+    }
+
+    // Active progress arc
+    val arcRect = RectF(cx - r * 0.54f, cy - r * 0.54f, cx + r * 0.54f, cy + r * 0.54f)
+    c.drawArc(
+        arcRect,
+        -90f,
+        if (isRunning) 250f else 110f,
+        false,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor.toArgb()
+            style = Paint.Style.STROKE
+            strokeWidth = 10f
+            strokeCap = Paint.Cap.ROUND
+        }
+    )
+
+    // Center indicator dot
+    c.drawCircle(cx, cy, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (isRunning) android.graphics.Color.parseColor("#CCFF00") else android.graphics.Color.parseColor("#FF6B57")
+    })
+    return out
+}
+
 private fun renderVinylDiscBitmap(
     artPath: String?,
     labelFallbackArgb: Int,
@@ -503,14 +614,11 @@ private fun renderVinylDiscBitmap(
     val cy = size * 0.51f
     val outerR = size * 0.43f
 
-    // Offset hard shadow behind disc
     c.drawCircle(cx + 8f, cy + 8f, outerR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#111111") })
 
-    // Rotated vinyl body + grooves + label
     c.save()
     c.rotate(rotationDeg, cx, cy)
 
-    // Outer strobe rim
     c.drawCircle(cx, cy, outerR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#242630") })
     val strobePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = if (isPlaying) android.graphics.Color.parseColor("#CCFF00") else android.graphics.Color.parseColor("#6E7385")
@@ -525,10 +633,8 @@ private fun renderVinylDiscBitmap(
         )
     }
 
-    // Black vinyl platter
     c.drawCircle(cx, cy, outerR * 0.92f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#121216") })
 
-    // Concentric micro-grooves
     val groovePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.parseColor("#2F303C")
         style = Paint.Style.STROKE
@@ -538,7 +644,6 @@ private fun renderVinylDiscBitmap(
         c.drawCircle(cx, cy, outerR * (0.44f + i * 0.048f), groovePaint)
     }
 
-    // Dual specular light sheen arcs
     val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.argb(62, 255, 255, 255)
         style = Paint.Style.STROKE
@@ -548,7 +653,6 @@ private fun renderVinylDiscBitmap(
     c.drawArc(sheenOval, -48f, 38f, false, sheenPaint)
     c.drawArc(sheenOval, 132f, 38f, false, sheenPaint)
 
-    // Center label (album art or fallback color)
     val labelR = outerR * 0.42f
     val src = if (!artPath.isNullOrBlank() && File(artPath).exists()) {
         runCatching { BitmapFactory.decodeFile(artPath) }.getOrNull()
@@ -566,7 +670,6 @@ private fun renderVinylDiscBitmap(
         c.drawCircle(cx, cy, labelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = labelFallbackArgb })
     }
 
-    // Label ring & spindle hole
     c.drawCircle(cx, cy, labelR, Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.parseColor("#111111")
         style = Paint.Style.STROKE
@@ -579,7 +682,6 @@ private fun renderVinylDiscBitmap(
         strokeWidth = 4.5f
     })
 
-    // Outer rim stroke
     c.drawCircle(cx, cy, outerR, Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.parseColor("#111111")
         style = Paint.Style.STROKE
@@ -587,7 +689,6 @@ private fun renderVinylDiscBitmap(
     })
     c.restore()
 
-    // Articulated Turntable Tonearm with Counterweight
     if (showTonearm) {
         val pivotX = size * 0.89f
         val pivotY = size * 0.16f
@@ -598,7 +699,6 @@ private fun renderVinylDiscBitmap(
         c.save()
         c.rotate(armAngle, pivotX, pivotY)
 
-        // Rear counterweight cylinder
         val cwRect = RectF(pivotX - 9f, pivotY - 30f, pivotX + 9f, pivotY - 10f)
         c.drawRoundRect(cwRect, 4f, 4f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#2A2D3A") })
         c.drawRoundRect(cwRect, 4f, 4f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -628,7 +728,6 @@ private fun renderVinylDiscBitmap(
         c.drawLine(pivotX, pivotY, elbowX, elbowY, armPaint)
         c.drawLine(elbowX, elbowY, tipX, tipY, armPaint)
 
-        // Coral cartridge head
         val headRect = RectF(tipX - 13f, tipY - 8f, tipX + 13f, tipY + 11f)
         c.drawRoundRect(headRect, 5f, 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#FF4D9E") })
         c.drawRoundRect(headRect, 5f, 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -641,9 +740,6 @@ private fun renderVinylDiscBitmap(
     return out
 }
 
-/**
- * Renders a 2x2 Album Sleeve with a Spinning Vinyl peeking out on the right side.
- */
 private fun renderSleeveWithPeekingVinylBitmap(
     artPath: String?,
     rotationDeg: Float,
@@ -715,68 +811,6 @@ private fun renderIpodWheelBitmap(centerColorArgb: Int): Bitmap {
     return out
 }
 
-/**
- * Draws a crisp Neo-Brutalist winking mascot icon for the Study Focus Timer widget.
- */
-private fun renderMiniWinkingMascotBitmap(): Bitmap {
-    val s = 140
-    val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
-    val c = AndroidCanvas(out)
-    val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.parseColor("#111111")
-        style = Paint.Style.STROKE
-        strokeWidth = 6.5f
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    // Headphone arch
-    c.drawArc(RectF(18f, 12f, 122f, 102f), 186f, 168f, false, Paint(ink).apply { strokeWidth = 10f })
-    // Earcups
-    fill.color = android.graphics.Color.parseColor("#FF4D9E")
-    c.drawRoundRect(RectF(8f, 48f, 28f, 92f), 8f, 8f, fill)
-    c.drawRoundRect(RectF(8f, 48f, 28f, 92f), 8f, 8f, ink)
-    fill.color = android.graphics.Color.parseColor("#7CD4FF")
-    c.drawRoundRect(RectF(112f, 48f, 132f, 92f), 8f, 8f, fill)
-    c.drawRoundRect(RectF(112f, 48f, 132f, 92f), 8f, 8f, ink)
-
-    // Shadow + Cream Face
-    fill.color = android.graphics.Color.parseColor("#111111")
-    c.drawRoundRect(RectF(28f, 36f, 120f, 124f), 24f, 24f, fill)
-    fill.color = android.graphics.Color.parseColor("#FFFBF0")
-    c.drawRoundRect(RectF(22f, 30f, 114f, 118f), 24f, 24f, fill)
-    c.drawRoundRect(RectF(22f, 30f, 114f, 118f), 24f, 24f, ink)
-
-    // Left eye + highlight
-    fill.color = android.graphics.Color.parseColor("#111111")
-    c.drawCircle(50f, 67f, 8f, fill)
-    fill.color = android.graphics.Color.WHITE
-    c.drawCircle(52f, 64f, 3f, fill)
-
-    // Right wink chevron
-    val wink = Path().apply {
-        moveTo(78f, 60f)
-        lineTo(92f, 67f)
-        lineTo(78f, 74f)
-    }
-    c.drawPath(wink, ink)
-
-    // Blush + Grin
-    fill.color = android.graphics.Color.parseColor("#FF9DE2")
-    c.drawRoundRect(RectF(33f, 79f, 48f, 87f), 4f, 4f, fill)
-    c.drawRoundRect(RectF(88f, 79f, 103f, 87f), 4f, 4f, fill)
-    val smile = Path().apply {
-        moveTo(54f, 89f)
-        quadTo(68f, 104f, 82f, 89f)
-    }
-    c.drawPath(smile, ink)
-    return out
-}
-
-/**
- * Renders a 16-bar segmented LED Neo-Brutalist spectrum with floating peak-hold caps.
- */
 private fun renderLiveEqBitmap(
     isPlaying: Boolean,
     revision: Int,
@@ -943,14 +977,14 @@ private fun renderBrutalCardBackdrop(
 
     if (dotPattern) {
         val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(26, 17, 17, 17)
+            color = android.graphics.Color.argb(22, 17, 17, 17)
         }
         val startY = if (headerColor != null) (faceRect.top + faceRect.height() * headerHeightRatio + 22f) else 28f
         var y = startY
         while (y < faceRect.bottom - 20f) {
             var x = 28f
             while (x < faceRect.right - 20f) {
-                c.drawCircle(x, y, 2.5f, dotPaint)
+                c.drawCircle(x, y, 2.2f, dotPaint)
                 x += 28f
             }
             y += 28f
@@ -1078,6 +1112,28 @@ private fun BrutalWidgetIconButton(
 }
 
 @Composable
+private fun WidgetProgressRail(
+    progressFrac: Float,
+    fillColor: Color,
+    trackColor: Color = Color(0xFFE5DFCE),
+    borderColor: Color = Color(0xFF111111),
+    heightDp: Dp = 10.dp
+) {
+    val bmp = renderBrutalProgressBarBitmap(
+        progressFrac = progressFrac,
+        fillColor = fillColor,
+        trackColor = trackColor,
+        borderColor = borderColor
+    )
+    Image(
+        provider = ImageProvider(bmp),
+        contentDescription = null,
+        contentScale = ContentScale.FillBounds,
+        modifier = GlanceModifier.fillMaxWidth().height(heightDp)
+    )
+}
+
+@Composable
 private fun LiveSpectrumStrip(
     isPlaying: Boolean,
     revision: Int,
@@ -1113,6 +1169,7 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "No track loaded"
             val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Tap to open BOUNZE!"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+            val progressFrac = prefs[WidgetKeys.PROGRESS_FRAC] ?: 0f
             val badge = prefs[WidgetKeys.TECH_BADGE] ?: "FLAC · 24-BIT"
             val rev = prefs[WidgetKeys.REVISION] ?: 0
             val coverBmp = renderFramedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH])
@@ -1133,7 +1190,7 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
                             provider = ImageProvider(coverBmp),
                             contentDescription = title,
                             contentScale = ContentScale.Fit,
-                            modifier = GlanceModifier.size(66.dp)
+                            modifier = GlanceModifier.size(64.dp)
                         )
                         Spacer(GlanceModifier.width(10.dp))
                     }
@@ -1155,9 +1212,11 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
                         Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.72f)), fontSize = 11.sp))
                     }
                 }
-                Spacer(GlanceModifier.height(8.dp))
+                Spacer(GlanceModifier.height(6.dp))
+                WidgetProgressRail(progressFrac = progressFrac, fillColor = acidLime, trackColor = Color(0xFFEAE4D4), borderColor = ink, heightDp = 9.dp)
+                Spacer(GlanceModifier.height(5.dp))
                 LiveSpectrumStrip(isPlaying = isPlaying, revision = rev, activeColor = ink, peakColor = Color(0xFFFF4D9E), idleColor = Color(0xFFE5DFCE))
-                Spacer(GlanceModifier.height(8.dp))
+                Spacer(GlanceModifier.height(7.dp))
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1195,7 +1254,7 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 2. IPOD CLASSIC VERTICAL DECK (HARDWARE CLICK WHEEL + LCD)
+// 2. IPOD CLASSIC VERTICAL DECK (HARDWARE CLICK WHEEL + LCD + PROGRESS)
 // =========================================================================
 
 class IpodClassicGlanceWidget : GlanceAppWidget() {
@@ -1207,6 +1266,7 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "No track loaded"
             val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE!"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+            val progressFrac = prefs[WidgetKeys.PROGRESS_FRAC] ?: 0f
             val coverBmp = renderFramedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH])
             val wheelBmp = renderIpodWheelBitmap(android.graphics.Color.parseColor("#CCFF00"))
 
@@ -1250,7 +1310,7 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
                                         provider = ImageProvider(coverBmp),
                                         contentDescription = title,
                                         contentScale = ContentScale.Fit,
-                                        modifier = GlanceModifier.size(44.dp)
+                                        modifier = GlanceModifier.size(42.dp)
                                     )
                                     Spacer(GlanceModifier.width(7.dp))
                                 }
@@ -1259,6 +1319,8 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
                                     Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.68f)), fontSize = 9.5.sp))
                                 }
                             }
+                            Spacer(GlanceModifier.height(5.dp))
+                            WidgetProgressRail(progressFrac = progressFrac, fillColor = Color(0xFF1D6CE0), trackColor = Color(0xFFBBD3EB), borderColor = ink, heightDp = 7.dp)
                         }
                     }
                     Spacer(GlanceModifier.height(10.dp))
@@ -1336,6 +1398,7 @@ class IpodMediumGlanceWidget : GlanceAppWidget() {
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "No track loaded"
             val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE!"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+            val progressFrac = prefs[WidgetKeys.PROGRESS_FRAC] ?: 0f
             val rev = prefs[WidgetKeys.REVISION] ?: 0
             val coverBmp = renderFramedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH])
             val wheelBmp = renderIpodWheelBitmap(android.graphics.Color.parseColor("#CCFF00"))
@@ -1378,7 +1441,9 @@ class IpodMediumGlanceWidget : GlanceAppWidget() {
                             Text("BOUNZE! CLICK", style = TextStyle(color = ColorProvider(Color(0xFF6B4FE0)), fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
                             Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(ink), fontSize = 13.sp, fontWeight = FontWeight.Bold))
                             Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.65f)), fontSize = 10.sp))
-                            Spacer(GlanceModifier.height(5.dp))
+                            Spacer(GlanceModifier.height(4.dp))
+                            WidgetProgressRail(progressFrac = progressFrac, fillColor = Color(0xFF6B4FE0), trackColor = Color(0xFFE3DFF2), borderColor = ink, heightDp = 7.dp)
+                            Spacer(GlanceModifier.height(4.dp))
                             LiveSpectrumStrip(isPlaying = isPlaying, revision = rev, activeColor = Color(0xFF6B4FE0), peakColor = Color(0xFFFF4D9E), idleColor = Color(0xFFE3DFF2))
                         }
                     }
@@ -1440,6 +1505,7 @@ class VinylRecordGlanceWidget : GlanceAppWidget() {
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "No track loaded"
             val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Tap to spin vinyl"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+            val progressFrac = prefs[WidgetKeys.PROGRESS_FRAC] ?: 0f
             val rev = prefs[WidgetKeys.REVISION] ?: 0
             val rotDeg = if (isPlaying) ((rev * 38f) % 360f) else 0f
             val vinylBmp = renderVinylDiscBitmap(
@@ -1480,7 +1546,9 @@ class VinylRecordGlanceWidget : GlanceAppWidget() {
                         Spacer(GlanceModifier.height(3.dp))
                         Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(ink), fontSize = 15.sp, fontWeight = FontWeight.Bold))
                         Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.68f)), fontSize = 11.sp))
-                        Spacer(GlanceModifier.height(8.dp))
+                        Spacer(GlanceModifier.height(5.dp))
+                        WidgetProgressRail(progressFrac = progressFrac, fillColor = coral, trackColor = Color(0xFFE7DAC7), borderColor = ink, heightDp = 7.dp)
+                        Spacer(GlanceModifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             BrutalWidgetIconButton(
                                 glyph = WidgetTransportGlyph.PREV,
@@ -1581,6 +1649,7 @@ class Y2kWindowGlanceWidget : GlanceAppWidget() {
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Y2K Pop-Up Deck"
             val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE!"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+            val progressFrac = prefs[WidgetKeys.PROGRESS_FRAC] ?: 0f
             val rev = prefs[WidgetKeys.REVISION] ?: 0
             val coverBmp = renderFramedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH], android.graphics.Color.parseColor("#422258"))
             val headerLilac = Color(0xFFCBAEE9)
@@ -1604,14 +1673,14 @@ class Y2kWindowGlanceWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.defaultWeight())
                     Text("_  []  X", style = TextStyle(color = ColorProvider(deepPlum), fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
                 }
-                Spacer(GlanceModifier.height(10.dp))
+                Spacer(GlanceModifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (coverBmp != null) {
                         Image(
                             provider = ImageProvider(coverBmp),
                             contentDescription = title,
                             contentScale = ContentScale.Fit,
-                            modifier = GlanceModifier.size(48.dp)
+                            modifier = GlanceModifier.size(46.dp)
                         )
                         Spacer(GlanceModifier.width(8.dp))
                     }
@@ -1620,9 +1689,11 @@ class Y2kWindowGlanceWidget : GlanceAppWidget() {
                         Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(deepPlum.copy(alpha = 0.72f)), fontSize = 10.5.sp))
                     }
                 }
-                Spacer(GlanceModifier.height(7.dp))
+                Spacer(GlanceModifier.height(5.dp))
+                WidgetProgressRail(progressFrac = progressFrac, fillColor = bubblePink, trackColor = Color(0xFFE6DFF2), borderColor = deepPlum, heightDp = 8.dp)
+                Spacer(GlanceModifier.height(5.dp))
                 LiveSpectrumStrip(isPlaying = isPlaying, revision = rev, activeColor = bubblePink, peakColor = deepPlum, idleColor = Color(0xFFE6DFF2))
-                Spacer(GlanceModifier.height(8.dp))
+                Spacer(GlanceModifier.height(7.dp))
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1666,7 +1737,7 @@ class Y2kWindowGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 7. OBSIDIAN TECH TELEMETRY DECK (WITH ALBUM ART + LIVE SPECTRUM)
+// 7. OBSIDIAN TECH TELEMETRY DECK (ALBUM ART + LIVE PROGRESS + SPECTRUM)
 // =========================================================================
 
 class TechTelemetryGlanceWidget : GlanceAppWidget() {
@@ -1679,6 +1750,7 @@ class TechTelemetryGlanceWidget : GlanceAppWidget() {
             val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "OFFLINE SIGNAL"
             val badge = prefs[WidgetKeys.TECH_BADGE] ?: "24-BIT · 48 KHZ"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+            val progressFrac = prefs[WidgetKeys.PROGRESS_FRAC] ?: 0f
             val rev = prefs[WidgetKeys.REVISION] ?: 0
             val coverBmp = renderFramedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH], android.graphics.Color.parseColor("#CCFF00"))
             val obsidian = Color(0xFF101116)
@@ -1697,7 +1769,7 @@ class TechTelemetryGlanceWidget : GlanceAppWidget() {
                             provider = ImageProvider(coverBmp),
                             contentDescription = title,
                             contentScale = ContentScale.Fit,
-                            modifier = GlanceModifier.size(54.dp)
+                            modifier = GlanceModifier.size(52.dp)
                         )
                         Spacer(GlanceModifier.width(10.dp))
                     }
@@ -1719,9 +1791,11 @@ class TechTelemetryGlanceWidget : GlanceAppWidget() {
                         Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(paper.copy(alpha = 0.65f)), fontSize = 10.5.sp))
                     }
                 }
-                Spacer(GlanceModifier.height(7.dp))
+                Spacer(GlanceModifier.height(5.dp))
+                WidgetProgressRail(progressFrac = progressFrac, fillColor = signalLime, trackColor = Color(0xFF252834), borderColor = signalLime, heightDp = 8.dp)
+                Spacer(GlanceModifier.height(5.dp))
                 LiveSpectrumStrip(isPlaying = isPlaying, revision = rev, activeColor = signalLime, peakColor = Color(0xFF7CD4FF), idleColor = Color(0xFF252834))
-                Spacer(GlanceModifier.height(8.dp))
+                Spacer(GlanceModifier.height(7.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     BrutalWidgetButton(
                         text = "PREV",
@@ -1735,7 +1809,7 @@ class TechTelemetryGlanceWidget : GlanceAppWidget() {
                     )
                     Spacer(GlanceModifier.width(6.dp))
                     BrutalWidgetButton(
-                        text = if (isPlaying) "PAUSE" else "ENGAGE",
+                        text = if (isPlaying) "PAUSE" else "PLAY",
                         faceColor = signalLime,
                         textColor = obsidian,
                         borderColor = paper,
@@ -1774,6 +1848,7 @@ class CandyBentoGlanceWidget : GlanceAppWidget() {
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Acid Lime Deck"
             val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE!"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
+            val progressFrac = prefs[WidgetKeys.PROGRESS_FRAC] ?: 0f
             val rev = prefs[WidgetKeys.REVISION] ?: 0
             val coverBmp = renderFramedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH])
             val acidLime = Color(0xFFCCFF00)
@@ -1817,6 +1892,8 @@ class CandyBentoGlanceWidget : GlanceAppWidget() {
                             Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(ink), fontSize = 13.sp, fontWeight = FontWeight.Bold))
                             Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.72f)), fontSize = 10.sp))
                             Spacer(GlanceModifier.height(4.dp))
+                            WidgetProgressRail(progressFrac = progressFrac, fillColor = ink, trackColor = Color(0xFFE3D8FF), borderColor = ink, heightDp = 7.dp)
+                            Spacer(GlanceModifier.height(3.dp))
                             LiveSpectrumStrip(isPlaying = isPlaying, revision = rev, activeColor = ink, peakColor = Color(0xFFFF4D9E), idleColor = Color(0xFFE3D8FF))
                         }
                     }
@@ -1870,7 +1947,7 @@ class CandyBentoGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 9. FOCUS / STUDY TIMER WIDGET (WITH WINKING MASCOT)
+// 9. FOCUS / STUDY TIMER WIDGET (BRAUN PRECISION RADIAL DIAL)
 // =========================================================================
 
 class CompanionTimerGlanceWidget : GlanceAppWidget() {
@@ -1882,7 +1959,7 @@ class CompanionTimerGlanceWidget : GlanceAppWidget() {
             val colors = readWidgetColors(prefs)
             val timer = prefs[WidgetKeys.TIMER_TEXT] ?: "25:00"
             val timerRunning = prefs[WidgetKeys.TIMER_RUNNING] ?: false
-            val mascotBmp = renderMiniWinkingMascotBitmap()
+            val dialBmp = renderFocusTimerDialBitmap(isRunning = timerRunning, accentColor = Color(0xFFCCFF00))
 
             BrutalGraphicFrame(
                 faceColor = colors.bg,
@@ -1898,7 +1975,7 @@ class CompanionTimerGlanceWidget : GlanceAppWidget() {
                     )
                     Spacer(GlanceModifier.defaultWeight())
                     Text(
-                        text = if (timerRunning) "RUNNING" else "STANDBY",
+                        text = if (timerRunning) "ACTIVE" else "READY",
                         style = TextStyle(color = ColorProvider(colors.accent), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     )
                 }
@@ -1912,12 +1989,12 @@ class CompanionTimerGlanceWidget : GlanceAppWidget() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Image(
-                        provider = ImageProvider(mascotBmp),
-                        contentDescription = "Bounze Mascot",
+                        provider = ImageProvider(dialBmp),
+                        contentDescription = "Focus Timer Dial",
                         contentScale = ContentScale.Fit,
                         modifier = GlanceModifier.size(48.dp)
                     )
-                    Spacer(GlanceModifier.width(8.dp))
+                    Spacer(GlanceModifier.width(10.dp))
                     Column {
                         Text(
                             text = "STUDY TIMER",
@@ -1944,7 +2021,7 @@ class CompanionTimerGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 10. MINI ALBUM BOOKSHELF WIDGET (WITH SHELF LEDGE)
+// 10. MINI ALBUM BOOKSHELF WIDGET (NUMBERED VINYL SPINES + SHELF LEDGE)
 // =========================================================================
 
 class MiniBookshelfGlanceWidget : GlanceAppWidget() {
@@ -1964,19 +2041,26 @@ class MiniBookshelfGlanceWidget : GlanceAppWidget() {
                 borderColor = colors.ink,
                 dotPattern = true
             ) {
-                Text(
-                    text = "BOUNZE! SHELF · TAP TO PLAY",
-                    style = TextStyle(color = ColorProvider(colors.ink.copy(alpha = 0.75f)), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                )
+                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "BOUNZE! SHELF",
+                        style = TextStyle(color = ColorProvider(colors.ink), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    )
+                    Spacer(GlanceModifier.defaultWeight())
+                    Text(
+                        text = "${albums.size} EDITIONS",
+                        style = TextStyle(color = ColorProvider(colors.ink.copy(alpha = 0.65f)), fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    )
+                }
                 Spacer(GlanceModifier.height(8.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth()) {
                     albums.forEachIndexed { idx, album ->
                         BrutalWidgetButton(
-                            text = album.take(9),
+                            text = "${String.format(Locale.US, "%02d", idx + 1)} ${album.take(7)}",
                             faceColor = pastels[idx % pastels.size],
                             textColor = Color(0xFF111111),
-                            heightDp = 46.dp,
-                            fontSizeSp = 10f,
+                            heightDp = 48.dp,
+                            fontSizeSp = 9.5f,
                             modifier = GlanceModifier.defaultWeight(),
                             onClick = actionRunCallback<WidgetControlActionCallback>(
                                 actionParametersOf(
@@ -1988,7 +2072,7 @@ class MiniBookshelfGlanceWidget : GlanceAppWidget() {
                         if (idx < albums.lastIndex) Spacer(GlanceModifier.width(6.dp))
                     }
                 }
-                Spacer(GlanceModifier.height(4.dp))
+                Spacer(GlanceModifier.height(5.dp))
                 Box(
                     modifier = GlanceModifier
                         .fillMaxWidth()
@@ -2002,7 +2086,7 @@ class MiniBookshelfGlanceWidget : GlanceAppWidget() {
 }
 
 // =========================================================================
-// 11. LIVE SYNCED LYRICS WIDGET (WITH ALBUM ART THUMBNAIL)
+// 11. LIVE SYNCED LYRICS WIDGET (ALBUM ART + HAIRLINE DIVIDER + PROGRESS)
 // =========================================================================
 
 class LyricsGlanceWidget : GlanceAppWidget() {
@@ -2014,6 +2098,7 @@ class LyricsGlanceWidget : GlanceAppWidget() {
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "No track loaded"
             val cur = prefs[WidgetKeys.LYRIC_CURRENT] ?: "Play a track to display live synced lyrics"
             val next = prefs[WidgetKeys.LYRIC_NEXT] ?: ""
+            val progressFrac = prefs[WidgetKeys.PROGRESS_FRAC] ?: 0f
             val coverBmp = renderFramedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH])
             val ink = Color(0xFF111111)
 
@@ -2045,7 +2130,7 @@ class LyricsGlanceWidget : GlanceAppWidget() {
                             provider = ImageProvider(coverBmp),
                             contentDescription = title,
                             contentScale = ContentScale.Fit,
-                            modifier = GlanceModifier.size(44.dp)
+                            modifier = GlanceModifier.size(46.dp)
                         )
                         Spacer(GlanceModifier.width(10.dp))
                     }
@@ -2057,14 +2142,23 @@ class LyricsGlanceWidget : GlanceAppWidget() {
                         )
                         if (next.isNotBlank()) {
                             Spacer(GlanceModifier.height(4.dp))
+                            Box(
+                                modifier = GlanceModifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(ink.copy(alpha = 0.16f))
+                            ) {}
+                            Spacer(GlanceModifier.height(4.dp))
                             Text(
                                 text = next,
                                 maxLines = 1,
-                                style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.62f)), fontSize = 11.5.sp)
+                                style = TextStyle(color = ColorProvider(ink.copy(alpha = 0.62f)), fontSize = 11.sp)
                             )
                         }
                     }
                 }
+                Spacer(GlanceModifier.height(6.dp))
+                WidgetProgressRail(progressFrac = progressFrac, fillColor = ink, trackColor = Color(0xFFA8D400), borderColor = ink, heightDp = 7.dp)
             }
         }
     }
