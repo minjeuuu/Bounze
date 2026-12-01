@@ -1,12 +1,15 @@
 package com.example.orng.ui
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +44,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -63,6 +68,7 @@ import com.example.orng.lyrics.LrcParser
 import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.util.Locale
 import kotlin.math.PI
@@ -125,7 +131,7 @@ fun RhythmTapGame(
         val id: Int,
         val targetMs: Long,
         val lane: Int,
-        val holdDurationMs: Long = 0L, // > 0 = Long/Hold Note
+        val holdDurationMs: Long = 0L,
         var judged: Boolean = false,
         var holding: Boolean = false
     )
@@ -159,7 +165,6 @@ fun RhythmTapGame(
             val ms = timeline[i]
             val phraseBeat = i % 16
             when {
-                // Every 8th beat: Double Chord (2 lanes at once)
                 phraseBeat == 4 || phraseBeat == 12 -> {
                     val l1 = rng.nextInt(4)
                     val l2 = (l1 + 1 + rng.nextInt(3)) % 4
@@ -168,7 +173,6 @@ fun RhythmTapGame(
                     prevLane = l2
                     i++
                 }
-                // Every 16th beat (if room): Long Hold Note
                 phraseBeat == 8 && i + 2 < timeline.size -> {
                     val holdLen = (timeline[i + 2] - ms).coerceIn(450L, 1400L)
                     val lane = (prevLane + 1 + rng.nextInt(3)) % 4
@@ -176,7 +180,6 @@ fun RhythmTapGame(
                     prevLane = lane
                     i += 2
                 }
-                // Ascending / Descending 4-note stair run
                 phraseBeat == 0 && i + 3 < timeline.size -> {
                     val ascending = rng.nextBoolean()
                     for (step in 0..3) {
@@ -186,7 +189,6 @@ fun RhythmTapGame(
                     }
                     i += 4
                 }
-                // Varied rhythmic single / zigzag
                 else -> {
                     val lane = (prevLane + 1 + rng.nextInt(3)) % 4
                     generated.add(BeatNote(idCounter++, ms, lane))
@@ -458,7 +460,6 @@ fun RhythmTapGame(
                                 val x = n.lane * laneW + laneW * 0.09f
                                 val noteColor = laneColors[n.lane % 4]
 
-                                // Draw glowing Hold Tail if this is a Long Note
                                 if (n.holdDurationMs > 0L) {
                                     val tailY = (hitY - (dtEnd / lookAheadMs) * (hitY - noteH)).coerceAtLeast(0f)
                                     val tailTop = minOf(tailY, headY)
@@ -490,7 +491,6 @@ fun RhythmTapGame(
                 }
             }
 
-            // 4-Lane Multi-Touch Tap & Hold Pads
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("1", "2", "3", "4").forEachIndexed { lane, keyLabel ->
                     Box(
@@ -726,8 +726,19 @@ fun GuessTheTrackGame(
 }
 
 // =========================================================================
-// 3. LYRIC FILL-IN-THE-BLANK
+// 3. LYRIC FILL-IN-THE-BLANK (Upgraded: Cover Art, Context Lines, Streak, Hint & Feedback)
 // =========================================================================
+
+private data class LyricBlankQuestion(
+    val track: TrackEntity?,
+    val songTitle: String,
+    val artist: String,
+    val prevLine: String,
+    val blankedLine: String,
+    val nextLine: String,
+    val answer: String,
+    val choices: List<String>
+)
 
 @Composable
 fun LyricFillBlankGame(
@@ -738,23 +749,95 @@ fun LyricFillBlankGame(
 ) {
     val tokens = LocalOrngTokens.current
     val view = LocalView.current
-    val questions = remember(lyrics, tracks) {
+    val scope = rememberCoroutineScope()
+    var sessionSeed by remember { mutableIntStateOf(0) }
+
+    val questions = remember(lyrics, tracks, sessionSeed) {
+        val wordBank = lyrics.flatMap { le ->
+            LrcParser.parse(le.lrcText).lines.flatMap { line ->
+                line.text.split(Regex("\\s+"))
+                    .map { it.trim(',', '.', '!', '?', '"', '\'', '(', ')') }
+                    .filter { it.length in 4..12 && it.all(Char::isLetter) }
+            }
+        }.distinctBy { it.lowercase(Locale.US) }
+
+        val fallbackBank = listOf("midnight", "melody", "rhythm", "velvet", "forever", "shadow", "electric", "memory", "horizon", "gravity")
+
         lyrics.flatMap { le ->
             val parsed = LrcParser.parse(le.lrcText)
-            val tName = tracks.firstOrNull { it.id == le.trackId }?.title ?: "Track"
-            parsed.lines.mapNotNull { line ->
-                val words = line.text.split(" ").filter { it.length >= 4 && it.all(Char::isLetter) }
-                val answer = words.maxByOrNull { it.length } ?: return@mapNotNull null
-                val blanked = line.text.replaceFirst(answer, "_____")
-                Triple(tName, blanked, answer)
+            val trk = tracks.firstOrNull { it.id == le.trackId }
+            val tName = trk?.title ?: "Track"
+            val artistName = trk?.artist ?: "Artist"
+            parsed.lines.mapIndexedNotNull { idx, line ->
+                val cleanWords = line.text.split(Regex("\\s+"))
+                    .map { it.trim(',', '.', '!', '?', '"', '\'', '(', ')') }
+                    .filter { it.length in 4..12 && it.all(Char::isLetter) }
+                val answer = cleanWords.maxByOrNull { it.length } ?: return@mapIndexedNotNull null
+                val blanked = line.text.replaceFirst(answer, "________")
+                val pool = (wordBank + fallbackBank)
+                    .filter { !it.equals(answer, ignoreCase = true) }
+                    .distinctBy { it.lowercase(Locale.US) }
+                    .shuffled()
+                    .take(3)
+                LyricBlankQuestion(
+                    track = trk,
+                    songTitle = tName,
+                    artist = artistName,
+                    prevLine = parsed.lines.getOrNull(idx - 1)?.text.orEmpty(),
+                    blankedLine = blanked,
+                    nextLine = parsed.lines.getOrNull(idx + 1)?.text.orEmpty(),
+                    answer = answer,
+                    choices = (pool + answer).shuffled()
+                )
             }
-        }.shuffled().take(5)
+        }.shuffled().take(8)
     }
 
-    var qIdx by remember { mutableIntStateOf(0) }
-    var score by remember { mutableIntStateOf(0) }
-    var correct by remember { mutableIntStateOf(0) }
-    var typed by remember { mutableStateOf("") }
+    var qIdx by remember(sessionSeed) { mutableIntStateOf(0) }
+    var score by remember(sessionSeed) { mutableIntStateOf(0) }
+    var correct by remember(sessionSeed) { mutableIntStateOf(0) }
+    var streak by remember(sessionSeed) { mutableIntStateOf(0) }
+    var bestStreak by remember(sessionSeed) { mutableIntStateOf(0) }
+    var typed by remember(sessionSeed) { mutableStateOf("") }
+    var hintRevealed by remember(sessionSeed, qIdx) { mutableStateOf(false) }
+    var feedbackBanner by remember(sessionSeed, qIdx) { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    fun submitAnswer(guess: String, isTypedBonus: Boolean) {
+        if (feedbackBanner != null || qIdx >= questions.size) return
+        val current = questions[qIdx]
+        val ok = guess.trim().equals(current.answer, ignoreCase = true)
+        if (ok) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            correct++
+            streak++
+            if (streak > bestStreak) bestStreak = streak
+            val basePts = if (isTypedBonus) 160 else 110
+            val hintPenalty = if (hintRevealed) 25 else 0
+            val pts = (basePts + streak * 20 - hintPenalty).coerceAtLeast(60)
+            score += pts
+            feedbackBanner = true to "CORRECT! +$pts PTS"
+        } else {
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            streak = 0
+            feedbackBanner = false to "IT WAS: ${current.answer.uppercase(Locale.US)}"
+        }
+        scope.launch {
+            delay(850L)
+            typed = ""
+            feedbackBanner = null
+            qIdx++
+            if (qIdx >= questions.size) {
+                val acc = correct.toFloat() / questions.size.coerceAtLeast(1)
+                val grade = when {
+                    acc >= 0.9f -> "S"
+                    acc >= 0.7f -> "A"
+                    acc >= 0.5f -> "B"
+                    else -> "C"
+                }
+                onFinish(score, acc, grade, 0)
+            }
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (questions.isEmpty()) {
@@ -767,14 +850,24 @@ fun LyricFillBlankGame(
             }
             return@Column
         }
+
         if (qIdx >= questions.size) {
+            val accPct = ((correct.toFloat() / questions.size) * 100).toInt()
             OrngCard(containerColor = Color(0xFFCCFF00)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("ALL DONE! SCORE $score", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
-                    Text("CORRECT: $correct / ${questions.size}", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                    Text(
+                        text = "LYRIC MASTER! SCORE $score",
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                        color = Color(0xFF111111)
+                    )
+                    Text(
+                        text = "CORRECT: $correct / ${questions.size} ($accPct%) · BEST STREAK: ${bestStreak}x",
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                        color = Color(0xFF111111)
+                    )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BrutalMechanicalButton(
-                            onClick = { qIdx = 0; score = 0; correct = 0; typed = "" },
+                            onClick = { sessionSeed++ },
                             containerColor = Color(0xFF111111),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(vertical = 12.dp)
@@ -793,64 +886,130 @@ fun LyricFillBlankGame(
                 }
             }
         } else {
-            val (songTitle, promptLine, answer) = questions[qIdx]
-            val choices = remember(qIdx) {
-                val distractors = listOf("pastel", "midnight", "melody", "lavender", "rhythm", "lantern", "static")
-                    .filter { !it.equals(answer, true) }
-                    .shuffled()
-                    .take(3)
-                (distractors + answer).shuffled()
+            val q = questions[qIdx]
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GameStatPill("Q ${qIdx + 1}/${questions.size}", Color(0xFFFFD84D))
+                    GameStatPill("PTS $score", Color(0xFFCCFF00))
+                    if (streak > 0) GameStatPill("${streak}x", Color(0xFFFF9DE2))
+                }
+                BrutalMechanicalButton(
+                    onClick = { hintRevealed = true },
+                    containerColor = Color(0xFF7CD4FF),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Rounded.Lightbulb, contentDescription = "Hint", tint = Color(0xFF111111), modifier = Modifier.size(14.dp))
+                        Text("HINT", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                    }
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GameStatPill("Q ${qIdx + 1}/${questions.size}", Color(0xFFFFD84D))
-                GameStatPill(songTitle.take(18), Color(0xFF7CD4FF))
+
+            // Song Identity Card + Context Lyric Card
+            OrngCard(containerColor = Color(0xFF14151E)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GenerativeAlbumCover(track = q.track, size = 42.dp, cornerRadius = 8.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(q.songTitle, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(q.artist, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFCCFF00), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    Box(modifier = Modifier.fillMaxWidth().height(1.4.dp).background(Color.White.copy(alpha = 0.14f)))
+
+                    if (q.prevLine.isNotBlank()) {
+                        Text(
+                            text = q.prevLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.45f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = q.blankedLine,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black,
+                            lineHeight = 28.sp
+                        ),
+                        color = Color(0xFFCCFF00)
+                    )
+                    if (q.nextLine.isNotBlank()) {
+                        Text(
+                            text = q.nextLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.45f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (hintRevealed) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF7CD4FF))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "STARTS WITH '${q.answer.first().uppercaseChar()}' · ${q.answer.length} LETTERS",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = Color(0xFF111111)
+                            )
+                        }
+                    }
+                }
             }
-            OrngCard(containerColor = Color(0xFFFFFBF0)) {
-                Text(
-                    text = promptLine,
-                    modifier = Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                    color = Color(0xFF111111)
-                )
+
+            AnimatedVisibility(visible = feedbackBanner != null, enter = fadeIn(), exit = fadeOut()) {
+                feedbackBanner?.let { (isOk, msg) ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isOk) Color(0xFFCCFF00) else Color(0xFFFF6B6B))
+                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                            .padding(vertical = 10.dp, horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF111111)
+                        )
+                    }
+                }
             }
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = typed,
                     onValueChange = { typed = it },
-                    placeholder = { Text("Type missing word...") },
+                    placeholder = { Text("Type missing word (+50 bonus)...") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 BrutalMechanicalButton(
-                    onClick = {
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        val ok = typed.trim().equals(answer, ignoreCase = true)
-                        if (ok) { correct++; score += 150 }
-                        typed = ""
-                        qIdx++
-                        if (qIdx >= questions.size) {
-                            onFinish(score, correct.toFloat() / questions.size, if (correct >= 4) "S" else "A", 0)
-                        }
-                    },
+                    onClick = { submitAnswer(typed, isTypedBonus = true) },
                     containerColor = Color(0xFFCCFF00),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
                 ) {
                     Text("GO", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
                 }
             }
-            choices.chunked(2).forEach { pair ->
+
+            q.choices.chunked(2).forEach { pair ->
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { ch ->
                         BrutalMechanicalButton(
-                            onClick = {
-                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                if (ch.equals(answer, true)) { correct++; score += 100 }
-                                typed = ""
-                                qIdx++
-                                if (qIdx >= questions.size) {
-                                    onFinish(score, correct.toFloat() / questions.size, if (correct >= 4) "S" else "A", 0)
-                                }
-                            },
+                            onClick = { submitAnswer(ch, isTypedBonus = false) },
                             containerColor = tokens.palette.surface,
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(vertical = 12.dp, horizontal = 8.dp)
@@ -1127,7 +1286,6 @@ fun AlbumMemoryMatchGame(
     )
 
     fun buildDeck(): List<CoverCard> {
-        // Deduplicate strictly by unique cover art URI (not album name!)
         val uniqueCoverTracks = tracks
             .filter { !it.artUri.isNullOrBlank() }
             .distinctBy { it.artUri }
@@ -1247,7 +1405,6 @@ fun AlbumMemoryMatchGame(
                         contentAlignment = Alignment.Center
                     ) {
                         if (isUp && card.sampleTrack != null) {
-                            // Full-bleed large cover art filling the entire tile — zero album name text!
                             GenerativeAlbumCover(
                                 track = card.sampleTrack,
                                 size = 120.dp,
