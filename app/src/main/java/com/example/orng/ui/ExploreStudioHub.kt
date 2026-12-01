@@ -406,28 +406,50 @@ fun ExploreStudioHub(
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 1. STUDIO HUB HEADER
+                // 1. STUDIO HUB HEADER WITH STARBURST STICKER & STAMP
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "STUDIO HUB",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.8.sp
-                                ),
-                                color = tokens.palette.ink
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            NeoBrutalCartoonSticker(
+                                kind = BrutalStickerKind.STARBURST,
+                                size = 36.dp,
+                                primaryColor = Color(0xFFCCFF00),
+                                rotationDeg = -8f
                             )
-                            Text(
-                                "${tracks.size} local · ${offlineDownloads.size} offline · ${OrngThemes.allBuiltIn.size} themes",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                                color = tokens.palette.inkMuted
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        "STUDIO HUB",
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontWeight = FontWeight.Black,
+                                            letterSpacing = 0.8.sp
+                                        ),
+                                        color = tokens.palette.ink
+                                    )
+                                    NeoBrutalCornerStamp(
+                                        text = "HUB!",
+                                        bgColor = Color(0xFFFF9DE2),
+                                        rotationDeg = -5f
+                                    )
+                                }
+                                Text(
+                                    "${tracks.size} local · ${offlineDownloads.size} offline · ${OrngThemes.allBuiltIn.size} themes",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                    color = tokens.palette.inkMuted
+                                )
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             NeoBrutalCircleButton(
@@ -469,20 +491,21 @@ fun ExploreStudioHub(
                     )
                 }
 
-                // 2. NATIVE STREAM ENGINE QUICK LAUNCHER CARD
+                // 2. NATIVE STREAM ENGINE QUICK LAUNCHER CARD (WITH BEAT-REACTIVE BOOMBOX)
                 item {
                     NativeStreamHubConsoleCard(
                         offlineCount = offlineDownloads.size,
                         activeDownloadCount = activeDownloadTasks.size,
                         activeTrackTitle = playback.currentTrack?.title,
                         isPlaying = playback.isPlaying,
+                        beatPulse = telemetry.beatPulse,
                         onOpenNativeStream = { activeDestination = ExploreDestination.YOUTUBE_MUSIC },
                         onOpenLiveRadio = { activeDestination = ExploreDestination.RADIO },
                         onOpenEqualizer = onOpenEqualizer
                     )
                 }
 
-                // 3. CREATIVE EXPORT LAB BANNER
+                // 3. CREATIVE EXPORT LAB BANNER WITH RETRO TV STICKER
                 item {
                     Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                         Box(
@@ -501,10 +524,17 @@ fun ExploreStudioHub(
                                 .bouncyClick { onOpenCreativeStudio("RECEIPT") }
                                 .padding(14.dp)
                                 .testTag("menu_creative_studio_banner"),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            NeoBrutalCartoonSticker(
+                                kind = BrutalStickerKind.RETRO_TV,
+                                size = 38.dp,
+                                primaryColor = Color(0xFFFF9DE2),
+                                secondaryColor = Color(0xFF7CD4FF),
+                                rotationDeg = -6f
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "CREATIVE EXPORT LAB (8 STUDIOS)",
                                     style = MaterialTheme.typography.titleMedium.copy(
@@ -592,6 +622,33 @@ fun ExploreStudioHub(
                             NeoBrutalOptionPill(label = "Lyrics Sources", selected = false, onClick = { onOpenSettingsCategory("LYRICS") })
                             NeoBrutalOptionPill(label = "Replay Setup", selected = false, onClick = onReplayWalkthrough)
                         }
+                    }
+                }
+
+                // 5B. ANIMATED GEOMETRIC WAVE ROW + CHECKER ZINE DIVIDER
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "ALL STUDIOS",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 1.sp
+                                ),
+                                color = tokens.palette.ink
+                            )
+                            NeoBrutalGeometricWaveRow()
+                        }
+                        NeoBrutalDividerStrip(
+                            style = BrutalDividerStyle.CHECKER,
+                            accentColor = Color(0xFFCCFF00),
+                            height = 8.dp
+                        )
                     }
                 }
 
@@ -883,6 +940,7 @@ private fun NativeStreamHubConsoleCard(
     activeDownloadCount: Int,
     activeTrackTitle: String?,
     isPlaying: Boolean,
+    beatPulse: Float = 0f,
     onOpenNativeStream: () -> Unit,
     onOpenLiveRadio: () -> Unit,
     onOpenEqualizer: () -> Unit
@@ -918,52 +976,66 @@ private fun NativeStreamHubConsoleCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .alpha(if (isPlaying) dotAlpha else 0.7f)
+                                .clip(CircleShape)
+                                .background(if (isPlaying) Color(0xFFCCFF00) else Color(0xFF7CD4FF))
+                        )
+                        Text(
+                            text = "BOUNZE NATIVE STREAM ENGINE",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = Color(0xFFCCFF00)
+                        )
+                    }
+
+                    Text(
+                        text = if (!activeTrackTitle.isNullOrBlank()) {
+                            "ACTIVE: $activeTrackTitle"
+                        } else {
+                            "Zero WebView · Hardware ExoPlayer HD & Live Radio"
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .alpha(if (isPlaying) dotAlpha else 0.7f)
-                            .clip(CircleShape)
-                            .background(if (isPlaying) Color(0xFFCCFF00) else Color(0xFF7CD4FF))
-                    )
-                    Text(
-                        text = "BOUNZE NATIVE STREAM ENGINE",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 0.8.sp
-                        ),
-                        color = Color(0xFFCCFF00)
-                    )
-                }
-
-                if (offlineCount > 0 || activeDownloadCount > 0) {
-                    OrngPillBadge(
-                        text = if (activeDownloadCount > 0) "DL $activeDownloadCount" else "$offlineCount VAULT",
-                        bgColor = Color(0xFFFF9DE2),
-                        contentColor = Color(0xFF111111),
-                        useMono = true
+                    if (offlineCount > 0 || activeDownloadCount > 0) {
+                        OrngPillBadge(
+                            text = if (activeDownloadCount > 0) "DL $activeDownloadCount" else "$offlineCount VAULT",
+                            bgColor = Color(0xFFFF9DE2),
+                            contentColor = Color(0xFF111111),
+                            useMono = true
+                        )
+                    }
+                    NeoBrutalBouncingBoombox(
+                        isPlaying = isPlaying,
+                        beatPulse = beatPulse,
+                        size = 52.dp,
+                        bodyColor = Color(0xFF7CD4FF),
+                        speakerColor = Color(0xFFCCFF00)
                     )
                 }
             }
-
-            Text(
-                text = if (!activeTrackTitle.isNullOrBlank()) {
-                    "ACTIVE: $activeTrackTitle"
-                } else {
-                    "Zero WebView · Hardware ExoPlayer HD, Fullscreen & Live Radio"
-                },
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1232,11 +1304,12 @@ private fun LiveWebRadioScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isPlaying && isStreamActive) Color(0xFFFF4D6D) else Color(0xFF666A78))
+                            NeoBrutalCartoonSticker(
+                                kind = BrutalStickerKind.BOOMBOX,
+                                size = 28.dp,
+                                primaryColor = Color(0xFFFF9F68),
+                                secondaryColor = Color(0xFFCCFF00),
+                                rotationDeg = -4f
                             )
                             Text(
                                 text = "FM TUNER // NATIVE OKHTTP",
@@ -1502,6 +1575,14 @@ private fun LiveWebRadioScreen(
                     }
                 }
             }
+        }
+
+        item {
+            NeoBrutalDividerStrip(
+                style = BrutalDividerStyle.HAZARD,
+                accentColor = Color(0xFFFFD84D),
+                height = 9.dp
+            )
         }
 
         item {
