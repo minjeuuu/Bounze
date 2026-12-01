@@ -169,7 +169,6 @@ fun NowPlayingSheet(
     var showTrimmerDialog by remember { mutableStateOf(false) }
     var showBookmarkDialog by remember { mutableStateOf(false) }
 
-    // Hardware skins that already include their own built-in scrubber
     val hideExternalProgressBar = !isVideoMode && activeSkin in setOf(
         NowPlayingSkin.IPOD_CLASSIC,
         NowPlayingSkin.STATIONERY,
@@ -224,7 +223,7 @@ fun NowPlayingSheet(
                         directVideoUrl = track?.uriString?.takeIf {
                             it.startsWith("http") && !it.contains("youtube.com/watch")
                         },
-                        trackTitle = track?.title ?: "Bounze Native Stream",
+                        trackTitle = track?.title ?: "Bounze Video",
                         trackArtist = track?.artist ?: "Bounze",
                         onCloseVideo = { isVideoMode = false },
                         onDownloadVideo = onDownloadVideoById,
@@ -347,11 +346,16 @@ fun NowPlayingSheet(
 
             if (!isVideoMode) {
                 if (!hideExternalProgressBar) {
-                    WaveformScrubber(
+                    BounzeSeekbarRouter(
+                        styleId = settings.seekbarStyleId,
                         peaksJson = track?.waveformPeaksJson ?: "[]",
                         progress = progress,
                         abStartFrac = abStartFrac,
                         abEndFrac = abEndFrac,
+                        buddyId = companionBuddyId,
+                        isPlaying = playback.isPlaying,
+                        beatPulse = telemetry.beatPulse,
+                        codecBadge = track?.codec ?: "HI-RES",
                         onSeekFraction = { frac -> onSeekMs((frac * playback.durationMs).toLong()) }
                     )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -546,11 +550,9 @@ fun NowPlayingSheet(
                     .fillMaxSize()
                     .widthIn(max = 1020.dp)
             ) {
-                // SOLID OPAQUE TOP BAR — ZERO SCROLL CROPPING
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(tokens.palette.surface)
                         .statusBarsPadding()
                 ) {
                     Row(
@@ -564,7 +566,7 @@ fun NowPlayingSheet(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(11.dp))
-                                .background(tokens.palette.surface2)
+                                .background(tokens.palette.surface)
                                 .border(2.dp, tokens.palette.ink, RoundedCornerShape(11.dp))
                                 .bouncyClick {
                                     if (isVideoMode) isVideoMode = false else onCollapse()
@@ -577,7 +579,7 @@ fun NowPlayingSheet(
 
                         if (track != null) {
                             OrngPillBadge(
-                                text = if (isVideoMode) "NATIVE VIDEO HD" else if (track.isHiRes) "HI-RES · ${track.technicalBadge}" else track.technicalBadge,
+                                text = if (isVideoMode) "VIDEO" else if (track.isHiRes) "HI-RES · ${track.technicalBadge}" else track.technicalBadge,
                                 bgColor = if (isVideoMode) Color(0xFF7CD4FF) else Color(0xFF111111),
                                 contentColor = if (isVideoMode) Color(0xFF111111) else Color(0xFFCCFF00),
                                 useMono = true
@@ -603,7 +605,7 @@ fun NowPlayingSheet(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(tokens.palette.surface2)
+                                        .background(tokens.palette.surface)
                                         .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
                                         .bouncyClick { showQueueDialog = true }
                                         .testTag("open_queue_button"),
@@ -613,6 +615,7 @@ fun NowPlayingSheet(
                                 }
                             }
 
+                            // Clean icon-only Video toggle
                             Box(modifier = Modifier.padding(end = 2.dp, bottom = 2.dp)) {
                                 Box(
                                     modifier = Modifier
@@ -621,47 +624,37 @@ fun NowPlayingSheet(
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(tokens.palette.ink)
                                 )
-                                Row(
+                                Box(
                                     modifier = Modifier
-                                        .height(38.dp)
+                                        .size(38.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(if (isVideoMode) Color(0xFFCCFF00) else Color(0xFF7CD4FF))
                                         .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
                                         .bouncyClick { if (track != null) isVideoMode = !isVideoMode }
-                                        .padding(horizontal = 9.dp)
                                         .testTag("sheet_top_right_video_btn"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .alpha(if (playback.isPlaying || isVideoMode) dotAlpha else 0.7f)
-                                            .clip(CircleShape)
-                                            .background(if (isVideoMode) Color(0xFF111111) else Color(0xFFFF3B5C))
-                                    )
                                     Icon(
                                         imageVector = if (isVideoMode) Icons.Rounded.Headphones else Icons.Rounded.OndemandVideo,
-                                        contentDescription = if (isVideoMode) "Back to Audio Deck" else "Watch Native Video HD",
+                                        contentDescription = if (isVideoMode) "Audio Deck" else "Video",
                                         tint = Color(0xFF111111),
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
-                                    Text(
-                                        text = if (isVideoMode) "DECK" else "VIDEO",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = tokens.monoFont,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 9.5.sp
-                                        ),
-                                        color = Color(0xFF111111),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
+                                    if (playback.isPlaying || isVideoMode) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(4.dp)
+                                                .size(6.dp)
+                                                .alpha(dotAlpha)
+                                                .clip(CircleShape)
+                                                .background(if (isVideoMode) Color(0xFF111111) else Color(0xFFFF3B5C))
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                    Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(tokens.palette.borderColor))
                 }
 
                 Column(
@@ -682,7 +675,7 @@ fun NowPlayingSheet(
                         ) {
                             NowPlayingSkin.entries.forEach { skin ->
                                 NeoBrutalOptionPill(
-                                    label = skin.shortName,
+                                    label = if (skin == NowPlayingSkin.CASSETTE_DECK) "Cassette" else skin.shortName,
                                     selected = activeSkin == skin,
                                     selectedColor = Color(0xFFCCFF00),
                                     onClick = { onSelectSkin(skin.id) },
@@ -710,7 +703,6 @@ fun NowPlayingSheet(
         }
     }
 
-    // FULL-BLEED EDGE-TO-EDGE QUEUE MODAL (Zero Floating Dialog)
     if (showQueueDialog) {
         var newPlName by remember { mutableStateOf("") }
         BounzeFullBleedDialog(onDismissRequest = { showQueueDialog = false }) {
@@ -824,12 +816,11 @@ fun NowPlayingSheet(
         }
     }
 
-    // FULL-BLEED EDGE-TO-EDGE BOOKMARK MODAL (Zero Floating Dialog)
     if (showBookmarkDialog && track != null) {
         var note by remember { mutableStateOf("") }
         BounzeFullBleedDialog(onDismissRequest = { showBookmarkDialog = false }) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
-                Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
+                Column(modifier = Modifier.fillMaxSize().imePadding()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -855,7 +846,7 @@ fun NowPlayingSheet(
                         }
                         Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
                     }
-                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -892,7 +883,6 @@ fun NowPlayingSheet(
         }
     }
 
-    // FULL-BLEED EDGE-TO-EDGE WAV TRIMMER MODAL (Zero Floating Dialog)
     if (showTrimmerDialog && track != null) {
         val dur = playback.durationMs.coerceAtLeast(5000L)
         val startMs = playback.abLoopStartMs ?: 0L
