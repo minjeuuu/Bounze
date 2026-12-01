@@ -2,6 +2,7 @@ package com.example.orng.ui
 
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Context
 import android.os.Build
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -81,13 +82,17 @@ import com.example.orng.data.CustomThemeEntity
 import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.WidgetLayoutEntity
 import com.example.orng.widgets.CandyBentoWidgetReceiver
+import com.example.orng.widgets.CassetteTapeWidgetReceiver
 import com.example.orng.widgets.CompactVinylWidgetReceiver
 import com.example.orng.widgets.CompanionTimerWidgetReceiver
 import com.example.orng.widgets.IpodClassicWidgetReceiver
 import com.example.orng.widgets.IpodMediumWidgetReceiver
+import com.example.orng.widgets.LyricPosterWidgetReceiver
 import com.example.orng.widgets.LyricsWidgetReceiver
 import com.example.orng.widgets.MiniBookshelfWidgetReceiver
 import com.example.orng.widgets.NowPlayingWidgetReceiver
+import com.example.orng.widgets.SpectrumBarsWidgetReceiver
+import com.example.orng.widgets.StudioDeckProWidgetReceiver
 import com.example.orng.widgets.TechTelemetryWidgetReceiver
 import com.example.orng.widgets.VinylRecordWidgetReceiver
 import com.example.orng.widgets.Y2kWindowWidgetReceiver
@@ -100,7 +105,10 @@ import com.example.ui.theme.LocalOrngTokens
 import com.example.ui.theme.OrngFonts
 import com.example.ui.theme.OrngThemePalette
 import com.example.ui.theme.OrngThemes
+import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.sin
 
 private data class HomeWidgetSpec(
     val id: String,
@@ -119,13 +127,13 @@ private val homeWidgetSpecs = listOf(
     HomeWidgetSpec("COMPACT_VINYL", "Square Vinyl Mini", "Compact pocket vinyl sleeve", "2x2", Color(0xFFFFD6EC)),
     HomeWidgetSpec("CASSETTE_TAPE", "Cassette J-Card", "Dual spool tape shell + track label", "4x2", Color(0xFFFFB58A)),
     HomeWidgetSpec("SPECTRUM_BARS", "Live Spectrum Dock", "EQ bars + codec readout + controls", "4x2", Color(0xFF7CD4FF)),
-    HomeWidgetSpec("Y2K_WINDOW", "Y2K Pop-Up Window", "Lilac III/_□× chrome + pink bar", "4x2", Color(0xFFCBAEE9)),
+    HomeWidgetSpec("Y2K_WINDOW", "Y2K Pop-Up Window", "Lilac III/_[]X chrome + pink bar", "4x2", Color(0xFFCBAEE9)),
     HomeWidgetSpec("TECH_TELEMETRY", "Sector Tech HUD", "Obsidian telemetry + signal lime", "4x2", Color(0xFFD6FF33)),
     HomeWidgetSpec("CANDY_BENTO", "Acid Lime Bento", "Split lavender & acid lime tiles", "4x2", Color(0xFFCCFF00)),
     HomeWidgetSpec("LIVE_LYRICS", "Live Synced Lyrics", "Real-time highlighted lyric card", "4x2", Color(0xFFFFE14D)),
     HomeWidgetSpec("LYRIC_POSTER", "Zine Lyric Poster", "Bold quote stamp + artist signoff", "4x2", Color(0xFFFF9DE2)),
-    HomeWidgetSpec("COMPANION_TIMER", "Study Focus Timer", "Pomodoro timer + instant toggle", "4x2", Color(0xFF8BE28B)),
-    HomeWidgetSpec("MINI_BOOKSHELF", "Album Bookshelf", "4 tactile spines for quick-play", "4x2", Color(0xFFFFB86C))
+    HomeWidgetSpec("COMPANION_TIMER", "Study Focus Timer", "Precision radial dial + instant toggle", "4x2", Color(0xFF8BE28B)),
+    HomeWidgetSpec("MINI_BOOKSHELF", "Album Bookshelf", "4 numbered spines for quick-play", "4x2", Color(0xFFFFB86C))
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -218,13 +226,13 @@ fun ThemeAndWidgetStudioScreen(
                         color = tokens.palette.ink
                     )
                     Text(
-                        text = "Active: ${tokens.palette.name} · 100% Free & Unlocked",
+                        text = "Active: ${tokens.palette.name}",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                         color = tokens.palette.inkMuted
                     )
                 }
                 OrngPillBadge(
-                    text = "${OrngThemes.allBuiltIn.size} Worlds",
+                    text = "${OrngThemes.allBuiltIn.size} Themes",
                     bgColor = tokens.palette.cardHighlight,
                     contentColor = Color(0xFF141218),
                     useMono = true
@@ -444,7 +452,7 @@ fun ThemeAndWidgetStudioScreen(
 
                             val borderVal = if (settings.borderThicknessOverrideDp < 0f) tokens.borderWidth.value else settings.borderThicknessOverrideDp
                             Text(
-                                "Ink Border Thickness: ${String.format("%.1f", borderVal)} dp",
+                                "Ink Border Thickness: ${String.format(Locale.US, "%.1f", borderVal)} dp",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = tokens.palette.ink
                             )
@@ -456,7 +464,7 @@ fun ThemeAndWidgetStudioScreen(
 
                             val shadowVal = if (settings.shadowOffsetOverrideDp < 0f) tokens.palette.shadowOffsetDp else settings.shadowOffsetOverrideDp
                             Text(
-                                "Hard Brutal Shadow Depth: ${String.format("%.1f", shadowVal)} dp",
+                                "Hard Brutal Shadow Depth: ${String.format(Locale.US, "%.1f", shadowVal)} dp",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = tokens.palette.ink
                             )
@@ -667,7 +675,7 @@ fun ThemeAndWidgetStudioScreen(
                                 listOf(0.9f to "90%", 1.0f to "100%", 1.1f to "110%", 1.25f to "125%").forEach { (scale, label) ->
                                     NeoBrutalOptionPill(
                                         label = label,
-                                        selected = kotlin.math.abs(settings.fontScale - scale) < 0.03f,
+                                        selected = abs(settings.fontScale - scale) < 0.03f,
                                         onClick = { onUpdateSettings { it.copy(fontScale = scale) } }
                                     )
                                 }
@@ -1042,7 +1050,7 @@ private fun WidgetStudioSection(
         }
 
         Text(
-            text = "All ${homeWidgetSpecs.size} Home Screen Widgets (Free & Pin-Ready)",
+            text = "All ${homeWidgetSpecs.size} Home Screen Widgets",
             style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
             color = tokens.palette.ink
         )
@@ -1084,7 +1092,7 @@ private fun WidgetStudioSection(
                                 contentColor = tokens.palette.surface,
                                 useMono = true,
                                 modifier = Modifier
-                                    .testTag("pin_widget_${spec.id.lowercase()}")
+                                    .testTag("pin_widget_${spec.id.lowercase(Locale.US)}")
                                     .bouncyClick { onPinWidget(spec.id) }
                             )
                         }
@@ -1137,7 +1145,7 @@ private fun WidgetLivePreviewCard(
     val tokens = LocalOrngTokens.current
     val track = playback.currentTrack
     val title = track?.title ?: "Midnight Velvet"
-    val artist = track?.artist ?: "Bounze Studio"
+    val artist = track?.artist ?: "BOUNZE Studio"
     val badge = track?.technicalBadge ?: "FLAC · 24-bit · 48 kHz"
     val progress = (playback.positionMs.toFloat() / playback.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val shape = RoundedCornerShape(cornerDp.dp)
@@ -1456,7 +1464,7 @@ private fun WidgetLivePreviewCard(
                     OrngPillBadge("SECTOR // 01", bgColor = Color(0xFFD6FF33), contentColor = Color(0xFF0E0F12), useMono = true)
                     if (showBadge) Text(badge, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFD6FF33))
                 }
-                Text(title.uppercase(), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color(0xFFF3F4F6), maxLines = 1)
+                Text(title.uppercase(Locale.US), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color(0xFFF3F4F6), maxLines = 1)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1566,7 +1574,7 @@ private fun WidgetLivePreviewCard(
                 Column {
                     Text("STUDY FOCUS TIMER", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold), color = tokens.palette.inkMuted)
                     Text(
-                        String.format("%02d:%02d", playback.pomodoroRemainingSec / 60, playback.pomodoroRemainingSec % 60),
+                        String.format(Locale.US, "%02d:%02d", playback.pomodoroRemainingSec / 60, playback.pomodoroRemainingSec % 60),
                         style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                         color = tokens.palette.ink
                     )
@@ -1607,12 +1615,12 @@ private fun WidgetLivePreviewCard(
 }
 
 private fun pinAndroidGlanceWidget(
-    context: android.content.Context,
+    context: Context,
     widgetType: String,
     onToast: (String) -> Unit
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-        onToast("Long-press your Android homescreen and pick Bounze widgets from the drawer")
+        onToast("Long-press your Android homescreen and pick BOUNZE widgets from the drawer")
         return
     }
     val manager = AppWidgetManager.getInstance(context)
@@ -1621,16 +1629,20 @@ private fun pinAndroidGlanceWidget(
         return
     }
     val receiverClass = when (widgetType) {
+        "STUDIO_DECK_PRO" -> StudioDeckProWidgetReceiver::class.java
         "IPOD_CLASSIC" -> IpodClassicWidgetReceiver::class.java
         "IPOD_MEDIUM" -> IpodMediumWidgetReceiver::class.java
         "VINYL_RECORD" -> VinylRecordWidgetReceiver::class.java
         "COMPACT_VINYL" -> CompactVinylWidgetReceiver::class.java
+        "CASSETTE_TAPE" -> CassetteTapeWidgetReceiver::class.java
+        "SPECTRUM_BARS" -> SpectrumBarsWidgetReceiver::class.java
         "Y2K_WINDOW" -> Y2kWindowWidgetReceiver::class.java
         "TECH_TELEMETRY" -> TechTelemetryWidgetReceiver::class.java
         "CANDY_BENTO" -> CandyBentoWidgetReceiver::class.java
+        "LIVE_LYRICS" -> LyricsWidgetReceiver::class.java
+        "LYRIC_POSTER" -> LyricPosterWidgetReceiver::class.java
         "COMPANION_TIMER" -> CompanionTimerWidgetReceiver::class.java
         "MINI_BOOKSHELF" -> MiniBookshelfWidgetReceiver::class.java
-        "LIVE_LYRICS" -> LyricsWidgetReceiver::class.java
         else -> NowPlayingWidgetReceiver::class.java
     }
     val ok = runCatching {
@@ -1721,7 +1733,7 @@ private fun CustomThemeBuilderDialog(
                 }
                 OutlinedTextField(value = inkHex, onValueChange = { inkHex = it }, label = { Text("Text Ink") }, singleLine = true)
                 Text(
-                    text = "WCAG Contrast: ${String.format("%.1f", contrast)}:1 (${if (contrast >= 4.5f) "AA Pass" else "Auto-readable guard active"})",
+                    text = "WCAG Contrast: ${String.format(Locale.US, "%.1f", contrast)}:1 (${if (contrast >= 4.5f) "AA Pass" else "Auto-readable guard active"})",
                     style = MaterialTheme.typography.labelSmall
                 )
                 Text("Corner Radius: ${radius.toInt()} dp", style = MaterialTheme.typography.labelSmall)
