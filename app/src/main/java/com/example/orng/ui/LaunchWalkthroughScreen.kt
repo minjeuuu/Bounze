@@ -152,19 +152,28 @@ fun LaunchWalkthroughScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(tokens.palette.bg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .testTag("launch_walkthrough_root"),
         contentAlignment = Alignment.TopCenter
     ) {
+        // Floating Neo-Brutalist geometric & cartoon ambient backdrop
+        if (!tokens.isIosGlass) {
+            NeoBrutalAmbientCanvas(
+                enabled = true,
+                reducedMotion = settings.reducedMotion,
+                alpha = if (tokens.palette.isDark) 0.70f else 0.85f
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .widthIn(max = 760.dp)
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Top Setup Header with Live Bouncing Mascot
+            // Top Setup Header with Live Bouncing Mascot & Tilted Stamp
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -187,15 +196,25 @@ fun LaunchWalkthroughScreen(
                         )
                     }
                     Column {
-                        Text(
-                            text = "BOUNZE! SETUP",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.8.sp
-                            ),
-                            color = tokens.palette.ink
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "BOUNZE! SETUP",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = tokens.palette.ink
+                            )
+                            NeoBrutalCornerStamp(
+                                text = "STUDIO",
+                                bgColor = Color(0xFFFF9DE2),
+                                rotationDeg = -5f
+                            )
+                        }
                         Text(
                             text = stepTitles[step],
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -227,6 +246,22 @@ fun LaunchWalkthroughScreen(
                 }
             }
 
+            NeoBrutalDividerStrip(
+                style = when (step) {
+                    0 -> BrutalDividerStyle.ZIGZAG
+                    1 -> BrutalDividerStyle.CHECKER
+                    2 -> BrutalDividerStyle.HAZARD
+                    else -> BrutalDividerStyle.ZIGZAG
+                },
+                accentColor = when (step) {
+                    0 -> Color(0xFFCCFF00)
+                    1 -> Color(0xFFFF9DE2)
+                    2 -> Color(0xFFFFD84D)
+                    else -> Color(0xFF7CD4FF)
+                },
+                height = 9.dp
+            )
+
             // Step Content
             AnimatedContent(
                 targetState = step,
@@ -246,21 +281,34 @@ fun LaunchWalkthroughScreen(
                 ) {
                     when (currentStep) {
                         0 -> {
-                            Text(
-                                text = "Choose how Bounze feels.",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = tokens.palette.ink
-                            )
-                            Text(
-                                text = "Every button, sheet, EQ bar, and border updates live right now.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.palette.inkMuted
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "Choose how Bounze feels.",
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = tokens.palette.ink
+                                    )
+                                    Text(
+                                        text = "Every button, sheet, EQ bar, and border updates live right now.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = tokens.palette.inkMuted
+                                    )
+                                }
+                                NeoBrutalCartoonSticker(
+                                    kind = BrutalStickerKind.STARBURST,
+                                    size = 50.dp,
+                                    primaryColor = Color(0xFFCCFF00),
+                                    rotationDeg = 10f
+                                )
+                            }
 
-                            // Smart Auto Time-of-Day & Album-Art Palette Controls
                             OrngCard(containerColor = tokens.palette.surface) {
                                 Column(
                                     modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -441,14 +489,27 @@ fun LaunchWalkthroughScreen(
                         }
 
                         1 -> {
-                            Text(
-                                text = "Tune borders, accents & fonts.",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = tokens.palette.ink
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Tune borders, accents & fonts.",
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                NeoBrutalCartoonSticker(
+                                    kind = BrutalStickerKind.LIGHTNING,
+                                    size = 44.dp,
+                                    primaryColor = Color(0xFFFFD84D),
+                                    rotationDeg = 8f
+                                )
+                            }
                             OrngCard {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("Accent Color Pop", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
@@ -571,19 +632,33 @@ fun LaunchWalkthroughScreen(
                         }
 
                         2 -> {
-                            Text(
-                                text = "Pick your Now Playing deck.",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = tokens.palette.ink
-                            )
-                            Text(
-                                text = "Switch between Cream Brutal, Y2K Pop-Up, Studio Waveform, Vinyl, CD, and iPod anytime.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.palette.inkMuted
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "Pick your Now Playing deck.",
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = tokens.palette.ink
+                                    )
+                                    Text(
+                                        text = "Switch between Cream Brutal, Y2K Pop-Up, Studio Waveform, Vinyl, CD, and iPod anytime.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = tokens.palette.inkMuted
+                                    )
+                                }
+                                NeoBrutalCartoonSticker(
+                                    kind = BrutalStickerKind.VINYL_MINI,
+                                    size = 48.dp,
+                                    primaryColor = Color(0xFFFF9DE2),
+                                    rotationDeg = -10f
+                                )
+                            }
                             walkthroughDecks.forEach { (skin, title, desc) ->
                                 val sel = settings.activeSkinId == skin.id
                                 OrngCard(
@@ -624,14 +699,28 @@ fun LaunchWalkthroughScreen(
                         }
 
                         else -> {
-                            Text(
-                                text = "Lyrics, Tactile Feel & Visuals.",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = tokens.palette.ink
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Lyrics, Tactile Feel & Visuals.",
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                NeoBrutalCartoonSticker(
+                                    kind = BrutalStickerKind.BOOMBOX,
+                                    size = 50.dp,
+                                    primaryColor = Color(0xFF7CD4FF),
+                                    secondaryColor = Color(0xFFCCFF00),
+                                    rotationDeg = -6f
+                                )
+                            }
                             OrngCard {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("Default Online Lyrics Source", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
@@ -673,7 +762,19 @@ fun LaunchWalkthroughScreen(
 
                             OrngCard {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Neo-Brutal Graphic Cast", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Neo-Brutal Graphic Cast", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
+                                        NeoBrutalCartoonSticker(
+                                            kind = BrutalStickerKind.HAPPY_CLOUD,
+                                            size = 32.dp,
+                                            primaryColor = Color(0xFFFFD84D),
+                                            rotationDeg = 6f
+                                        )
+                                    }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text("Animate Tab & Theme Wipes", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
                                         NeoBrutalSwitch(
