@@ -80,9 +80,9 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 /**
- * Firebase-Free Auth Manager supporting:
- * 1. Google OIDC via Jetpack Credential Manager (works with stock Play Services AND microG GmsCore).
- * 2. Supabase Auth (GoTrue) with sb_publishable_... key + browser OAuth fallback (bounze://auth/callback).
+ * Auth Manager supporting:
+ * 1. Google OIDC via Jetpack Credential Manager (stock Play Services & microG GmsCore).
+ * 2. Supabase Auth (GoTrue) with Google OAuth & Email/Password (`bounze://auth/callback`).
  * 3. Instant local session persistence with NonCancellable sign-out cleanup.
  */
 object GoogleAuthManager {
@@ -163,6 +163,32 @@ object GoogleAuthManager {
         )
         cachedSession = restored
         return restored
+    }
+
+    internal fun persistExternalSession(
+        context: Context,
+        uid: String,
+        displayName: String,
+        email: String,
+        photoUrl: String?,
+        accessToken: String,
+        refreshToken: String,
+        expiresAtEpochSec: Long,
+        provider: String
+    ): GoogleAccountSnapshot {
+        val session = StoredAuthSession(
+            uid = uid,
+            displayName = displayName,
+            email = email,
+            photoUrl = photoUrl,
+            idToken = "",
+            accessToken = accessToken,
+            refreshToken = refreshToken,
+            expiresAtEpochSec = expiresAtEpochSec,
+            provider = provider
+        )
+        saveSession(context, session)
+        return session.toSnapshot()
     }
 
     private fun saveSession(context: Context, session: StoredAuthSession) {
@@ -318,10 +344,10 @@ object GoogleAuthManager {
                 Log.w(TAG, "Sign-In cancelled by user: ${e.message}")
                 onAuthCancelled()
             } catch (e: NoCredentialException) {
-                Log.w(TAG, "No Credential Manager provider (microG/de-Googled): ${e.message}")
+                Log.w(TAG, "No Credential Manager provider: ${e.message}")
                 if (supabaseCfg != null) {
                     launchSupabaseGoogleOAuthBrowser(activity, supabaseCfg.first)
-                    onAuthError("Opened browser OAuth — return to Bounze after signing in")
+                    onAuthError("Opened browser sign-in — return to Bounze after signing in")
                 } else {
                     val localSession = createOfflineSyncSession(appCtx)
                     saveSession(appCtx, localSession)
@@ -331,7 +357,7 @@ object GoogleAuthManager {
                 Log.e(TAG, "Google OIDC Sign-In failed", e)
                 if (supabaseCfg != null) {
                     launchSupabaseGoogleOAuthBrowser(activity, supabaseCfg.first)
-                    onAuthError("Switched to browser OAuth fallback")
+                    onAuthError("Opened browser sign-in — return to Bounze after signing in")
                 } else {
                     onAuthError(e.localizedMessage ?: "Sign-In failed")
                 }
@@ -347,14 +373,16 @@ object GoogleAuthManager {
     ): Boolean {
         if (uri == null || uri.scheme != "bounze" || uri.host != "auth") return false
         val fragment = uri.fragment.orEmpty()
-        val params = fragment.split("&")
+        val fragmentParams = fragment.split("&")
             .mapNotNull { part ->
                 val idx = part.indexOf('=')
                 if (idx > 0) part.substring(0, idx) to Uri.decode(part.substring(idx + 1)) else null
             }
             .toMap()
-        val accessToken = params["access_token"].orEmpty()
-        val refreshToken = params["refresh_token"].orEmpty()
+        val accessToken = fragmentParams["access_token"].orEmpty()
+            .ifBlank { uri.getQueryParameter("access_token").orEmpty() }
+        val refreshToken = fragmentParams["refresh_token"].orEmpty()
+            .ifBlank { uri.getQueryParameter("refresh_token").orEmpty() }
         if (accessToken.isBlank()) return false
 
         val appCtx = context.applicationContext
@@ -380,7 +408,7 @@ object GoogleAuthManager {
                 accessToken = accessToken,
                 refreshToken = refreshToken,
                 expiresAtEpochSec = exp,
-                provider = "supabase_oauth"
+                provider = "google_oauth"
             )
             saveSession(appCtx, session)
             onAuthSuccess(session.toSnapshot())
@@ -451,7 +479,7 @@ object GoogleAuthManager {
             accessToken = "",
             refreshToken = "",
             expiresAtEpochSec = jwtExp,
-            provider = "google_oidc_microg"
+            provider = "google_oidc"
         )
     }
 
@@ -473,7 +501,7 @@ object GoogleAuthManager {
 
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
-                Log.w(TAG, "Supabase Auth exchange HTTP ${resp.code}")
+                Log.w(TAG, "Auth exchange HTTP ${resp.code}")
                 return@runCatching null
             }
             val raw = resp.body?.string().orEmpty()
@@ -541,7 +569,7 @@ object GoogleAuthManager {
             accessToken = accessToken,
             refreshToken = refreshToken,
             expiresAtEpochSec = expiresAt,
-            provider = "supabase_google"
+            provider = "google"
         )
     }
 
@@ -568,7 +596,7 @@ object GoogleAuthManager {
             accessToken = "",
             refreshToken = "",
             expiresAtEpochSec = 0L,
-            provider = "local_microg_ready"
+            provider = "local"
         )
     }
 
