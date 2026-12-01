@@ -36,9 +36,18 @@ enum class NowPlayingSkin(val id: String, val label: String, val shortName: Stri
 }
 
 enum class SeekbarStyle(val id: String, val label: String, val subtitle: String) {
-    POWERAMP_WAVE("poweramp_wave", "Hi-Res Waveform", "High-density wave bars + A-B loop span"),
-    CARTOON_RUNNER("cartoon_runner", "Cartoon Runner", "Animated rubber-hose runner along ink rail"),
-    APPLE_CAPSULE("apple_capsule", "Glass Capsule", "Minimal translucent bar + Lossless pill")
+    POWERAMP_WAVE("waveform", "Hi-Res Waveform", "Real track waveform bars + A-B loop span"),
+    APPLE_CAPSULE("apple_capsule", "Glass Capsule", "Pill rail with embedded real waveform"),
+    CARTOON_RUNNER("cartoon_runner", "Cartoon Runner", "Animated runner over real waveform peaks"),
+    LED_VU_METER("led_vu_meter", "LED VU Meter", "Segmented peak-driven studio LED bars"),
+    CASSETTE_TAPE("cassette_tape", "Cassette Tape", "Analog tape curve driven by track peaks"),
+    SWISS_RULER("swiss_ruler", "Swiss Ruler", "Precision graduated architectural ticks"),
+    LIQUID_SINE("liquid_sine", "Liquid Sine", "Fluid harmonic wave modulated by peaks"),
+    VINYL_GROOVE("vinyl_groove", "Vinyl Groove", "Dark groove rail shaped by track peaks"),
+    DOT_MATRIX("dot_matrix", "Dot Matrix", "Perforated Swiss dot-matrix columns"),
+    BRUTAL_SLAB("brutal_slab", "Brutal Slab", "Heavy offset-shadow Neo-Brutalist slabs"),
+    PIXEL_ARCADE("pixel_arcade", "Pixel Arcade", "Retro stepped arcade blocks"),
+    EQUALIZER_WAVE("equalizer_wave", "Equalizer Wave", "Symmetrical mirrored spectrum wave")
 }
 
 enum class ShelfStyle(val id: String, val label: String) {
@@ -55,15 +64,14 @@ enum class ShuffleModeState { OFF, STANDARD, SMART }
 
 @Serializable
 data class OrngSettingsState(
-    // First-launch unskippable walkthrough & Centralized Theme Manager overrides
     val walkthroughCompleted: Boolean = false,
     val activeThemeId: String = "paper_grid",
     val chromeStyleOverrideId: String = "auto",
-    val borderThicknessOverrideDp: Float = -1f, // -1f = theme default
-    val shadowOffsetOverrideDp: Float = -1f,    // -1f = theme default
+    val borderThicknessOverrideDp: Float = -1f,
+    val shadowOffsetOverrideDp: Float = -1f,
     val customAccentHex: String = "",
     val gridPaperEnabled: Boolean = true,
-    val paperBackdropStyle: String = "SQUARES_CHECKER", // SQUARES_CHECKER, GRAPH_GRID, BRUTAL_TILES, DOT_MATRIX, NOTEBOOK_RULED, VINTAGE_NEWSPRINT, TECH_WIREFRAME, FLAT_BOLD
+    val paperBackdropStyle: String = "SQUARES_CHECKER",
     val stickersEnabled: Boolean = true,
     val albumArtTintEnabled: Boolean = false,
     val activeSkinId: String = NowPlayingSkin.POWERAMP_PRO.id,
@@ -72,25 +80,22 @@ data class OrngSettingsState(
     val fontPairingId: String = "auto_theme",
     val autoThemeFont: Boolean = true,
     val seekbarStyleId: String = SeekbarStyle.POWERAMP_WAVE.id,
-    // Cartoon transitions & watchable Cartoon Theater
     val cartoonTransitionsEnabled: Boolean = true,
     val cartoonCharacterId: String = "worly_blob",
     val cartoonTheaterAutoPlay: Boolean = true,
-    // Online multi-provider lyrics settings
     val preferredLyricsProviderId: String = "auto",
     val autoFetchOnlineLyrics: Boolean = true,
-    // Poweramp Full Settings (Look & Feel, Audio, Background, Album Art, Library, Lists, Headset, Lock Screen)
     val gaplessPlayback: Boolean = true,
     val directVolumeControl: Boolean = false,
-    val replayGainMode: String = "OFF", // OFF, TRACK, ALBUM
+    val replayGainMode: String = "OFF",
     val backgroundBlurIntensity: Float = 0.72f,
     val hiResAlbumArtDownload: Boolean = true,
     val headsetResumeOnConnect: Boolean = true,
     val bluetoothAutoPlay: Boolean = false,
     val lockScreenShowArt: Boolean = true,
     val lockScreenWakeOnTrack: Boolean = false,
-    val libraryViewMode: String = "LIST", // LIST, GRID_2, GRID_3, COMPACT
-    val librarySortOrder: String = "TITLE", // TITLE, ARTIST, ALBUM, YEAR, DURATION, DATE_ADDED, RATING, PLAY_COUNT
+    val libraryViewMode: String = "LIST",
+    val librarySortOrder: String = "TITLE",
     val librarySortReversed: Boolean = false,
     val showTrackCounters: Boolean = true,
     val dailyQuestClaimedDay: String = "",
@@ -131,85 +136,72 @@ data class OrngSettingsState(
     val rhythmLatencyMs: Int = 0,
     val autoScanOnLaunch: Boolean = false,
     val visualizerOnPlayer: Boolean = true,
-    val visualizerMode: String = "DIM", // OFF, DIM, FULL_BLEED
+    val visualizerMode: String = "DIM",
     val toneEnabled: Boolean = true,
     val trebleBoostLevel: Float = 0f,
     val limiterEnabled: Boolean = true,
-    val nowPlayingStageMode: String = "ART", // ART, CARTOON, SKIN, VISUALIZER
+    val nowPlayingStageMode: String = "ART",
     val libraryVisibleCategoriesJson: String = "[\"All Songs\",\"Folders\",\"Folders Hierarchy\",\"Albums\",\"Artists\",\"Album Artists\",\"Albums by Artist\",\"Genres\",\"Years\",\"Composers\",\"Playlists\",\"Recently Played\",\"Recently Added\",\"Top Rated\",\"Most Played\",\"Low Rated\",\"Bookmarks\",\"Shelves\",\"Favorites\"]",
     val dislikedTrackIdsJson: String = "[]",
     val savedSafTreeUrisJson: String = "[]",
     val unlockedThemeIdsJson: String = "[\"acid_lime_brutal\",\"brutalism_fest\",\"apricot_analytics_brutal\",\"moon_drop_cream_brutal\",\"newsprint_zine_brutal\",\"structure_cobalt_brutal\",\"dark_elements_brutal\",\"lavender_lime_brutal\",\"diner_alien_fries\",\"handdrawn_brutal_windows\",\"poweramp_dark_pro\",\"apple_liquid_glass\",\"apple_ios_light_frost\",\"game_dmg_lime\",\"game_block_blast\",\"game_famicom_pop\",\"game_snes_lavender\",\"game_cyber_arcade\",\"game_burger_brutal\",\"lilac_cream_neobrutal\",\"worly_mascot_violet\",\"plushie_bow_coverflow\",\"editorial_soft_bento\",\"midnight_editorial_lime\",\"vinyl_espresso_desk\",\"lavender_stationery\",\"lavender_milk\",\"stationery_grid\",\"cloud_periwinkle\",\"matcha_cream\",\"sage_notebook\",\"sakura_cloud\",\"blueberry_frost\",\"buttercream_vanilla\",\"mint_milk\",\"periwinkle_mist\",\"cotton_candy_sky\",\"rose_quartz\",\"taro_milk\",\"berry_yogurt\",\"milk_tea_cream\",\"pastel_peach\",\"seafoam_latte\",\"monochrome_editorial\",\"pastel_dark\",\"mocha_latte_dark\"]",
     val unlockedGeometryIdsJson: String = "",
-    // Navigation & Look & Feel Power Controls
     val hideNavOnScroll: Boolean = true,
     val immersiveFullscreen: Boolean = false,
     val albumArtCornerDp: Float = 20f,
-    val coverChangeAnimation: String = "ZOOM", // ZOOM, SLIDE, FLIP, FADE
-    // Pro Audio Engine & Output Chain
-    val audioOutputPlugin: String = "AAUDIO", // AAUDIO, OPENSL_ES, AUDIOTRACK, HI_RES_DIRECT
-    val sampleRateHz: Int = 0,                // 0 = Auto, 44100, 48000, 96000, 192000
-    val bitDepth: Int = 24,                   // 16, 24, 32
-    val resamplerQuality: String = "SOX_VHQ", // SOX_VHQ, SOX_HQ, SW_LINEAR
+    val coverChangeAnimation: String = "ZOOM",
+    val audioOutputPlugin: String = "AAUDIO",
+    val sampleRateHz: Int = 0,
+    val bitDepth: Int = 24,
+    val resamplerQuality: String = "SOX_VHQ",
     val dvcHeadroomDb: Float = -3f,
     val replayGainPreampDb: Float = 0f,
     val replayGainNoTagPreampDb: Float = -2f,
     val crossfadeOnManualChange: Boolean = false,
     val fadePlayPauseMs: Int = 250,
     val skipSilenceThresholdDb: Float = -45f,
-    val volumeSteps: Int = 50,                // 15, 30, 50, 76, 100
+    val volumeSteps: Int = 50,
     val duckOnNotifications: Boolean = true,
-    // Equalizer & Tone Engine
-    val eqMode: String = "GRAPHIC_10",        // GRAPHIC_10, PARAMETRIC, GRAPHIC_15, GRAPHIC_31
+    val eqMode: String = "GRAPHIC_10",
     val eqSmoothRamp: Boolean = true,
     val eqAutoAssignPerOutput: Boolean = true,
     val bassToneFreqHz: Int = 90,
     val trebleToneFreqHz: Int = 10000,
-    // Visualization Engine
-    val visFpsCap: Int = 60,                  // 30, 60, 120
-    val visFadeControlsSec: Int = 5,          // 0, 2, 5, 10
+    val visFpsCap: Int = 60,
+    val visFadeControlsSec: Int = 5,
     val visKeepScreenOn: Boolean = true,
-    // Background & Album Art
     val bgSaturationBoost: Float = 1.15f,
     val bgDimOpacity: Float = 0.28f,
     val autoDownloadArtWifiOnly: Boolean = true,
     val forceSquareCoverArt: Boolean = true,
-    // Library & Scanner Rules
-    val ignoreShortTracksSec: Int = 15,       // 0, 15, 30, 60
+    val ignoreShortTracksSec: Int = 15,
     val parseCueSheets: Boolean = true,
     val preferFilenameIfNoTitle: Boolean = true,
-    // Lists, Headers & Queue Behavior
     val showCodecBadgesInLists: Boolean = true,
     val showTrackNumbersInAlbums: Boolean = true,
-    val listClickAction: String = "PLAY_AND_GO", // PLAY_AND_GO, PLAY_STAY, ENQUEUE
-    val swipeTrackAction: String = "PLAY_NEXT",  // PLAY_NEXT, ENQUEUE, FAVORITE, PLAYLIST
+    val listClickAction: String = "PLAY_AND_GO",
+    val swipeTrackAction: String = "PLAY_NEXT",
     val queueAutoAdvance: Boolean = true,
-    // Headset & Bluetooth Controls
     val headsetPauseOnDisconnect: Boolean = true,
-    val headsetDoublePressAction: String = "NEXT", // NEXT, SEEK_10, FAVORITE
+    val headsetDoublePressAction: String = "NEXT",
     val headsetBeepOnCommand: Boolean = false,
     val headsetHighPriorityCapture: Boolean = true,
-    // Lock Screen & Notifications
     val lockScreenBlurArt: Boolean = false,
     val notificationKeepPinned: Boolean = true,
     val notificationColoredAccent: Boolean = true,
-    // Lyrics Display Engine
     val lyricsKeepScreenOn: Boolean = true,
     val lyricsShowTranslation: Boolean = true,
     val lyricsShowPronunciation: Boolean = true,
     val lyricsFontSizeSp: Float = 22f,
-    // Gestures & Controls
     val gestureSwipeCoverTrack: Boolean = true,
-    val gestureDoubleTapCover: String = "LYRICS", // PLAY_PAUSE, LYRICS, FAVORITE, VISUALIZER, AUDIO_INFO
+    val gestureDoubleTapCover: String = "LYRICS",
     val gestureVolumeLongPressSkip: Boolean = true,
     val gestureShakeToShuffle: Boolean = false,
-    // Sleep Timer & Focus
     val sleepWaitTrackEnd: Boolean = true,
     val sleepFadeLast10s: Boolean = true,
-    // YouTube Music, Lyrics Translation & Search History
     val youtubeAccountHandle: String = "",
     val lyricsTranslationTargetLang: String = "en",
-    val lyricsStyleMode: String = "ANIMATED", // ANIMATED, CLASSIC
+    val lyricsStyleMode: String = "ANIMATED",
     val recentSearchesJson: String = "[]"
 )
 
