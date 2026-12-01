@@ -213,7 +213,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Handle cold-start OAuth callback deep link (bounze://auth/callback)
         GoogleAuthManager.handleOAuthCallbackUri(
             context = this,
             uri = intent?.data,
@@ -275,7 +274,6 @@ private fun RetroMuseRootApp(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    // Silent startup sign-in (restores Supabase / Google OIDC / microG session)
     LaunchedEffect(Unit) {
         if (!account.isSignedIn) {
             GoogleAuthManager.attemptAutoSignIn(
@@ -1362,15 +1360,6 @@ private fun RetroMuseRootApp(
                                 },
                                 onTriggerSlapStamp = { lbl, col -> triggerSlapStamp(lbl, col) },
                                 onEnrichTrackCredits = { trk -> vm.enrichTrackCreditsOnline(trk) },
-                                onOpenNativeTheater = {
-                                    playClickFeedback()
-                                    vm.openNativeStreamTheater(videoMode = true)
-                                },
-                                onEnterPiP = {
-                                    NativePictureInPictureHelper.enterNativePiP(hostActivity, 16, 9)
-                                },
-                                isInPipMode = isInPipMode,
-                                suspendVideoStage = nativeStreamSession.isTheaterOpen,
                                 isDarkTheme = palette.isDark,
                                 onToggleDarkMode = {
                                     playClickFeedback()
@@ -1837,7 +1826,6 @@ private fun RetroMuseCapsuleDock(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Account / Sign-In Button
         val acctShape = RoundedCornerShape(18.dp)
         Box(modifier = Modifier.padding(end = shadowDp, bottom = shadowDp)) {
             if (shadowDp > 0.dp) {
