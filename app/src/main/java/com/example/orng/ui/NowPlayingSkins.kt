@@ -823,9 +823,6 @@ private fun CoverflowVinylSkin(
     }
 }
 
-/**
- * 6th/7th-Gen iPod Classic with tactile Click Wheel + direct LCD progress scrubbing.
- */
 @Composable
 private fun IpodClassicSkin(
     track: TrackEntity?,
@@ -1153,7 +1150,6 @@ private fun IpodClassicSkin(
                             }
                         }
 
-                        // Scrubbable Classic Blue Glossy iPod Bar
                         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 4.dp)) {
                             Box(
                                 modifier = Modifier
@@ -1638,7 +1634,6 @@ private fun CassetteDeckSkin(
                         }
                     }
 
-                    // Interactive Tape Window: Tap to toggle play/pause, drag horizontally to scrub
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
