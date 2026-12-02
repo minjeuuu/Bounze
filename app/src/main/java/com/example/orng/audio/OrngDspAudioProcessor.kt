@@ -235,7 +235,6 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
 
         var peakL = 0f
         var peakR = 0f
-        var sumSq = 0f
         var clipped = false
 
         for (i in 0 until frameCount) {
@@ -272,7 +271,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             if (panSpeedHz > 0.001) {
                 panPhase += panStep
                 if (panPhase > 2.0 * PI) panPhase -= 2.0 * PI
-                val pan = sin(panPhase).toFloat() // -1..1
+                val pan = sin(panPhase).toFloat()
                 val pL = sqrt(((1f - pan) * 0.5f).coerceIn(0.05f, 1f)) * 1.12f
                 val pR = sqrt(((1f + pan) * 0.5f).coerceIn(0.05f, 1f)) * 1.12f
                 l *= pL
@@ -310,7 +309,6 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             if (absR > peakR) peakR = absR
 
             val monoSample = (l + r) * 0.5f
-            sumSq += monoSample * monoSample
             fftRing[fftWriteIdx] = monoSample
             fftWriteIdx = (fftWriteIdx + 1) and (FFT_SIZE - 1)
 
@@ -323,17 +321,15 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         val telemetryThreshold = (sampleRate / 60f).toInt().coerceAtLeast(256)
         if (samplesSinceTelemetry >= telemetryThreshold && frameCount > 0) {
             samplesSinceTelemetry = 0
-            val rms = sqrt(sumSq / frameCount).coerceIn(0f, 1f)
             vuEnvL = vuEnvL * 0.55f + peakL * 0.45f
             vuEnvR = vuEnvR * 0.55f + peakR * 0.45f
-            publishTelemetry(rms, vuEnvL.coerceIn(0f, 1f), vuEnvR.coerceIn(0f, 1f), clipped)
+            publishTelemetry(vuEnvL.coerceIn(0f, 1f), vuEnvR.coerceIn(0f, 1f), clipped)
         }
 
         out.flip()
     }
 
-    private fun publishTelemetry(rms: Float, leftVu: Float, rightVu: Float, isClipping: Boolean) {
-        // Copy ring buffer with Hann window
+    private fun publishTelemetry(leftVu: Float, rightVu: Float, isClipping: Boolean) {
         for (i in 0 until FFT_SIZE) {
             val idx = (fftWriteIdx + i) and (FFT_SIZE - 1)
             fftReal[i] = fftRing[idx] * hannWindow[i]
@@ -341,7 +337,6 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         }
         runRadix2Fft(fftReal, fftImag)
 
-        // Aggregate 16 logarithmic spectrum bands
         val bands = FloatArray(16)
         val half = FFT_SIZE / 2
         for (b in 0 until 16) {
@@ -365,15 +360,13 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
 
         AudioAnalysisBus.publish(
             AudioTelemetry(
-                rms = rms,
                 bassEnergy = bass,
                 midEnergy = mid,
                 trebleEnergy = treble,
                 beatPulse = beatDecay,
                 leftVu = leftVu,
                 rightVu = rightVu,
-                isClipping = isClipping,
-                bands = bands.toList()
+                isClipping = isClipping
             )
         )
     }
