@@ -33,6 +33,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Metadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -59,6 +60,8 @@ import com.example.MainActivity
 import com.example.R
 import com.example.orng.data.OrngPreferences
 import com.example.orng.data.parseFloatList
+import com.example.orng.online.ActiveNativePlayerCoordinator
+import com.example.orng.online.YouTubeChunkedDataSource
 import com.example.orng.widgets.WidgetSyncManager
 import com.example.ui.theme.OrngThemes
 import com.google.common.collect.ImmutableList
@@ -76,23 +79,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 @OptIn(UnstableApi::class)
 class OrngPlaybackService : MediaSessionService() {
 
     companion object {
         const val CMD_UPDATE_DSP = "orng.UPDATE_DSP"
+        const val CMD_SET_DSP_STUDIO_PRESET = "orng.SET_DSP_STUDIO_PRESET"
         const val CMD_SET_KARAOKE = "orng.SET_KARAOKE"
         const val CMD_SET_KARAOKE_PRESET = "orng.SET_KARAOKE_PRESET"
+        const val CMD_CYCLE_KARAOKE_MODE = "orng.CYCLE_KARAOKE_MODE"
         const val CMD_REFRESH_NOTIFICATION = "orng.REFRESH_NOTIFICATION"
         const val CMD_SLEEP_FADE_STOP = "orng.SLEEP_FADE_STOP"
         const val CMD_SET_SPEED = "orng.SET_SPEED"
@@ -115,7 +121,9 @@ class OrngPlaybackService : MediaSessionService() {
         private const val NOTIF_ID = 2026
         private const val MAX_STREAM_RETRIES = 4
         private const val SEEK_STEP_MS = 10_000L
+        private const val STALL_WATCHDOG_MS = 6_500L
         private const val ARTWORK_TARGET_PX = 512
+        private const val ARTWORK_LRU_MAX = 6
         private const val STREAM_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
 
@@ -126,6 +134,11 @@ class OrngPlaybackService : MediaSessionService() {
     private enum class NotifGlyph {
         PLAY, PAUSE, PREV, NEXT, REW10, FWD10, REPEAT_OFF, REPEAT_ALL, REPEAT_ONE, SHUFFLE_OFF, SHUFFLE_ON
     }
+
+    private data class CachedArtEntry(
+        val bitmap: Bitmap,
+        val accentArgb: Int?
+    )
 
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
@@ -180,6 +193,7 @@ class OrngPlaybackService : MediaSessionService() {
 
     private var streamRetryCount = 0
     private var retryJob: Job? = null
+    private var stallWatchdogJob: Job? = null
     private var fadeJob: Job? = null
     private var widgetTickerJob: Job? = null
     private var abLoopMonitorJob: Job? = null
@@ -190,11 +204,19 @@ class OrngPlaybackService : MediaSessionService() {
     private var lastSyncedPlaying: Boolean = false
     private var wasPausedByDisconnect: Boolean = false
 
-    private var cachedArtKey: String = ""
-    private var cachedArtBitmap: Bitmap? = null
-    private var cachedArtAccentColor: Int? = null
+    private val artLruCache = object : LinkedHashMap<String, CachedArtEntry>(ARTWORK_LRU_MAX + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedArtEntry>?): Boolean {
+            if (size > ARTWORK_LRU_MAX) {
+                eldest?.value?.bitmap?.let { bmp ->
+                    if (!bmp.isRecycled) runCatching { bmp.recycle() }
+                }
+                return true
+            }
+            return false
+        }
+    }
 
-    // Clean transparent-background white notification glyphs (never turn into solid blocks on Android 13-16!)
+    // Neo-Brutalist framed monochrome vector glyphs (transparent canvas so Android 11–16 SystemUI tinting stays razor-sharp)
     private var iconsInitialized = false
     private lateinit var iconPrev: IconCompat
     private lateinit var iconPlay: IconCompat
@@ -259,7 +281,7 @@ class OrngPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         ensureNotificationChannel()
-        ensureCrispNotificationIcons()
+        ensureNeoBrutalNotificationIcons()
         registerAudioRoutingReceiver()
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
@@ -276,30 +298,45 @@ class OrngPlaybackService : MediaSessionService() {
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
+        // Enforce stereo-safe audio decoding so YouTube 5.1 EC-3/AC-3 streams never play muted
         val trackSelector = DefaultTrackSelector(
             this,
             AdaptiveTrackSelection.Factory()
         ).apply {
             parameters = buildUponParameters()
+                .setMaxAudioChannelCount(2)
+                .setPreferredAudioMimeTypes(
+                    MimeTypes.AUDIO_AAC,
+                    MimeTypes.AUDIO_OPUS,
+                    MimeTypes.AUDIO_MPEG
+                )
                 .setAllowAudioMixedMimeTypeAdaptiveness(true)
                 .setAllowAudioMixedSampleRateAdaptiveness(true)
                 .setAllowAudioMixedChannelCountAdaptiveness(true)
                 .build()
         }
 
+        // Low-latency startup LoadControl so YouTube & Radio streams start instantaneously without endless buffering
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(14_000, 55_000, 650, 1_800)
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 4_000,
+                /* maxBufferMs = */ 45_000,
+                /* bufferForPlaybackMs = */ 450,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_100
+            )
             .setBackBuffer(8_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         streamOkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(8, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
-            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
             .build()
 
         val okHttpDataSourceFactory = OkHttpDataSource.Factory(streamOkHttpClient)
@@ -307,10 +344,13 @@ class OrngPlaybackService : MediaSessionService() {
             .setDefaultRequestProperties(
                 mapOf(
                     "Icy-MetaData" to "1",
-                    "Accept" to "*/*"
+                    "Accept" to "*/*",
+                    "Accept-Encoding" to "identity"
                 )
             )
-        val dataSourceFactory = DefaultDataSource.Factory(this, okHttpDataSourceFactory)
+        // Adaptive 512 KB -> 1.5 MB byte-range chunking prevents YouTube progressive CDN throttling!
+        val chunkedHttpFactory = YouTubeChunkedDataSource.Factory(okHttpDataSourceFactory)
+        val dataSourceFactory = DefaultDataSource.Factory(this, chunkedHttpFactory)
 
         player = ExoPlayer.Builder(this, renderersFactory)
             .setTrackSelector(trackSelector)
@@ -350,8 +390,10 @@ class OrngPlaybackService : MediaSessionService() {
                     val base = super.onConnect(session, controller)
                     val cmds = base.availableSessionCommands.buildUpon()
                         .add(SessionCommand(CMD_UPDATE_DSP, Bundle.EMPTY))
+                        .add(SessionCommand(CMD_SET_DSP_STUDIO_PRESET, Bundle.EMPTY))
                         .add(SessionCommand(CMD_SET_KARAOKE, Bundle.EMPTY))
                         .add(SessionCommand(CMD_SET_KARAOKE_PRESET, Bundle.EMPTY))
+                        .add(SessionCommand(CMD_CYCLE_KARAOKE_MODE, Bundle.EMPTY))
                         .add(SessionCommand(CMD_REFRESH_NOTIFICATION, Bundle.EMPTY))
                         .add(SessionCommand(CMD_SLEEP_FADE_STOP, Bundle.EMPTY))
                         .add(SessionCommand(CMD_SET_SPEED, Bundle.EMPTY))
@@ -376,6 +418,11 @@ class OrngPlaybackService : MediaSessionService() {
                             refreshSystemNotification()
                         }
 
+                        CMD_SET_DSP_STUDIO_PRESET -> {
+                            val presetId = args.getString("preset", "flat")
+                            dspProcessor.applyStudioPreset(DspStudioPreset.byId(presetId))
+                        }
+
                         CMD_SET_KARAOKE -> {
                             val strength = args.getFloat("strength", 0f).coerceIn(0f, 1f)
                             val modeId = args.getString("mode", "instrumental")
@@ -392,10 +439,18 @@ class OrngPlaybackService : MediaSessionService() {
                             karaokeProcessor.applyPreset(KaraokeStudioPreset.byId(presetId))
                         }
 
+                        CMD_CYCLE_KARAOKE_MODE -> {
+                            val modes = KaraokeEngineMode.entries
+                            val curMode = karaokeProcessor.getConfig().mode
+                            val nextMode = modes[(modes.indexOf(curMode) + 1) % modes.size]
+                            karaokeProcessor.setMode(nextMode)
+                        }
+
                         CMD_SET_SPEED -> {
                             val spd = args.getFloat("speed", 1f).coerceIn(0.5f, 2.5f)
                             val pitch = args.getFloat("pitch", 1f).coerceIn(0.5f, 2.0f)
                             player.playbackParameters = PlaybackParameters(spd, pitch)
+                            refreshSystemNotification()
                         }
 
                         CMD_SET_AB_LOOP -> {
@@ -406,12 +461,14 @@ class OrngPlaybackService : MediaSessionService() {
                             } else {
                                 stopAbLoopMonitor()
                             }
+                            refreshSystemNotification()
                         }
 
                         CMD_CLEAR_AB_LOOP -> {
                             abLoopStartMs = -1L
                             abLoopEndMs = -1L
                             stopAbLoopMonitor()
+                            refreshSystemNotification()
                         }
 
                         CMD_SEEK_RELATIVE -> {
@@ -445,7 +502,7 @@ class OrngPlaybackService : MediaSessionService() {
             })
             .build()
 
-        // Studio-Grade Native Media3 MediaStyle Notification Provider
+        // Preserves Device's Original Native MediaStyle Card Chrome & Seekbar with Neo-Brutalist Transport Buttons
         setMediaNotificationProvider(object : MediaNotification.Provider {
             override fun createNotification(
                 session: MediaSession,
@@ -487,8 +544,11 @@ class OrngPlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
+                    // Single-owner guarantee: stop any inline/fullscreen video player if background audio starts
+                    ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
                     streamRetryCount = 0
                     wasPausedByDisconnect = false
+                    stopStallWatchdog()
                     startWidgetProgressTicker()
                     if (abLoopStartMs >= 0L && abLoopEndMs > abLoopStartMs + 400L) {
                         startAbLoopMonitor()
@@ -511,26 +571,35 @@ class OrngPlaybackService : MediaSessionService() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) {
-                    streamRetryCount = 0
-                    refreshSystemNotification()
-                } else if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
-                    AudioAnalysisBus.reset()
-                    stopWidgetProgressTicker()
-                    stopAbLoopMonitor()
-                    refreshSystemNotification()
+                when (playbackState) {
+                    Player.STATE_BUFFERING -> {
+                        startStallWatchdogIfNetworkStream()
+                        refreshSystemNotification()
+                    }
+                    Player.STATE_READY -> {
+                        streamRetryCount = 0
+                        stopStallWatchdog()
+                        refreshSystemNotification()
+                    }
+                    Player.STATE_IDLE, Player.STATE_ENDED -> {
+                        stopStallWatchdog()
+                        AudioAnalysisBus.reset()
+                        stopWidgetProgressTicker()
+                        stopAbLoopMonitor()
+                        refreshSystemNotification()
+                    }
                 }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 retryJob?.cancel()
+                stopStallWatchdog()
                 streamRetryCount = 0
                 abLoopStartMs = -1L
                 abLoopEndMs = -1L
                 liveIcySongTitle = null
                 liveIcySongArtist = null
                 stopAbLoopMonitor()
-                invalidateArtCache()
                 preloadTrackArtworkAsync(mediaItem)
                 refreshSystemNotification()
                 syncWidgets(
@@ -541,7 +610,6 @@ class OrngPlaybackService : MediaSessionService() {
             }
 
             override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
-                invalidateArtCache()
                 preloadTrackArtworkAsync(player.currentMediaItem)
                 refreshSystemNotification()
                 syncWidgets(
@@ -556,24 +624,27 @@ class OrngPlaybackService : MediaSessionService() {
                     val entry = metadata.get(i)
                     if (entry is IcyInfo) {
                         val rawTitle = entry.title?.trim().orEmpty()
-                        if (rawTitle.isNotBlank()) {
+                        if (rawTitle.isNotBlank() && !looksLikeRadioJingle(rawTitle)) {
                             val parts = rawTitle.split(" - ", " — ", " – ", limit = 2)
                             val icyArtist = if (parts.size == 2) parts[0].trim() else null
                             val icyTrack = if (parts.size == 2) parts[1].trim() else rawTitle
-                            liveIcySongTitle = icyTrack
-                            liveIcySongArtist = icyArtist
-                            syncWidgets(
-                                title = icyTrack,
-                                artist = icyArtist ?: player.mediaMetadata.title?.toString(),
-                                isPlaying = player.isPlaying
-                            )
-                            refreshSystemNotification()
+                            if (icyTrack != liveIcySongTitle || icyArtist != liveIcySongArtist) {
+                                liveIcySongTitle = icyTrack
+                                liveIcySongArtist = icyArtist
+                                syncWidgets(
+                                    title = icyTrack,
+                                    artist = icyArtist ?: player.mediaMetadata.title?.toString(),
+                                    isPlaying = player.isPlaying
+                                )
+                                refreshSystemNotification()
+                            }
                         }
                     }
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                stopStallWatchdog()
                 AudioAnalysisBus.reset()
                 val currentItem = player.currentMediaItem
                 val uriStr = currentItem?.localConfiguration?.uri?.toString().orEmpty()
@@ -585,7 +656,7 @@ class OrngPlaybackService : MediaSessionService() {
                     val isLive = player.isCurrentMediaItemLive
                     retryJob?.cancel()
                     retryJob = serviceScope.launch {
-                        delay(streamRetryCount * 950L)
+                        delay(streamRetryCount * 850L)
                         if (isLive) {
                             player.seekToDefaultPosition()
                         } else if (resumePos > 0L) {
@@ -661,21 +732,17 @@ class OrngPlaybackService : MediaSessionService() {
     }
 
     /**
-     * Studio-Perfected Native Media3 Now Playing Notification:
-     * - Full-bleed 512×512 square album art (or blurred lock-screen variant) automatically populates
-     *   Android 13–16 Quick Settings, Notification Shade, and Lock Screen media cards.
-     * - Native draggable seekbar synced directly to MediaSession & ExoPlayer.
-     * - Clean, crisp monochrome white transport icons (transparent background) so SystemUI never
-     *   renders solid opaque squares over buttons.
-     * - 5 rich actions: [Previous | Rewind 10s / Shuffle | Play/Pause | Forward 10s / Repeat | Next]
-     *   with [Prev, Play/Pause, Next] pinned in Compact View.
-     * - Displays live Radio ICY song title + artist automatically when streaming World Radio.
+     * Native Device MediaStyle Now Playing Notification + Neo-Brutalist Framed Transport Buttons:
+     * - Leaves the device's original Now Playing card background, Monet palette, Lock Screen card,
+     *   output switcher, and native draggable seekbar 100% untouched.
+     * - Upgrades every transport button icon into crisp Neo-Brutalist geometric keycap art
+     *   (pure-white transparent-background bitmaps that tint cleanly on every Android OEM).
      */
     private fun buildMediaStyleNotification(
         session: MediaSession,
         actionFactory: MediaNotification.ActionFactory?
     ): Notification {
-        ensureCrispNotificationIcons()
+        ensureNeoBrutalNotificationIcons()
         val p = session.player
         val isRadio = p.currentMediaItem?.mediaId?.startsWith("stream_") == true
 
@@ -701,18 +768,19 @@ class OrngPlaybackService : MediaSessionService() {
             isRadio -> "LIVE RADIO"
             p.playbackState == Player.STATE_BUFFERING -> "BUFFERING…"
             abLoopStartMs >= 0L && abLoopEndMs > abLoopStartMs -> "A-B LOOP"
+            karaokeProcessor.getConfig().strength > 0.05f -> "KARAOKE ${(karaokeProcessor.getConfig().strength * 100).toInt()}%"
             abs(p.playbackParameters.speed - 1.0f) > 0.03f -> String.format(Locale.US, "%.2gx", p.playbackParameters.speed)
             else -> "BOUNZE! HI-FI"
         }
 
         val palette = OrngThemes.byId(activeThemeId)
-        val artworkBmp = if (lockScreenShowArt) {
-            resolveNotificationArtwork(p, baseTitle, baseArtist)
+        val artEntry = if (lockScreenShowArt) {
+            resolveNotificationArtworkEntry(p, baseTitle, baseArtist)
         } else {
             null
         }
         val accentArgb = if (notificationColoredAccent) {
-            cachedArtAccentColor ?: palette.accent.toArgb()
+            artEntry?.accentArgb ?: palette.accent.toArgb()
         } else {
             palette.accent.toArgb()
         }
@@ -742,16 +810,16 @@ class OrngPlaybackService : MediaSessionService() {
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
 
-        if (artworkBmp != null) {
-            builder.setLargeIcon(artworkBmp)
+        if (artEntry != null && !artEntry.bitmap.isRecycled) {
+            builder.setLargeIcon(artEntry.bitmap)
         }
 
         if (actionFactory != null) {
-            // Slot 0 (Compact Left): Previous
+            // Slot 0 (Compact Left): Neo-Brutalist Previous
             builder.addAction(
                 actionFactory.createMediaAction(session, iconPrev, "Previous", Player.COMMAND_SEEK_TO_PREVIOUS)
             )
-            // Slot 1 (Expanded): Rewind 10s (or Shuffle for radio/live)
+            // Slot 1 (Expanded): Neo-Brutalist Rewind 10s (or Shuffle for live radio)
             if (isRadio) {
                 builder.addAction(
                     NotificationCompat.Action.Builder(
@@ -765,7 +833,7 @@ class OrngPlaybackService : MediaSessionService() {
                     actionFactory.createMediaAction(session, iconRew, "Rewind 10s", Player.COMMAND_SEEK_BACK)
                 )
             }
-            // Slot 2 (Compact Center): Play / Pause
+            // Slot 2 (Compact Center): Neo-Brutalist Play / Pause
             builder.addAction(
                 actionFactory.createMediaAction(
                     session,
@@ -774,7 +842,7 @@ class OrngPlaybackService : MediaSessionService() {
                     Player.COMMAND_PLAY_PAUSE
                 )
             )
-            // Slot 3 (Expanded): Forward 10s (or Repeat cycle)
+            // Slot 3 (Expanded): Neo-Brutalist Forward 10s (or Repeat cycle for live radio)
             if (isRadio) {
                 builder.addAction(
                     NotificationCompat.Action.Builder(
@@ -788,7 +856,7 @@ class OrngPlaybackService : MediaSessionService() {
                     actionFactory.createMediaAction(session, iconFwd, "Forward 10s", Player.COMMAND_SEEK_FORWARD)
                 )
             }
-            // Slot 4 (Compact Right): Next
+            // Slot 4 (Compact Right): Neo-Brutalist Next
             builder.addAction(
                 actionFactory.createMediaAction(session, iconNext, "Next", Player.COMMAND_SEEK_TO_NEXT)
             )
@@ -818,149 +886,236 @@ class OrngPlaybackService : MediaSessionService() {
     }
 
     /**
-     * Generates crisp 96×96 pure-white vector silhouettes on a transparent background so Android 11–16
-     * MediaStyle tinting renders ultra-sharp transport icons with zero boxy artifacts.
+     * Generates 128×128 pure-white transparent-background Neo-Brutalist mechanical keycap glyphs
+     * (bold architectural square outline + bottom-right hard-shadow offset bars + sharp angular icons).
+     * Because the background is transparent, Android SystemUI tints them cleanly with zero solid squares!
      */
-    private fun ensureCrispNotificationIcons() {
+    private fun ensureNeoBrutalNotificationIcons() {
         if (iconsInitialized) return
         iconsInitialized = true
-        iconPrev = IconCompat.createWithBitmap(renderCrispMonochromeGlyph(NotifGlyph.PREV))
-        iconPlay = IconCompat.createWithBitmap(renderCrispMonochromeGlyph(NotifGlyph.PLAY))
-        iconPause = IconCompat.createWithBitmap(renderCrispMonochromeGlyph(NotifGlyph.PAUSE))
-        iconNext = IconCompat.createWithBitmap(renderCrispMonochromeGlyph(NotifGlyph.NEXT))
-        iconRew = IconCompat.createWithBitmap(renderCrispMonochromeGlyph(NotifGlyph.REW10))
-        iconFwd = IconCompat.createWithBitmap(renderCrispMonochromeGlyph(NotifGlyph.FWD10))
-        iconRepeatOff = IconCompat.createWithBitmap(renderCrispMonochromeGlyph(NotifGlyph.REPEAT_OFF))
-        iconRepeatAll = IconCompat.createWithBitmap(renderCrispMonochromeGlyph(NotifGlyph.REPEAT_ALL))
-        iconRepeatOne = IconCompat.createWithBitmap(renderCrispMonochromeGlyph(NotifGlyph.REPEAT_ONE))
-        iconShuffleOff = IconCompat.createWithBitmap(renderCrispMonochromeGlyph(NotifGlyph.SHUFFLE_OFF))
-        iconShuffleOn = IconCompat.createWithBitmap(renderCrispMonochromeGlyph(NotifGlyph.SHUFFLE_ON))
+        iconPrev = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.PREV))
+        iconPlay = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.PLAY))
+        iconPause = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.PAUSE))
+        iconNext = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.NEXT))
+        iconRew = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.REW10))
+        iconFwd = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.FWD10))
+        iconRepeatOff = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.REPEAT_OFF))
+        iconRepeatAll = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.REPEAT_ALL))
+        iconRepeatOne = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.REPEAT_ONE))
+        iconShuffleOff = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.SHUFFLE_OFF))
+        iconShuffleOn = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.SHUFFLE_ON))
     }
 
-    private fun renderCrispMonochromeGlyph(glyph: NotifGlyph): Bitmap {
-        val s = 96
+    private fun renderNeoBrutalKeycapGlyph(glyph: NotifGlyph): Bitmap {
+        val s = 128
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val cx = s * 0.5f
-        val cy = s * 0.5f
+
+        val isPrimary = glyph == NotifGlyph.PLAY || glyph == NotifGlyph.PAUSE
+        val isDimmed = glyph == NotifGlyph.REPEAT_OFF || glyph == NotifGlyph.SHUFFLE_OFF
+        val baseAlpha = if (isDimmed) 145 else 255
 
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
+            color = android.graphics.Color.argb(baseAlpha, 255, 255, 255)
             style = Paint.Style.FILL
         }
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
+        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(baseAlpha, 255, 255, 255)
+            style = Paint.Style.STROKE
+            strokeWidth = if (isPrimary) 8.5f else 6.5f
+            strokeCap = Paint.Cap.SQUARE
+            strokeJoin = Paint.Join.MITER
+        }
+        val shadowLedgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(if (isDimmed) 100 else 210, 255, 255, 255)
             style = Paint.Style.STROKE
             strokeWidth = 7.5f
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.SQUARE
         }
+        val innerStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(baseAlpha, 255, 255, 255)
+            style = Paint.Style.STROKE
+            strokeWidth = 7.5f
+            strokeCap = Paint.Cap.SQUARE
+            strokeJoin = Paint.Join.MITER
+        }
+
+        // Architectural Neo-Brutalist square keycap frame with offset hard-shadow right & bottom ledges
+        val pad = if (isPrimary) 14f else 18f
+        val shOff = 8f
+        val keycap = RectF(pad, pad, s - pad - shOff, s - pad - shOff)
+        val corner = if (isPrimary) 18f else 14f
+        c.drawRoundRect(keycap, corner, corner, framePaint)
+
+        // Tactile bottom & right Neo-Brutalist offset shadow rails
+        c.drawLine(
+            keycap.left + corner * 0.7f,
+            keycap.bottom + shOff,
+            keycap.right + shOff,
+            keycap.bottom + shOff,
+            shadowLedgePaint
+        )
+        c.drawLine(
+            keycap.right + shOff,
+            keycap.top + corner * 0.7f,
+            keycap.right + shOff,
+            keycap.bottom + shOff,
+            shadowLedgePaint
+        )
+
+        val cx = keycap.centerX()
+        val cy = keycap.centerY()
+        val r = keycap.width() * 0.28f
 
         when (glyph) {
             NotifGlyph.PLAY -> {
                 val path = Path().apply {
-                    moveTo(cx - 18f, cy - 26f)
-                    lineTo(cx + 28f, cy)
-                    lineTo(cx - 18f, cy + 26f)
+                    moveTo(cx - r * 0.62f, cy - r * 0.92f)
+                    lineTo(cx + r * 0.98f, cy)
+                    lineTo(cx - r * 0.62f, cy + r * 0.92f)
                     close()
                 }
                 c.drawPath(path, fillPaint)
             }
 
             NotifGlyph.PAUSE -> {
-                c.drawRoundRect(RectF(cx - 24f, cy - 26f, cx - 7f, cy + 26f), 5f, 5f, fillPaint)
-                c.drawRoundRect(RectF(cx + 7f, cy - 26f, cx + 24f, cy + 26f), 5f, 5f, fillPaint)
+                val bw = r * 0.56f
+                val gap = r * 0.30f
+                val hh = r * 0.88f
+                c.drawRect(cx - gap * 0.5f - bw, cy - hh, cx - gap * 0.5f, cy + hh, fillPaint)
+                c.drawRect(cx + gap * 0.5f, cy - hh, cx + gap * 0.5f + bw, cy + hh, fillPaint)
             }
 
             NotifGlyph.PREV -> {
-                c.drawRoundRect(RectF(cx - 28f, cy - 22f, cx - 18f, cy + 22f), 4f, 4f, fillPaint)
+                val hh = r * 0.82f
+                c.drawRect(cx - r * 0.94f, cy - hh, cx - r * 0.58f, cy + hh, fillPaint)
                 val path = Path().apply {
-                    moveTo(cx - 14f, cy)
-                    lineTo(cx + 26f, cy - 22f)
-                    lineTo(cx + 26f, cy + 22f)
+                    moveTo(cx - r * 0.44f, cy)
+                    lineTo(cx + r * 0.92f, cy - hh)
+                    lineTo(cx + r * 0.92f, cy + hh)
                     close()
                 }
                 c.drawPath(path, fillPaint)
             }
 
             NotifGlyph.NEXT -> {
-                c.drawRoundRect(RectF(cx + 18f, cy - 22f, cx + 28f, cy + 22f), 4f, 4f, fillPaint)
+                val hh = r * 0.82f
+                c.drawRect(cx + r * 0.58f, cy - hh, cx + r * 0.94f, cy + hh, fillPaint)
                 val path = Path().apply {
-                    moveTo(cx + 14f, cy)
-                    lineTo(cx - 26f, cy - 22f)
-                    lineTo(cx - 26f, cy + 22f)
+                    moveTo(cx + r * 0.44f, cy)
+                    lineTo(cx - r * 0.92f, cy - hh)
+                    lineTo(cx - r * 0.92f, cy + hh)
                     close()
                 }
                 c.drawPath(path, fillPaint)
             }
 
             NotifGlyph.REW10 -> {
-                // Clean counter-clockwise skip-back arc + arrow head
-                val arcRect = RectF(cx - 24f, cy - 22f, cx + 24f, cy + 26f)
-                c.drawArc(arcRect, -90f, 270f, false, strokePaint)
+                val arcRect = RectF(cx - r * 0.92f, cy - r * 0.88f, cx + r * 0.92f, cy + r * 0.96f)
+                c.drawArc(arcRect, -90f, 270f, false, innerStrokePaint)
                 val head = Path().apply {
-                    moveTo(cx - 2f, cy - 22f)
-                    lineTo(cx + 12f, cy - 31f)
-                    lineTo(cx + 12f, cy - 13f)
+                    moveTo(cx - r * 0.12f, cy - r * 0.88f)
+                    lineTo(cx + r * 0.42f, cy - r * 1.24f)
+                    lineTo(cx + r * 0.42f, cy - r * 0.52f)
                     close()
                 }
                 c.drawPath(head, fillPaint)
                 val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = android.graphics.Color.WHITE
-                    textSize = 21f
+                    textSize = r * 0.85f
                     textAlign = Paint.Align.CENTER
                     isFakeBoldText = true
                 }
-                c.drawText("10", cx, cy + 10f, txt)
+                c.drawText("10", cx, cy + r * 0.36f, txt)
             }
 
             NotifGlyph.FWD10 -> {
-                val arcRect = RectF(cx - 24f, cy - 22f, cx + 24f, cy + 26f)
-                c.drawArc(arcRect, -90f, -270f, false, strokePaint)
+                val arcRect = RectF(cx - r * 0.92f, cy - r * 0.88f, cx + r * 0.92f, cy + r * 0.96f)
+                c.drawArc(arcRect, -90f, -270f, false, innerStrokePaint)
                 val head = Path().apply {
-                    moveTo(cx + 2f, cy - 22f)
-                    lineTo(cx - 12f, cy - 31f)
-                    lineTo(cx - 12f, cy - 13f)
+                    moveTo(cx + r * 0.12f, cy - r * 0.88f)
+                    lineTo(cx - r * 0.42f, cy - r * 1.24f)
+                    lineTo(cx - r * 0.42f, cy - r * 0.52f)
                     close()
                 }
                 c.drawPath(head, fillPaint)
                 val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = android.graphics.Color.WHITE
-                    textSize = 21f
+                    textSize = r * 0.85f
                     textAlign = Paint.Align.CENTER
                     isFakeBoldText = true
                 }
-                c.drawText("10", cx, cy + 10f, txt)
+                c.drawText("10", cx, cy + r * 0.36f, txt)
             }
 
             NotifGlyph.REPEAT_OFF, NotifGlyph.REPEAT_ALL, NotifGlyph.REPEAT_ONE -> {
-                val p = Paint(strokePaint).apply {
-                    alpha = if (glyph == NotifGlyph.REPEAT_OFF) 135 else 255
-                }
-                c.drawRoundRect(RectF(cx - 24f, cy - 18f, cx + 24f, cy + 18f), 10f, 10f, p)
+                c.drawRect(cx - r * 0.88f, cy - r * 0.65f, cx + r * 0.88f, cy + r * 0.65f, innerStrokePaint)
                 if (glyph == NotifGlyph.REPEAT_ONE) {
                     val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = android.graphics.Color.WHITE
-                        textSize = 22f
+                        textSize = r * 0.95f
                         textAlign = Paint.Align.CENTER
                         isFakeBoldText = true
                     }
-                    c.drawText("1", cx, cy + 8f, txt)
+                    c.drawText("1", cx, cy + r * 0.32f, txt)
                 }
             }
 
             NotifGlyph.SHUFFLE_OFF, NotifGlyph.SHUFFLE_ON -> {
-                val p = Paint(strokePaint).apply {
-                    alpha = if (glyph == NotifGlyph.SHUFFLE_OFF) 135 else 255
-                }
-                c.drawLine(cx - 24f, cy - 16f, cx + 24f, cy + 16f, p)
-                c.drawLine(cx - 24f, cy + 16f, cx + 24f, cy - 16f, p)
+                c.drawLine(cx - r * 0.85f, cy - r * 0.60f, cx + r * 0.85f, cy + r * 0.60f, innerStrokePaint)
+                c.drawLine(cx - r * 0.85f, cy + r * 0.60f, cx + r * 0.85f, cy - r * 0.60f, innerStrokePaint)
                 if (glyph == NotifGlyph.SHUFFLE_ON) {
-                    c.drawCircle(cx, cy + 28f, 4.5f, fillPaint)
+                    c.drawRect(cx - 5f, cy + r * 0.85f, cx + 5f, cy + r * 0.85f + 10f, fillPaint)
                 }
             }
         }
         return bmp
+    }
+
+    private fun startStallWatchdogIfNetworkStream() {
+        val uriStr = player.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+        if (!uriStr.startsWith("http://") && !uriStr.startsWith("https://")) return
+        stopStallWatchdog()
+        val startPos = player.currentPosition
+        val startBuf = player.bufferedPosition
+        stallWatchdogJob = serviceScope.launch {
+            delay(STALL_WATCHDOG_MS)
+            if (::player.isInitialized &&
+                player.playbackState == Player.STATE_BUFFERING &&
+                player.playWhenReady &&
+                !player.isPlaying
+            ) {
+                val moved = player.currentPosition > startPos + 350L || player.bufferedPosition > startBuf + 1_200L
+                if (!moved && streamRetryCount < MAX_STREAM_RETRIES) {
+                    streamRetryCount++
+                    val curPos = player.currentPosition.coerceAtLeast(0L)
+                    if (player.isCurrentMediaItemLive) {
+                        player.seekToDefaultPosition()
+                    } else if (curPos > 0L) {
+                        player.seekTo(curPos)
+                    }
+                    player.prepare()
+                    player.playWhenReady = true
+                }
+            }
+        }
+    }
+
+    private fun stopStallWatchdog() {
+        stallWatchdogJob?.cancel()
+        stallWatchdogJob = null
+    }
+
+    private fun looksLikeRadioJingle(raw: String): Boolean {
+        val low = raw.lowercase(Locale.US)
+        return low.length < 4 ||
+            low.contains("advert") ||
+            low.contains("commercial") ||
+            low.contains("station id") ||
+            low.contains("www.") ||
+            low.contains(".com") ||
+            low.contains(".fm") ||
+            low.startsWith("live ")
     }
 
     private fun refreshSystemNotification() {
@@ -978,13 +1133,12 @@ class OrngPlaybackService : MediaSessionService() {
         }
     }
 
-    private fun resolveNotificationArtwork(p: Player, title: String, artist: String): Bitmap {
+    private fun resolveNotificationArtworkEntry(p: Player, title: String, artist: String): CachedArtEntry {
         val coverFile = File(cacheDir, "widget_cover_active.png")
         val artUri = p.mediaMetadata.artworkUri?.toString().orEmpty()
         val key = "$title|$artist|$artUri|${if (coverFile.exists()) coverFile.lastModified() else 0L}|$activeThemeId|$lockScreenBlurArt"
-        val cached = cachedArtBitmap
-        if (key == cachedArtKey && cached != null && !cached.isRecycled) {
-            return cached
+        artLruCache[key]?.let { cached ->
+            if (!cached.bitmap.isRecycled) return cached
         }
 
         val rawBmp: Bitmap? = p.mediaMetadata.artworkData
@@ -994,26 +1148,24 @@ class OrngPlaybackService : MediaSessionService() {
             ?: coverFile.takeIf { it.exists() }
                 ?.let { f -> runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() }
 
-        val prepared = if (rawBmp != null) {
+        val entry = if (rawBmp != null) {
             val squared = centerCropSquareBitmap(rawBmp, ARTWORK_TARGET_PX)
             if (squared !== rawBmp && !rawBmp.isRecycled) rawBmp.recycle()
-            cachedArtAccentColor = extractVibrantAccentArgb(squared)
-            if (lockScreenBlurArt) {
+            val accent = extractVibrantAccentArgb(squared)
+            val finalBmp = if (lockScreenBlurArt) {
                 val blurred = fastDownscaleBlur(squared)
                 if (blurred !== squared && !squared.isRecycled) squared.recycle()
                 blurred
             } else {
                 squared
             }
+            CachedArtEntry(finalBmp, accent)
         } else {
-            cachedArtAccentColor = null
-            renderFallbackStudioCover(title, artist)
+            CachedArtEntry(renderFallbackStudioCover(title, artist), null)
         }
 
-        cachedArtBitmap?.let { if (it !== prepared && !it.isRecycled) it.recycle() }
-        cachedArtBitmap = prepared
-        cachedArtKey = key
-        return prepared
+        artLruCache[key] = entry
+        return entry
     }
 
     private fun decodeLocalArtUri(artUri: Uri?): Bitmap? {
@@ -1032,10 +1184,6 @@ class OrngPlaybackService : MediaSessionService() {
         }.getOrNull()
     }
 
-    /**
-     * Center-crops any rectangular artwork (e.g., 16:9 YouTube thumbnails) into a crisp 1:1 square
-     * so Lock Screen and Quick Settings full-bleed covers never show black letterbox bars.
-     */
     private fun centerCropSquareBitmap(src: Bitmap, targetSize: Int): Bitmap {
         val w = src.width.coerceAtLeast(1)
         val h = src.height.coerceAtLeast(1)
@@ -1054,9 +1202,6 @@ class OrngPlaybackService : MediaSessionService() {
         return out
     }
 
-    /**
-     * Fast low-overhead frosted blur for Lock Screen Blur setting (zero RenderScript dependency).
-     */
     private fun fastDownscaleBlur(src: Bitmap): Bitmap {
         val small = Bitmap.createScaledBitmap(src, 28, 28, true)
         val restored = Bitmap.createScaledBitmap(small, src.width, src.height, true)
@@ -1064,10 +1209,6 @@ class OrngPlaybackService : MediaSessionService() {
         return restored
     }
 
-    /**
-     * Extracts a rich, saturated dominant accent color from the loaded album cover
-     * for Android's colored MediaStyle notification tint.
-     */
     private fun extractVibrantAccentArgb(bmp: Bitmap): Int {
         val sample = Bitmap.createScaledBitmap(bmp, 12, 12, true)
         var bestColor = Color(0xFFCCFF00).toArgb()
@@ -1079,7 +1220,6 @@ class OrngPlaybackService : MediaSessionService() {
                 android.graphics.Color.colorToHSV(px, hsv)
                 val sat = hsv[1]
                 val valLum = hsv[2]
-                // Prefer vivid mid-brightness colors that read well on Android notification shades
                 val score = sat * 1.4f - abs(valLum - 0.55f)
                 if (score > bestScore && valLum in 0.22f..0.88f) {
                     bestScore = score
@@ -1168,7 +1308,7 @@ class OrngPlaybackService : MediaSessionService() {
         }
         c.drawRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), grad)
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(110, 255, 255, 255)
+            color = android.graphics.Color.argb(115, 255, 255, 255)
             style = Paint.Style.STROKE
             strokeWidth = 10f
         }
@@ -1181,7 +1321,10 @@ class OrngPlaybackService : MediaSessionService() {
     }
 
     private fun invalidateArtCache() {
-        cachedArtKey = ""
+        artLruCache.values.forEach { entry ->
+            if (!entry.bitmap.isRecycled) runCatching { entry.bitmap.recycle() }
+        }
+        artLruCache.clear()
     }
 
     private fun startWidgetProgressTicker() {
@@ -1412,12 +1555,13 @@ class OrngPlaybackService : MediaSessionService() {
             routingReceiverRegistered = false
         }
         retryJob?.cancel()
+        stopStallWatchdog()
         fadeJob?.cancel()
         artworkLoadJob?.cancel()
         stopWidgetProgressTicker()
         stopAbLoopMonitor()
         serviceScope.cancel()
-        cachedArtBitmap?.let { if (!it.isRecycled) it.recycle() }
+        invalidateArtCache()
         mediaSession?.run {
             player.release()
             release()
