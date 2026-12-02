@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
@@ -39,11 +40,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -56,7 +55,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -158,6 +156,7 @@ fun NowPlayingSheet(
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
     val hostActivity = remember(context) { context.findSheetHostActivity() }
+    val safeTop = rememberSafeEdgeTopPadding()
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val track = playback.currentTrack
     val activeSkin = remember(settings.activeSkinId) {
@@ -341,7 +340,7 @@ fun NowPlayingSheet(
                 isPlaying = playback.isPlaying || isVideoMode,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(26.dp)
+                    .height(28.dp)
             )
 
             if (!isVideoMode) {
@@ -560,8 +559,8 @@ fun NowPlayingSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(tokens.palette.surface)
-                        .statusBarsPadding()
                 ) {
+                    Spacer(modifier = Modifier.fillMaxWidth().height(safeTop))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -710,36 +709,18 @@ fun NowPlayingSheet(
         }
     }
 
+    // ZERO-CROP UP NEXT QUEUE MODAL
     if (showQueueDialog) {
         var newPlName by remember { mutableStateOf("") }
-        BounzeFullBleedDialog(onDismissRequest = { showQueueDialog = false }) {
+        BounzeFullBleedDialog(onDismissRequest = { showQueueDialog = false }, lightStatusBarIcons = true) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize().imePadding()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFFFFD84D))
-                            .statusBarsPadding()
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            NeoBrutalCircleButton(
-                                onClick = { showQueueDialog = false },
-                                bgColor = Color(0xFF111111),
-                                size = 42.dp
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Close Queue", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("UP NEXT QUEUE", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
-                                Text("${playback.queue.size} TRACKS · REORDER OR SAVE MIX", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF282433))
-                            }
-                        }
-                        Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
-                    }
+                    BrutalModalTopHeader(
+                        title = "UP NEXT QUEUE",
+                        subtitle = "${playback.queue.size} TRACKS · REORDER OR SAVE MIX",
+                        headerBg = Color(0xFFFFD84D),
+                        onClose = { showQueueDialog = false }
+                    )
 
                     LazyColumn(
                         modifier = Modifier.weight(1f).brutalElasticOverscroll(),
@@ -825,37 +806,19 @@ fun NowPlayingSheet(
         }
     }
 
+    // ZERO-CROP BOOKMARK STUDIO MODAL
     if (showBookmarkDialog && track != null) {
         var note by remember { mutableStateOf("") }
         val quickTags = remember { listOf("Chorus", "Drop", "Bridge", "Solo", "Favorite Line", "Outro") }
-        BounzeFullBleedDialog(onDismissRequest = { showBookmarkDialog = false }) {
+        BounzeFullBleedDialog(onDismissRequest = { showBookmarkDialog = false }, lightStatusBarIcons = true) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize().imePadding()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF7CD4FF))
-                            .statusBarsPadding()
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            NeoBrutalCircleButton(
-                                onClick = { showBookmarkDialog = false },
-                                bgColor = Color(0xFF111111),
-                                size = 42.dp
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("BOOKMARK STUDIO", style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
-                                Text("AT ${formatDurationMs(playback.positionMs)} · ${bookmarks.size} SAVED", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF282433))
-                            }
-                        }
-                        Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
-                    }
+                    BrutalModalTopHeader(
+                        title = "BOOKMARK STUDIO",
+                        subtitle = "AT ${formatDurationMs(playback.positionMs)} · ${bookmarks.size} SAVED",
+                        headerBg = Color(0xFF7CD4FF),
+                        onClose = { showBookmarkDialog = false }
+                    )
                     LazyColumn(
                         modifier = Modifier.weight(1f).brutalElasticOverscroll(),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = navBottomInset + 24.dp),
@@ -956,8 +919,14 @@ private fun SheetLiveSignalStrip(
         val gap = 3.dp.toPx()
         val bw = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(2f)
         for (i in 0 until bars) {
+            val norm = i.toFloat() / bars.toFloat()
+            val band = when {
+                norm < 0.33f -> telemetry.bass
+                norm < 0.66f -> telemetry.mid
+                else -> telemetry.treble
+            }.coerceIn(0f, 1f)
             val wave = if (isPlaying) {
-                (0.24f + 0.48f * ((sin(phase + i * 0.52f) + 1f) * 0.5f) + telemetry.rms * 0.28f).coerceIn(0.14f, 1f)
+                (0.18f + 0.36f * ((sin(phase + i * 0.52f) + 1f) * 0.5f) + band * 0.46f).coerceIn(0.14f, 1f)
             } else {
                 0.14f
             }
@@ -973,6 +942,14 @@ private fun SheetLiveSignalStrip(
                 size = Size(bw, bh),
                 cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
             )
+            if (isPlaying) {
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.85f),
+                    topLeft = Offset(i * (bw + gap), (size.height - bh - 2.5.dp.toPx()).coerceAtLeast(0f)),
+                    size = Size(bw, 1.8.dp.toPx()),
+                    cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                )
+            }
         }
     }
 }
