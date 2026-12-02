@@ -19,6 +19,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -273,6 +274,11 @@ object BounzeAppIconManager {
             .apply()
     }
 
+    /**
+     * Switches the active launcher icon alias cleanly:
+     * Enables the new target alias FIRST, then disables all other 15 aliases so Android
+     * never drops the launcher icon mid-transition.
+     */
     fun applyAppIcon(context: Context, iconId: String): Boolean {
         val target = bounzeAppIconPresets.firstOrNull { it.id == iconId } ?: return false
         val targetComponent = resolveAliasComponent(context, target.aliasSuffix) ?: return false
@@ -304,6 +310,7 @@ object BounzeAppIconManager {
         }.getOrDefault(false)
 
         if (switched) {
+            AppIconSyncBridge.clearPreviewCache()
             context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_ACTIVE_ICON, target.id)
@@ -392,10 +399,8 @@ fun rememberSafeEdgeTopPadding(): Dp {
 
 /**
  * True 100% Zero-Crop Edge-to-Edge Full-Screen Dialog wrapper for Android 8–16:
- * - Explicitly sets `fitInsetsTypes = 0` and `fitInsetsIgnoringVisibility = true` on API 30+
- *   so the Android WindowManager NEVER insets or cuts off the top of the dialog below the status bar!
- * - If a modal header is yellow (`#FFD84D`), lime (`#CCFF00`), or cyan (`#7CD4FF`), that exact solid
- *   color seamlessly fills 100% of the top edge behind the status bar and camera cutout.
+ * Explicitly configures `fitInsetsTypes = 0` and `setFitInsetsIgnoringVisibility(true)` on API 30+
+ * so the Android WindowManager NEVER insets or cuts off the top of the dialog below the status bar.
  */
 @Composable
 fun BounzeFullBleedDialog(
@@ -435,7 +440,7 @@ fun BounzeFullBleedDialog(
                 attrs.height = WindowManager.LayoutParams.MATCH_PARENT
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     attrs.fitInsetsTypes = 0
-                    attrs.fitInsetsIgnoringVisibility = true
+                    attrs.setFitInsetsIgnoringVisibility(true)
                     attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -649,7 +654,6 @@ fun SeekbarStyleMiniPreview(
             }
 
             else -> {
-                // Neo-Brutal Pill / Classic Precision Rail with chunky square thumb
                 val trackH = 7.dp.toPx()
                 drawRoundRect(trackColor, Offset(0f, cy - trackH / 2f), Size(w, trackH), CornerRadius(4.dp.toPx(), 4.dp.toPx()))
                 drawRoundRect(activeColor, Offset(0f, cy - trackH / 2f), Size(splitX, trackH), CornerRadius(4.dp.toPx(), 4.dp.toPx()))
@@ -682,7 +686,7 @@ fun SeekbarStyleVisualSelectorList(
                     .fillMaxWidth()
                     .clip(shape)
                     .background(rowBg)
-                    .border(if (selected) 2.4.dp else 1.6.dp, tokens.palette.ink, shape)
+                    .border(if (selected) 2.4.dp else 1.6.dp, tokens.palette.borderColor, shape)
                     .bouncyClick { onSelectStyle(style.id) }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -822,9 +826,9 @@ fun SettingsFullScreen(
                 "lock screen notification pinned wake colored accent blur"
             ),
             SettingsCategorySpec(
-                "LYRICS", "Lyrics Engine", "10 sources, translation, size", "8 opts",
+                "LYRICS", "Lyrics Engine", "10 sources, 156 languages, sync", "156 langs",
                 Icons.Rounded.Lyrics, Color(0xFFFF85B3),
-                "lyrics lrclib kugou netease apple musixmatch spotify provider auto fetch font size translation pronunciation language screen"
+                "lyrics lrclib kugou netease apple musixmatch spotify provider auto fetch font size translation pronunciation language screen global"
             ),
             SettingsCategorySpec(
                 "GESTURES", "Gestures", "Cover swipe, double-tap, shake", "4 opts",
@@ -1030,7 +1034,7 @@ fun SettingsFullScreen(
                                         Box(modifier = Modifier.weight(1f)) {
                                             if (searchQuery.isEmpty()) {
                                                 Text(
-                                                    text = "Search",
+                                                    text = "Search settings, audio, icons, languages...",
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = tokens.palette.inkMuted,
                                                     maxLines = 1,
@@ -1079,6 +1083,7 @@ fun SettingsFullScreen(
                                         if (settings.sampleRateHz == 0) "AUTO KHZ" else "${settings.sampleRateHz / 1000} KHZ",
                                         "${settings.bitDepth}-BIT DSP",
                                         if (settings.directVolumeControl) "DVC ACTIVE" else "STANDARD VOL",
+                                        "LANG: ${settings.lyricsTranslationTargetLang.uppercase(Locale.US)}",
                                         "EQ: ${settings.eqMode.replace('_', ' ')}"
                                     )
                                 )
@@ -1241,7 +1246,7 @@ private fun SettingsAccountSignInCard(
                 .fillMaxWidth()
                 .clip(shape)
                 .background(if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF141620))
-                .border(2.4.dp, tokens.palette.ink, shape)
+                .border(2.4.dp, tokens.palette.borderColor, shape)
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1581,6 +1586,7 @@ private fun LookAndFeelSettingsPage(
     val context = LocalContext.current
     val view = LocalView.current
     var selectedIconId by remember { mutableStateOf(BounzeAppIconManager.getSelectedIconId(context)) }
+    var iconFilterMode by remember { mutableStateOf("ALL") }
     var iconStatusText by remember { mutableStateOf("") }
     var autoTimeEnabled by remember { mutableStateOf(BounzeAppIconManager.isAutoTimeThemeEnabled(context)) }
     val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
@@ -1591,6 +1597,13 @@ private fun LookAndFeelSettingsPage(
             else -> Triple("NIGHT", "poweramp_dark_pro", "Obsidian Hi-Fi")
         }
     }
+    val visibleIcons = remember(iconFilterMode) {
+        when (iconFilterMode) {
+            "MASCOT" -> bounzeAppIconPresets.filter { it.useMascot }
+            "GLYPH" -> bounzeAppIconPresets.filterNot { it.useMascot }
+            else -> bounzeAppIconPresets
+        }
+    }
 
     SettingsGroupCard("App Icon Studio (16 Styles) & Time-of-Day", Color(0xFF7CD4FF)) {
         Row(
@@ -1599,7 +1612,7 @@ private fun LookAndFeelSettingsPage(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "CHOOSE APP ICON (${bounzeAppIconPresets.size} EDITIONS)",
+                text = "HOME SCREEN ICONS (${bounzeAppIconPresets.size} SYNCED)",
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                 color = tokens.palette.inkMuted
             )
@@ -1620,19 +1633,45 @@ private fun LookAndFeelSettingsPage(
                 )
             }
         }
+
+        // Quick Icon Edition Filter Bar (All 16 / Mascot 8 / Glyph 8)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("ALL" to "ALL (16)", "MASCOT" to "MASCOT (8)", "GLYPH" to "GLYPH (8)").forEach { (id, lbl) ->
+                NeoBrutalOptionPill(
+                    label = lbl,
+                    selected = iconFilterMode == id,
+                    selectedColor = Color(0xFFCCFF00),
+                    onClick = { iconFilterMode = id },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // 1:1 Home-Screen-Accurate Adaptive Icon Grid
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            bounzeAppIconPresets.forEach { preset ->
+            visibleIcons.forEach { preset ->
                 val isSelected = selectedIconId == preset.id
+                val realAliasBmp = remember(preset.aliasSuffix) {
+                    AppIconSyncBridge.loadRealAliasIconBitmap(
+                        context = context,
+                        aliasClassName = "com.example.${preset.aliasSuffix}",
+                        sizePx = 224
+                    )
+                }
+
                 Column(
                     modifier = Modifier
                         .width(88.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (isSelected) Color(0xFFCCFF00) else tokens.palette.surface2)
-                        .border(if (isSelected) 2.4.dp else 1.6.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
+                        .border(if (isSelected) 2.4.dp else 1.6.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
                         .bouncyClick {
                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             val applied = BounzeAppIconManager.applyAppIcon(context, preset.id)
@@ -1649,13 +1688,20 @@ private fun LookAndFeelSettingsPage(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(52.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(preset.bg)
                             .border(2.2.dp, preset.border, RoundedCornerShape(14.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (preset.useMascot) {
+                        if (realAliasBmp != null) {
+                            Image(
+                                bitmap = realAliasBmp,
+                                contentDescription = preset.label,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else if (preset.useMascot) {
                             NeoBrutalWinkingMascot(size = 40.dp, isWinking = preset.isWinking, beatPulse = 0.25f)
                         } else if (preset.glyph != null) {
                             Icon(
@@ -2363,10 +2409,6 @@ private fun LyricsSettingsPage(
     settings: OrngSettingsState,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
-    val featuredLanguages = remember {
-        LyricsTranslator.targetLanguages.take(24).map { it.code to it.label }
-    }
-
     SettingsGroupCard("Online Synced Lyrics Providers", Color(0xFFFF85B3)) {
         NeoSettingToggle(
             title = "Auto-Fetch Missing Synced Lyrics",
@@ -2388,7 +2430,7 @@ private fun LyricsSettingsPage(
         )
         NeoSettingToggle(
             title = "Show Bilingual Translation Line",
-            subtitle = "Display original script and English translation simultaneously",
+            subtitle = "Display original script and target language translation simultaneously",
             checked = settings.lyricsShowTranslation
         ) { on -> onUpdateSettings { it.copy(lyricsShowTranslation = on) } }
         NeoSettingToggle(
@@ -2396,18 +2438,20 @@ private fun LyricsSettingsPage(
             subtitle = "Display phonetic reading guide or Baybayin for Filipino tracks",
             checked = settings.lyricsShowPronunciation
         ) { on -> onUpdateSettings { it.copy(lyricsShowPronunciation = on) } }
-        NeoSettingChoiceBlock(
-            title = "Default Translation Target Language",
-            subtitle = "Active: ${LyricsTranslator.languageLabelForCode(settings.lyricsTranslationTargetLang)}",
-            options = featuredLanguages,
-            selectedId = settings.lyricsTranslationTargetLang,
-            onSelect = { code -> onUpdateSettings { it.copy(lyricsTranslationTargetLang = code) } }
-        )
         NeoSettingToggle(
             title = "Keep Screen Awake in Lyrics",
             subtitle = "Prevent timeout during sing-along karaoke playback",
             checked = settings.lyricsKeepScreenOn
         ) { on -> onUpdateSettings { it.copy(lyricsKeepScreenOn = on) } }
+    }
+
+    SettingsGroupCard("Global Translation Language (${LyricsTranslator.targetLanguages.size} Languages)", Color(0xFFCCFF00)) {
+        GlobalTranslationLanguageSelectorBlock(
+            selectedLangCode = settings.lyricsTranslationTargetLang,
+            onSelectLangCode = { code ->
+                onUpdateSettings { it.copy(lyricsTranslationTargetLang = code) }
+            }
+        )
     }
 }
 
@@ -2560,7 +2604,6 @@ fun AudioSignalInfoDialog(
     val scope = rememberCoroutineScope()
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    // Aggressively unpacks every field so nothing is ever left compressed in Notes!
     val unpacked = remember(
         track?.id,
         track?.albumArtist,
@@ -2606,7 +2649,6 @@ fun AudioSignalInfoDialog(
             }
             liveCredits = creditsRes
             artistBio = bioRes
-            // Persist cleanly into dedicated TrackEntity columns & strip legacy packed tokens from linerNotes!
             if (onUpdateTrack != null) {
                 val nextAlbumArtist = unpacked?.albumArtist.orEmpty().ifBlank { creditsRes?.albumArtist.orEmpty() }
                 val nextComposer = unpacked?.composer.orEmpty().ifBlank { creditsRes?.composer.orEmpty() }
@@ -2715,7 +2757,7 @@ fun AudioSignalInfoDialog(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(tokens.palette.ink))
+                Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(tokens.palette.borderColor))
 
                 Column(
                     modifier = Modifier
@@ -2760,7 +2802,7 @@ fun AudioSignalInfoDialog(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(18.dp))
                                     .background(Color(0xFF14151E))
-                                    .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(18.dp))
+                                    .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
                                     .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -2858,7 +2900,6 @@ fun AudioSignalInfoDialog(
                                     if (track.rating > 0) InfoKeyValueRow("Rating", "${"★".repeat(track.rating)}${"☆".repeat((5 - track.rating).coerceAtLeast(0))} (${track.rating}/5)")
                                 }
 
-                                // Show dedicated Credits right on Overview too so none are hidden or compressed in Notes!
                                 SettingsGroupCard("Production Credits & Identifiers", Color(0xFFFFD84D)) {
                                     if (isFetchingOnline) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3154,7 +3195,7 @@ private fun InfoKeyValueRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(tokens.palette.surface2)
-            .border(1.5.dp, tokens.palette.ink.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+            .border(1.5.dp, tokens.palette.borderColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
             .let { if (onCopy != null) it.clickable(onClick = onCopy) else it }
             .padding(horizontal = 11.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -3204,7 +3245,7 @@ private fun SignalStageBlock(
                 .fillMaxWidth()
                 .clip(shape)
                 .background(tokens.palette.surface)
-                .border(2.2.dp, tokens.palette.ink, shape)
+                .border(2.2.dp, tokens.palette.borderColor, shape)
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -3397,7 +3438,7 @@ fun QueueManagerFullScreen(
                                     .fillMaxWidth()
                                     .clip(shape)
                                     .background(if (isCurrent) Color(0xFFCCFF00) else tokens.palette.surface)
-                                    .border(if (isCurrent) 2.4.dp else 1.8.dp, tokens.palette.ink, shape)
+                                    .border(if (isCurrent) 2.4.dp else 1.8.dp, tokens.palette.borderColor, shape)
                                     .clickable { onSelectTrack(trk) }
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -3762,7 +3803,7 @@ fun TrackTagEditorDialog(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(tokens.palette.surface2)
-                                            .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                            .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
                                             .bouncyClick {
                                                 title = match.title
                                                 artist = match.artist
@@ -3883,7 +3924,7 @@ fun TrackTagEditorDialog(
                                             .height(44.dp)
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(if (lit) Color(0xFFFFD84D) else tokens.palette.surface2)
-                                            .border(if (lit) 2.4.dp else 1.6.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                                            .border(if (lit) 2.4.dp else 1.6.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
                                             .bouncyClick { rating = if (rating == star) 0 else star },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -3974,7 +4015,7 @@ private fun BrutalTagInputField(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(tokens.palette.surface2)
-                .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
                 .padding(horizontal = 12.dp, vertical = if (singleLine) 11.dp else 10.dp),
             verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -4080,7 +4121,7 @@ fun QuickJumpPaletteDialog(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(tokens.palette.surface)
-                                    .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                                    .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
                                     .padding(horizontal = 14.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -4141,7 +4182,7 @@ fun QuickJumpPaletteDialog(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(tokens.palette.surface2)
-                                        .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                        .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
                                         .bouncyClick {
                                             if (idx < 0) onOpenNowPlaying() else onNavigateTab(idx)
                                             onDismiss()
@@ -4190,7 +4231,7 @@ fun QuickJumpPaletteDialog(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(tokens.palette.surface)
-                                        .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                        .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
                                         .bouncyClick {
                                             onPlayTrack(t)
                                             onDismiss()
@@ -4237,7 +4278,7 @@ fun QuickJumpPaletteDialog(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(tokens.palette.surface)
-                                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
                                     .bouncyClick {
                                         onSelectTheme(thm.id)
                                         onDismiss()
