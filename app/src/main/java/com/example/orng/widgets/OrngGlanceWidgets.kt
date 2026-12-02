@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas as AndroidCanvas
-import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -17,6 +16,7 @@ import android.net.Uri
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
@@ -50,7 +50,6 @@ import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
-import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
@@ -567,7 +566,6 @@ object BounzeWidgetArtRenderer {
             return defaultRatio
         }
         val aspect = (launcherSize.width.value / launcherSize.height.value).coerceIn(0.45f, 3.2f)
-        // Keep pixel count comfortably under RemoteViews binder limits (~240k px max) while ultra-crisp
         val targetPixels = 215_000f
         val h = kotlin.math.sqrt(targetPixels / aspect).roundToInt().coerceIn(220, 620)
         val w = (h * aspect).roundToInt().coerceIn(220, 740)
@@ -929,7 +927,6 @@ object BounzeWidgetArtRenderer {
             drawEllipsizedText(c, st.techBadge, textX, artTop + 94f * s, textMaxW, badgeTp)
         }
 
-        // Bottom Transport Row (Prev · PLAY/PAUSE Lime Pill · Next)
         val ctrlY = inner.bottom - 38f * s
         val cx = inner.centerX()
         drawTransportIcon(c, "PREV", cx - 120f * s, ctrlY, 22f * s, ink)
@@ -975,7 +972,6 @@ object BounzeWidgetArtRenderer {
             drawEllipsizedText(c, st.techBadge, textX, artRect.top + 108f * s, textMaxW, badgeTp)
         }
 
-        // Progress Rail at bottom
         val railH = 14f * s
         val railTop = h - pad - railH - 8f * s
         val railRect = RectF(pad, railTop, w - pad, railTop + railH)
@@ -1009,7 +1005,6 @@ object BounzeWidgetArtRenderer {
         drawEllipsizedText(c, st.title, lcdRect.left + 14f * s, lcdRect.top + 70f * s, innerMaxW, titleTp)
         drawEllipsizedText(c, st.artist, lcdRect.left + 14f * s, lcdRect.top + 102f * s, innerMaxW, artistTp)
 
-        // Mini LCD progress bar
         val pRect = RectF(lcdRect.left + 14f * s, lcdRect.bottom - 24f * s, lcdRect.right - 14f * s, lcdRect.bottom - 12f * s)
         drawBrutalCard(c, pRect, 6f * s, android.graphics.Color.WHITE, ink, 2.2f * s)
         c.drawRoundRect(
@@ -1017,7 +1012,6 @@ object BounzeWidgetArtRenderer {
             4f * s, 4f * s, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3300FF.toInt() }
         )
 
-        // Tactile Circular Click-Wheel
         val wheelAreaTop = lcdRect.bottom + 18f * s
         val wheelR = min((w - pad * 2f) * 0.44f, (h - wheelAreaTop - pad) * 0.46f)
         val cx = w / 2f
@@ -1074,7 +1068,6 @@ object BounzeWidgetArtRenderer {
         drawEllipsizedText(c, st.title, lcdRect.left + 16f * s, lcdRect.centerY() + 10f * s, maxW, titleTp)
         drawEllipsizedText(c, st.artist, lcdRect.left + 16f * s, lcdRect.bottom - 26f * s, maxW, artistTp)
 
-        // Wheel on right
         c.drawCircle(wheelCx + 4f * s, wheelCy + 4f * s, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
         c.drawCircle(wheelCx, wheelCy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
         c.drawCircle(wheelCx, wheelCy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = 4.4f * s })
@@ -1112,7 +1105,6 @@ object BounzeWidgetArtRenderer {
         c.drawCircle(cx, cy, discR * 0.12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cream })
         c.restore()
 
-        // Mini tonearm silhouette resting on top-right of platter
         val armPivot = Offset(cx + discR * 0.90f, cy - discR * 0.78f)
         val armTip = Offset(cx + discR * (if (st.isPlaying) 0.56f else 0.82f), cy + discR * 0.28f)
         c.drawLine(armPivot.x, armPivot.y, armTip.x, armTip.y, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; strokeWidth = 5f * s; strokeCap = Paint.Cap.ROUND })
@@ -1187,7 +1179,6 @@ object BounzeWidgetArtRenderer {
         val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = 27f * s; color = ink }
         drawEllipsizedText(c, st.title, labelRect.left + 18f * s, labelRect.centerY() + 10f * s, (sidePill.left - 14f * s - (labelRect.left + 18f * s)).coerceAtLeast(40f), titleTp)
 
-        // Dual Cassette Spools + Tape Window
         val spoolY = h * 0.74f
         val spoolR = 34f * s
         val leftSpoolX = w * 0.22f
@@ -1233,7 +1224,6 @@ object BounzeWidgetArtRenderer {
         val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = 29f * s; color = android.graphics.Color.WHITE }
         drawEllipsizedText(c, st.title, pad, pad + 36f * s, titleMaxW, titleTp)
 
-        // 12-Bar EQ Spectrum matching Theme Studio exactly
         val heights = floatArrayOf(0.42f, 0.80f, 1.0f, 0.66f, 0.90f, 0.50f, 0.76f, 0.95f, 0.60f, 0.85f, 0.45f, 0.72f)
         val barTopMax = pad + 72f * s
         val barBottom = h - pad
