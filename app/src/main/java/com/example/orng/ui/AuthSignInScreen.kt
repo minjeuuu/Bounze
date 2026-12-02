@@ -1,6 +1,7 @@
 package com.example.orng.ui
 
 import android.content.Context
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -13,7 +14,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +26,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -33,12 +35,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,8 +60,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -89,6 +95,7 @@ fun AuthSignInDialog(
 ) {
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -105,13 +112,13 @@ fun AuthSignInDialog(
     val providerBadgeLabel = remember(account.authProvider) {
         when {
             account.authProvider.contains("google", ignoreCase = true) ||
-                account.authProvider.contains("oauth", ignoreCase = true) -> "GOOGLE"
-            account.authProvider.contains("email", ignoreCase = true) -> "EMAIL"
-            else -> "LOCAL"
+                account.authProvider.contains("oauth", ignoreCase = true) -> "GOOGLE ACCOUNT"
+            account.authProvider.contains("email", ignoreCase = true) -> "EMAIL VAULT"
+            else -> "LOCAL PROFILE"
         }
     }
 
-    BounzeFullBleedDialog(onDismissRequest = onDismiss) {
+    BounzeFullBleedDialog(onDismissRequest = onDismiss, lightStatusBarIcons = true) {
         BackHandler(enabled = true) { onDismiss() }
 
         OrngBackdrop(
@@ -130,58 +137,13 @@ fun AuthSignInDialog(
                         .fillMaxSize()
                         .widthIn(max = 620.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFFFFD84D))
-                            .statusBarsPadding()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            NeoBrutalCircleButton(
-                                onClick = onDismiss,
-                                bgColor = Color(0xFF111111),
-                                size = 42.dp,
-                                modifier = Modifier.testTag("auth_close_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Close",
-                                    tint = Color(0xFFCCFF00),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (account.isSignedIn) "ACCOUNT" else "SIGN IN",
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontFamily = tokens.displayFont,
-                                        fontWeight = FontWeight.Black,
-                                        letterSpacing = 0.5.sp
-                                    ),
-                                    color = Color(0xFF111111),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (account.isSignedIn) "CLOUD SYNC ACTIVE" else "GOOGLE OR EMAIL · SYNC LIBRARY",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Black
-                                    ),
-                                    color = Color(0xFF282433),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
-                    }
+                    // Edge-to-edge zero-crop header extending cleanly behind status bar & display cutout
+                    BrutalModalTopHeader(
+                        title = if (account.isSignedIn) "BOUNZE! ACCOUNT" else "BOUNZE! SIGN IN",
+                        subtitle = if (account.isSignedIn) "CLOUD SYNC ACTIVE" else "GOOGLE OR EMAIL · SYNC SOUND VAULT",
+                        headerBg = if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFFFFD84D),
+                        onClose = onDismiss
+                    )
 
                     Column(
                         modifier = Modifier
@@ -204,7 +166,7 @@ fun AuthSignInDialog(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(64.dp)
+                                            .size(66.dp)
                                             .clip(CircleShape)
                                             .background(Color(0xFFCCFF00))
                                             .border(2.4.dp, Color(0xFF111111), CircleShape),
@@ -255,32 +217,42 @@ fun AuthSignInDialog(
                             }
 
                             OrngCard(containerColor = Color(0xFF14151D)) {
-                                Row(
+                                Column(
                                     modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(24.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "CLOUD SYNC ACTIVE",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontFamily = tokens.monoFont,
-                                                fontWeight = FontWeight.Black
-                                            ),
-                                            color = Color(0xFFCCFF00)
-                                        )
-                                        Text(
-                                            text = "Saved streams and playlists sync automatically to your account.",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.8f)
-                                        )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(24.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "CLOUD SYNC ACTIVE",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = tokens.monoFont,
+                                                    fontWeight = FontWeight.Black
+                                                ),
+                                                color = Color(0xFFCCFF00)
+                                            )
+                                            Text(
+                                                text = "Saved streams, custom themes, EQ profiles, and playlists stay linked to your account.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White.copy(alpha = 0.82f)
+                                            )
+                                        }
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OrngPillBadge(text = "ENCRYPTED SESSION", bgColor = Color(0xFF7CD4FF), contentColor = Color(0xFF111111), useMono = true)
+                                        OrngPillBadge(text = "VERIFIED", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
                                     }
                                 }
                             }
 
                             BrutalMechanicalButton(
                                 onClick = {
+                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                     isBusy = true
                                     GoogleAuthManager.signOut(credentialManager, scope) {
                                         isBusy = false
@@ -320,7 +292,7 @@ fun AuthSignInDialog(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.CloudDone,
+                                            imageVector = Icons.Rounded.VerifiedUser,
                                             contentDescription = null,
                                             tint = Color(0xFF111111),
                                             modifier = Modifier.size(24.dp)
@@ -328,7 +300,7 @@ fun AuthSignInDialog(
                                     }
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(
-                                            text = "SYNC YOUR SOUND VAULT",
+                                            text = "BOUNZE! SOUND VAULT",
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontFamily = tokens.displayFont,
                                                 fontWeight = FontWeight.Black
@@ -336,7 +308,7 @@ fun AuthSignInDialog(
                                             color = Color(0xFFCCFF00)
                                         )
                                         Text(
-                                            text = "Sign in with Google or Email to back up saved streams across your devices.",
+                                            text = "One-tap native Google Sign-In or Email & Password to sync your music hub.",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color.White.copy(alpha = 0.85f)
                                         )
@@ -347,6 +319,7 @@ fun AuthSignInDialog(
                             BrutalMechanicalButton(
                                 onClick = {
                                     if (isBusy) return@BrutalMechanicalButton
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                     isBusy = true
                                     statusMessage = null
                                     isError = false
@@ -356,7 +329,7 @@ fun AuthSignInDialog(
                                         onAuthSuccess = { snap ->
                                             isBusy = false
                                             onAccountChanged(snap)
-                                            onShowToast("Welcome, ${snap.displayName}!")
+                                            onShowToast("Welcome to BOUNZE!, ${snap.displayName}!")
                                             onDismiss()
                                         },
                                         onAuthError = { err ->
@@ -475,6 +448,30 @@ fun AuthSignInDialog(
                                                 passwordVisible = passwordVisible,
                                                 onTogglePasswordVisible = { passwordVisible = !passwordVisible }
                                             )
+
+                                            if (tab == "SIGN_UP" && password.isNotEmpty()) {
+                                                val strong = password.length >= 8 && password.any { it.isDigit() }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = if (strong) Color(0xFF16A34A) else Color(0xFFD97706),
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        text = if (strong) "STRONG PASSWORD" else if (password.length >= 6) "GOOD (ADD A NUMBER FOR STRONG)" else "MINIMUM 6 CHARACTERS",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black,
+                                                            fontSize = 9.sp
+                                                        ),
+                                                        color = tokens.palette.inkMuted
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
 
@@ -558,6 +555,52 @@ fun AuthSignInDialog(
                                             color = Color(0xFF111111)
                                         )
                                     }
+
+                                    if (authTab == "SIGN_IN") {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable {
+                                                        val cleanEmail = email.trim()
+                                                        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+                                                            isError = true
+                                                            statusMessage = "Enter your email above first to send a reset link"
+                                                            return@clickable
+                                                        }
+                                                        isBusy = true
+                                                        scope.launch {
+                                                            val res = SupabaseEmailAuthHelper.sendPasswordReset(context, cleanEmail)
+                                                            isBusy = false
+                                                            res.onSuccess { msg ->
+                                                                isError = false
+                                                                statusMessage = msg
+                                                            }.onFailure { err ->
+                                                                isError = true
+                                                                statusMessage = err.message ?: "Could not send reset email"
+                                                            }
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.LockReset, contentDescription = null, tint = tokens.palette.inkMuted, modifier = Modifier.size(15.dp))
+                                                Text(
+                                                    text = "FORGOT PASSWORD?",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = tokens.monoFont,
+                                                        fontWeight = FontWeight.Black,
+                                                        fontSize = 9.5.sp
+                                                    ),
+                                                    color = tokens.palette.inkMuted
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -574,7 +617,7 @@ private fun AuthInputBox(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
-    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    leadingIcon: ImageVector,
     keyboardType: KeyboardType = KeyboardType.Text,
     isPassword: Boolean = false,
     passwordVisible: Boolean = false,
@@ -723,6 +766,29 @@ private object SupabaseEmailAuthHelper {
                         infoMessage = "Account created! Check your email to confirm, then sign in."
                     )
                 }
+            }
+        }
+    }
+
+    suspend fun sendPasswordReset(
+        context: Context,
+        email: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val cfg = GoogleAuthManager.resolveSupabaseConfig(context)
+            ?: return@withContext Result.failure(IllegalStateException("Cloud sync is not configured"))
+        runCatching {
+            val payload = JSONObject().apply { put("email", email) }
+            val req = Request.Builder()
+                .url("${cfg.first}/auth/v1/recover")
+                .header("apikey", cfg.second)
+                .header("Content-Type", "application/json")
+                .post(payload.toString().toRequestBody(jsonType))
+                .build()
+            GoogleAuthManager.httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Unable to send password reset email (HTTP ${resp.code})")
+                }
+                "Password reset link sent to $email!"
             }
         }
     }
