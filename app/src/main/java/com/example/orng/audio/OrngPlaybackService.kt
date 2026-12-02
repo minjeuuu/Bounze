@@ -1,5 +1,6 @@
 package com.example.orng.audio
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -9,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -62,6 +64,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
@@ -80,20 +83,27 @@ class OrngPlaybackService : MediaSessionService() {
         private const val ACTION_NOTIF_NEXT = "com.example.orng.NOTIF_NEXT"
         private const val MAX_STREAM_RETRIES = 3
         private const val STREAM_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+
+        val karaokeProcessor = KaraokeVocalRemovalProcessor()
         val dspProcessor = OrngDspAudioProcessor()
     }
 
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
     private lateinit var streamOkHttpClient: OkHttpClient
+    private lateinit var launchPendingIntent: PendingIntent
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @Volatile
     private var activeThemeId: String = "acid_lime_brutal"
 
+    @Volatile
+    private var keepPinnedWhenPaused: Boolean = true
+
     private var streamRetryCount = 0
     private var retryJob: Job? = null
+    private var notifTickerJob: Job? = null
     private var lastSyncedTitle: String = ""
     private var lastSyncedArtist: String = ""
     private var lastSyncedPlaying: Boolean = false
@@ -111,7 +121,7 @@ class OrngPlaybackService : MediaSessionService() {
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(dspProcessor))
+                    .setAudioProcessors(arrayOf(karaokeProcessor, dspProcessor))
                     .build()
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -171,7 +181,7 @@ class OrngPlaybackService : MediaSessionService() {
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val pendingIntent = PendingIntent.getActivity(
+        launchPendingIntent = PendingIntent.getActivity(
             this,
             0,
             launchIntent,
@@ -179,7 +189,7 @@ class OrngPlaybackService : MediaSessionService() {
         )
 
         mediaSession = MediaSession.Builder(this, player)
-            .setSessionActivity(pendingIntent)
+            .setSessionActivity(launchPendingIntent)
             .setCallback(object : MediaSession.Callback {
                 override fun onCustomCommand(
                     session: MediaSession,
@@ -199,62 +209,7 @@ class OrngPlaybackService : MediaSessionService() {
                 actionFactory: MediaNotification.ActionFactory,
                 onNotificationChangedCallback: MediaNotification.Provider.Callback
             ): MediaNotification {
-                val p = mediaSession.player
-                val title = p.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() } ?: "No Track Loaded"
-                val artist = p.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() } ?: "BOUNZE Studio"
-                val isPlaying = p.isPlaying
-                val dur = p.duration.coerceAtLeast(1L)
-                val progress = if (p.duration > 0L) (p.currentPosition.toFloat() / dur).coerceIn(0f, 1f) else 0.35f
-
-                val palette = OrngThemes.byId(activeThemeId)
-                val bgBmp = renderNotifCardBitmap(palette.surface, palette.ink)
-                val progBmp = renderNotifProgressBitmap(progress, palette.accent, palette.surface2, palette.ink)
-                val prevBmp = renderNotifButtonBitmap(palette.surface2, palette.ink, palette.ink, NotifGlyph.PREV)
-                val playBmp = renderNotifButtonBitmap(palette.accent, palette.ink, palette.onAccent, if (isPlaying) NotifGlyph.PAUSE else NotifGlyph.PLAY)
-                val nextBmp = renderNotifButtonBitmap(palette.surface2, palette.ink, palette.ink, NotifGlyph.NEXT)
-
-                val views = RemoteViews(packageName, R.layout.notification_bounze_brutal).apply {
-                    setImageViewBitmap(R.id.notif_bg_canvas, bgBmp)
-                    setImageViewBitmap(R.id.notif_progress, progBmp)
-                    setImageViewBitmap(R.id.notif_prev, prevBmp)
-                    setImageViewBitmap(R.id.notif_play_pause, playBmp)
-                    setImageViewBitmap(R.id.notif_next, nextBmp)
-
-                    setTextViewText(R.id.notif_title, title)
-                    setTextColor(R.id.notif_title, palette.ink.toArgb())
-
-                    setTextViewText(R.id.notif_artist, artist)
-                    setTextColor(R.id.notif_artist, palette.inkMuted.toArgb())
-
-                    setTextViewText(R.id.notif_badge, if (isPlaying) "BOUNZE! ON AIR" else "BOUNZE! PAUSED")
-                    setInt(R.id.notif_badge, "setBackgroundColor", palette.cardHighlight.toArgb())
-                    setTextColor(R.id.notif_badge, Color(0xFF111111).toArgb())
-
-                    setOnClickPendingIntent(R.id.notif_prev, buildServiceActionIntent(ACTION_NOTIF_PREV, 101))
-                    setOnClickPendingIntent(R.id.notif_play_pause, buildServiceActionIntent(ACTION_NOTIF_TOGGLE, 102))
-                    setOnClickPendingIntent(R.id.notif_next, buildServiceActionIntent(ACTION_NOTIF_NEXT, 103))
-
-                    val coverFile = File(cacheDir, "widget_cover_active.png")
-                    val framedCover = renderNotifCoverBitmap(coverFile, palette.ink, palette.cardHighlight)
-                    if (framedCover != null) {
-                        setImageViewBitmap(R.id.notif_cover, framedCover)
-                    }
-                }
-
-                val notif = NotificationCompat.Builder(this@OrngPlaybackService, NOTIF_CHANNEL_ID)
-                    .setSmallIcon(R.mipmap.ic_launcher)
-                    .setContentTitle(title)
-                    .setContentText(artist)
-                    .setColor(palette.accent.toArgb())
-                    .setColorized(true)
-                    .setContentIntent(pendingIntent)
-                    .setCustomContentView(views)
-                    .setCustomBigContentView(views)
-                    .setOngoing(isPlaying)
-                    .setOnlyAlertOnce(true)
-                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                    .build()
-
+                val notif = buildNowPlayingNotification(mediaSession.player)
                 return MediaNotification(NOTIF_ID, notif)
             }
 
@@ -269,23 +224,29 @@ class OrngPlaybackService : MediaSessionService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
                     streamRetryCount = 0
+                    startNotificationProgressTicker()
                 } else {
                     AudioAnalysisBus.reset()
+                    stopNotificationProgressTicker()
                 }
+                refreshLiveNotification()
                 syncWidgets(isPlaying = isPlaying)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     streamRetryCount = 0
+                    refreshLiveNotification()
                 } else if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
                     AudioAnalysisBus.reset()
+                    stopNotificationProgressTicker()
                 }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 retryJob?.cancel()
                 streamRetryCount = 0
+                refreshLiveNotification()
                 syncWidgets(
                     title = mediaItem?.mediaMetadata?.title?.toString(),
                     artist = mediaItem?.mediaMetadata?.artist?.toString(),
@@ -294,6 +255,7 @@ class OrngPlaybackService : MediaSessionService() {
             }
 
             override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                refreshLiveNotification()
                 syncWidgets(
                     title = mediaMetadata.title?.toString(),
                     artist = mediaMetadata.artist?.toString(),
@@ -352,6 +314,21 @@ class OrngPlaybackService : MediaSessionService() {
         serviceScope.launch {
             prefs.settingsFlow.collectLatest { settings ->
                 activeThemeId = settings.activeThemeId
+                keepPinnedWhenPaused = settings.notificationKeepPinned
+
+                // Route karaoke to dedicated 4-band phase-coherent KaraokeVocalRemovalProcessor
+                karaokeProcessor.updateConfig { cur ->
+                    cur.copy(
+                        strength = settings.karaokeStrength.coerceIn(0f, 1f),
+                        mode = when (settings.lyricsStyleMode.uppercase()) {
+                            "GUIDE", "GUIDE_VOCAL" -> KaraokeEngineMode.GUIDE_VOCAL
+                            "ACAPELLA", "VOCAL_ISOLATE" -> KaraokeEngineMode.VOCAL_ISOLATE
+                            else -> KaraokeEngineMode.INSTRUMENTAL
+                        }
+                    )
+                }
+
+                // Keep OrngDspAudioProcessor focused on 10-band EQ, bass, stereo, 8D, reverb & loudness
                 dspProcessor.updateConfig(
                     DspConfig(
                         eqEnabled = settings.eqEnabled,
@@ -362,41 +339,180 @@ class OrngPlaybackService : MediaSessionService() {
                         autoPan8dSpeed = settings.autoPan8dSpeed,
                         balanceLr = settings.balanceLr,
                         monoDownmix = settings.monoDownmix,
-                        karaokeStrength = settings.karaokeStrength,
-                        karaokeMode = settings.lyricsStyleMode.ifBlank { "Full" },
+                        karaokeStrength = 0f,
                         reverbPreset = settings.reverbPreset,
                         reverbWet = settings.reverbWet,
                         loudnessGainDb = if (settings.loudnessNormalize) 2.5f else 0f
                     )
                 )
                 player.skipSilenceEnabled = settings.skipSilence
+                if (::player.isInitialized && player.mediaItemCount > 0) {
+                    refreshLiveNotification()
+                }
             }
         }
     }
 
+    private fun startNotificationProgressTicker() {
+        if (notifTickerJob?.isActive == true) return
+        notifTickerJob = serviceScope.launch {
+            while (isActive && ::player.isInitialized && player.isPlaying) {
+                delay(1_500L)
+                refreshLiveNotification()
+            }
+        }
+    }
+
+    private fun stopNotificationProgressTicker() {
+        notifTickerJob?.cancel()
+        notifTickerJob = null
+    }
+
+    private fun refreshLiveNotification() {
+        if (!::player.isInitialized || player.mediaItemCount == 0) return
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID, buildNowPlayingNotification(player))
+        }
+    }
+
+    private fun buildNowPlayingNotification(p: Player): Notification {
+        val title = p.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() } ?: "No Track Loaded"
+        val artist = p.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() } ?: "BOUNZE Studio"
+        val isPlaying = p.isPlaying
+        val dur = p.duration.coerceAtLeast(1L)
+        val progress = if (p.duration > 0L) (p.currentPosition.toFloat() / dur).coerceIn(0f, 1f) else 0.04f
+
+        val palette = OrngThemes.byId(activeThemeId)
+        val coverFile = File(cacheDir, "widget_cover_active.png")
+        val rawCoverBmp = if (coverFile.exists()) {
+            runCatching { BitmapFactory.decodeFile(coverFile.absolutePath) }.getOrNull()
+        } else null
+
+        val bgBmp = renderAlbumArtBackdropCard(rawCoverBmp, palette.surface, palette.accent)
+        val framedCover = renderNotifCoverBitmap(rawCoverBmp, Color(0xFF111111), palette.cardHighlight)
+        rawCoverBmp?.recycle()
+
+        val progBmp = renderNotifProgressBitmap(
+            progress = progress,
+            fill = Color(0xFFCCFF00),
+            track = Color(0x55FFFFFF),
+            border = Color(0xFF111111)
+        )
+        val prevBmp = renderNotifButtonBitmap(Color(0xE6FFFFFF), Color(0xFF111111), Color(0xFF111111), NotifGlyph.PREV)
+        val playBmp = renderNotifButtonBitmap(Color(0xFFCCFF00), Color(0xFF111111), Color(0xFF111111), if (isPlaying) NotifGlyph.PAUSE else NotifGlyph.PLAY)
+        val nextBmp = renderNotifButtonBitmap(Color(0xE6FFFFFF), Color(0xFF111111), Color(0xFF111111), NotifGlyph.NEXT)
+
+        val views = RemoteViews(packageName, R.layout.notification_bounze_brutal).apply {
+            setImageViewBitmap(R.id.notif_bg_canvas, bgBmp)
+            setImageViewBitmap(R.id.notif_progress, progBmp)
+            setImageViewBitmap(R.id.notif_prev, prevBmp)
+            setImageViewBitmap(R.id.notif_play_pause, playBmp)
+            setImageViewBitmap(R.id.notif_next, nextBmp)
+
+            setTextViewText(R.id.notif_title, title)
+            setTextColor(R.id.notif_title, Color.White.toArgb())
+
+            setTextViewText(R.id.notif_artist, artist)
+            setTextColor(R.id.notif_artist, Color(0xFFE2E4EE).toArgb())
+
+            setTextViewText(R.id.notif_badge, if (isPlaying) "BOUNZE! ON AIR" else "BOUNZE! PAUSED")
+            setInt(R.id.notif_badge, "setBackgroundColor", Color(0xFFCCFF00).toArgb())
+            setTextColor(R.id.notif_badge, Color(0xFF111111).toArgb())
+
+            setOnClickPendingIntent(R.id.notif_prev, buildServiceActionIntent(ACTION_NOTIF_PREV, 101))
+            setOnClickPendingIntent(R.id.notif_play_pause, buildServiceActionIntent(ACTION_NOTIF_TOGGLE, 102))
+            setOnClickPendingIntent(R.id.notif_next, buildServiceActionIntent(ACTION_NOTIF_NEXT, 103))
+
+            if (framedCover != null) {
+                setImageViewBitmap(R.id.notif_cover, framedCover)
+            }
+        }
+
+        val shouldPin = isPlaying || keepPinnedWhenPaused
+        return NotificationCompat.Builder(this, NOTIF_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(artist)
+            .setColor(palette.accent.toArgb())
+            .setColorized(true)
+            .setContentIntent(launchPendingIntent)
+            .setCustomContentView(views)
+            .setCustomBigContentView(views)
+            .setOngoing(shouldPin)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+    }
+
     private enum class NotifGlyph { PLAY, PAUSE, PREV, NEXT }
 
-    private fun renderNotifCardBitmap(surface: Color, border: Color): Bitmap {
+    /**
+     * Renders the notification card background using the active track's album cover
+     * (center-cropped + darkened with a rich gradient scrim) like native Android media players,
+     * framed cleanly for Neo-Brutalist buttons and seekbar on top.
+     */
+    private fun renderAlbumArtBackdropCard(cover: Bitmap?, fallbackSurface: Color, accent: Color): Bitmap {
         val w = 720
-        val h = 210
-        val shadow = 10f
-        val stroke = 6f
-        val radius = 30f
+        val h = 216
+        val radius = 34f
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
+        val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
+        val clipPath = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
+
+        c.save()
+        c.clipPath(clipPath)
+
+        if (cover != null) {
+            val scale = maxOf(w.toFloat() / cover.width.coerceAtLeast(1), h.toFloat() / cover.height.coerceAtLeast(1))
+            val scaledW = cover.width * scale
+            val scaledH = cover.height * scale
+            val dx = (w - scaledW) * 0.5f
+            val dy = (h - scaledH) * 0.5f
+            val m = Matrix().apply {
+                postScale(scale, scale)
+                postTranslate(dx, dy)
+            }
+            c.drawBitmap(cover, m, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+
+            // Smooth dark gradient scrim so white title/artist & Neo-Brutal controls are always legible
+            val scrim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, w.toFloat(), h.toFloat(),
+                    intArrayOf(
+                        android.graphics.Color.argb(185, 14, 15, 22),
+                        android.graphics.Color.argb(155, 14, 15, 22),
+                        android.graphics.Color.argb(205, 10, 11, 16)
+                    ),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            c.drawRect(rect, scrim)
+        } else {
+            val grad = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, w.toFloat(), h.toFloat(),
+                    intArrayOf(Color(0xFF14151E).toArgb(), accent.copy(alpha = 0.35f).toArgb(), Color(0xFF101118).toArgb()),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+            }
+            c.drawRect(rect, grad)
+        }
+        c.restore()
+
+        // Crisp subtle outer border
         c.drawRoundRect(
-            RectF(shadow, shadow, w.toFloat(), h.toFloat()),
+            RectF(2f, 2f, w - 2f, h - 2f),
             radius, radius,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = border.toArgb() }
-        )
-        val face = RectF(stroke * 0.5f, stroke * 0.5f, w - shadow - stroke * 0.5f, h - shadow - stroke * 0.5f)
-        c.drawRoundRect(face, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = surface.toArgb() })
-        c.drawRoundRect(
-            face, radius, radius,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = border.toArgb()
+                color = android.graphics.Color.argb(70, 255, 255, 255)
                 style = Paint.Style.STROKE
-                strokeWidth = stroke
+                strokeWidth = 3f
             }
         )
         return bmp
@@ -404,23 +520,41 @@ class OrngPlaybackService : MediaSessionService() {
 
     private fun renderNotifProgressBitmap(progress: Float, fill: Color, track: Color, border: Color): Bitmap {
         val w = 640
-        val h = 22
+        val h = 28
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val rect = RectF(2f, 2f, w - 2f, h - 2f)
-        val frac = progress.coerceIn(0.04f, 1f)
-        c.drawRoundRect(rect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = track.toArgb() })
+        val rect = RectF(4f, 7f, w - 4f, h - 7f)
+        val frac = progress.coerceIn(0.03f, 1f)
+        c.drawRoundRect(rect, 7f, 7f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = track.toArgb() })
+        val fillRight = rect.left + rect.width() * frac
         c.drawRoundRect(
-            RectF(rect.left, rect.top, rect.left + rect.width() * frac, rect.bottom),
-            10f, 10f,
+            RectF(rect.left, rect.top, fillRight, rect.bottom),
+            7f, 7f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill.toArgb() }
         )
         c.drawRoundRect(
-            rect, 10f, 10f,
+            rect, 7f, 7f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = border.toArgb()
                 style = Paint.Style.STROKE
-                strokeWidth = 3.5f
+                strokeWidth = 3.2f
+            }
+        )
+        // Neo-Brutalist mechanical vertical thumb block
+        val thumbW = 14f
+        val tx = fillRight.coerceIn(rect.left + thumbW, rect.right - thumbW)
+        c.drawRoundRect(
+            RectF(tx - thumbW * 0.5f, 2f, tx + thumbW * 0.5f, h - 2f),
+            4f, 4f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill.toArgb() }
+        )
+        c.drawRoundRect(
+            RectF(tx - thumbW * 0.5f, 2f, tx + thumbW * 0.5f, h - 2f),
+            4f, 4f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = border.toArgb()
+                style = Paint.Style.STROKE
+                strokeWidth = 3f
             }
         )
         return bmp
@@ -432,49 +566,52 @@ class OrngPlaybackService : MediaSessionService() {
         val c = Canvas(bmp)
         val cx = s / 2f
         val cy = s / 2f
-        val r = s * 0.43f
-        c.drawCircle(cx + 4f, cy + 4f, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = border.toArgb() })
-        c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill.toArgb() })
-        c.drawCircle(
-            cx, cy, r,
+        val rect = RectF(5f, 5f, s - 11f, s - 11f)
+        val radius = 22f
+        c.drawRoundRect(
+            RectF(rect.left + 5f, rect.top + 5f, rect.right + 5f, rect.bottom + 5f),
+            radius, radius,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = border.toArgb() }
+        )
+        c.drawRoundRect(rect, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill.toArgb() })
+        c.drawRoundRect(
+            rect, radius, radius,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = border.toArgb()
                 style = Paint.Style.STROKE
-                strokeWidth = 5f
+                strokeWidth = 4.5f
             }
         )
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = glyphColor.toArgb(); style = Paint.Style.FILL }
         when (glyph) {
             NotifGlyph.PLAY -> {
-                val path = Path().apply { moveTo(cx - 10f, cy - 16f); lineTo(cx + 16f, cy); lineTo(cx - 10f, cy + 16f); close() }
+                val path = Path().apply { moveTo(cx - 10f, cy - 16f); lineTo(cx + 15f, cy - 2f); lineTo(cx - 10f, cy + 12f); close() }
                 c.drawPath(path, p)
             }
             NotifGlyph.PAUSE -> {
-                c.drawRoundRect(RectF(cx - 13f, cy - 15f, cx - 4f, cy + 15f), 3f, 3f, p)
-                c.drawRoundRect(RectF(cx + 4f, cy - 15f, cx + 13f, cy + 15f), 3f, 3f, p)
+                c.drawRoundRect(RectF(cx - 14f, cy - 16f, cx - 5f, cy + 12f), 3f, 3f, p)
+                c.drawRoundRect(RectF(cx + 3f, cy - 16f, cx + 12f, cy + 12f), 3f, 3f, p)
             }
             NotifGlyph.PREV -> {
-                c.drawRoundRect(RectF(cx - 16f, cy - 13f, cx - 10f, cy + 13f), 2f, 2f, p)
-                val path = Path().apply { moveTo(cx - 8f, cy); lineTo(cx + 14f, cy - 14f); lineTo(cx + 14f, cy + 14f); close() }
+                c.drawRoundRect(RectF(cx - 17f, cy - 14f, cx - 11f, cy + 10f), 2f, 2f, p)
+                val path = Path().apply { moveTo(cx - 9f, cy - 2f); lineTo(cx + 13f, cy - 14f); lineTo(cx + 13f, cy + 10f); close() }
                 c.drawPath(path, p)
             }
             NotifGlyph.NEXT -> {
-                c.drawRoundRect(RectF(cx + 10f, cy - 13f, cx + 16f, cy + 13f), 2f, 2f, p)
-                val path = Path().apply { moveTo(cx + 8f, cy); lineTo(cx - 14f, cy - 14f); lineTo(cx - 14f, cy + 14f); close() }
+                c.drawRoundRect(RectF(cx + 8f, cy - 14f, cx + 14f, cy + 10f), 2f, 2f, p)
+                val path = Path().apply { moveTo(cx + 6f, cy - 2f); lineTo(cx - 16f, cy - 14f); lineTo(cx - 16f, cy + 10f); close() }
                 c.drawPath(path, p)
             }
         }
         return bmp
     }
 
-    private fun renderNotifCoverBitmap(file: File, border: Color, fallbackBg: Color): Bitmap? {
-        if (!file.exists()) return null
-        val src = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull() ?: return null
+    private fun renderNotifCoverBitmap(src: Bitmap?, border: Color, fallbackBg: Color): Bitmap? {
+        if (src == null) return null
         val size = 144
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         val scaled = Bitmap.createScaledBitmap(src, size - 8, size - 8, true)
-        if (scaled !== src) src.recycle()
         val rect = RectF(4f, 4f, size - 4f, size - 4f)
         val shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         shader.setLocalMatrix(Matrix().apply { setTranslate(4f, 4f) })
@@ -488,7 +625,7 @@ class OrngPlaybackService : MediaSessionService() {
                 strokeWidth = 5.5f
             }
         )
-        scaled.recycle()
+        if (scaled !== src) scaled.recycle()
         return out
     }
 
@@ -521,7 +658,7 @@ class OrngPlaybackService : MediaSessionService() {
                 "BOUNZE! Now Playing",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Theme-matched Neo-Brutalist playback controls"
+                description = "Pinned album-art playback controls"
                 setShowBadge(false)
             }
             nm.createNotificationChannel(ch)
@@ -570,6 +707,7 @@ class OrngPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         retryJob?.cancel()
+        stopNotificationProgressTicker()
         serviceScope.cancel()
         mediaSession?.run {
             player.release()
