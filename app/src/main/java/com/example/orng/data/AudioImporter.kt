@@ -25,7 +25,6 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
-import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.util.Locale
 import java.util.UUID
@@ -166,11 +165,6 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         """(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*\d{2}:\d{2}:\d{2}[,.]\d{3}"""
     )
 
-    // Never exclude "android" so user audio inside /Android/media/ or app folders is always scanned!
-    private val excludedSystemFolders = setOf(
-        "alarms", "notifications", "ringtones", "ui", "system"
-    )
-
     suspend fun importDocumentUris(
         uris: List<Uri>,
         sourceLabel: String = "Imported Files",
@@ -194,7 +188,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             if (SUPPORTED_LYRIC_EXTENSIONS.contains(ext)) {
                 val base = displayName.substringBeforeLast('.').trim()
                 if (base.isNotEmpty()) lrcMap[base] = uri
-            } else if (existingUris.contains(uri.toString())) {
+            } else if (existingUris.contains(uri.toString()) || TrackSanitizer.isGarbageFilePath(uri.path, displayName)) {
                 skippedCounter.incrementAndGet()
             } else {
                 audioCandidates.add(uri to displayName)
@@ -222,7 +216,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         extractedResults.forEach { pair ->
             val track = pair?.first
             val embeddedLrc = pair?.second
-            if (track != null) {
+            if (track != null && !TrackSanitizer.isGarbageTrack(track)) {
                 db.trackDao().upsertTrack(track)
                 newTracks.add(track)
                 added++
@@ -271,8 +265,9 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
 
     /**
      * Ultra-Fast Parallel MediaStore + FileSystem Audio & .LRC Scanner:
-     * 1. Scans 100% of MediaStore.Audio.Media entries (never drops tracks like au_uu_SzH34yR2).
-     * 2. Runs a secondary MediaStore.Files pass to catch any FLAC/WAV/OPUS/ALAC/OGG files missed by Audio index.
+     * 1. Pre-filters invalid cache/temp files (like `au_uu_SzH34yR2`, chat voice notes, and system sounds)
+     *    via `TrackSanitizer.isGarbageFilePath` BEFORE opening files.
+     * 2. Scans ALL MediaStore.Audio.Media + MediaStore.Files entries so valid music never stops early.
      * 3. Extracts metadata & embedded artwork concurrently (4 parallel workers) for blazing speed.
      * 4. Pairs matching .lrc/.txt/.srt files from the same folder, Lyrics/ subfolder, or parent Lyrics/ folder.
      */
@@ -338,13 +333,12 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                     val displayName = cursor.getString(nameCol) ?: "Track"
                     val rawPath = if (dataCol >= 0) cursor.getString(dataCol) else null
 
-                    // Only skip tiny UI sound effects (< 2s) or system ringtone/alarm folders
-                    if (durMs in 1L..1999L) continue
-                    if (!rawPath.isNullOrBlank()) {
-                        val lowerPath = rawPath.lowercase(Locale.US)
-                        if (excludedSystemFolders.any { sys -> lowerPath.contains("/$sys/") }) continue
-                        seenFilePaths.add(rawPath)
+                    // Immediately reject garbage/cache IDs like au_uu_SzH34yR2, voice notes & tiny blips
+                    if (TrackSanitizer.isGarbageFilePath(rawPath, displayName, durMs)) continue
+                    if (TrackSanitizer.isGarbageFilePath(rawPath, titleStr, durMs)) continue
 
+                    if (!rawPath.isNullOrBlank()) {
+                        seenFilePaths.add(rawPath)
                         val audioFile = File(rawPath)
                         findMatchingSiblingLrcFile(audioFile, titleStr, artistStr)?.let { lrcFile ->
                             siblingLrcByTrackUri[uriStr] = lrcFile
@@ -375,7 +369,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             }
         }
 
-        // Pass 2: Secondary MediaStore.Files scan for any audio formats missed by MediaStore.Audio
+        // Pass 2: Secondary MediaStore.Files scan for lossless/hi-res formats missed by MediaStore.Audio
         runCatching {
             val filesUri = MediaStore.Files.getContentUri("external")
             val fileProj = arrayOf(
@@ -397,11 +391,8 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                     if (!SUPPORTED_AUDIO_EXTENSIONS.contains(ext) && !mime.startsWith("audio/")) continue
 
                     val rawPath = if (dataCol >= 0) c.getString(dataCol) else null
-                    if (!rawPath.isNullOrBlank()) {
-                        val lowerPath = rawPath.lowercase(Locale.US)
-                        if (excludedSystemFolders.any { sys -> lowerPath.contains("/$sys/") }) continue
-                        if (!seenFilePaths.add(rawPath)) continue
-                    }
+                    if (TrackSanitizer.isGarbageFilePath(rawPath, name)) continue
+                    if (!rawPath.isNullOrBlank() && !seenFilePaths.add(rawPath)) continue
 
                     val fileId = c.getLong(idCol)
                     val docUri = ContentUris.withAppendedId(filesUri, fileId)
@@ -455,7 +446,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         extractedResults.forEach { pair ->
             val track = pair?.first
             val embeddedLrc = pair?.second
-            if (track != null) {
+            if (track != null && !TrackSanitizer.isGarbageTrack(track)) {
                 db.trackDao().upsertTrack(track)
                 newTracks.add(track)
                 added++
@@ -738,9 +729,6 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         return pairedCount
     }
 
-    /**
-     * Converts standard SubRip (.srt) subtitle files into synced [mm:ss.xx] LRC lines.
-     */
     private fun convertSrtToLrc(srt: String): String {
         val sb = StringBuilder()
         val blocks = srt.replace("\r\n", "\n").split(Regex("\n{2,}"))
@@ -860,14 +848,16 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                     val docUri = DocumentsContract.buildDocumentUriUsingTree(rootTreeUri, docId)
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                         val lowerDir = name.lowercase(Locale.US)
-                        if (!excludedSystemFolders.contains(lowerDir)) {
+                        if (lowerDir !in setOf("alarms", "notifications", "ringtones", "ui", "system", ".cache", ".trash")) {
                             val sub = DocumentsContract.buildChildDocumentsUriUsingTree(rootTreeUri, docId)
                             collectRecursive(rootTreeUri, sub, audioOut, lrcOut, depth + 1)
                         }
                     } else {
                         val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
                         if (mime.startsWith("audio/") || SUPPORTED_AUDIO_EXTENSIONS.contains(ext)) {
-                            audioOut.add(docUri)
+                            if (!TrackSanitizer.isGarbageFilePath(docUri.path, name)) {
+                                audioOut.add(docUri)
+                            }
                         } else if (SUPPORTED_LYRIC_EXTENSIONS.contains(ext)) {
                             val base = name.substringBeforeLast('.').trim()
                             if (base.isNotEmpty()) {
@@ -1157,7 +1147,6 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
 
     private fun parseOggVorbisComments(buf: ByteArray, len: Int): RichFileTags {
         val map = mutableMapOf<String, String>()
-        // Locate "\x03vorbis" or "OpusTags" header inside first 16 KB
         val limit = minOf(len - 12, 16_384)
         for (i in 0 until limit) {
             if (buf[i] == 3.toByte() && buf[i + 1] == 'v'.code.toByte() &&
