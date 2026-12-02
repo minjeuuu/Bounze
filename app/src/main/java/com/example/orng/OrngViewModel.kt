@@ -60,12 +60,12 @@ import com.example.orng.data.ShelfEntity
 import com.example.orng.data.ShelfItemEntity
 import com.example.orng.data.ShuffleModeState
 import com.example.orng.data.TrackEntity
+import com.example.orng.data.TrackSanitizer
 import com.example.orng.data.VisualizerPresetEntity
 import com.example.orng.data.WidgetLayoutEntity
 import com.example.orng.data.encodeFloatList
 import com.example.orng.data.parseFloatList
 import com.example.orng.lyrics.LrcParser
-import com.example.orng.lyrics.LyricCardExporter
 import com.example.orng.lyrics.LyricDisplayRule
 import com.example.orng.lyrics.LyricsFetchStatus
 import com.example.orng.lyrics.LyricsProvider
@@ -112,6 +112,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 data class ToastMessage(
     val id: String = UUID.randomUUID().toString(),
@@ -187,7 +188,12 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         db.trackDao().observeAllTracks(),
         _deletedTrackKeys
     ) { list, deleted ->
-        list.filter { it.isLocalFile && !deleted.contains(it.id) && !deleted.contains(it.uriString) }
+        list.filter {
+            it.isLocalFile &&
+                !deleted.contains(it.id) &&
+                !deleted.contains(it.uriString) &&
+                !TrackSanitizer.isGarbageTrack(it)
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val allLyrics: StateFlow<List<LyricsEntity>> = db.lyricsDao().observeAllLyrics()
@@ -288,7 +294,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.Eagerly, OrngThemes.AcidLimeBrutal)
 
     /**
-     * Guarantees crystal-clear text, icon, border, and surface contrast in both Dark Mode and Light Mode.
+     * Enforces crisp WCAG contrast ratios across Dark Mode and Light Mode for every text,
+     * icon, muted caption, accent badge, highlight tile, and Neo-Brutalist border.
      */
     val activePalette: StateFlow<OrngThemePalette> = combine(
         _baseAndArtPalette,
@@ -349,7 +356,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     private var sleepJob: Job? = null
     private var pomodoroJob: Job? = null
-    private var playbackSecondAccum = 0
+    private var playbackTickAccum = 0
     private var lastWidgetPushMs = 0L
 
     private val widgetCommandReceiver = object : BroadcastReceiver() {
@@ -382,7 +389,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             DemoLibraryGenerator.ensureInitialized(db, context)
             runCatching {
                 db.trackDao().getAllTracksOnce()
-                    .filter { !it.isLocalFile }
+                    .filter { !it.isLocalFile || TrackSanitizer.isGarbageTrack(it) }
                     .forEach { db.trackDao().deleteTrack(it.id) }
             }
             OfflineMediaDownloader.refreshDownloads(context)
@@ -466,9 +473,10 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // Ultra-responsive 45ms (~22 Hz) playback clock for zero-delay synced lyrics & waveform tracking
         viewModelScope.launch {
             while (true) {
-                delay(180L)
+                delay(45L)
                 val mc = mediaController
                 if (mc != null) {
                     val pos = mc.currentPosition.coerceAtLeast(0L)
@@ -482,16 +490,18 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         mc.seekTo(a)
                     }
 
-                    _playback.value = cur.copy(
-                        isPlaying = playing,
-                        positionMs = pos,
-                        durationMs = dur
-                    )
+                    if (cur.isPlaying != playing || cur.positionMs != pos || cur.durationMs != dur) {
+                        _playback.value = cur.copy(
+                            isPlaying = playing,
+                            positionMs = pos,
+                            durationMs = dur
+                        )
+                    }
 
                     if (playing && !cur.isMuted && cur.volume > 0.05f) {
-                        playbackSecondAccum++
-                        if (playbackSecondAccum >= 55) {
-                            playbackSecondAccum = 0
+                        playbackTickAccum++
+                        if (playbackTickAccum >= 222) { // ~10 seconds at 45ms/tick
+                            playbackTickAccum = 0
                             onRealPlaybackChunk(cur.currentTrack)
                         }
                     }
@@ -526,7 +536,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         if (getCachedResolvedStreams(videoId) != null) return
         streamPrefetchJob?.cancel()
         streamPrefetchJob = viewModelScope.launch(Dispatchers.IO) {
-            val resolved = withTimeoutOrNull(7000L) { YouTubeMusicService.resolveStreams(videoId) }
+            val resolved = withTimeoutOrNull(7500L) { YouTubeMusicService.resolveStreams(videoId) }
             if (resolved != null) {
                 cacheResolvedStreams(resolved)
             }
@@ -557,9 +567,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Polls live ICY StreamTitle metadata on active Radio streams and automatically generates
-     * 3-line time-synced lyrics (Original Script + Pronunciation/Baybayin + English Translation)
-     * whenever an actual song (never the station name or jingle) is detected!
+     * Polls live ICY StreamTitle metadata on active Radio streams and persists complete
+     * 3-line lyrics (Original + Pronunciation/Baybayin + English Translation) for every single line
+     * whenever an actual song (never the station name or jingle) is detected.
      */
     private fun startIcyMetadataPolling(streamUrl: String) {
         icyPollJob?.cancel()
@@ -596,7 +606,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                     lrcText = lyricRes.lrcText,
                                     isWordSynced = lyricRes.isWordSynced,
                                     existingOffsetMs = 0L,
-                                    initialTranslation = lyricRes.translationText
+                                    forceReTranslate = true
                                 )
                             }
                         }
@@ -613,7 +623,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
-                delay(14_000L)
+                delay(12_000L)
             }
         }
     }
@@ -657,6 +667,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                 currentTrack = track,
                                 queueIndex = idx,
                                 historyIds = nextHist,
+                                positionMs = 0L,
                                 abLoopStartMs = null,
                                 abLoopEndMs = null
                             )
@@ -686,7 +697,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         if (cur.id.startsWith("yt_") && !cur.isLocalFile) {
                             val vid = cur.id.removePrefix("yt_")
                             val attempts = streamErrorRetryIds.getOrDefault(vid, 0)
-                            if (attempts < 1) {
+                            if (attempts < 2) {
                                 streamErrorRetryIds[vid] = attempts + 1
                                 streamResolutionCache.remove(vid)
                                 val resumePos = _playback.value.positionMs.coerceAtLeast(0L)
@@ -695,8 +706,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                         isResolvingStream = true,
                                         autoRecoveryAttempts = attempts + 1
                                     )
-                                    val fresh = withTimeoutOrNull(7500L) {
-                                        YouTubeMusicService.resolveStreams(vid)
+                                    val fresh = withTimeoutOrNull(8500L) {
+                                        YouTubeMusicService.resolveStreams(vid, forceRefresh = true)
                                     }
                                     _nativeStreamSession.value = _nativeStreamSession.value.copy(
                                         isResolvingStream = false,
@@ -772,6 +783,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             currentTrack = track,
             queue = q,
             queueIndex = idx,
+            positionMs = 0L,
             durationMs = track.durationMs,
             abLoopStartMs = null,
             abLoopEndMs = null
@@ -801,7 +813,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                             lrcText = lrc.lrcText,
                             isWordSynced = lrc.isWordSynced,
                             existingOffsetMs = 0L,
-                            initialTranslation = lrc.translationText
+                            forceReTranslate = true
                         )
                     }
                 }
@@ -915,7 +927,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 getApplication<Application>().cacheDir.listFiles()?.forEach { it.deleteRecursively() }
             }
             streamResolutionCache.clear()
-            showToast("Cleared image & stream temp cache")
+            LyricsTranslator.clearCaches()
+            showToast("Cleared image, stream & lyrics temp cache")
         }
     }
 
@@ -1047,7 +1060,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             var cur = anchor
             while (remaining.isNotEmpty()) {
                 val next = remaining.minByOrNull { cand ->
-                    val bpmDist = kotlin.math.abs(cand.bpm - cur.bpm)
+                    val bpmDist = abs(cand.bpm - cur.bpm)
                     val genreBonus = if (cand.genre.equals(cur.genre, ignoreCase = true)) -12 else 0
                     val artistPenalty = if (cand.artist.equals(cur.artist, ignoreCase = true)) 18 else 0
                     bpmDist + genreBonus + artistPenalty
@@ -1078,6 +1091,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     fun restartTrack() {
         mediaController?.seekTo(0L)
+        _playback.value = _playback.value.copy(positionMs = 0L)
     }
 
     fun seekTo(ms: Long) {
@@ -1532,6 +1546,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 currentTrack = provisionalTrack,
                 queue = listOf(provisionalTrack),
                 queueIndex = 0,
+                positionMs = 0L,
                 durationMs = provisionalTrack.durationMs,
                 abLoopStartMs = null,
                 abLoopEndMs = null
@@ -1561,7 +1576,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             streamErrorRetryIds.remove(effectiveItem.videoId)
 
             val resolved = getCachedResolvedStreams(effectiveItem.videoId)
-                ?: withTimeoutOrNull(8500L) {
+                ?: withTimeoutOrNull(9000L) {
                     YouTubeMusicService.resolveStreams(effectiveItem.videoId)
                 }?.also { cacheResolvedStreams(it) }
 
@@ -1676,10 +1691,11 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             var removed = 0
             all.forEach { t ->
                 val isOnlineStray = !t.isLocalFile
+                val isGarbage = TrackSanitizer.isGarbageTrack(t)
                 val isMissingFile = t.uriString.startsWith("file://") &&
                     !File(Uri.parse(t.uriString).path.orEmpty()).exists()
                 val key = "${t.title.trim().lowercase()}|${t.artist.trim().lowercase()}|${t.durationMs / 2000L}"
-                if (isOnlineStray || isMissingFile || !seenKeys.add(key)) {
+                if (isOnlineStray || isGarbage || isMissingFile || !seenKeys.add(key)) {
                     db.trackDao().deleteTrack(t.id)
                     removed++
                 }
@@ -1838,19 +1854,45 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Persists lyrics while enforcing the exact 1-line / 2-line / 3-line display rules:
+     * Extracts Line 2 (Pronunciation / Restored Native Script / Baybayin) from an atomic `|||`
+     * translation LRC so `pronunciationByTrack` stays 100% populated alongside `translationText`.
+     */
+    private fun extractLine2LrcFromAtomic(lrcText: String, atomicTranslationLrc: String): String {
+        val parsed = LrcParser.parse(lrcText, atomicTranslationLrc)
+        if (parsed.lines.isEmpty()) return ""
+        return buildString {
+            parsed.lines.forEach { line ->
+                val (line2, _) = LyricsTranslator.splitDualTranslation(line.translation)
+                if (line2.isNotBlank()) {
+                    if (parsed.isSynced) {
+                        val ms = line.timestampMs.coerceAtLeast(0L)
+                        val mins = ms / 60_000L
+                        val secs = (ms % 60_000L) / 1000L
+                        val cs = (ms % 1000L) / 10L
+                        append(String.format(Locale.US, "[%02d:%02d.%02d]", mins, secs, cs))
+                    }
+                    append(line2)
+                    append('\n')
+                }
+            }
+        }.trim()
+    }
+
+    /**
+     * Persists complete 1-line / 2-line / 3-line lyrics using atomic ` ||| ` single-line encoding:
      * - English Track -> 1 line (Original only)
      * - Latin Language -> 2 lines (Original + English Translation)
-     * - Non-Latin Language -> 3 lines (Original + Pronunciation + English Translation)
-     * - Romanized Non-Latin -> 3 lines (Romanized + Native Script + English Translation)
-     * - Filipino Language -> 3 lines (Original + Baybayin + English Translation)
+     * - Non-Latin (Georgian, Armenian, Kazakh, Chechen, Korean, Japanese, etc.) -> 3 lines (Original + Pronunciation + English)
+     * - Romanized Non-Latin -> 3 lines (Romanized + Native Script + English)
+     * - Filipino (Tagalog, Ilocano, Cebuano, etc.) -> 3 lines (Original + Baybayin + English)
      */
     private suspend fun persistThreeLineLyricsForTrack(
         trackId: String,
         lrcText: String,
         isWordSynced: Boolean,
         existingOffsetMs: Long,
-        initialTranslation: String = ""
+        initialTranslation: String = "",
+        forceReTranslate: Boolean = false
     ) {
         val targetLang = settings.value.lyricsTranslationTargetLang.ifBlank { "en" }
         val rule = LyricsTranslator.classifyDisplayRule(lrcText, targetLang)
@@ -1868,23 +1910,33 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Generate Line 2 (Pronunciation / Baybayin) if applicable
-        when (rule) {
-            LyricDisplayRule.NON_LATIN_TRILINE -> {
+        // Always build atomic `Line2 ||| English` for 3-line rules so English translation is never missing
+        val needsAtomicRebuild = forceReTranslate ||
+            initialTranslation.isBlank() ||
+            (rule in setOf(
+                LyricDisplayRule.NON_LATIN_TRILINE,
+                LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE,
+                LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
+            ) && !initialTranslation.contains("|||"))
+
+        val finalTranslation = if (needsAtomicRebuild) {
+            LyricsTranslator.translateLrc(lrcText, targetLang)
+        } else {
+            initialTranslation
+        }
+
+        // Persist Line 2 (Pronunciation / Native Script / Baybayin) to pronunciation store as well
+        val extractedLine2 = extractLine2LrcFromAtomic(lrcText, finalTranslation)
+        when {
+            extractedLine2.isNotBlank() -> persistPronunciation(trackId, extractedLine2)
+            rule == LyricDisplayRule.NON_LATIN_TRILINE -> {
                 val pron = LyricsTranslator.romanizeLrc(lrcText)
                 if (pron.isNotBlank()) persistPronunciation(trackId, pron)
             }
-            LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> {
+            rule == LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> {
                 val bay = buildBaybayinLrc(lrcText)
                 if (bay.isNotBlank()) persistPronunciation(trackId, bay)
             }
-            else -> Unit
-        }
-
-        val finalTranslation = if (initialTranslation.isNotBlank()) {
-            initialTranslation
-        } else {
-            LyricsTranslator.translateLrc(lrcText, targetLang)
         }
 
         db.lyricsDao().upsertLyrics(
@@ -1961,14 +2013,15 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 trackId = track.id,
                 lrcText = existing.lrcText,
                 isWordSynced = existing.isEnhanced,
-                existingOffsetMs = existing.offsetMs
+                existingOffsetMs = existing.offsetMs,
+                forceReTranslate = true
             )
             prefs.update { it.copy(lyricsShowTranslation = true, lyricsShowPronunciation = true) }
             _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
                 isLoading = false,
                 message = "Translated to ${targetLang.uppercase()}"
             )
-            showToast("Lyrics translated to ${targetLang.uppercase()}")
+            showToast("3-line lyrics ready (${targetLang.uppercase()})")
         }
     }
 
@@ -2312,7 +2365,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     fun nudgeLyricsOffset(trackId: String, deltaMs: Long) {
         viewModelScope.launch {
             val existing = db.lyricsDao().getLyricsForTrack(trackId) ?: return@launch
-            db.lyricsDao().upsertLyrics(existing.copy(offsetMs = existing.offsetMs + deltaMs))
+            val next = (existing.offsetMs + deltaMs).coerceIn(-5000L, 5000L)
+            db.lyricsDao().upsertLyrics(existing.copy(offsetMs = next))
         }
     }
 
@@ -2366,7 +2420,28 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         if (track.id.startsWith("stream_")) return
         viewModelScope.launch {
             val existing = db.lyricsDao().getLyricsForTrack(track.id)
-            if (existing != null && existing.lrcText.isNotBlank()) return@launch
+            if (existing != null && existing.lrcText.isNotBlank()) {
+                // Upgrade any existing 3-line track whose legacy translation lacked the atomic `|||` English line
+                val targetLang = settings.value.lyricsTranslationTargetLang.ifBlank { "en" }
+                val rule = LyricsTranslator.classifyDisplayRule(existing.lrcText, targetLang)
+                val needsUpgrade = settings.value.lyricsShowTranslation &&
+                    rule in setOf(
+                        LyricDisplayRule.NON_LATIN_TRILINE,
+                        LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE,
+                        LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
+                    ) &&
+                    !existing.translationText.contains("|||")
+                if (needsUpgrade) {
+                    persistThreeLineLyricsForTrack(
+                        trackId = track.id,
+                        lrcText = existing.lrcText,
+                        isWordSynced = existing.isEnhanced,
+                        existingOffsetMs = existing.offsetMs,
+                        forceReTranslate = true
+                    )
+                }
+                return@launch
+            }
             val preferred = LyricsProvider.byId(settings.value.preferredLyricsProviderId)
             fetchOnlineLyricsForTrack(track = track, provider = preferred, silent = true)
         }
@@ -2430,7 +2505,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     lrcText = result.lrcText,
                     isWordSynced = result.isWordSynced,
                     existingOffsetMs = existing?.offsetMs ?: 0L,
-                    initialTranslation = result.translationText
+                    initialTranslation = result.translationText,
+                    forceReTranslate = true
                 )
                 _lyricsFetchStatus.value = LyricsFetchStatus(
                     isLoading = false,
@@ -2790,7 +2866,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         val lyricsObj = allLyrics.value.firstOrNull { it.trackId == t?.id }
         val parsed: ParsedLyrics? = lyricsObj?.let { LrcParser.parse(it.lrcText, it.translationText) }
         val activeIdx = if (parsed != null) {
-            LrcParser.activeLineIndex(parsed, pb.positionMs, lyricsObj?.offsetMs ?: 0L)
+            LrcParser.activeLineIndex(parsed, pb.positionMs + 220L, lyricsObj?.offsetMs ?: 0L)
         } else {
             -1
         }
