@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -19,6 +20,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlin.math.max
 
 enum class LyricsProvider(val id: String, val label: String, val badge: String) {
     AUTO("auto", "Auto Best", "AUTO"),
@@ -46,7 +48,8 @@ data class OnlineLyricsResult(
     val isSynced: Boolean,
     val isWordSynced: Boolean = false,
     val matchedTitle: String = "",
-    val matchedArtist: String = ""
+    val matchedArtist: String = "",
+    val confidenceScore: Int = 100
 )
 
 data class LyricsFetchStatus(
@@ -56,10 +59,15 @@ data class LyricsFetchStatus(
     val message: String = ""
 )
 
+data class ParsedRadioSong(
+    val artist: String,
+    val title: String
+)
+
 object OnlineLyricsRepository {
 
     private const val CACHE_TTL_MS = 30 * 60 * 1000L
-    private const val USER_AGENT = "BounzeAudioStudio/2.5 (Android; NativeLyrics)"
+    private const val USER_AGENT = "BounzeAudioStudio/2.7 (Android; NativeLyrics)"
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val cache = ConcurrentHashMap<String, Pair<Long, OnlineLyricsResult>>()
@@ -82,6 +90,181 @@ object OnlineLyricsRepository {
         "https://lyricsplus.prjktla.workers.dev"
     )
 
+    // Patterns that identify radio station names, jingles, or non-song broadcasts
+    private val radioStationNoisePatterns = listOf(
+        "somafm", "groove salad", "drone zone", "deep space one", "fip ", "fip·",
+        "nts radio", "kexp", "npr ", "bbc ", "radio france", "france musique",
+        "france info", "esc radio", "nightride fm", "big b radio", "asia dream",
+        "tsf jazz", "live broadcast", "live radio", "on air", "now airing",
+        "commercial-free", "listener-supported", "station id", "advertisement",
+        "promo", "jingle", "program stream", "webradio", "web radio", "fm ", " am "
+    )
+
+    private val fmFrequencyRegex = Regex("""\b\d{2,3}\.\d\s*(?:fm|mhz|khz)\b""", RegexOption.IGNORE_CASE)
+    private val timestampPrefixRegex = Regex("""^(\[\d{1,3}:\d{2}(?:\.\d{1,3})?])+""")
+    private val inlineWordTagRegex = Regex("""<\d{1,3}:\d{2}(?:\.\d{1,3})?>""")
+
+    // Credit / watermark lines that should NEVER pollute synced or plain lyrics
+    private val creditLineRegex = Regex(
+        """^(?:lyrics\s*by|written\s*by|composed\s*by|produced\s*by|arranged\s*by|mixed\s*by|mastered\s*by|""" +
+            """lyricist\s*:|composer\s*:|producer\s*:|arranger\s*:|writer\s*:|vocalist\s*:|""" +
+            """paroles\s*(?:de|par)\s*:?|letra\s*(?:de|por)\s*:?|testo\s*(?:di)\s*:?|""" +
+            """provided\s+to\s+youtube\s+by|auto-generated\s+by\s+youtube|licensed\s+to\s+youtube|""" +
+            """all\s+rights\s+reserved|lyrics\s+powered\s+by|musixmatch|""" +
+            """作词\s*[:：]|作曲\s*[:：]|编曲\s*[:：]|制作人\s*[:：]|词\s*[:：]|曲\s*[:：]|监制\s*[:：]|混音\s*[:：]|录音\s*[:：]|""" +
+            """作詞\s*[:：]|編曲\s*[:：]|""" +
+            """작사\s*[:：]?|작곡\s*[:：]?|편곡\s*[:：]?).*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun clearCache() {
+        cache.clear()
+    }
+
+    /**
+     * Returns true if the given title/artist/album looks like a Radio Station name,
+     * FM frequency, commercial break, or broadcast jingle rather than an actual song.
+     */
+    fun isRadioOrNonSongMetadata(
+        title: String,
+        artist: String = "",
+        album: String = ""
+    ): Boolean {
+        val t = title.trim()
+        val a = artist.trim()
+        val alb = album.trim()
+        if (t.isBlank()) return true
+
+        val combinedLow = "${t.lowercase(Locale.US)} ${a.lowercase(Locale.US)} ${alb.lowercase(Locale.US)}"
+        if (t.startsWith("http://", ignoreCase = true) || t.startsWith("https://", ignoreCase = true)) return true
+        if (fmFrequencyRegex.containsMatchIn(combinedLow)) return true
+        if (alb.equals("Live Radio", ignoreCase = true) && !t.contains(" - ") && !t.contains(" — ") && !t.contains(" – ")) {
+            return true
+        }
+        if (a.equals("Live Radio", ignoreCase = true) || a.equals("Live Broadcast", ignoreCase = true)) {
+            if (!t.contains(" - ") && !t.contains(" — ") && !t.contains(" – ")) return true
+        }
+        return radioStationNoisePatterns.any { kw -> combinedLow.contains(kw) }
+    }
+
+    /**
+     * Extracts the exact (Artist, Song Title) from live Radio ICY metadata.
+     * Returns null if the radio stream is currently playing a station ID, jingle,
+     * or only broadcasting the station name without an actual song.
+     */
+    fun extractExactRadioSong(
+        icyRawTitle: String,
+        icyArtist: String = "",
+        stationName: String = ""
+    ): ParsedRadioSong? {
+        val cleanStation = stationName.trim()
+        var rawTitle = icyRawTitle.trim()
+        var rawArtist = icyArtist.trim()
+
+        if (rawTitle.isBlank()) return null
+        if (cleanStation.isNotBlank() && rawTitle.equals(cleanStation, ignoreCase = true)) return null
+        if (isRadioOrNonSongMetadata(rawTitle, rawArtist)) return null
+
+        // If ICY StreamTitle contains "Artist - Song Title", split it cleanly
+        val separators = listOf(" - ", " — ", " – ", " | ")
+        for (sep in separators) {
+            val idx = rawTitle.indexOf(sep)
+            if (idx > 0) {
+                val left = rawTitle.substring(0, idx).trim()
+                val right = rawTitle.substring(idx + sep.length).trim()
+                if (left.isNotBlank() && right.isNotBlank()) {
+                    if (rawArtist.isBlank() ||
+                        rawArtist.equals(cleanStation, ignoreCase = true) ||
+                        rawArtist.equals("Live Broadcast", ignoreCase = true) ||
+                        rawArtist.equals("Live Radio", ignoreCase = true)
+                    ) {
+                        rawArtist = left
+                        rawTitle = right
+                    } else if (left.equals(rawArtist, ignoreCase = true)) {
+                        rawTitle = right
+                    }
+                    break
+                }
+            }
+        }
+
+        val finalTitle = cleanQuery(rawTitle)
+        val finalArtist = cleanArtistQuery(rawArtist)
+
+        if (finalTitle.length < 2 || finalArtist.length < 2) return null
+        if (cleanStation.isNotBlank() && (
+                finalTitle.equals(cleanStation, ignoreCase = true) ||
+                    finalArtist.equals(cleanStation, ignoreCase = true)
+                )
+        ) {
+            return null
+        }
+        if (isRadioOrNonSongMetadata(finalTitle, finalArtist)) return null
+
+        return ParsedRadioSong(artist = finalArtist, title = finalTitle)
+    }
+
+    /**
+     * Dedicated Radio Lyrics entry point:
+     * Strictly verifies the exact live song playing on the radio stream BEFORE querying
+     * any lyrics provider—never falls back to searching the radio station's name.
+     */
+    suspend fun fetchLyricsForRadioStream(
+        icyRawTitle: String,
+        icyArtist: String = "",
+        stationName: String = "",
+        preferredProvider: LyricsProvider = LyricsProvider.AUTO,
+        onTryingProvider: (LyricsProvider) -> Unit = {}
+    ): OnlineLyricsResult? {
+        val exactSong = extractExactRadioSong(icyRawTitle, icyArtist, stationName) ?: return null
+        return fetchLyrics(
+            title = exactSong.title,
+            artist = exactSong.artist,
+            album = "",
+            durationMs = 0L,
+            preferredProvider = preferredProvider,
+            onTryingProvider = onTryingProvider
+        )
+    }
+
+    /**
+     * Strips "Lyrics by...", "Composed by...", "作词：", "作曲：", and provider watermark lines
+     * while preserving exact [mm:ss.xx] timestamps and sung lyric lines.
+     */
+    fun sanitizeLyricsText(rawText: String): String {
+        if (rawText.isBlank()) return ""
+        val cleanedLines = rawText.lines().mapNotNull { rawLine ->
+            val trimmed = rawLine.trim()
+            if (trimmed.isEmpty()) return@mapNotNull ""
+            val tsMatch = timestampPrefixRegex.find(trimmed)
+            val tsPrefix = tsMatch?.value.orEmpty()
+            val bodyWithWordTags = trimmed.removePrefix(tsPrefix).trim()
+            val plainBody = inlineWordTagRegex.replace(bodyWithWordTags, "").trim()
+
+            if (plainBody.isBlank()) {
+                return@mapNotNull if (tsPrefix.isNotEmpty()) tsPrefix else ""
+            }
+            if (creditLineRegex.matches(plainBody)) {
+                return@mapNotNull null
+            }
+            if (plainBody.startsWith("http://", ignoreCase = true) ||
+                plainBody.startsWith("https://", ignoreCase = true) ||
+                plainBody.startsWith("www.", ignoreCase = true)
+            ) {
+                return@mapNotNull null
+            }
+            "$tsPrefix$bodyWithWordTags"
+        }
+
+        // Trim leading and trailing blank lines
+        var start = 0
+        var end = cleanedLines.size - 1
+        while (start <= end && cleanedLines[start].isBlank()) start++
+        while (end >= start && cleanedLines[end].isBlank()) end--
+        if (start > end) return ""
+        return cleanedLines.subList(start, end + 1).joinToString("\n")
+    }
+
     suspend fun fetchLyrics(
         title: String,
         artist: String,
@@ -90,11 +273,15 @@ object OnlineLyricsRepository {
         preferredProvider: LyricsProvider = LyricsProvider.AUTO,
         onTryingProvider: (LyricsProvider) -> Unit = {}
     ): OnlineLyricsResult? = withContext(Dispatchers.IO) {
+        if (isRadioOrNonSongMetadata(title, artist, album)) {
+            return@withContext null
+        }
+
         val cleanTitle = cleanQuery(title)
         val cleanArtist = cleanArtistQuery(artist)
         if (cleanTitle.isBlank()) return@withContext null
 
-        val cacheKey = "${preferredProvider.id}|${cleanTitle.lowercase(Locale.US)}|${cleanArtist.lowercase(Locale.US)}"
+        val cacheKey = "${preferredProvider.id}|${cleanTitle.lowercase(Locale.US)}|${cleanArtist.lowercase(Locale.US)}|${durationMs / 5000L}"
         cache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) {
                 return@withContext cached
@@ -118,37 +305,170 @@ object OnlineLyricsRepository {
             listOf(preferredProvider)
         }
 
-        var plainFallback: OnlineLyricsResult? = null
+        var bestSynced: OnlineLyricsResult? = null
+        var bestPlain: OnlineLyricsResult? = null
+
         for (provider in chain) {
             onTryingProvider(provider)
-            val result = runCatching {
+            val rawResult = runCatching {
                 when (provider) {
                     LyricsProvider.APPLE_MUSIC -> fetchViaLyricsPlus(cleanTitle, cleanArtist, album, durationMs, "apple,lyricsplus", LyricsProvider.APPLE_MUSIC)
                     LyricsProvider.MUSIXMATCH -> fetchViaLyricsPlus(cleanTitle, cleanArtist, album, durationMs, "musixmatch,musixmatch-word", LyricsProvider.MUSIXMATCH)
                     LyricsProvider.SPOTIFY -> fetchViaLyricsPlus(cleanTitle, cleanArtist, album, durationMs, "spotify", LyricsProvider.SPOTIFY)
                     LyricsProvider.BETTER_LYRICS -> fetchBetterLyrics(cleanTitle, cleanArtist)
                     LyricsProvider.LRCLIB -> fetchLrclib(cleanTitle, cleanArtist, album, durationMs)
-                    LyricsProvider.NETEASE -> fetchNetEase(cleanTitle, cleanArtist)
-                    LyricsProvider.QQ_MUSIC -> fetchQqMusic(cleanTitle, cleanArtist)
+                    LyricsProvider.NETEASE -> fetchNetEase(cleanTitle, cleanArtist, durationMs)
+                    LyricsProvider.QQ_MUSIC -> fetchQqMusic(cleanTitle, cleanArtist, durationMs)
                     LyricsProvider.KUGOU -> fetchKuGou(cleanTitle, cleanArtist, durationMs)
                     LyricsProvider.LYRIST -> fetchLyristGenius(cleanTitle, cleanArtist)
                     LyricsProvider.LYRICS_OVH -> fetchLyricsOvh(cleanTitle, cleanArtist)
                     LyricsProvider.AUTO -> null
                 }
-            }.getOrNull()
+            }.getOrNull() ?: continue
 
-            if (result != null && result.lrcText.isNotBlank()) {
-                if (result.isSynced || preferredProvider != LyricsProvider.AUTO) {
-                    cache[cacheKey] = System.currentTimeMillis() to result
-                    return@withContext result
+            val cleanLrc = sanitizeLyricsText(rawResult.lrcText)
+            val cleanTrans = sanitizeLyricsText(rawResult.translationText)
+            if (cleanLrc.isBlank()) continue
+
+            val parsedCheck = LrcParser.parse(cleanLrc)
+            if (parsedCheck.lines.isEmpty()) continue
+
+            val matchScore = scoreCandidateMatch(
+                expectedTitle = cleanTitle,
+                expectedArtist = cleanArtist,
+                candidateTitle = rawResult.matchedTitle.ifBlank { cleanTitle },
+                candidateArtist = rawResult.matchedArtist.ifBlank { cleanArtist },
+                expectedDurationMs = durationMs,
+                candidateDurationMs = 0L,
+                isSynced = parsedCheck.isSynced,
+                isWordSynced = parsedCheck.isEnhanced
+            )
+
+            // Reject low-confidence false matches (e.g., random unrelated song)
+            if (matchScore < 35 && preferredProvider == LyricsProvider.AUTO) continue
+
+            val sanitized = rawResult.copy(
+                lrcText = cleanLrc,
+                translationText = cleanTrans,
+                isSynced = parsedCheck.isSynced,
+                isWordSynced = parsedCheck.isEnhanced,
+                confidenceScore = matchScore
+            )
+
+            if (sanitized.isSynced) {
+                if (bestSynced == null || sanitized.confidenceScore > bestSynced.confidenceScore) {
+                    bestSynced = sanitized
                 }
-                if (plainFallback == null) plainFallback = result
+                // High-confidence synced match found — return immediately
+                if (sanitized.confidenceScore >= 520 || preferredProvider != LyricsProvider.AUTO) {
+                    cache[cacheKey] = System.currentTimeMillis() to sanitized
+                    return@withContext sanitized
+                }
+            } else {
+                if (bestPlain == null || sanitized.confidenceScore > bestPlain.confidenceScore) {
+                    bestPlain = sanitized
+                }
+                if (preferredProvider != LyricsProvider.AUTO) {
+                    cache[cacheKey] = System.currentTimeMillis() to sanitized
+                    return@withContext sanitized
+                }
             }
         }
-        if (plainFallback != null) {
-            cache[cacheKey] = System.currentTimeMillis() to plainFallback
+
+        val winner = bestSynced ?: bestPlain
+        if (winner != null) {
+            cache[cacheKey] = System.currentTimeMillis() to winner
         }
-        plainFallback
+        winner
+    }
+
+    private fun scoreCandidateMatch(
+        expectedTitle: String,
+        expectedArtist: String,
+        candidateTitle: String,
+        candidateArtist: String,
+        expectedDurationMs: Long,
+        candidateDurationMs: Long,
+        isSynced: Boolean,
+        isWordSynced: Boolean
+    ): Int {
+        val titleSim = computeTextSimilarity(expectedTitle, candidateTitle)
+        if (titleSim < 0.34f) return -100
+
+        var score = (titleSim * 220f).toInt()
+
+        if (expectedArtist.isNotBlank() && candidateArtist.isNotBlank()) {
+            val artistSim = computeTextSimilarity(expectedArtist, candidateArtist)
+            score += if (artistSim >= 0.45f) {
+                (artistSim * 180f).toInt()
+            } else {
+                -90
+            }
+        }
+
+        if (expectedDurationMs > 0L && candidateDurationMs > 0L) {
+            val diffSec = abs(expectedDurationMs - candidateDurationMs) / 1000L
+            score += when {
+                diffSec <= 3L -> 95
+                diffSec <= 8L -> 55
+                diffSec <= 16L -> 15
+                diffSec > 45L -> -140
+                else -> -45
+            }
+        }
+
+        if (isSynced) score += 260
+        if (isWordSynced) score += 90
+        return score
+    }
+
+    private fun computeTextSimilarity(a: String, b: String): Float {
+        fun norm(s: String): String = s.lowercase(Locale.US)
+            .replace(Regex("""\([^)]*\)|\[[^]]*]"""), " ")
+            .replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+
+        val na = norm(a)
+        val nb = norm(b)
+        if (na.isEmpty() || nb.isEmpty()) return 0f
+        if (na == nb) return 1f
+        if (na.contains(nb) || nb.contains(na)) {
+            val ratio = minOf(na.length, nb.length).toFloat() / maxOf(na.length, nb.length).toFloat()
+            return (0.72f + 0.28f * ratio).coerceIn(0f, 1f)
+        }
+
+        val tokensA = na.split(' ').filter { it.isNotEmpty() }.toSet()
+        val tokensB = nb.split(' ').filter { it.isNotEmpty() }.toSet()
+        if (tokensA.isEmpty() || tokensB.isEmpty()) return 0f
+        val intersection = tokensA.intersect(tokensB).size.toFloat()
+        val union = tokensA.union(tokensB).size.toFloat()
+        val jaccard = intersection / max(1f, union)
+
+        val dist = levenshteinDistance(na.take(64), nb.take(64))
+        val maxLen = max(na.take(64).length, nb.take(64).length).coerceAtLeast(1)
+        val editSim = 1f - (dist.toFloat() / maxLen.toFloat())
+
+        return max(jaccard, editSim * 0.92f).coerceIn(0f, 1f)
+    }
+
+    private fun levenshteinDistance(s: String, t: String): Int {
+        if (s == t) return 0
+        if (s.isEmpty()) return t.length
+        if (t.isEmpty()) return s.length
+        var prev = IntArray(t.length + 1) { it }
+        var curr = IntArray(t.length + 1)
+        for (i in s.indices) {
+            curr[0] = i + 1
+            for (j in t.indices) {
+                val cost = if (s[i] == t[j]) 0 else 1
+                curr[j + 1] = minOf(curr[j] + 1, prev[j + 1] + 1, prev[j] + cost)
+            }
+            val tmp = prev
+            prev = curr
+            curr = tmp
+        }
+        return prev[t.length]
     }
 
     private fun fetchViaLyricsPlus(
@@ -185,6 +505,10 @@ object OnlineLyricsRepository {
         val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
         val lyricsArr = root["lyrics"] as? JsonArray ?: return null
         if (lyricsArr.isEmpty()) return null
+
+        val metaObj = root["metadata"]?.jsonObject
+        val matchedTitle = metaObj?.get("title")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: title
+        val matchedArtist = metaObj?.get("artist")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: artist
 
         var wordSynced = false
         val lrcBuilder = StringBuilder()
@@ -227,8 +551,8 @@ object OnlineLyricsRepository {
             translationText = transBuilder.toString().trim(),
             isSynced = true,
             isWordSynced = wordSynced,
-            matchedTitle = title,
-            matchedArtist = artist
+            matchedTitle = matchedTitle,
+            matchedArtist = matchedArtist
         )
     }
 
@@ -301,10 +625,18 @@ object OnlineLyricsRepository {
             val scored = arr.mapNotNull { el ->
                 val obj = el as? JsonObject ?: return@mapNotNull null
                 val item = parseLrclibItem(obj) ?: return@mapNotNull null
-                val itemDurSec = obj["duration"]?.jsonPrimitive?.doubleOrNull?.toLong() ?: 0L
-                val durDiff = if (durSec > 0L && itemDurSec > 0L) abs(durSec - itemDurSec) else 0L
-                val syncBonus = if (item.isSynced) 1000L else 0L
-                item to (syncBonus - durDiff)
+                val itemDurMs = ((obj["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0) * 1000.0).toLong()
+                val sc = scoreCandidateMatch(
+                    expectedTitle = title,
+                    expectedArtist = artist,
+                    candidateTitle = item.matchedTitle,
+                    candidateArtist = item.matchedArtist,
+                    expectedDurationMs = durationMs,
+                    candidateDurationMs = itemDurMs,
+                    isSynced = item.isSynced,
+                    isWordSynced = false
+                )
+                if (sc < 40) null else (item.copy(confidenceScore = sc) to sc)
             }
             val best = scored.maxByOrNull { it.second }?.first
             if (best != null) return best
@@ -314,6 +646,8 @@ object OnlineLyricsRepository {
 
     private fun parseLrclibItem(obj: JsonObject?): OnlineLyricsResult? {
         if (obj == null) return null
+        val instrumental = obj["instrumental"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+        if (instrumental) return null
         val synced = obj["syncedLyrics"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val plain = obj["plainLyrics"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val text = synced.ifBlank { plain }
@@ -327,59 +661,105 @@ object OnlineLyricsRepository {
         )
     }
 
-    private fun fetchNetEase(title: String, artist: String): OnlineLyricsResult? {
+    private fun fetchNetEase(title: String, artist: String, durationMs: Long): OnlineLyricsResult? {
         val query = if (artist.isNotBlank()) "$title $artist" else title
-        val searchUrl = "https://music.163.com/api/search/get/web?s=${enc(query)}&type=1&limit=5&offset=0"
+        val searchUrl = "https://music.163.com/api/search/get/web?s=${enc(query)}&type=1&limit=8&offset=0"
         val searchBody = httpGet(searchUrl, mapOf("Referer" to "https://music.163.com/")) ?: return null
         val root = runCatching { json.parseToJsonElement(searchBody).jsonObject }.getOrNull() ?: return null
         val songs = root["result"]?.jsonObject?.get("songs") as? JsonArray ?: return null
-        val firstSong = songs.firstOrNull()?.jsonObject ?: return null
-        val songId = firstSong["id"]?.jsonPrimitive?.contentOrNull ?: return null
-        val matchedTitle = firstSong["name"]?.jsonPrimitive?.contentOrNull ?: title
 
-        val lyricUrl = "https://music.163.com/api/song/lyric?id=$songId&lv=1&kv=1&tv=-1"
-        val lyricBody = httpGet(lyricUrl, mapOf("Referer" to "https://music.163.com/")) ?: return null
-        val lRoot = runCatching { json.parseToJsonElement(lyricBody).jsonObject }.getOrNull() ?: return null
-        val lrc = lRoot["lrc"]?.jsonObject?.get("lyric")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        val tlyric = lRoot["tlyric"]?.jsonObject?.get("lyric")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        if (lrc.isBlank()) return null
+        // Rank candidates by title, artist, and duration before downloading lyrics
+        val rankedSongs = songs.mapNotNull { el ->
+            val sObj = el as? JsonObject ?: return@mapNotNull null
+            val sId = sObj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val sTitle = sObj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val sArtist = (sObj["artists"] as? JsonArray)
+                ?.firstOrNull()?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val sDurMs = sObj["duration"]?.jsonPrimitive?.doubleOrNull?.toLong() ?: 0L
+            val sc = scoreCandidateMatch(
+                expectedTitle = title,
+                expectedArtist = artist,
+                candidateTitle = sTitle,
+                candidateArtist = sArtist,
+                expectedDurationMs = durationMs,
+                candidateDurationMs = sDurMs,
+                isSynced = true,
+                isWordSynced = false
+            )
+            if (sc < 40) null else Triple(sId, sTitle to sArtist, sc)
+        }.sortedByDescending { it.third }
 
-        val parsed = LrcParser.parse(lrc, tlyric)
-        return OnlineLyricsResult(
-            provider = LyricsProvider.NETEASE,
-            lrcText = lrc,
-            translationText = tlyric,
-            isSynced = parsed.isSynced,
-            matchedTitle = matchedTitle,
-            matchedArtist = artist
-        )
+        for ((songId, metaPair, sc) in rankedSongs.take(3)) {
+            val lyricUrl = "https://music.163.com/api/song/lyric?id=$songId&lv=1&kv=1&tv=-1"
+            val lyricBody = httpGet(lyricUrl, mapOf("Referer" to "https://music.163.com/")) ?: continue
+            val lRoot = runCatching { json.parseToJsonElement(lyricBody).jsonObject }.getOrNull() ?: continue
+            val lrc = lRoot["lrc"]?.jsonObject?.get("lyric")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val tlyric = lRoot["tlyric"]?.jsonObject?.get("lyric")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (lrc.isBlank()) continue
+
+            val parsed = LrcParser.parse(lrc, tlyric)
+            if (parsed.lines.isEmpty()) continue
+            return OnlineLyricsResult(
+                provider = LyricsProvider.NETEASE,
+                lrcText = lrc,
+                translationText = tlyric,
+                isSynced = parsed.isSynced,
+                matchedTitle = metaPair.first.ifBlank { title },
+                matchedArtist = metaPair.second.ifBlank { artist },
+                confidenceScore = sc
+            )
+        }
+        return null
     }
 
-    private fun fetchQqMusic(title: String, artist: String): OnlineLyricsResult? {
+    private fun fetchQqMusic(title: String, artist: String, durationMs: Long): OnlineLyricsResult? {
         val query = if (artist.isNotBlank()) "$title $artist" else title
-        val searchUrl = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p=1&n=3&w=${enc(query)}&format=json"
+        val searchUrl = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p=1&n=6&w=${enc(query)}&format=json"
         val searchBody = httpGet(searchUrl, mapOf("Referer" to "https://y.qq.com/")) ?: return null
         val root = runCatching { json.parseToJsonElement(searchBody).jsonObject }.getOrNull() ?: return null
         val list = root["data"]?.jsonObject?.get("song")?.jsonObject?.get("list") as? JsonArray ?: return null
-        val song = list.firstOrNull()?.jsonObject ?: return null
-        val songMid = song["songmid"]?.jsonPrimitive?.contentOrNull ?: return null
 
-        val lyricUrl = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=$songMid&format=json&nobase64=1"
-        val lyricBody = httpGet(lyricUrl, mapOf("Referer" to "https://y.qq.com/")) ?: return null
-        val lRoot = runCatching { json.parseToJsonElement(lyricBody).jsonObject }.getOrNull() ?: return null
-        val lrc = unescapeXml(lRoot["lyric"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty())
-        val trans = unescapeXml(lRoot["trans"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty())
-        if (lrc.isBlank()) return null
+        val ranked = list.mapNotNull { el ->
+            val song = el as? JsonObject ?: return@mapNotNull null
+            val mid = song["songmid"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val sTitle = song["songname"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val sArtist = (song["singer"] as? JsonArray)
+                ?.firstOrNull()?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val sDurMs = (song["interval"]?.jsonPrimitive?.intOrNull ?: 0) * 1000L
+            val sc = scoreCandidateMatch(
+                expectedTitle = title,
+                expectedArtist = artist,
+                candidateTitle = sTitle,
+                candidateArtist = sArtist,
+                expectedDurationMs = durationMs,
+                candidateDurationMs = sDurMs,
+                isSynced = true,
+                isWordSynced = false
+            )
+            if (sc < 40) null else Triple(mid, sTitle to sArtist, sc)
+        }.sortedByDescending { it.third }
 
-        val parsed = LrcParser.parse(lrc, trans)
-        return OnlineLyricsResult(
-            provider = LyricsProvider.QQ_MUSIC,
-            lrcText = lrc,
-            translationText = trans,
-            isSynced = parsed.isSynced,
-            matchedTitle = song["songname"]?.jsonPrimitive?.contentOrNull ?: title,
-            matchedArtist = artist
-        )
+        for ((songMid, metaPair, sc) in ranked.take(2)) {
+            val lyricUrl = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=$songMid&format=json&nobase64=1"
+            val lyricBody = httpGet(lyricUrl, mapOf("Referer" to "https://y.qq.com/")) ?: continue
+            val lRoot = runCatching { json.parseToJsonElement(lyricBody).jsonObject }.getOrNull() ?: continue
+            val lrc = unescapeXml(lRoot["lyric"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty())
+            val trans = unescapeXml(lRoot["trans"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty())
+            if (lrc.isBlank()) continue
+
+            val parsed = LrcParser.parse(lrc, trans)
+            if (parsed.lines.isEmpty()) continue
+            return OnlineLyricsResult(
+                provider = LyricsProvider.QQ_MUSIC,
+                lrcText = lrc,
+                translationText = trans,
+                isSynced = parsed.isSynced,
+                matchedTitle = metaPair.first.ifBlank { title },
+                matchedArtist = metaPair.second.ifBlank { artist },
+                confidenceScore = sc
+            )
+        }
+        return null
     }
 
     private fun fetchKuGou(title: String, artist: String, durationMs: Long): OnlineLyricsResult? {
@@ -389,10 +769,29 @@ object OnlineLyricsRepository {
         val searchBody = httpGet(searchUrl) ?: return null
         val root = runCatching { json.parseToJsonElement(searchBody).jsonObject }.getOrNull() ?: return null
         val candidates = root["candidates"] as? JsonArray ?: return null
-        val best = candidates.firstOrNull()?.jsonObject ?: return null
-        val id = best["id"]?.jsonPrimitive?.contentOrNull ?: return null
-        val accessKey = best["accesskey"]?.jsonPrimitive?.contentOrNull ?: return null
 
+        val ranked = candidates.mapNotNull { el ->
+            val cand = el as? JsonObject ?: return@mapNotNull null
+            val id = cand["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val key = cand["accesskey"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val cSong = cand["song"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val cSinger = cand["singer"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val cDur = cand["duration"]?.jsonPrimitive?.doubleOrNull?.toLong() ?: 0L
+            val sc = scoreCandidateMatch(
+                expectedTitle = title,
+                expectedArtist = artist,
+                candidateTitle = cSong,
+                candidateArtist = cSinger,
+                expectedDurationMs = durationMs,
+                candidateDurationMs = cDur,
+                isSynced = true,
+                isWordSynced = false
+            )
+            if (sc < 40) null else Triple(id to key, cSong to cSinger, sc)
+        }.sortedByDescending { it.third }
+
+        val best = ranked.firstOrNull() ?: return null
+        val (id, accessKey) = best.first
         val dlUrl = "https://krcs.kugou.com/download?ver=1&client=pc&id=$id&accesskey=$accessKey&fmt=lrc&charset=utf8"
         val dlBody = httpGet(dlUrl) ?: return null
         val dlObj = runCatching { json.parseToJsonElement(dlBody).jsonObject }.getOrNull() ?: return null
@@ -407,8 +806,9 @@ object OnlineLyricsRepository {
             provider = LyricsProvider.KUGOU,
             lrcText = decoded,
             isSynced = parsed.isSynced,
-            matchedTitle = best["song"]?.jsonPrimitive?.contentOrNull ?: title,
-            matchedArtist = best["singer"]?.jsonPrimitive?.contentOrNull ?: artist
+            matchedTitle = best.second.first.ifBlank { title },
+            matchedArtist = best.second.second.ifBlank { artist },
+            confidenceScore = best.third
         )
     }
 
@@ -422,18 +822,23 @@ object OnlineLyricsRepository {
         val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
         val plain = root["lyrics"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         if (plain.isBlank()) return null
+        val mTitle = root["title"]?.jsonPrimitive?.contentOrNull ?: title
+        val mArtist = root["artist"]?.jsonPrimitive?.contentOrNull ?: artist
+        val sc = scoreCandidateMatch(title, artist, mTitle, mArtist, 0L, 0L, isSynced = false, isWordSynced = false)
+        if (sc < 35) return null
         return OnlineLyricsResult(
             provider = LyricsProvider.LYRIST,
             lrcText = plain,
             isSynced = false,
-            matchedTitle = root["title"]?.jsonPrimitive?.contentOrNull ?: title,
-            matchedArtist = root["artist"]?.jsonPrimitive?.contentOrNull ?: artist
+            matchedTitle = mTitle,
+            matchedArtist = mArtist,
+            confidenceScore = sc
         )
     }
 
     private fun fetchLyricsOvh(title: String, artist: String): OnlineLyricsResult? {
-        val safeArtist = artist.ifBlank { "Unknown" }
-        val url = "https://api.lyrics.ovh/v1/${encPath(safeArtist)}/${encPath(title)}"
+        if (artist.isBlank()) return null
+        val url = "https://api.lyrics.ovh/v1/${encPath(artist)}/${encPath(title)}"
         val body = httpGet(url) ?: return null
         val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
         val plain = root["lyrics"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
@@ -443,7 +848,8 @@ object OnlineLyricsRepository {
             lrcText = plain,
             isSynced = false,
             matchedTitle = title,
-            matchedArtist = safeArtist
+            matchedArtist = artist,
+            confidenceScore = 180
         )
     }
 
@@ -520,19 +926,24 @@ object OnlineLyricsRepository {
     }
 
     private fun cleanQuery(raw: String): String = raw
-        .replace(Regex("\\([^)]*(official|audio|video|lyric|remaster|feat\\.|ft\\.|jesc|eurovision)[^)]*\\)", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("\\[[^]]*(official|audio|video|lyric|flac|hi-res|jesc)[^]]*]", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("\\.(mp3|flac|wav|m4a|ogg|opus|aac)$", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\([^)]*(official|audio|video|lyric|remaster|feat\\.|ft\\.|jesc|eurovision|live|ver\\.|version)[^)]*\\)", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\[[^]]*(official|audio|video|lyric|flac|hi-res|jesc|live|hd|4k)[^]]*]", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\.(mp3|flac|wav|m4a|ogg|opus|aac|alac|wma)$", RegexOption.IGNORE_CASE), "")
         .replace(Regex("\\s{2,}"), " ")
         .trim()
 
     private fun cleanArtistQuery(raw: String): String = raw
         .replace(Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE), "")
-        .split(",", "·", "•", "&", "feat.", "ft.")
+        .split(",", "·", "•", "&", "feat.", "ft.", "featuring")
         .firstOrNull()
         ?.trim()
         .orEmpty()
-        .takeIf { !it.equals("Unknown Artist", ignoreCase = true) && !it.equals("YouTube Music", ignoreCase = true) }
+        .takeIf {
+            !it.equals("Unknown Artist", ignoreCase = true) &&
+                !it.equals("YouTube Music", ignoreCase = true) &&
+                !it.equals("Live Radio", ignoreCase = true) &&
+                !it.equals("Live Broadcast", ignoreCase = true)
+        }
         .orEmpty()
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
