@@ -4,30 +4,22 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,7 +27,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -50,13 +41,13 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalOrngTokens
+import kotlinx.serialization.json.Json
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -73,6 +64,34 @@ object BounzeSeekbarIds {
     const val BRUTAL_SLAB = "brutal_slab"
     const val PIXEL_ARCADE = "pixel_arcade"
     const val EQUALIZER_WAVE = "equalizer_wave"
+}
+
+/**
+ * Decodes real audio envelope peaks from [peaksJson] and resamples them cleanly to [targetCount]
+ * using linear interpolation so every seekbar mirrors the true audio structure of the track.
+ */
+internal fun parseRealAudioPeaks(peaksJson: String, targetCount: Int): List<Float> {
+    val safeTarget = targetCount.coerceAtLeast(8)
+    val raw = runCatching { Json.decodeFromString<List<Float>>(peaksJson) }
+        .getOrDefault(emptyList())
+        .filter { it.isFinite() }
+
+    if (raw.isEmpty()) {
+        return List(safeTarget) { idx ->
+            (0.26f + 0.56f * abs(sin(idx * 0.42f))).coerceIn(0.14f, 0.95f)
+        }
+    }
+    if (raw.size == safeTarget) {
+        return raw.map { it.coerceIn(0.12f, 1f) }
+    }
+    return List(safeTarget) { i ->
+        val pos = (i.toFloat() / (safeTarget - 1).coerceAtLeast(1)) * (raw.size - 1)
+        val lo = floor(pos).toInt().coerceIn(0, raw.lastIndex)
+        val hi = (lo + 1).coerceIn(0, raw.lastIndex)
+        val t = pos - lo
+        val interp = raw[lo] * (1f - t) + raw[hi] * t
+        interp.coerceIn(0.12f, 1f)
+    }
 }
 
 /**
@@ -165,6 +184,7 @@ fun BounzeSeekbarRouter(
         )
 
         BounzeSeekbarIds.LED_VU_METER -> LedVuMeterSeekbar(
+            peaksJson = peaksJson,
             progress = progress,
             abStartFrac = abStartFrac,
             abEndFrac = abEndFrac,
@@ -191,6 +211,7 @@ fun BounzeSeekbarRouter(
         )
 
         BounzeSeekbarIds.LIQUID_SINE -> OscilloscopeSineSeekbar(
+            peaksJson = peaksJson,
             progress = progress,
             isPlaying = isPlaying,
             beatPulse = beatPulse,
@@ -208,6 +229,7 @@ fun BounzeSeekbarRouter(
         )
 
         BounzeSeekbarIds.DOT_MATRIX -> BraunDotMatrixSeekbar(
+            peaksJson = peaksJson,
             progress = progress,
             abStartFrac = abStartFrac,
             abEndFrac = abEndFrac,
@@ -226,6 +248,7 @@ fun BounzeSeekbarRouter(
         )
 
         BounzeSeekbarIds.PIXEL_ARCADE -> PixelArcadeSeekbar(
+            peaksJson = peaksJson,
             progress = progress,
             isPlaying = isPlaying,
             onSeekFraction = onSeekFraction,
@@ -234,9 +257,12 @@ fun BounzeSeekbarRouter(
         )
 
         BounzeSeekbarIds.EQUALIZER_WAVE -> LiveBeatSpectrumSeekbar(
+            peaksJson = peaksJson,
             progress = progress,
             isPlaying = isPlaying,
             beatPulse = beatPulse,
+            abStartFrac = abStartFrac,
+            abEndFrac = abEndFrac,
             onSeekFraction = onSeekFraction,
             onScrubbingChanged = onScrubbingChanged,
             modifier = modifier
@@ -255,7 +281,7 @@ fun BounzeSeekbarRouter(
 }
 
 // =========================================================================
-// 4. LED SEGMENT VU METER SEEKBAR
+// 4. LED SEGMENT VU METER SEEKBAR (REAL AUDIO ENVELOPE CONTOUR)
 // =========================================================================
 
 @Composable
@@ -265,16 +291,19 @@ fun LedVuMeterSeekbar(
     abEndFrac: Float?,
     onSeekFraction: (Float) -> Unit,
     onScrubbingChanged: (Boolean) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    peaksJson: String = "[]"
 ) {
     val tokens = LocalOrngTokens.current
     val clamped = progress.coerceIn(0f, 1f)
+    val segments = 30
+    val peaks = remember(peaksJson) { parseRealAudioPeaks(peaksJson, segments) }
     var scrubbing by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(50.dp)
             .padding(end = 3.dp, bottom = 3.dp)
     ) {
         Box(
@@ -297,10 +326,9 @@ fun LedVuMeterSeekbar(
                         onScrubbingChanged(it)
                     }
                 )
-                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .padding(horizontal = 8.dp, vertical = 7.dp)
         ) {
-            val segments = 28
-            val gap = 3.dp.toPx()
+            val gap = 2.6.dp.toPx()
             val segW = ((size.width - gap * (segments - 1)) / segments).coerceAtLeast(3f)
             val activeCount = (clamped * segments).roundToInt().coerceIn(0, segments)
 
@@ -315,17 +343,17 @@ fun LedVuMeterSeekbar(
             for (i in 0 until segments) {
                 val lit = i < activeCount
                 val isHead = i == (activeCount - 1).coerceAtLeast(0) && activeCount > 0
+                val amp = peaks[i].coerceIn(0.22f, 1f)
                 val col = when {
                     !lit -> Color(0xFF232531)
-                    i >= 23 -> Color(0xFFFF4D8D)
-                    i >= 18 -> Color(0xFFFFD84D)
+                    amp >= 0.84f -> Color(0xFFFF4D8D)
+                    amp >= 0.62f -> Color(0xFFFFD84D)
                     else -> Color(0xFFCCFF00)
                 }
-                val hScale = if (isHead && scrubbing) 1f else 0.86f
-                val h = size.height * hScale
+                val h = size.height * (if (isHead && scrubbing) 1f else (0.36f + amp * 0.62f)).coerceIn(0.28f, 1f)
                 drawRoundRect(
                     color = col,
-                    topLeft = Offset(i * (segW + gap), (size.height - h) * 0.5f),
+                    topLeft = Offset(i * (segW + gap), size.height - h),
                     size = Size(segW, h),
                     cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                 )
@@ -385,11 +413,9 @@ fun CassetteTapeSeekbar(
             val hubR = 7.dp.toPx()
             val maxSpoolR = (size.height * 0.46f).coerceAtLeast(hubR + 2f)
 
-            // Tape mass transfers from left reel to right reel
             val leftTapeR = hubR + (maxSpoolR - hubR) * (1f - clamped)
             val rightTapeR = hubR + (maxSpoolR - hubR) * clamped
 
-            // Connecting tape bridge
             val bridgeLeft = leftCx + maxSpoolR + 6.dp.toPx()
             val bridgeRight = rightCx - maxSpoolR - 6.dp.toPx()
             val bridgeW = (bridgeRight - bridgeLeft).coerceAtLeast(24f)
@@ -407,7 +433,6 @@ fun CassetteTapeSeekbar(
                 cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
             )
 
-            // Draw both reels
             listOf(leftCx to leftTapeR, rightCx to rightTapeR).forEach { (cx, tapeR) ->
                 drawCircle(Color(0xFF1A1B24), radius = tapeR, center = Offset(cx, cy))
                 drawCircle(tokens.palette.ink, radius = tapeR, center = Offset(cx, cy), style = Stroke(1.6.dp.toPx()))
@@ -473,14 +498,12 @@ fun SwissVernierRulerSeekbar(
             )
         }
 
-        // Played wash
         drawRect(
             color = tokens.palette.accent.copy(alpha = 0.20f),
             topLeft = Offset(0f, 0f),
             size = Size(px, size.height)
         )
 
-        // Precision Vernier ticks
         for (i in 0..ticks) {
             val x = (i.toFloat() / ticks) * size.width
             val isMajor = i % 10 == 0
@@ -499,7 +522,6 @@ fun SwissVernierRulerSeekbar(
             )
         }
 
-        // Red/Accent Vernier needle
         drawLine(
             color = Color(0xFFFF3B5C),
             start = Offset(px, 0f),
@@ -516,7 +538,7 @@ fun SwissVernierRulerSeekbar(
 }
 
 // =========================================================================
-// 7. OSCILLOSCOPE SINE WAVE SEEKBAR
+// 7. OSCILLOSCOPE SINE WAVE SEEKBAR (MODULATED BY REAL AUDIO PEAKS)
 // =========================================================================
 
 @Composable
@@ -526,10 +548,12 @@ fun OscilloscopeSineSeekbar(
     beatPulse: Float,
     onSeekFraction: (Float) -> Unit,
     onScrubbingChanged: (Boolean) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    peaksJson: String = "[]"
 ) {
     val tokens = LocalOrngTokens.current
     val clamped = progress.coerceIn(0f, 1f)
+    val peaks = remember(peaksJson) { parseRealAudioPeaks(peaksJson, 64) }
     val inf = rememberInfiniteTransition(label = "sine_seekbar")
     val phase by inf.animateFloat(
         initialValue = 0f,
@@ -542,7 +566,7 @@ fun OscilloscopeSineSeekbar(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(50.dp)
+            .height(52.dp)
             .bounzeScrubGestures(
                 onSeekFraction = onSeekFraction,
                 onScrubbingChanged = {
@@ -554,34 +578,44 @@ fun OscilloscopeSineSeekbar(
     ) {
         val cy = size.height * 0.5f
         val px = clamped * size.width
+        val maxAmp = size.height * 0.44f
 
-        // Unplayed taut baseline
-        drawLine(
-            color = tokens.palette.inkMuted.copy(alpha = 0.35f),
-            start = Offset(px, cy),
-            end = Offset(size.width, cy),
-            strokeWidth = 3.dp.toPx(),
-            cap = StrokeCap.Round
-        )
-
-        // Played oscillating sine wave
-        val amp = if (isPlaying) (6.dp.toPx() + beatPulse.coerceIn(0f, 1f) * 8.dp.toPx()) else 4.dp.toPx()
-        val freq = 0.055f
-        val path = Path()
-        val steps = (px / 3f).toInt().coerceAtLeast(1)
-        for (i in 0..steps) {
-            val x = (i.toFloat() / steps) * px
-            val taper = sin((i.toFloat() / steps) * PI).toFloat().coerceAtLeast(0.25f)
-            val y = cy + sin(x * freq - (if (isPlaying) phase else 0f)) * amp * taper
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        // Unplayed structural waveform contour
+        val unplayedPath = Path()
+        val totalSamples = 84
+        for (i in 0..totalSamples) {
+            val frac = i.toFloat() / totalSamples
+            val x = frac * size.width
+            if (x < px) continue
+            val peakIdx = (frac * (peaks.size - 1)).roundToInt().coerceIn(0, peaks.lastIndex)
+            val env = peaks[peakIdx]
+            val y = cy + sin(x * 0.06f) * (maxAmp * 0.52f * env)
+            if (unplayedPath.isEmpty) unplayedPath.moveTo(x, y) else unplayedPath.lineTo(x, y)
         }
         drawPath(
-            path = path,
+            path = unplayedPath,
+            color = tokens.palette.inkMuted.copy(alpha = 0.34f),
+            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Played audio-reactive sine wave scaled by real track peaks
+        val playedPath = Path()
+        val steps = (px / 3f).toInt().coerceAtLeast(1)
+        val liveBoost = if (isPlaying) (0.85f + beatPulse.coerceIn(0f, 1f) * 0.25f) else 0.78f
+        for (i in 0..steps) {
+            val x = (i.toFloat() / steps) * px
+            val frac = (x / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            val peakIdx = (frac * (peaks.size - 1)).roundToInt().coerceIn(0, peaks.lastIndex)
+            val env = peaks[peakIdx]
+            val y = cy + sin(x * 0.06f - (if (isPlaying) phase else 0f)) * (maxAmp * env * liveBoost)
+            if (i == 0) playedPath.moveTo(x, y) else playedPath.lineTo(x, y)
+        }
+        drawPath(
+            path = playedPath,
             color = tokens.palette.accent,
             style = Stroke(width = 3.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
 
-        // Playhead node
         drawCircle(tokens.palette.ink, radius = if (scrubbing) 9.dp.toPx() else 7.dp.toPx(), center = Offset(px, cy))
         drawCircle(tokens.palette.cardHighlight, radius = if (scrubbing) 5.5.dp.toPx() else 4.dp.toPx(), center = Offset(px, cy))
     }
@@ -620,14 +654,12 @@ fun VinylGrooveSeekbar(
         val px = clamped * size.width
         val grooveH = 18.dp.toPx()
 
-        // Dark vinyl slab
         drawRoundRect(
             color = Color(0xFF15161D),
             topLeft = Offset(0f, cy - grooveH * 0.5f),
             size = Size(size.width, grooveH),
             cornerRadius = CornerRadius(grooveH * 0.5f, grooveH * 0.5f)
         )
-        // Micro-grooves
         for (offsetY in listOf(-4.dp.toPx(), 0f, 4.dp.toPx())) {
             drawLine(
                 color = Color.White.copy(alpha = 0.14f),
@@ -636,14 +668,12 @@ fun VinylGrooveSeekbar(
                 strokeWidth = 1.dp.toPx()
             )
         }
-        // Played groove glow
         drawRoundRect(
             color = tokens.palette.accent,
             topLeft = Offset(0f, cy - 3.dp.toPx()),
             size = Size(px.coerceAtLeast(4f), 6.dp.toPx()),
             cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
         )
-        // Tonearm cartridge stylus head
         val headW = if (scrubbing) 18.dp.toPx() else 14.dp.toPx()
         val headH = if (scrubbing) 28.dp.toPx() else 24.dp.toPx()
         drawRoundRect(
@@ -669,7 +699,7 @@ fun VinylGrooveSeekbar(
 }
 
 // =========================================================================
-// 9. BRAUN / TEENAGE ENGINEERING DOT MATRIX SEEKBAR
+// 9. BRAUN / TEENAGE ENGINEERING DOT MATRIX SEEKBAR (AUDIO PEAK DENSITY)
 // =========================================================================
 
 @Composable
@@ -679,26 +709,28 @@ fun BraunDotMatrixSeekbar(
     abEndFrac: Float?,
     onSeekFraction: (Float) -> Unit,
     onScrubbingChanged: (Boolean) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    peaksJson: String = "[]"
 ) {
     val tokens = LocalOrngTokens.current
     val clamped = progress.coerceIn(0f, 1f)
+    val cols = 26
+    val peaks = remember(peaksJson) { parseRealAudioPeaks(peaksJson, cols) }
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(50.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(tokens.palette.surface)
             .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
             .bounzeScrubGestures(onSeekFraction, onScrubbingChanged)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
-        val cols = 24
-        val rows = 3
+        val rows = 4
         val stepX = size.width / cols
         val stepY = size.height / rows
-        val dotR = (minOf(stepX, stepY) * 0.30f).coerceAtLeast(2.2f)
+        val dotR = (minOf(stepX, stepY) * 0.30f).coerceAtLeast(2.0f)
         val activeCols = (clamped * cols).roundToInt().coerceIn(0, cols)
 
         for (c in 0 until cols) {
@@ -706,16 +738,21 @@ fun BraunDotMatrixSeekbar(
             val inAb = abStartFrac != null && abEndFrac != null && frac in abStartFrac..abEndFrac
             val lit = c < activeCols
             val isHead = c == (activeCols - 1).coerceAtLeast(0) && activeCols > 0
+            val peakRows = (peaks[c] * rows).roundToInt().coerceIn(1, rows)
+
             for (r in 0 until rows) {
+                val rowFromBottom = (rows - 1) - r
+                val withinPeak = rowFromBottom < peakRows
                 val cx = c * stepX + stepX * 0.5f
                 val cy = r * stepY + stepY * 0.5f
                 val col = when {
-                    isHead -> Color(0xFFFF4D8D)
-                    lit -> tokens.palette.accent
-                    inAb -> tokens.palette.cardHighlight
-                    else -> tokens.palette.inkMuted.copy(alpha = 0.26f)
+                    isHead && withinPeak -> Color(0xFFFF4D8D)
+                    lit && withinPeak -> tokens.palette.accent
+                    withinPeak && inAb -> tokens.palette.cardHighlight
+                    withinPeak -> tokens.palette.inkMuted.copy(alpha = 0.42f)
+                    else -> tokens.palette.inkMuted.copy(alpha = 0.12f)
                 }
-                drawCircle(color = col, radius = if (isHead) dotR * 1.25f else dotR, center = Offset(cx, cy))
+                drawCircle(color = col, radius = if (isHead && withinPeak) dotR * 1.2f else dotR, center = Offset(cx, cy))
             }
         }
     }
@@ -775,7 +812,6 @@ fun BrutalHatchedSlabSeekbar(
                 )
             }
 
-            // Solid fill + crisp architectural 45-degree ink hatching
             drawRect(color = tokens.palette.accent, topLeft = Offset.Zero, size = Size(fillW, size.height))
             clipRect(left = 0f, top = 0f, right = fillW, bottom = size.height) {
                 val spacing = 10.dp.toPx()
@@ -791,7 +827,6 @@ fun BrutalHatchedSlabSeekbar(
                 }
             }
 
-            // Mechanical vertical thumb bar
             val thumbW = if (scrubbing) 10.dp.toPx() else 7.dp.toPx()
             val tx = (fillW - thumbW * 0.5f).coerceIn(0f, size.width - thumbW)
             drawRect(color = tokens.palette.ink, topLeft = Offset(tx, 0f), size = Size(thumbW, size.height))
@@ -800,7 +835,7 @@ fun BrutalHatchedSlabSeekbar(
 }
 
 // =========================================================================
-// 11. 8-BIT PIXEL ARCADE SEEKBAR
+// 11. 8-BIT PIXEL ARCADE SEEKBAR (REAL PEAK HEIGHTS)
 // =========================================================================
 
 @Composable
@@ -809,10 +844,13 @@ fun PixelArcadeSeekbar(
     isPlaying: Boolean,
     onSeekFraction: (Float) -> Unit,
     onScrubbingChanged: (Boolean) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    peaksJson: String = "[]"
 ) {
     val tokens = LocalOrngTokens.current
     val clamped = progress.coerceIn(0f, 1f)
+    val blocks = 24
+    val peaks = remember(peaksJson) { parseRealAudioPeaks(peaksJson, blocks) }
     val inf = rememberInfiniteTransition(label = "pixel_blink")
     val blink by inf.animateFloat(
         initialValue = 0.25f,
@@ -824,36 +862,36 @@ fun PixelArcadeSeekbar(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(46.dp)
             .background(Color(0xFF0E1016))
             .border(2.4.dp, tokens.palette.ink)
             .bounzeScrubGestures(onSeekFraction, onScrubbingChanged)
             .padding(6.dp)
     ) {
-        val blocks = 20
-        val gap = 3.dp.toPx()
-        val bw = ((size.width - gap * (blocks - 1)) / blocks).coerceAtLeast(4f)
+        val gap = 2.5.dp.toPx()
+        val bw = ((size.width - gap * (blocks - 1)) / blocks).coerceAtLeast(3.5f)
         val litCount = (clamped * blocks).roundToInt().coerceIn(0, blocks)
 
         for (i in 0 until blocks) {
             val isLit = i < litCount
             val isCursor = i == litCount.coerceAtMost(blocks - 1)
+            val bh = (size.height * (0.30f + peaks[i] * 0.70f)).coerceIn(6f, size.height)
             val col = when {
-                isCursor && isPlaying -> Color(0xFFCCFF00).copy(alpha = blink)
+                isCursor && isPlaying -> Color(0xFFFFD84D).copy(alpha = blink)
                 isLit -> Color(0xFFCCFF00)
-                else -> Color(0xFF222634)
+                else -> Color(0xFF282D3E)
             }
             drawRect(
                 color = col,
-                topLeft = Offset(i * (bw + gap), 0f),
-                size = Size(bw, size.height)
+                topLeft = Offset(i * (bw + gap), size.height - bh),
+                size = Size(bw, bh)
             )
         }
     }
 }
 
 // =========================================================================
-// 12. LIVE BEAT SPECTRUM SEEKBAR
+// 12. EQUALIZER WAVE SEEKBAR (TRUE REAL-AUDIO STRUCTURE + LIVE BEAT PULSE)
 // =========================================================================
 
 @Composable
@@ -863,52 +901,98 @@ fun LiveBeatSpectrumSeekbar(
     beatPulse: Float,
     onSeekFraction: (Float) -> Unit,
     onScrubbingChanged: (Boolean) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    peaksJson: String = "[]",
+    abStartFrac: Float? = null,
+    abEndFrac: Float? = null
 ) {
     val tokens = LocalOrngTokens.current
     val clamped = progress.coerceIn(0f, 1f)
+    val bars = 44
+    val peaks = remember(peaksJson) { parseRealAudioPeaks(peaksJson, bars) }
     val inf = rememberInfiniteTransition(label = "spectrum_seek")
     val phase by inf.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(950, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
         label = "spec_phase"
     )
+    var scrubbing by remember { mutableStateOf(false) }
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .bounzeScrubGestures(onSeekFraction, onScrubbingChanged)
+            .height(54.dp)
+            .bounzeScrubGestures(
+                onSeekFraction = onSeekFraction,
+                onScrubbingChanged = {
+                    scrubbing = it
+                    onScrubbingChanged(it)
+                }
+            )
             .padding(horizontal = 4.dp)
     ) {
-        val bars = 32
-        val gap = 3.dp.toPx()
-        val bw = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(2.5f)
+        val gap = 2.4.dp.toPx()
+        val bw = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(2.2f)
         val cy = size.height * 0.5f
 
+        if (abStartFrac != null && abEndFrac != null && abEndFrac > abStartFrac) {
+            drawRoundRect(
+                color = tokens.palette.accent2.copy(alpha = 0.25f),
+                topLeft = Offset(abStartFrac * size.width, 2f),
+                size = Size((abEndFrac - abStartFrac) * size.width, size.height - 4f),
+                cornerRadius = CornerRadius(8f, 8f)
+            )
+        }
+
         for (i in 0 until bars) {
-            val frac = i.toFloat() / bars
+            val frac = i.toFloat() / (bars - 1).coerceAtLeast(1)
             val played = frac <= clamped
-            val wave = if (played && isPlaying) {
-                (0.32f + 0.65f * abs(sin(phase + i * 0.55f))) * (0.72f + beatPulse.coerceIn(0f, 1f) * 0.45f)
-            } else if (played) {
-                0.48f + 0.25f * abs(sin(i * 0.8f))
+            val distFromHead = abs(frac - clamped)
+            val nearHead = distFromHead < 0.045f
+
+            // Anchor directly to the track's real audio structure peak
+            val structuralPeak = peaks[i].coerceIn(0.14f, 1f)
+            val liveRipple = if (isPlaying && nearHead) {
+                1f + (beatPulse.coerceIn(0f, 1f) * 0.26f) + (0.08f * sin(phase + i * 0.9f))
+            } else if (isPlaying && played) {
+                0.94f + 0.08f * sin(phase + i * 0.5f)
             } else {
-                0.22f
+                1f
             }
-            val bh = (size.height * wave.coerceIn(0.16f, 0.96f))
+
+            val bh = (size.height * structuralPeak * 0.92f * liveRipple).coerceIn(size.height * 0.14f, size.height * 0.96f)
             val col = when {
-                abs(frac - clamped) < 0.035f -> tokens.palette.cardHighlight
+                nearHead -> tokens.palette.cardHighlight
                 played -> tokens.palette.accent
                 else -> tokens.palette.inkMuted.copy(alpha = 0.28f)
             }
+            val x = i * (bw + gap)
             drawRoundRect(
                 color = col,
-                topLeft = Offset(i * (bw + gap), cy - bh * 0.5f),
+                topLeft = Offset(x, cy - bh * 0.5f),
                 size = Size(bw, bh),
                 cornerRadius = CornerRadius(bw * 0.45f, bw * 0.45f)
             )
+            // Crisp peak cap on played bars
+            if (played && structuralPeak > 0.65f) {
+                val capY = (cy - bh * 0.5f - 2.5.dp.toPx()).coerceAtLeast(0f)
+                drawRoundRect(
+                    color = tokens.palette.ink,
+                    topLeft = Offset(x, capY),
+                    size = Size(bw, 2.dp.toPx()),
+                    cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                )
+            }
         }
+
+        val px = clamped * size.width
+        drawLine(
+            color = tokens.palette.ink,
+            start = Offset(px, 2f),
+            end = Offset(px, size.height - 2f),
+            strokeWidth = if (scrubbing) 4.dp.toPx() else 2.6.dp.toPx(),
+            cap = StrokeCap.Round
+        )
     }
 }
