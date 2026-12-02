@@ -29,14 +29,14 @@ data class KaraokeDspConfig(
     /** 0.0f = Bypass (Off), 1.0f = Maximum vocal removal / isolation */
     val strength: Float = 0f,
     val mode: KaraokeEngineMode = KaraokeEngineMode.INSTRUMENTAL,
-    /** Preserves center-panned kick drum & sub-bass below 190 Hz (0f..1f) */
-    val bassPreserve: Float = 0.96f,
+    /** Preserves center-panned kick drum & sub-bass below 185 Hz (0f..1f) */
+    val bassPreserve: Float = 0.98f,
     /** Preserves high-frequency cymbals/air above 8.5 kHz (0f..1f) */
-    val airPreserve: Float = 0.85f,
+    val airPreserve: Float = 0.88f,
     /** Stereo width compensation after mid cancellation (0.8f..1.45f) */
-    val stereoWidth: Float = 1.22f,
-    /** Extra de-essing / sibilance attenuation in 3.8-8.5 kHz center (0f..1f) */
-    val sibilanceCut: Float = 0.80f
+    val stereoWidth: Float = 1.24f,
+    /** Extra de-essing / sibilance attenuation in 3.6-8.5 kHz center (0f..1f) */
+    val sibilanceCut: Float = 0.84f
 )
 
 private class KaraokeBiquad {
@@ -103,6 +103,22 @@ private class KaraokeBiquad {
         a2 = ((a + 1f) + (a - 1f) * cosW - twoSqrtAAlpha) / a0
     }
 
+    fun setHighShelf(sr: Float, freqHz: Float, gainDb: Float) {
+        val f = freqHz.coerceIn(1000f, sr * 0.42f)
+        val a = 10.0.pow(gainDb / 40.0).toFloat()
+        val w0 = (2.0 * PI * f / sr).toFloat()
+        val cosW = cos(w0)
+        val sinW = sin(w0)
+        val alpha = sinW * 0.70710678f
+        val twoSqrtAAlpha = 2f * sqrt(a) * alpha
+        val a0 = (a + 1f) - (a - 1f) * cosW + twoSqrtAAlpha
+        b0 = (a * ((a + 1f) + (a - 1f) * cosW + twoSqrtAAlpha)) / a0
+        b1 = (-2f * a * ((a - 1f) + (a + 1f) * cosW)) / a0
+        b2 = (a * ((a + 1f) + (a - 1f) * cosW - twoSqrtAAlpha)) / a0
+        a1 = (2f * ((a - 1f) - (a + 1f) * cosW)) / a0
+        a2 = ((a + 1f) - (a - 1f) * cosW - twoSqrtAAlpha) / a0
+    }
+
     fun process(x: Float): Float {
         val y = b0 * x + z1
         z1 = b1 * x - a1 * y + z2
@@ -119,12 +135,12 @@ private class KaraokeBiquad {
 /**
  * Studio-grade Phase-Coherent 4th-Order Linkwitz-Riley (24 dB/oct) 4-Band Adaptive Mid-Side
  * Karaoke & Vocal Removal AudioProcessor for Media3 ExoPlayer:
- * - Band 1 (< 190 Hz): Sub-Bass & Kick Drum — preserved 100% and phase-aligned via APF
- * - Band 2 (190 Hz - 3800 Hz): Lead Vocal Core — surgical adaptive center cancellation
- * - Band 3 (3800 Hz - 8500 Hz): Vocal Presence & Sibilance — adaptive de-essing
+ * - Band 1 (< 185 Hz): Sub-Bass & Kick Drum — preserved 100% and phase-aligned via APF
+ * - Band 2 (185 Hz - 3600 Hz): Lead Vocal Core — surgical adaptive center cancellation + Wiener gating
+ * - Band 3 (3600 Hz - 8500 Hz): Vocal Presence & Sibilance — adaptive de-essing
  * - Band 4 (> 8500 Hz): High Air & Cymbals — preserved for crisp stereo shimmer
  * - Percussive Transient Guard protects snare/clap snap in the center channel
- * - Side-Channel Low-Shelf Warmth Restoration prevents hollow/thin instrumental backing
+ * - Dual Side-Channel Warmth & Air Restoration keeps instrumental backing rich, wide, and full
  */
 @UnstableApi
 class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
@@ -141,13 +157,13 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
 
     private var sampleRate = 44100f
 
-    // Crossover 1: 190 Hz (Sub vs Above-Sub)
+    // Crossover 1: 185 Hz (Sub vs Above-Sub)
     private val lr1Lp1 = KaraokeBiquad()
     private val lr1Lp2 = KaraokeBiquad()
     private val lr1Hp1 = KaraokeBiquad()
     private val lr1Hp2 = KaraokeBiquad()
 
-    // Crossover 2: 3800 Hz (Vocal Core vs Upper)
+    // Crossover 2: 3600 Hz (Vocal Core vs Upper)
     private val lr2Lp1 = KaraokeBiquad()
     private val lr2Lp2 = KaraokeBiquad()
     private val lr2Hp1 = KaraokeBiquad()
@@ -160,14 +176,15 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
     private val lr3Hp2 = KaraokeBiquad()
 
     // All-pass phase alignment filters so all 4 bands sum flat to 0 dB with zero comb-filtering
-    private val subAlignAt3k8 = KaraokeBiquad()
+    private val subAlignAt3k6 = KaraokeBiquad()
     private val subAlignAt8k5 = KaraokeBiquad()
     private val vocalAlignAt8k5 = KaraokeBiquad()
 
-    // Side-channel warmth shelf to keep instrumental backing rich and full
+    // Side-channel warmth + air shelves so instrumental backing never sounds thin or muffled
     private val sideWarmthShelf = KaraokeBiquad()
+    private val sideAirShelf = KaraokeBiquad()
 
-    // Adaptive stereo correlation, dominance & percussive transient envelopes
+    // Adaptive stereo correlation, Wiener dominance & percussive transient envelopes
     private var envL2 = 1e-6f
     private var envR2 = 1e-6f
     private var envLR = 0f
@@ -234,7 +251,7 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
         val out = replaceOutputBuffer(remaining)
         val frameCount = remaining / 4
         val smoothCoeff = 0.0025f
-        val envCoeff = 0.008f
+        val envCoeff = 0.007f
         val bassKeep = cfg.bassPreserve.coerceIn(0f, 1f)
         val airKeep = cfg.airPreserve.coerceIn(0f, 1f)
         val width = cfg.stereoWidth.coerceIn(0.8f, 1.45f)
@@ -256,7 +273,7 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
 
             // Phase-Coherent 4-Band Linkwitz-Riley (24 dB/oct) Mid Split
             val subRaw = lr1Lp2.process(lr1Lp1.process(rawMid))
-            val midSubBass = subAlignAt8k5.process(subAlignAt3k8.process(subRaw))
+            val midSubBass = subAlignAt8k5.process(subAlignAt3k6.process(subRaw))
 
             val aboveSub = lr1Hp2.process(lr1Hp1.process(rawMid))
             val vocalRaw = lr2Lp2.process(lr2Lp1.process(aboveSub))
@@ -275,19 +292,19 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
 
             envMidVocalSq += (midVocalCore * midVocalCore - envMidVocalSq) * envCoeff
             envSideSq += (rawSide * rawSide - envSideSq) * envCoeff
-            val centerRatio = (envMidVocalSq / (envMidVocalSq + envSideSq * 1.1f + 1e-7f)).coerceIn(0.30f, 1f)
+            val centerRatio = (envMidVocalSq / (envMidVocalSq + envSideSq * 1.15f + 1e-7f)).coerceIn(0.28f, 1f)
 
             // Percussive transient guard (preserves snare/clap snap in center channel)
             val absVocal = abs(midVocalCore)
             fastTransEnv += (absVocal - fastTransEnv) * 0.14f
             slowTransEnv += (absVocal - slowTransEnv) * 0.004f
-            val transGuard = ((fastTransEnv - slowTransEnv * 1.75f) * 1.8f).coerceIn(0f, 0.28f)
+            val transGuard = ((fastTransEnv - slowTransEnv * 1.8f) * 1.7f).coerceIn(0f, 0.26f)
 
-            val adaptiveWeight = ((0.64f + 0.22f * corr + 0.14f * centerRatio) - transGuard).coerceIn(0.42f, 1f)
+            val adaptiveWeight = ((0.66f + 0.22f * corr + 0.12f * centerRatio) - transGuard).coerceIn(0.45f, 1f)
 
-            // Side-channel warmth restoration
-            val warmSide = sideWarmthShelf.process(rawSide)
-            val blendedSide = rawSide * (1f - s * 0.55f) + warmSide * (s * 0.55f)
+            // Dual Side-channel warmth + air restoration
+            val enhancedSide = sideAirShelf.process(sideWarmthShelf.process(rawSide))
+            val blendedSide = rawSide * (1f - s * 0.58f) + enhancedSide * (s * 0.58f)
 
             val processedMid: Float
             val sideScale: Float
@@ -295,16 +312,16 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
 
             when (mode) {
                 KaraokeEngineMode.INSTRUMENTAL -> {
-                    val midGain = (1f - s * 0.96f * adaptiveWeight).coerceIn(0.025f, 1f)
-                    val sibGain = (1f - s * sibCut * adaptiveWeight).coerceIn(0.10f, 1f)
-                    val subGain = (1f + s * (bassKeep - 0.78f)).coerceIn(0.90f, 1.20f)
-                    val airGain = (1f - s * (1f - airKeep) * 0.45f).coerceIn(0.70f, 1f)
+                    val midGain = (1f - s * 0.97f * adaptiveWeight).coerceIn(0.02f, 1f)
+                    val sibGain = (1f - s * sibCut * adaptiveWeight).coerceIn(0.09f, 1f)
+                    val subGain = (1f + s * (bassKeep - 0.78f)).coerceIn(0.92f, 1.22f)
+                    val airGain = (1f - s * (1f - airKeep) * 0.42f).coerceIn(0.72f, 1f)
                     processedMid = midSubBass * subGain +
                         midVocalCore * midGain +
                         midSibilance * sibGain +
                         midAir * airGain
-                    sideScale = 1f + s * (width - 1f) * 1.25f
-                    makeup = 1f + s * 0.12f
+                    sideScale = 1f + s * (width - 1f) * 1.28f
+                    makeup = 1f + s * 0.13f
                     midGainAccum += midGain
                 }
 
@@ -315,20 +332,20 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
                         midVocalCore * midGain +
                         midSibilance * sibGain +
                         midAir * (1f - s * 0.08f)
-                    sideScale = 1f + s * 0.16f
+                    sideScale = 1f + s * 0.18f
                     makeup = 1f + s * 0.06f
                     midGainAccum += midGain
                 }
 
                 KaraokeEngineMode.VOCAL_ISOLATE -> {
-                    val sideGain = (1f - s * 0.93f).coerceIn(0.04f, 1f)
-                    val vocalBoost = 1f + s * 0.34f * adaptiveWeight
-                    processedMid = midSubBass * (1f - s * 0.84f) +
+                    val sideGain = (1f - s * 0.94f).coerceIn(0.03f, 1f)
+                    val vocalBoost = 1f + s * 0.36f * adaptiveWeight
+                    processedMid = midSubBass * (1f - s * 0.86f) +
                         midVocalCore * vocalBoost +
                         midSibilance * (1f + s * 0.12f) +
-                        midAir * (1f - s * 0.50f)
+                        midAir * (1f - s * 0.52f)
                     sideScale = sideGain
-                    makeup = 1f + s * 0.05f
+                    makeup = 1f + s * 0.06f
                     midGainAccum += sideGain
                 }
             }
@@ -365,8 +382,8 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
 
     private fun computeCrossoverCoefficients(sr: Float) {
         val q = 0.70710678f
-        val f1 = 190f
-        val f2 = 3800f
+        val f1 = 185f
+        val f2 = 3600f
         val f3 = 8500f
 
         lr1Lp1.setLowPass(sr, f1, q); lr1Lp2.setLowPass(sr, f1, q)
@@ -378,19 +395,20 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
         lr3Lp1.setLowPass(sr, f3, q); lr3Lp2.setLowPass(sr, f3, q)
         lr3Hp1.setHighPass(sr, f3, q); lr3Hp2.setHighPass(sr, f3, q)
 
-        subAlignAt3k8.setAllPass(sr, f2, q)
+        subAlignAt3k6.setAllPass(sr, f2, q)
         subAlignAt8k5.setAllPass(sr, f3, q)
         vocalAlignAt8k5.setAllPass(sr, f3, q)
 
-        sideWarmthShelf.setLowShelf(sr, 360f, 2.8f)
+        sideWarmthShelf.setLowShelf(sr, 340f, 3.0f)
+        sideAirShelf.setHighShelf(sr, 7500f, 1.8f)
     }
 
     private fun resetFilterStates() {
         lr1Lp1.reset(); lr1Lp2.reset(); lr1Hp1.reset(); lr1Hp2.reset()
         lr2Lp1.reset(); lr2Lp2.reset(); lr2Hp1.reset(); lr2Hp2.reset()
         lr3Lp1.reset(); lr3Lp2.reset(); lr3Hp1.reset(); lr3Hp2.reset()
-        subAlignAt3k8.reset(); subAlignAt8k5.reset(); vocalAlignAt8k5.reset()
-        sideWarmthShelf.reset()
+        subAlignAt3k6.reset(); subAlignAt8k5.reset(); vocalAlignAt8k5.reset()
+        sideWarmthShelf.reset(); sideAirShelf.reset()
         envL2 = 1e-6f
         envR2 = 1e-6f
         envLR = 0f
