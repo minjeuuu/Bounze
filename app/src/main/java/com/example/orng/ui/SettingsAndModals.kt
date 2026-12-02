@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
+import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -31,7 +32,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,7 +41,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -67,22 +68,28 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
@@ -90,6 +97,7 @@ import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.Button
@@ -101,6 +109,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -117,13 +126,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -133,17 +147,22 @@ import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
 import com.example.orng.PlaybackUiState
 import com.example.orng.auth.GoogleAccountSnapshot
+import com.example.orng.data.AudioImporter
 import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.SeekbarStyle
 import com.example.orng.data.TrackEntity
 import com.example.orng.lyrics.LyricsProvider
 import com.example.orng.lyrics.LyricsTranslator
+import com.example.orng.online.ArtistBioInfo
 import com.example.orng.online.BounzeOnlineService
 import com.example.orng.online.OnlineMetadataMatch
+import com.example.orng.online.TrackCreditsInfo
 import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.FontPairing
 import com.example.ui.theme.LocalOrngTokens
 import com.example.ui.theme.OrngThemes
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Calendar
@@ -195,11 +214,54 @@ object BounzeAppIconManager {
     private const val KEY_ACTIVE_ICON = "active_icon_id"
     private const val KEY_AUTO_TIME_THEME = "auto_time_theme_enabled"
 
-    fun getSelectedIconId(context: Context): String =
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+    /**
+     * Resolves the exact manifest ComponentName for a launcher alias across both
+     * `com.example.*` and `${context.packageName}.*` namespaces on Android 8–16.
+     */
+    private fun resolveAliasComponent(context: Context, aliasSuffix: String): ComponentName? {
+        val pm = context.packageManager
+        val pkg = context.packageName
+        val candidates = listOf(
+            ComponentName(pkg, "com.example.$aliasSuffix"),
+            ComponentName(pkg, "$pkg.$aliasSuffix")
+        ).distinct()
+
+        for (comp in candidates) {
+            val found = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getActivityInfo(
+                        comp,
+                        PackageManager.ComponentInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong())
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getActivityInfo(comp, PackageManager.MATCH_DISABLED_COMPONENTS)
+                }
+                true
+            }.getOrDefault(false)
+            if (found) return comp
+        }
+        return null
+    }
+
+    /**
+     * Reads the currently live enabled launcher alias from PackageManager first,
+     * falling back to SharedPreferences if queried before manifest registration.
+     */
+    fun getSelectedIconId(context: Context): String {
+        val pm = context.packageManager
+        for (preset in bounzeAppIconPresets) {
+            val comp = resolveAliasComponent(context, preset.aliasSuffix) ?: continue
+            val state = runCatching { pm.getComponentEnabledSetting(comp) }.getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+            if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                return preset.id
+            }
+        }
+        return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getString(KEY_ACTIVE_ICON, "acid_wink")
             .orEmpty()
             .ifBlank { "acid_wink" }
+    }
 
     fun isAutoTimeThemeEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -212,56 +274,84 @@ object BounzeAppIconManager {
             .apply()
     }
 
+    /**
+     * Switches the home-screen launcher icon cleanly:
+     * 1. Resolves the target activity-alias component.
+     * 2. Enables the target alias FIRST so there is never a zero-launcher-icon gap.
+     * 3. Disables only previously active/default aliases without killing the running app.
+     */
     fun applyAppIcon(context: Context, iconId: String): Boolean {
         val target = bounzeAppIconPresets.firstOrNull { it.id == iconId } ?: return false
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_ACTIVE_ICON, target.id)
-            .apply()
-
+        val targetComponent = resolveAliasComponent(context, target.aliasSuffix) ?: return false
         val pm = context.packageManager
-        val pkg = context.packageName
-        val targetComponent = ComponentName(pkg, "com.example.${target.aliasSuffix}")
 
-        val targetExists = runCatching {
-            pm.getActivityInfo(targetComponent, PackageManager.MATCH_DISABLED_COMPONENTS)
-            true
-        }.getOrDefault(false)
-
-        if (!targetExists) return false
-
-        return runCatching {
+        val switched = runCatching {
+            // Enable the new launcher alias FIRST
             pm.setComponentEnabledSetting(
                 targetComponent,
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP
             )
+
+            // Disable every other alias that is not already disabled
             bounzeAppIconPresets.forEach { preset ->
                 if (preset.id != target.id) {
-                    val comp = ComponentName(pkg, "com.example.${preset.aliasSuffix}")
-                    runCatching {
-                        pm.getActivityInfo(comp, PackageManager.MATCH_DISABLED_COMPONENTS)
-                        pm.setComponentEnabledSetting(
-                            comp,
-                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                            PackageManager.DONT_KILL_APP
-                        )
+                    val otherComp = resolveAliasComponent(context, preset.aliasSuffix) ?: return@forEach
+                    val currentState = runCatching { pm.getComponentEnabledSetting(otherComp) }
+                        .getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+                    if (currentState != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                        runCatching {
+                            pm.setComponentEnabledSetting(
+                                otherComp,
+                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                                PackageManager.DONT_KILL_APP
+                            )
+                        }
                     }
                 }
             }
             true
         }.getOrDefault(false)
+
+        if (switched) {
+            context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_ACTIVE_ICON, target.id)
+                .apply()
+        }
+        return switched
     }
 }
 
 /**
+ * Computes the guaranteed safe top inset (maximum of live Compose statusBars, displayCutout,
+ * and Android system `status_bar_height` dimen) so full-bleed modal headers NEVER crop under
+ * camera punch-holes or status bars while extending their color 100% edge-to-edge.
+ */
+@Composable
+fun rememberSafeEdgeTopPadding(): Dp {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val composeStatusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val composeCutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+    val systemFallbackDp = remember(context, density) {
+        val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val px = if (resId > 0) context.resources.getDimensionPixelSize(resId) else 0
+        with(density) { px.toDp() }
+    }
+    return maxOf(composeStatusTop, composeCutoutTop, systemFallbackDp, 24.dp)
+}
+
+/**
  * True 100% Edge-to-Edge Full-Screen Dialog wrapper:
- * Eliminates camera-notch top crop on Android 14/15/16 by setting LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS,
- * FLAG_LAYOUT_NO_LIMITS, FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS, and zeroing decorView padding.
+ * - Draws edge-to-edge behind status bar, camera punch-hole, and navigation bar.
+ * - Intentionally avoids FLAG_LAYOUT_NO_LIMITS so WindowInsets dispatch accurately on Android 13–16
+ *   with ZERO top crop on any OEM (Pixel, Samsung One UI, Xiaomi HyperOS).
  */
 @Composable
 fun BounzeFullBleedDialog(
     onDismissRequest: () -> Unit,
+    lightStatusBarIcons: Boolean = true,
     content: @Composable () -> Unit
 ) {
     Dialog(
@@ -279,9 +369,9 @@ fun BounzeFullBleedDialog(
                 w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
                 w.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
                 w.decorView.setPadding(0, 0, 0, 0)
-                w.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-                w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                w.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
                 w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
                 w.setDimAmount(0f)
                 @Suppress("DEPRECATION")
                 w.statusBarColor = android.graphics.Color.TRANSPARENT
@@ -296,6 +386,9 @@ fun BounzeFullBleedDialog(
                     attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                     w.attributes = attrs
                 }
+                val ctrl = WindowCompat.getInsetsController(w, view)
+                ctrl.isAppearanceLightStatusBars = lightStatusBarIcons
+                ctrl.isAppearanceLightNavigationBars = lightStatusBarIcons
             }
         }
         content()
@@ -303,7 +396,7 @@ fun BounzeFullBleedDialog(
 }
 
 @Composable
-private fun BrutalModalTopHeader(
+fun BrutalModalTopHeader(
     title: String,
     subtitle: String,
     headerBg: Color,
@@ -311,13 +404,18 @@ private fun BrutalModalTopHeader(
     trailingAction: (@Composable () -> Unit)? = null
 ) {
     val tokens = LocalOrngTokens.current
+    val safeTop = rememberSafeEdgeTopPadding()
+    val isDarkHeader = headerBg.luminance() < 0.35f
+    val primaryInk = if (isDarkHeader) Color.White else Color(0xFF111111)
+    val secondaryInk = if (isDarkHeader) Color(0xFFCCFF00) else Color(0xFF282433)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(headerBg)
-            .statusBarsPadding()
-            .displayCutoutPadding()
     ) {
+        // Color extends seamlessly into the status bar & display cutout area
+        Spacer(modifier = Modifier.fillMaxWidth().height(safeTop))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -327,13 +425,13 @@ private fun BrutalModalTopHeader(
         ) {
             NeoBrutalCircleButton(
                 onClick = onClose,
-                bgColor = Color(0xFF111111),
+                bgColor = if (isDarkHeader) Color(0xFFCCFF00) else Color(0xFF111111),
                 size = 42.dp
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Close",
-                    tint = Color(0xFFCCFF00),
+                    tint = if (isDarkHeader) Color(0xFF111111) else Color(0xFFCCFF00),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -345,7 +443,7 @@ private fun BrutalModalTopHeader(
                         fontWeight = FontWeight.Black,
                         letterSpacing = 0.5.sp
                     ),
-                    color = Color(0xFF111111),
+                    color = primaryInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -355,7 +453,7 @@ private fun BrutalModalTopHeader(
                         fontFamily = tokens.monoFont,
                         fontWeight = FontWeight.Black
                     ),
-                    color = Color(0xFF282433),
+                    color = secondaryInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -394,6 +492,7 @@ fun SettingsFullScreen(
 ) {
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
+    val safeTop = rememberSafeEdgeTopPadding()
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var activeCategory by remember(initialCategory) {
         mutableStateOf(initialCategory?.takeIf { it != "ALL" })
@@ -515,13 +614,18 @@ fun SettingsFullScreen(
                     .widthIn(max = 980.dp)
             ) {
                 val activeSpec = categories.firstOrNull { it.id == activeCategory }
+                val topHeaderBg = activeSpec?.badgeBg ?: tokens.palette.surface
+                val headerIsLight = topHeaderBg.luminance() > 0.4f
+                val headerInk = if (activeSpec != null) Color(0xFF111111) else tokens.palette.ink
+                val headerSubInk = if (activeSpec != null) Color(0xFF282433) else tokens.palette.inkMuted
+
+                // Edge-to-edge top header extending behind status bar & cutout
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(tokens.palette.surface)
-                        .statusBarsPadding()
-                        .displayCutoutPadding()
+                        .background(topHeaderBg)
                 ) {
+                    Spacer(modifier = Modifier.fillMaxWidth().height(safeTop))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -538,14 +642,14 @@ fun SettingsFullScreen(
                                 onClick = {
                                     if (activeCategory != null) activeCategory = null else onDismiss()
                                 },
-                                bgColor = activeSpec?.badgeBg ?: Color(0xFFFF785A),
+                                bgColor = if (activeSpec != null) Color(0xFF111111) else Color(0xFFFF785A),
                                 size = 44.dp,
                                 modifier = Modifier.testTag("settings_back_btn")
                             ) {
                                 Icon(
                                     imageVector = if (activeCategory != null) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Close,
                                     contentDescription = if (activeCategory != null) "Back to categories" else "Close Settings",
-                                    tint = Color(0xFF111111),
+                                    tint = if (activeSpec != null) Color(0xFFCCFF00) else Color(0xFF111111),
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -561,7 +665,7 @@ fun SettingsFullScreen(
                                         fontWeight = FontWeight.Black,
                                         letterSpacing = 0.4.sp
                                     ),
-                                    color = tokens.palette.ink,
+                                    color = headerInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -572,7 +676,7 @@ fun SettingsFullScreen(
                                             fontFamily = tokens.monoFont,
                                             fontWeight = FontWeight.Bold
                                         ),
-                                        color = tokens.palette.inkMuted,
+                                        color = headerSubInk,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -607,8 +711,8 @@ fun SettingsFullScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(2.4.dp)
-                            .background(tokens.palette.borderColor)
+                            .height(2.6.dp)
+                            .background(if (headerIsLight) Color(0xFF111111) else tokens.palette.borderColor)
                     )
                 }
 
@@ -1218,6 +1322,7 @@ private fun LookAndFeelSettingsPage(
 ) {
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
+    val view = LocalView.current
     var selectedIconId by remember { mutableStateOf(BounzeAppIconManager.getSelectedIconId(context)) }
     var iconStatusText by remember { mutableStateOf("") }
     var autoTimeEnabled by remember { mutableStateOf(BounzeAppIconManager.isAutoTimeThemeEnabled(context)) }
@@ -1246,9 +1351,14 @@ private fun LookAndFeelSettingsPage(
                     label = "RESET DEFAULT",
                     selected = false,
                     onClick = {
-                        selectedIconId = "acid_wink"
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         val ok = BounzeAppIconManager.applyAppIcon(context, "acid_wink")
-                        iconStatusText = if (ok) "Restored Acid Mascot icon" else "Selected Acid Mascot"
+                        selectedIconId = BounzeAppIconManager.getSelectedIconId(context)
+                        iconStatusText = if (ok) {
+                            "Restored Acid Mascot — your home screen launcher updates within 1-3s"
+                        } else {
+                            "Could not switch icon alias — check AndroidManifest activity-aliases"
+                        }
                     }
                 )
             }
@@ -1267,12 +1377,13 @@ private fun LookAndFeelSettingsPage(
                         .background(if (isSelected) Color(0xFFCCFF00) else tokens.palette.surface2)
                         .border(if (isSelected) 2.4.dp else 1.6.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
                         .bouncyClick {
-                            selectedIconId = preset.id
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             val applied = BounzeAppIconManager.applyAppIcon(context, preset.id)
+                            selectedIconId = BounzeAppIconManager.getSelectedIconId(context)
                             iconStatusText = if (applied) {
-                                "Applied ${preset.label} to home screen icon"
+                                "Applied ${preset.label}! Return to Home Screen to see your new icon."
                             } else {
-                                "Selected ${preset.label} (rebuild manifest aliases to activate)"
+                                "Alias ${preset.aliasSuffix} not found in installed APK."
                             }
                         }
                         .padding(7.dp),
@@ -1319,7 +1430,7 @@ private fun LookAndFeelSettingsPage(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color(0xFF111111))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 10.dp, vertical = 7.dp)
             ) {
                 Text(
                     text = iconStatusText.uppercase(Locale.US),
@@ -2058,7 +2169,7 @@ private fun GesturesSettingsPage(
                 "PLAY_PAUSE" to "Play / Pause",
                 "FAVORITE" to "Toggle Favorite",
                 "VISUALIZER" to "Toggle Visualizer",
-                "AUDIO_INFO" to "Audio Signal Info"
+                "AUDIO_INFO" to "Track & Signal Info"
             ),
             selectedId = settings.gestureDoubleTapCover,
             onSelect = { id -> onUpdateSettings { it.copy(gestureDoubleTapCover = id) } }
@@ -2171,33 +2282,161 @@ private fun BackupStorageSettingsPage(
 }
 
 // =========================================================================
-// FULL-BLEED MODAL 1: AUDIO SIGNAL PATH INSPECTOR
+// FULL-BLEED MODAL 1: STUDIO TRACK INFO, CREDITS, ARTIST BIO & SIGNAL PATH
 // =========================================================================
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AudioSignalInfoDialog(
     track: TrackEntity?,
     settings: OrngSettingsState,
     onDismiss: () -> Unit,
-    onOpenAudioSettings: () -> Unit
+    onOpenAudioSettings: () -> Unit,
+    onEditTags: ((TrackEntity) -> Unit)? = null,
+    onUpdateTrack: ((TrackEntity) -> Unit)? = null
 ) {
     val tokens = LocalOrngTokens.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    // Parse any legacy packed credits from linerNotes so EVERY credit renders in its own dedicated field!
+    val parsedLegacy = remember(track?.id, track?.linerNotes) {
+        track?.let { AudioImporter.parseStructuredCredits(it) }
+    }
+
+    var liveCredits by remember(track?.id) { mutableStateOf<TrackCreditsInfo?>(null) }
+    var artistBio by remember(track?.id) { mutableStateOf<ArtistBioInfo?>(null) }
+    var isFetchingOnline by remember(track?.id) { mutableStateOf(false) }
+    var copiedBanner by remember { mutableStateOf<String?>(null) }
+    var activeTab by remember { mutableStateOf("OVERVIEW") } // OVERVIEW, CREDITS, SIGNAL
+
+    val resolvedAlbumArtist = track?.albumArtist?.ifBlank { parsedLegacy?.albumArtist.orEmpty() }
+        ?.ifBlank { liveCredits?.albumArtist.orEmpty() }
+        ?.ifBlank { track.artist }.orEmpty()
+    val resolvedComposer = track?.composer?.ifBlank { parsedLegacy?.composer.orEmpty() }
+        ?.ifBlank { liveCredits?.composer.orEmpty() }.orEmpty()
+    val resolvedProducer = track?.producer?.ifBlank { parsedLegacy?.producer.orEmpty() }
+        ?.ifBlank { liveCredits?.producer.orEmpty() }.orEmpty()
+    val resolvedDistributor = track?.distributor?.ifBlank { parsedLegacy?.distributor.orEmpty() }
+        ?.ifBlank { liveCredits?.distributor.orEmpty() }.orEmpty()
+    val resolvedIsrc = track?.isrc?.ifBlank { parsedLegacy?.isrc.orEmpty() }
+        ?.ifBlank { liveCredits?.isrc.orEmpty() }.orEmpty()
+    val resolvedCopyright = track?.copyright?.ifBlank { parsedLegacy?.copyright.orEmpty() }
+        ?.ifBlank { liveCredits?.copyright.orEmpty() }.orEmpty()
+    val resolvedReleaseDate = parsedLegacy?.releaseDate?.ifBlank { liveCredits?.releaseDate.orEmpty() }
+        ?.ifBlank { track?.year?.takeIf { it > 1900 }?.toString().orEmpty() }.orEmpty()
+    val cleanUserNotes = parsedLegacy?.userNotes.orEmpty()
+
+    fun fetchRichOnlineInfo() {
+        val trk = track ?: return
+        scope.launch {
+            isFetchingOnline = true
+            val (creditsRes, bioRes) = coroutineScope {
+                val cDef = async {
+                    runCatching { BounzeOnlineService.fetchExtendedTrackCredits(trk.title, trk.artist) }.getOrNull()
+                }
+                val bDef = async {
+                    runCatching { BounzeOnlineService.fetchArtistBio(trk.artist) }.getOrNull()
+                }
+                cDef.await() to bDef.await()
+            }
+            liveCredits = creditsRes
+            artistBio = bioRes
+            // Persist enriched credits directly into dedicated TrackEntity columns if callback provided
+            if (creditsRes != null && onUpdateTrack != null) {
+                onUpdateTrack(
+                    trk.copy(
+                        albumArtist = trk.albumArtist.ifBlank { creditsRes.albumArtist },
+                        composer = trk.composer.ifBlank { creditsRes.composer },
+                        producer = trk.producer.ifBlank { creditsRes.producer },
+                        distributor = trk.distributor.ifBlank { creditsRes.distributor },
+                        isrc = trk.isrc.ifBlank { creditsRes.isrc },
+                        copyright = trk.copyright.ifBlank { creditsRes.copyright },
+                        discNumber = trk.discNumber.ifBlank { creditsRes.discNumber },
+                        linerNotes = cleanUserNotes
+                    )
+                )
+            }
+            isFetchingOnline = false
+        }
+    }
+
+    LaunchedEffect(track?.id) {
+        if (track != null && !track.title.equals("No track loaded", ignoreCase = true)) {
+            fetchRichOnlineInfo()
+        }
+    }
+
     val sampleOut = if (settings.sampleRateHz == 0) {
         "${(track?.sampleRateHz ?: 48000) / 1000f} kHz (Native)"
     } else {
         "${settings.sampleRateHz / 1000f} kHz (Resampled)"
     }
+    val realPeaks = remember(track?.waveformPeaksJson) {
+        parseRealAudioPeaks(track?.waveformPeaksJson ?: "[]", 48)
+    }
 
-    BounzeFullBleedDialog(onDismissRequest = onDismiss) {
+    BounzeFullBleedDialog(onDismissRequest = onDismiss, lightStatusBarIcons = true) {
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 BrutalModalTopHeader(
-                    title = "AUDIO SIGNAL PATH",
+                    title = "STUDIO TRACK INFO",
                     subtitle = track?.title?.uppercase(Locale.US) ?: "NO ACTIVE AUDIO STREAM",
                     headerBg = Color(0xFF7CD4FF),
-                    onClose = onDismiss
+                    onClose = onDismiss,
+                    trailingAction = if (track != null && onEditTags != null) {
+                        {
+                            BrutalMechanicalButton(
+                                onClick = {
+                                    onDismiss()
+                                    onEditTags(track)
+                                },
+                                containerColor = Color(0xFFCCFF00),
+                                shadowOffset = 2.dp,
+                                cornerRadius = 9.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit Tags", tint = Color(0xFF111111), modifier = Modifier.size(14.dp))
+                                    Text("EDIT", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                }
+                            }
+                        }
+                    } else null
                 )
+
+                // Crisp 3-Section Tab Switcher
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tokens.palette.surface)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NeoBrutalOptionPill(
+                        label = "OVERVIEW",
+                        selected = activeTab == "OVERVIEW",
+                        selectedColor = Color(0xFFCCFF00),
+                        onClick = { activeTab = "OVERVIEW" },
+                        modifier = Modifier.weight(1f)
+                    )
+                    NeoBrutalOptionPill(
+                        label = "CREDITS & BIO",
+                        selected = activeTab == "CREDITS",
+                        selectedColor = Color(0xFFFFD84D),
+                        onClick = { activeTab = "CREDITS" },
+                        modifier = Modifier.weight(1f)
+                    )
+                    NeoBrutalOptionPill(
+                        label = "SIGNAL PATH",
+                        selected = activeTab == "SIGNAL",
+                        selectedColor = Color(0xFFFF9DE2),
+                        onClick = { activeTab = "SIGNAL" },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(tokens.palette.ink))
 
                 Column(
                     modifier = Modifier
@@ -2208,67 +2447,437 @@ fun AudioSignalInfoDialog(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    SignalStageBlock(
-                        step = "01 · SOURCE FILE",
-                        detail = if (track != null) {
-                            "${track.codec} · ${track.bitDepth}-bit · ${track.sampleRateHz / 1000f} kHz · ${track.bitrateKbps} kbps"
-                        } else "Standby — import or play a local file",
-                        badgeBg = Color(0xFFCCFF00)
-                    )
-                    SignalStageBlock(
-                        step = "02 · DECODER & RESAMPLER",
-                        detail = "${settings.resamplerQuality.replace('_', ' ')} · $sampleOut",
-                        badgeBg = Color(0xFF7CD4FF)
-                    )
-                    SignalStageBlock(
-                        step = "03 · ${settings.bitDepth}-BIT FLOAT DSP",
-                        detail = buildString {
-                            append(if (settings.eqEnabled) "EQ ${settings.eqMode.replace('_', ' ')} (${settings.eqPresetName})" else "EQ Bypass")
-                            append(" · Tone ")
-                            append(if (settings.toneEnabled) "ON" else "OFF")
-                            append(" · Limiter ")
-                            append(if (settings.limiterEnabled) "ON" else "OFF")
-                        },
-                        badgeBg = Color(0xFFC7B8FF)
-                    )
-                    SignalStageBlock(
-                        step = "04 · GAIN & DYNAMICS",
-                        detail = "RG: ${settings.replayGainMode} (${String.format(Locale.US, "%+.1f", settings.replayGainPreampDb)} dB) · DVC: ${if (settings.directVolumeControl) "ON (${String.format(Locale.US, "%.1f", settings.dvcHeadroomDb)} dB)" else "OFF"}",
-                        badgeBg = Color(0xFFFFD84D)
-                    )
-                    SignalStageBlock(
-                        step = "05 · HARDWARE OUTPUT",
-                        detail = "${settings.audioOutputPlugin} · ${settings.volumeSteps} Vol Steps · ${if (settings.gaplessPlayback) "Gapless" else "Standard"}",
-                        badgeBg = Color(0xFFFF9DE2)
-                    )
-
-                    Spacer(Modifier.height(4.dp))
-                    BrutalMechanicalButton(
-                        onClick = {
-                            onDismiss()
-                            onOpenAudioSettings()
-                        },
-                        containerColor = Color(0xFFCCFF00),
-                        modifier = Modifier.fillMaxWidth().height(52.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    if (copiedBanner != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF111111))
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
-                            Icon(Icons.Rounded.Tune, contentDescription = null, tint = Color(0xFF111111))
                             Text(
-                                text = "OPEN AUDIO ENGINE SETTINGS",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = Color(0xFF111111)
+                                text = copiedBanner.orEmpty(),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = Color(0xFFCCFF00)
                             )
                         }
                     }
+
+                    // Hero Track Identity Card (always visible at top of Overview & Credits)
+                    if (track != null && activeTab != "SIGNAL") {
+                        val isLossless = track.codec.uppercase(Locale.US) in setOf("FLAC", "WAV", "ALAC", "AIFF", "DSF")
+                        val isHiRes = track.bitDepth >= 24 || track.sampleRateHz >= 88_200
+                        val estSizeMb = ((track.bitrateKbps.coerceAtLeast(128) * (track.durationMs / 1000.0)) / 8192.0)
+
+                        Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .offset(x = 4.dp, y = 4.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(Color(0xFF111111))
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(Color(0xFF14151E))
+                                    .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(18.dp))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    GenerativeAlbumCover(track = track, size = 86.dp, cornerRadius = 12.dp)
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            if (isHiRes) {
+                                                OrngPillBadge(text = "HI-RES ${track.bitDepth}B", bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111), useMono = true)
+                                            }
+                                            OrngPillBadge(
+                                                text = if (isLossless) "LOSSLESS ${track.codec}" else track.codec,
+                                                bgColor = Color(0xFFCCFF00),
+                                                contentColor = Color(0xFF111111),
+                                                useMono = true
+                                            )
+                                        }
+                                        Text(
+                                            text = track.title,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                            color = Color.White,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = track.artist,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = Color(0xFFCCFF00),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${track.album}${if (track.year > 1900) " · ${track.year}" else ""}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                            color = Color(0xFFCBD5E1),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                // Real Audio Envelope Waveform Preview
+                                Canvas(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(42.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(Color(0xFF0A0B10))
+                                        .border(1.6.dp, Color(0xFF2D3145), RoundedCornerShape(9.dp))
+                                        .padding(horizontal = 6.dp, vertical = 5.dp)
+                                ) {
+                                    val bars = realPeaks.size
+                                    val gap = 2.dp.toPx()
+                                    val bw = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(2f)
+                                    val cy = size.height / 2f
+                                    for (i in 0 until bars) {
+                                        val amp = realPeaks[i].coerceIn(0.16f, 0.96f)
+                                        val bh = size.height * amp
+                                        drawRoundRect(
+                                            color = if (i % 2 == 0) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
+                                            topLeft = Offset(i * (bw + gap), cy - bh / 2f),
+                                            size = Size(bw, bh),
+                                            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                                        )
+                                    }
+                                }
+
+                                // 4-Column Technical Spec Telemetry Strip
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    InfoMiniMetricCell("SAMPLE", "${String.format(Locale.US, "%.1f", track.sampleRateHz / 1000f)}k", Modifier.weight(1f))
+                                    InfoMiniMetricCell("BITRATE", "${track.bitrateKbps}k", Modifier.weight(1f))
+                                    InfoMiniMetricCell("TEMPO", "${track.bpm} BPM", Modifier.weight(1f))
+                                    InfoMiniMetricCell("SIZE", "~${String.format(Locale.US, "%.1f", estSizeMb)}MB", Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+
+                    when (activeTab) {
+                        "OVERVIEW" -> {
+                            if (track != null) {
+                                SettingsGroupCard("Track Metadata & Technical Specs", Color(0xFFCCFF00)) {
+                                    InfoKeyValueRow("Title", track.title)
+                                    InfoKeyValueRow("Artist", track.artist)
+                                    InfoKeyValueRow("Album", track.album)
+                                    if (resolvedAlbumArtist.isNotBlank()) InfoKeyValueRow("Album Artist", resolvedAlbumArtist)
+                                    InfoKeyValueRow("Genre", track.genre)
+                                    InfoKeyValueRow("Release", resolvedReleaseDate.ifBlank { track.year.toString() })
+                                    InfoKeyValueRow("Track / Disc", "#${track.trackNumber} · Disc ${track.discNumber.ifBlank { "1" }}")
+                                    InfoKeyValueRow("Duration", formatDurationMs(track.durationMs))
+                                    InfoKeyValueRow("Audio Format", "${track.codec} · ${track.bitDepth}-bit · ${track.sampleRateHz} Hz · ${track.channels}ch")
+                                    InfoKeyValueRow("Source Folder", track.folderLabel.ifBlank { "Local Library" })
+                                    if (track.moodTags.isNotBlank()) InfoKeyValueRow("Mood Tags", track.moodTags)
+                                    if (track.rating > 0) InfoKeyValueRow("Rating", "${"★".repeat(track.rating)}${"☆".repeat((5 - track.rating).coerceAtLeast(0))} (${track.rating}/5)")
+                                    if (cleanUserNotes.isNotBlank()) InfoKeyValueRow("Liner Notes", cleanUserNotes)
+                                }
+
+                                // Quick Copy & Online Sync Actions
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    BrutalMechanicalButton(
+                                        onClick = { fetchRichOnlineInfo() },
+                                        containerColor = Color(0xFFFFD84D),
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(vertical = 11.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            if (isFetchingOnline) {
+                                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color(0xFF111111))
+                                            } else {
+                                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                            }
+                                            Text(
+                                                text = if (isFetchingOnline) "SYNCING..." else "SYNC CREDITS",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                color = Color(0xFF111111)
+                                            )
+                                        }
+                                    }
+                                    BrutalMechanicalButton(
+                                        onClick = {
+                                            val summary = buildString {
+                                                appendLine("${track.title} — ${track.artist}")
+                                                appendLine("Album: ${track.album} (${track.year})")
+                                                appendLine("Format: ${track.codec} ${track.bitDepth}-bit / ${track.sampleRateHz} Hz / ${track.bitrateKbps} kbps")
+                                                if (resolvedIsrc.isNotBlank()) appendLine("ISRC: $resolvedIsrc")
+                                                if (resolvedComposer.isNotBlank()) appendLine("Composer: $resolvedComposer")
+                                                if (resolvedProducer.isNotBlank()) appendLine("Producer: $resolvedProducer")
+                                                if (resolvedDistributor.isNotBlank()) appendLine("Label: $resolvedDistributor")
+                                            }
+                                            clipboard.setText(AnnotatedString(summary.trim()))
+                                            copiedBanner = "COPIED FULL TRACK METADATA TO CLIPBOARD"
+                                        },
+                                        containerColor = Color(0xFF7CD4FF),
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(vertical = 11.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(15.dp))
+                                            Text(
+                                                text = "COPY INFO",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                color = Color(0xFF111111)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                OrngCard(containerColor = tokens.palette.surface) {
+                                    Text(
+                                        "No active track loaded. Play any local or streamed track to inspect its full studio metadata.",
+                                        modifier = Modifier.padding(16.dp),
+                                        color = tokens.palette.inkMuted
+                                    )
+                                }
+                            }
+                        }
+
+                        "CREDITS" -> {
+                            SettingsGroupCard("Structured Production Credits & IDs", Color(0xFFFFD84D)) {
+                                if (isFetchingOnline) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = tokens.palette.accent)
+                                        Text(
+                                            "Querying Apple Music, Deezer & MusicBrainz...",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                            color = tokens.palette.inkMuted
+                                        )
+                                    }
+                                }
+                                InfoKeyValueRow("Album Artist", resolvedAlbumArtist.ifBlank { "—" })
+                                InfoKeyValueRow("Composer / Writer", resolvedComposer.ifBlank { "Not listed" })
+                                InfoKeyValueRow("Producer", resolvedProducer.ifBlank { "Not listed" })
+                                InfoKeyValueRow("Label / Distributor", resolvedDistributor.ifBlank { "Independent / Unknown" })
+                                InfoKeyValueRow(
+                                    label = "ISRC Identifier",
+                                    value = resolvedIsrc.ifBlank { "Not assigned" },
+                                    onCopy = resolvedIsrc.takeIf { it.isNotBlank() }?.let { code ->
+                                        {
+                                            clipboard.setText(AnnotatedString(code))
+                                            copiedBanner = "COPIED ISRC: $code"
+                                        }
+                                    }
+                                )
+                                InfoKeyValueRow("Release Date", resolvedReleaseDate.ifBlank { "—" })
+                                InfoKeyValueRow("Copyright", resolvedCopyright.ifBlank { "—" })
+                            }
+
+                            SettingsGroupCard("Artist Profile & Biography", Color(0xFFC7B8FF)) {
+                                val bio = artistBio
+                                if (bio != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        if (!bio.thumbnailUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = bio.thumbnailUrl,
+                                                contentDescription = bio.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(56.dp)
+                                                    .clip(CircleShape)
+                                                    .border(2.dp, Color(0xFF111111), CircleShape)
+                                            )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(56.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFF111111)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Rounded.Person, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(28.dp))
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = bio.name,
+                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                                color = tokens.palette.ink
+                                            )
+                                            if (bio.tagline.isNotBlank()) {
+                                                Text(
+                                                    text = bio.tagline,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                                    color = tokens.palette.inkMuted
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = bio.summary,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = tokens.palette.ink
+                                    )
+                                } else if (isFetchingOnline) {
+                                    Text("Loading artist biography...", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
+                                } else {
+                                    Text(
+                                        "No online biography found for ${track?.artist ?: "this artist"}. Tap Sync Credits in Overview to retry.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.palette.inkMuted
+                                    )
+                                }
+                            }
+                        }
+
+                        "SIGNAL" -> {
+                            SignalStageBlock(
+                                step = "01 · SOURCE FILE",
+                                detail = if (track != null) {
+                                    "${track.codec} · ${track.bitDepth}-bit · ${track.sampleRateHz / 1000f} kHz · ${track.bitrateKbps} kbps · ${track.channels}ch"
+                                } else "Standby — import or play a local file",
+                                badgeBg = Color(0xFFCCFF00)
+                            )
+                            SignalStageBlock(
+                                step = "02 · DECODER & RESAMPLER",
+                                detail = "${settings.resamplerQuality.replace('_', ' ')} · $sampleOut",
+                                badgeBg = Color(0xFF7CD4FF)
+                            )
+                            SignalStageBlock(
+                                step = "03 · ${settings.bitDepth}-BIT FLOAT DSP",
+                                detail = buildString {
+                                    append(if (settings.eqEnabled) "EQ ${settings.eqMode.replace('_', ' ')} (${settings.eqPresetName})" else "EQ Bypass")
+                                    append(" · Tone ")
+                                    append(if (settings.toneEnabled) "ON" else "OFF")
+                                    append(" · Limiter ")
+                                    append(if (settings.limiterEnabled) "ON" else "OFF")
+                                    if (settings.karaokeStrength > 0.02f) {
+                                        append(" · Karaoke ${(settings.karaokeStrength * 100).toInt()}%")
+                                    }
+                                },
+                                badgeBg = Color(0xFFC7B8FF)
+                            )
+                            SignalStageBlock(
+                                step = "04 · GAIN & DYNAMICS",
+                                detail = "RG: ${settings.replayGainMode} (${String.format(Locale.US, "%+.1f", settings.replayGainPreampDb)} dB) · DVC: ${if (settings.directVolumeControl) "ON (${String.format(Locale.US, "%.1f", settings.dvcHeadroomDb)} dB)" else "OFF"}",
+                                badgeBg = Color(0xFFFFD84D)
+                            )
+                            SignalStageBlock(
+                                step = "05 · HARDWARE OUTPUT",
+                                detail = "${settings.audioOutputPlugin} · ${settings.volumeSteps} Vol Steps · ${if (settings.gaplessPlayback) "Gapless" else "Standard"}",
+                                badgeBg = Color(0xFFFF9DE2)
+                            )
+
+                            Spacer(Modifier.height(4.dp))
+                            BrutalMechanicalButton(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenAudioSettings()
+                                },
+                                containerColor = Color(0xFFCCFF00),
+                                modifier = Modifier.fillMaxWidth().height(52.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = Color(0xFF111111))
+                                    Text(
+                                        text = "OPEN AUDIO ENGINE SETTINGS",
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = Color(0xFF111111)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.height(navBottomInset + 20.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun InfoMiniMetricCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalOrngTokens.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(Color(0xFF1F2230))
+            .border(1.4.dp, Color(0xFF35394E), RoundedCornerShape(9.dp))
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold, fontSize = 8.sp),
+            color = Color(0xFF94A3B8),
+            maxLines = 1,
+            softWrap = false
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 10.sp),
+            color = Color(0xFFCCFF00),
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun InfoKeyValueRow(
+    label: String,
+    value: String,
+    onCopy: (() -> Unit)? = null
+) {
+    val tokens = LocalOrngTokens.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(tokens.palette.surface2)
+            .border(1.5.dp, tokens.palette.ink.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+            .let { if (onCopy != null) it.clickable(onClick = onCopy) else it }
+            .padding(horizontal = 11.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = label.uppercase(Locale.US),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp),
+                color = tokens.palette.inkMuted
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                color = tokens.palette.ink
+            )
+        }
+        if (onCopy != null) {
+            Icon(
+                imageVector = Icons.Rounded.ContentCopy,
+                contentDescription = "Copy $label",
+                tint = tokens.palette.ink,
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }
@@ -2340,6 +2949,7 @@ fun QueueManagerFullScreen(
     onSaveAsPlaylist: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val safeTop = rememberSafeEdgeTopPadding()
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var showSaveDialog by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("Queue Mix") }
@@ -2356,10 +2966,9 @@ fun QueueManagerFullScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.palette.surface)
-                    .statusBarsPadding()
-                    .displayCutoutPadding()
+                    .background(Color(0xFFFFD84D))
             ) {
+                Spacer(modifier = Modifier.fillMaxWidth().height(safeTop))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2369,13 +2978,13 @@ fun QueueManagerFullScreen(
                 ) {
                     NeoBrutalCircleButton(
                         onClick = onDismiss,
-                        bgColor = Color(0xFFFFD84D),
+                        bgColor = Color(0xFF111111),
                         size = 44.dp
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Close Queue",
-                            tint = Color(0xFF111111),
+                            tint = Color(0xFFCCFF00),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -2386,12 +2995,12 @@ fun QueueManagerFullScreen(
                                 fontFamily = tokens.displayFont,
                                 fontWeight = FontWeight.Black
                             ),
-                            color = tokens.palette.ink
+                            color = Color(0xFF111111)
                         )
                         Text(
                             text = "${playback.queue.size} tracks · ${formatDurationMs(totalMs)} total",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                            color = tokens.palette.inkMuted
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
+                            color = Color(0xFF282433)
                         )
                     }
                 }
@@ -2426,8 +3035,8 @@ fun QueueManagerFullScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.4.dp)
-                        .background(tokens.palette.borderColor)
+                        .height(2.6.dp)
+                        .background(Color(0xFF111111))
                 )
             }
 
@@ -2587,7 +3196,7 @@ fun QueueManagerFullScreen(
 }
 
 // =========================================================================
-// FULL-BLEED MODAL 3: EDIT TRACK TAGS
+// FULL-BLEED MODAL 3: EDIT TRACK TAGS (STRUCTURED CREDITS — NEVER DUMPED IN NOTES)
 // =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -2602,22 +3211,30 @@ fun TrackTagEditorDialog(
     val scope = rememberCoroutineScope()
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    // Automatically unpack any legacy structured credits stored in linerNotes into their dedicated fields
+    val legacyCredits = remember(track.id, track.linerNotes) {
+        AudioImporter.parseStructuredCredits(track)
+    }
+
     var title by remember(track.id) { mutableStateOf(track.title) }
     var artist by remember(track.id) { mutableStateOf(track.artist) }
     var album by remember(track.id) { mutableStateOf(track.album) }
-    var albumArtist by remember(track.id) { mutableStateOf(track.albumArtist) }
-    var composer by remember(track.id) { mutableStateOf(track.composer) }
-    var producer by remember(track.id) { mutableStateOf(track.producer) }
-    var distributor by remember(track.id) { mutableStateOf(track.distributor) }
-    var isrc by remember(track.id) { mutableStateOf(track.isrc) }
-    var discNoStr by remember(track.id) { mutableStateOf(track.discNumber) }
-    var copyright by remember(track.id) { mutableStateOf(track.copyright) }
+    var albumArtist by remember(track.id) {
+        mutableStateOf(track.albumArtist.ifBlank { legacyCredits.albumArtist.takeIf { it != track.artist }.orEmpty() })
+    }
+    var composer by remember(track.id) { mutableStateOf(track.composer.ifBlank { legacyCredits.composer }) }
+    var producer by remember(track.id) { mutableStateOf(track.producer.ifBlank { legacyCredits.producer }) }
+    var distributor by remember(track.id) { mutableStateOf(track.distributor.ifBlank { legacyCredits.distributor }) }
+    var isrc by remember(track.id) { mutableStateOf(track.isrc.ifBlank { legacyCredits.isrc }) }
+    var discNoStr by remember(track.id) { mutableStateOf(track.discNumber.ifBlank { "1" }) }
+    var copyright by remember(track.id) { mutableStateOf(track.copyright.ifBlank { legacyCredits.copyright }) }
     var genre by remember(track.id) { mutableStateOf(track.genre) }
     var yearStr by remember(track.id) { mutableStateOf(if (track.year > 0) track.year.toString() else "") }
     var trackNoStr by remember(track.id) { mutableStateOf(if (track.trackNumber > 0) track.trackNumber.toString() else "") }
     var bpmStr by remember(track.id) { mutableStateOf(track.bpm.toString()) }
     var moodTags by remember(track.id) { mutableStateOf(track.moodTags) }
-    var notes by remember(track.id) { mutableStateOf(track.linerNotes) }
+    // Liner Notes holds ONLY true free-form user notes (never auto-detected Composer/Producer/ISRC!)
+    var notes by remember(track.id) { mutableStateOf(legacyCredits.userNotes) }
     var rating by remember(track.id) { mutableIntStateOf(track.rating) }
     var artUri by remember(track.id, track.artUri) { mutableStateOf(track.artUri) }
     var onlineMatches by remember(track.id) { mutableStateOf<List<OnlineMetadataMatch>>(emptyList()) }
@@ -2634,7 +3251,7 @@ fun TrackTagEditorDialog(
                 composer = composer.trim(),
                 producer = producer.trim(),
                 distributor = distributor.trim(),
-                isrc = isrc.trim(),
+                isrc = isrc.trim().uppercase(Locale.US),
                 discNumber = discNoStr.trim().ifBlank { "1" },
                 copyright = copyright.trim(),
                 genre = genre.trim().ifBlank { track.genre },
@@ -2702,7 +3319,7 @@ fun TrackTagEditorDialog(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    SettingsGroupCard("Cover Art & Online Match", Color(0xFFCCFF00)) {
+                    SettingsGroupCard("Cover Art & Online Master Match", Color(0xFFCCFF00)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2762,9 +3379,12 @@ fun TrackTagEditorDialog(
                                         scope.launch {
                                             onlineSearching = true
                                             onlineStatus = ""
-                                            val results = BounzeOnlineService.searchOnlineArtworkAndTags(title, artist)
-                                            val credits = BounzeOnlineService.fetchExtendedTrackCredits(title, artist)
-                                            if (credits.albumArtist.isNotBlank() && albumArtist.isBlank()) albumArtist = credits.albumArtist
+                                            val (results, credits) = coroutineScope {
+                                                val rDef = async { BounzeOnlineService.searchOnlineArtworkAndTags(title, artist) }
+                                                val cDef = async { BounzeOnlineService.fetchExtendedTrackCredits(title, artist) }
+                                                rDef.await() to cDef.await()
+                                            }
+                                            if (credits.albumArtist.isNotBlank()) albumArtist = credits.albumArtist
                                             if (credits.composer.isNotBlank()) composer = credits.composer
                                             if (credits.producer.isNotBlank()) producer = credits.producer
                                             if (credits.distributor.isNotBlank()) distributor = credits.distributor
@@ -2774,9 +3394,9 @@ fun TrackTagEditorDialog(
                                             if (credits.releaseDate.length >= 4 && yearStr.isBlank()) yearStr = credits.releaseDate.take(4)
                                             onlineMatches = results
                                             onlineStatus = if (results.isEmpty()) {
-                                                "Credits synced from Apple/Deezer/MusicBrainz"
+                                                "Filled structured credits from Apple/Deezer/MusicBrainz"
                                             } else {
-                                                "Found ${results.size} Hi-Res covers + studio credits — tap to apply"
+                                                "Found ${results.size} max-res covers + filled studio credits"
                                             }
                                             onlineSearching = false
                                         }
@@ -2801,7 +3421,7 @@ fun TrackTagEditorDialog(
                                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                                         }
                                         Text(
-                                            text = if (onlineSearching) "SEARCHING..." else "FETCH ONLINE",
+                                            text = if (onlineSearching) "SEARCHING..." else "AUTO-FILL ONLINE",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = tokens.monoFont,
                                                 fontWeight = FontWeight.Black
@@ -2850,8 +3470,8 @@ fun TrackTagEditorDialog(
                                                 album = match.album
                                                 genre = match.genre
                                                 yearStr = match.year.toString()
-                                                artUri = match.artworkUrl
-                                                onlineStatus = "Applied online cover & metadata!"
+                                                artUri = BounzeOnlineService.upgradeToMaxResArtwork(match.artworkUrl)
+                                                onlineStatus = "Applied max-res cover & metadata!"
                                                 onlineMatches = emptyList()
                                             }
                                             .padding(8.dp),
@@ -2942,7 +3562,7 @@ fun TrackTagEditorDialog(
                         BrutalTagInputField(label = "COPYRIGHT", value = copyright, onValueChange = { copyright = it })
                     }
 
-                    SettingsGroupCard("Rating, Mood & Liner Notes", Color(0xFFFFD84D)) {
+                    SettingsGroupCard("Rating, Mood & Personal Notes", Color(0xFFFFD84D)) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = "TRACK RATING ($rating/5)",
@@ -3011,7 +3631,7 @@ fun TrackTagEditorDialog(
                         }
 
                         BrutalTagInputField(
-                            label = "LINER NOTES",
+                            label = "PERSONAL LINER NOTES",
                             value = notes,
                             onValueChange = { notes = it },
                             singleLine = false,
@@ -3050,35 +3670,47 @@ private fun BrutalTagInputField(
             ),
             color = tokens.palette.inkMuted
         )
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(tokens.palette.surface2)
                 .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = if (singleLine) 11.dp else 10.dp)
+                .padding(horizontal = 12.dp, vertical = if (singleLine) 11.dp else 10.dp),
+            verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (value.isEmpty()) {
-                Text(
-                    text = "Enter ${label.lowercase(Locale.US)}...",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.palette.inkMuted.copy(alpha = 0.6f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Box(modifier = Modifier.weight(1f)) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = "Enter ${label.lowercase(Locale.US)}...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.palette.inkMuted.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = singleLine,
+                    minLines = minLines,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = tokens.palette.ink,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    cursorBrush = SolidColor(tokens.palette.accent),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = singleLine,
-                minLines = minLines,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    color = tokens.palette.ink,
-                    fontWeight = FontWeight.Bold
-                ),
-                cursorBrush = SolidColor(tokens.palette.accent),
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (singleLine && value.isNotEmpty()) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Clear $label",
+                    tint = tokens.palette.inkMuted,
+                    modifier = Modifier.size(16.dp).clickable { onValueChange("") }
+                )
+            }
         }
     }
 }
@@ -3507,6 +4139,11 @@ fun ExportWavClipFullScreen(
                                 label = "30s RINGTONE",
                                 selected = false,
                                 onClick = { endMs = minOf(safeDur, startMs + 30_000L) }
+                            )
+                            NeoBrutalOptionPill(
+                                label = "60s REMIX",
+                                selected = false,
+                                onClick = { endMs = minOf(safeDur, startMs + 60_000L) }
                             )
                             NeoBrutalOptionPill(
                                 label = "FULL TRACK",
