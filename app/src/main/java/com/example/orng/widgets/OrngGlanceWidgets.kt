@@ -6,9 +6,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas as AndroidCanvas
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -18,6 +20,7 @@ import android.text.TextUtils
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
 import androidx.core.content.res.ResourcesCompat
@@ -72,6 +75,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 object WidgetKeys {
     val TRACK_TITLE = stringPreferencesKey("w_track_title")
@@ -92,6 +96,9 @@ object WidgetKeys {
     val THEME_INK = intPreferencesKey("w_theme_ink")
     val THEME_ACCENT = intPreferencesKey("w_theme_accent")
     val THEME_ACCENT2 = intPreferencesKey("w_theme_accent2")
+    val THEME_ON_ACCENT = intPreferencesKey("w_theme_on_accent")
+    val THEME_BORDER = intPreferencesKey("w_theme_border")
+    val THEME_HIGHLIGHT = intPreferencesKey("w_theme_highlight")
     val OPACITY = floatPreferencesKey("w_opacity")
     val CORNER_DP = floatPreferencesKey("w_corner_dp")
     val SHOW_BADGE = booleanPreferencesKey("w_show_badge")
@@ -115,6 +122,8 @@ data class BounzeWidgetRenderState(
     val themeInk: Color = OrngThemes.AcidLimeBrutal.ink,
     val themeAccent: Color = OrngThemes.AcidLimeBrutal.accent,
     val themeAccent2: Color = OrngThemes.AcidLimeBrutal.accent2,
+    val themeOnAccent: Color = OrngThemes.AcidLimeBrutal.onAccent,
+    val themeBorder: Color = OrngThemes.AcidLimeBrutal.borderColor,
     val themeCardHighlight: Color = OrngThemes.AcidLimeBrutal.cardHighlight,
     val opacity: Float = 1f,
     val cornerRadiusDp: Float = 20f,
@@ -211,6 +220,9 @@ object WidgetSyncManager {
             .putInt("ink", palette.ink.toArgb())
             .putInt("accent", palette.accent.toArgb())
             .putInt("accent2", palette.accent2.toArgb())
+            .putInt("onAccent", palette.onAccent.toArgb())
+            .putInt("border", palette.borderColor.toArgb())
+            .putInt("highlight", palette.cardHighlight.toArgb())
             .apply()
     }
 
@@ -229,6 +241,23 @@ object WidgetSyncManager {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
     }
 
+    /**
+     * Center-crops any image (including 16:9 YouTube covers) into a crisp 1:1 square
+     * so widget album covers never stretch or squish.
+     */
+    private fun centerCropSquare(src: Bitmap, size: Int): Bitmap {
+        val w = src.width.coerceAtLeast(1)
+        val h = src.height.coerceAtLeast(1)
+        val side = min(w, h)
+        val left = (w - side) / 2
+        val top = (h - side) / 2
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = AndroidCanvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(src, Rect(left, top, left + side, top + side), Rect(0, 0, size, size), paint)
+        return out
+    }
+
     private fun prepareWidgetCoverFile(
         context: Context,
         title: String,
@@ -236,7 +265,7 @@ object WidgetSyncManager {
         artUri: String?
     ): String = runCatching {
         val outFile = File(context.cacheDir, "widget_cover_active.png")
-        val size = 320
+        val size = 340
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(bmp)
         var decoded: Bitmap? = null
@@ -277,9 +306,9 @@ object WidgetSyncManager {
         }
 
         if (decoded != null) {
-            val scaled = Bitmap.createScaledBitmap(decoded, size, size, true)
-            canvas.drawBitmap(scaled, 0f, 0f, null)
-            if (scaled !== decoded) scaled.recycle()
+            val squared = centerCropSquare(decoded, size)
+            canvas.drawBitmap(squared, 0f, 0f, null)
+            if (squared !== decoded) squared.recycle()
             decoded.recycle()
         } else {
             BounzeWidgetArtRenderer.drawGenerativeSleeve(canvas, size, title, artist)
@@ -329,6 +358,9 @@ object WidgetSyncManager {
         val inkArgb = palette.ink.toArgb()
         val accArgb = palette.accent.toArgb()
         val acc2Argb = palette.accent2.toArgb()
+        val onAccArgb = palette.onAccent.toArgb()
+        val borderArgb = palette.borderColor.toArgb()
+        val highlightArgb = palette.cardHighlight.toArgb()
         val savedOpacity = getSavedOpacity(context)
         val savedCorner = getSavedCornerDp(context)
         val savedShowBadge = getSavedShowBadge(context)
@@ -373,6 +405,9 @@ object WidgetSyncManager {
                         mutable[WidgetKeys.THEME_INK] = inkArgb
                         mutable[WidgetKeys.THEME_ACCENT] = accArgb
                         mutable[WidgetKeys.THEME_ACCENT2] = acc2Argb
+                        mutable[WidgetKeys.THEME_ON_ACCENT] = onAccArgb
+                        mutable[WidgetKeys.THEME_BORDER] = borderArgb
+                        mutable[WidgetKeys.THEME_HIGHLIGHT] = highlightArgb
                         mutable[WidgetKeys.OPACITY] = savedOpacity
                         mutable[WidgetKeys.CORNER_DP] = savedCorner
                         mutable[WidgetKeys.SHOW_BADGE] = savedShowBadge
@@ -504,7 +539,9 @@ private fun readWidgetRenderState(prefs: Preferences): BounzeWidgetRenderState {
         themeInk = prefs[WidgetKeys.THEME_INK]?.let { Color(it) } ?: def.ink,
         themeAccent = prefs[WidgetKeys.THEME_ACCENT]?.let { Color(it) } ?: def.accent,
         themeAccent2 = prefs[WidgetKeys.THEME_ACCENT2]?.let { Color(it) } ?: def.accent2,
-        themeCardHighlight = def.cardHighlight,
+        themeOnAccent = prefs[WidgetKeys.THEME_ON_ACCENT]?.let { Color(it) } ?: def.onAccent,
+        themeBorder = prefs[WidgetKeys.THEME_BORDER]?.let { Color(it) } ?: def.borderColor,
+        themeCardHighlight = prefs[WidgetKeys.THEME_HIGHLIGHT]?.let { Color(it) } ?: def.cardHighlight,
         opacity = (prefs[WidgetKeys.OPACITY] ?: 1f).coerceIn(0.60f, 1f),
         cornerRadiusDp = (prefs[WidgetKeys.CORNER_DP] ?: 20f).coerceIn(8f, 28f),
         showTechBadge = prefs[WidgetKeys.SHOW_BADGE] ?: true,
@@ -514,8 +551,7 @@ private fun readWidgetRenderState(prefs: Preferences): BounzeWidgetRenderState {
 
 // =========================================================================
 // UNIFIED 1-TO-1 HIGH-DPI WIDGET ART RENDERER
-// Shared directly by BOTH ThemeAndWidgetStudioScreen AND OrngGlanceWidgets
-// so every pinned Home Screen widget is pixel-for-pixel identical to Studio!
+// Matches ThemeAndWidgetStudioScreen pixel-for-pixel across all 15 widgets
 // =========================================================================
 
 object BounzeWidgetArtRenderer {
@@ -557,19 +593,28 @@ object BounzeWidgetArtRenderer {
         widgetId: String,
         launcherSize: DpSize?
     ): Pair<Int, Int> {
-        val defaultRatio = when (widgetId) {
-            "IPOD_CLASSIC" -> 340 to 560
-            "COMPACT_VINYL" -> 380 to 380
-            else -> 660 to 310
+        val defaultSize = when (widgetId) {
+            "IPOD_CLASSIC" -> 380 to 620
+            "COMPACT_VINYL" -> 420 to 420
+            else -> 720 to 330
         }
         if (launcherSize == null || launcherSize.width.value < 40f || launcherSize.height.value < 40f) {
-            return defaultRatio
+            return defaultSize
         }
         val aspect = (launcherSize.width.value / launcherSize.height.value).coerceIn(0.45f, 3.2f)
-        val targetPixels = 215_000f
-        val h = kotlin.math.sqrt(targetPixels / aspect).roundToInt().coerceIn(220, 620)
-        val w = (h * aspect).roundToInt().coerceIn(220, 740)
+        // ~270K pixels (~1.08 MB uncompressed ARGB, well within modern RemoteViews binder limits while ultra-crisp)
+        val targetPixels = 265_000f
+        val h = sqrt(targetPixels / aspect).roundToInt().coerceIn(240, 680)
+        val w = (h * aspect).roundToInt().coerceIn(240, 820)
         return w to h
+    }
+
+    private fun ensureReadableTextColor(candidate: Color, background: Color): Int {
+        val bgLum = background.luminance()
+        val candLum = candidate.luminance()
+        val ratio = (max(bgLum, candLum) + 0.05f) / (min(bgLum, candLum) + 0.05f)
+        if (ratio >= 4.2f) return candidate.toArgb()
+        return if (bgLum < 0.38f) 0xFFF8F9FC.toInt() else 0xFF141218.toInt()
     }
 
     fun renderWidgetBitmap(
@@ -582,13 +627,13 @@ object BounzeWidgetArtRenderer {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = AndroidCanvas(bmp)
 
-        val alphaInt = (state.opacity.coerceIn(0.6f, 1f) * 255f).roundToInt().coerceIn(140, 255)
+        val alphaInt = (state.opacity.coerceIn(0.6f, 1f) * 255f).roundToInt().coerceIn(145, 255)
         if (alphaInt < 254) {
             c.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), alphaInt)
         }
 
         val scale = min(w, h) / 310f
-        val cornerPx = (state.cornerRadiusDp * 2.1f * scale).coerceIn(14f, min(w, h) * 0.24f)
+        val cornerPx = (state.cornerRadiusDp * 2.15f * scale).coerceIn(14f, min(w, h) * 0.25f)
 
         when (widgetId) {
             "NOW_PLAYING" -> drawCreamPillDeck(context, c, w, h, cornerPx, scale, state)
@@ -615,7 +660,7 @@ object BounzeWidgetArtRenderer {
         return bmp
     }
 
-    // --- Shared Drawing Primitives ---
+    // --- Shared Neo-Brutalist Drawing Primitives ---
 
     private fun drawBrutalCard(
         c: AndroidCanvas,
@@ -780,12 +825,21 @@ object BounzeWidgetArtRenderer {
         borderColor: Int,
         strokeW: Float
     ) {
-        val targetSize = max(rect.width(), rect.height()).roundToInt().coerceIn(48, 320)
+        val targetSize = max(rect.width(), rect.height()).roundToInt().coerceIn(64, 340)
         val raw = loadCoverBitmapOrNull(context, state.artPath)
         val squareBmp = if (raw != null) {
-            val s = Bitmap.createScaledBitmap(raw, targetSize, targetSize, true)
-            if (s !== raw) raw.recycle()
-            s
+            val w = raw.width.coerceAtLeast(1)
+            val h = raw.height.coerceAtLeast(1)
+            val minSide = min(w, h)
+            val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+            AndroidCanvas(out).drawBitmap(
+                raw,
+                Rect((w - minSide) / 2, (h - minSide) / 2, (w + minSide) / 2, (h + minSide) / 2),
+                Rect(0, 0, targetSize, targetSize),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            )
+            raw.recycle()
+            out
         } else {
             Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888).also { gen ->
                 drawGenerativeSleeve(AndroidCanvas(gen), targetSize, state.title, state.artist)
@@ -798,14 +852,16 @@ object BounzeWidgetArtRenderer {
         }
         shader.setLocalMatrix(m)
         c.drawRoundRect(rect, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader })
-        c.drawRoundRect(
-            rect, radius, radius,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = borderColor
-                style = Paint.Style.STROKE
-                strokeWidth = strokeW
-            }
-        )
+        if (strokeW > 0f) {
+            c.drawRoundRect(
+                rect, radius, radius,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = borderColor
+                    style = Paint.Style.STROKE
+                    strokeWidth = strokeW
+                }
+            )
+        }
         squareBmp.recycle()
     }
 
@@ -820,20 +876,23 @@ object BounzeWidgetArtRenderer {
         val hash = abs((title + artist).hashCode())
         val bgCol = seedColors[hash % seedColors.size]
         val accentCol = seedColors[(hash / 7 + 1) % seedColors.size]
-        canvas.drawColor(bgCol)
-        val pad = size * 0.10f
+        val grad = LinearGradient(
+            0f, 0f, size.toFloat(), size.toFloat(),
+            bgCol, accentCol, Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = grad })
+        val pad = size * 0.12f
         val rect = RectF(pad, pad, size - pad, size - pad)
-        canvas.drawRoundRect(rect, size * 0.12f, size * 0.12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentCol })
         val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#111111")
+            color = android.graphics.Color.parseColor("#141218")
             style = Paint.Style.STROKE
-            strokeWidth = (size * 0.035f).coerceAtLeast(4f)
+            strokeWidth = (size * 0.036f).coerceAtLeast(4f)
         }
         canvas.drawRoundRect(rect, size * 0.12f, size * 0.12f, inkPaint)
-        canvas.drawCircle(size / 2f, size / 2f, size * 0.22f, inkPaint)
+        canvas.drawCircle(size / 2f, size / 2f, size * 0.24f, inkPaint)
         canvas.drawCircle(
-            size / 2f, size / 2f, size * 0.06f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#111111") }
+            size / 2f, size / 2f, size * 0.07f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#141218") }
         )
     }
 
@@ -850,28 +909,41 @@ object BounzeWidgetArtRenderer {
                 c.drawPath(path, p)
             }
             "PAUSE" -> {
-                c.drawRoundRect(RectF(cx - r * 0.55f, cy - r * 0.6f, cx - r * 0.16f, cy + r * 0.6f), 3f, 3f, p)
-                c.drawRoundRect(RectF(cx + r * 0.16f, cy - r * 0.6f, cx + r * 0.55f, cy + r * 0.6f), 3f, 3f, p)
+                c.drawRoundRect(RectF(cx - r * 0.56f, cy - r * 0.60f, cx - r * 0.15f, cy + r * 0.60f), 3f, 3f, p)
+                c.drawRoundRect(RectF(cx + r * 0.15f, cy - r * 0.60f, cx + r * 0.56f, cy + r * 0.60f), 3f, 3f, p)
             }
             "PREV" -> {
-                c.drawRoundRect(RectF(cx - r * 0.72f, cy - r * 0.55f, cx - r * 0.46f, cy + r * 0.55f), 2f, 2f, p)
-                val path = Path().apply {
-                    moveTo(cx - r * 0.36f, cy)
-                    lineTo(cx + r * 0.66f, cy - r * 0.56f)
-                    lineTo(cx + r * 0.66f, cy + r * 0.56f)
+                // RetroMuse SkipPrevTwin look (two crisp left triangles + bar)
+                val p1 = Path().apply {
+                    moveTo(cx - r * 0.72f, cy)
+                    lineTo(cx - r * 0.02f, cy - r * 0.54f)
+                    lineTo(cx - r * 0.02f, cy + r * 0.54f)
                     close()
                 }
-                c.drawPath(path, p)
+                val p2 = Path().apply {
+                    moveTo(cx + r * 0.02f, cy)
+                    lineTo(cx + r * 0.72f, cy - r * 0.54f)
+                    lineTo(cx + r * 0.72f, cy + r * 0.54f)
+                    close()
+                }
+                c.drawPath(p1, p)
+                c.drawPath(p2, p)
             }
             "NEXT" -> {
-                c.drawRoundRect(RectF(cx + r * 0.46f, cy - r * 0.55f, cx + r * 0.72f, cy + r * 0.55f), 2f, 2f, p)
-                val path = Path().apply {
-                    moveTo(cx + r * 0.36f, cy)
-                    lineTo(cx - r * 0.66f, cy - r * 0.56f)
-                    lineTo(cx - r * 0.66f, cy + r * 0.56f)
+                val p1 = Path().apply {
+                    moveTo(cx - r * 0.72f, cy - r * 0.54f)
+                    lineTo(cx - r * 0.02f, cy)
+                    lineTo(cx - r * 0.72f, cy + r * 0.54f)
                     close()
                 }
-                c.drawPath(path, p)
+                val p2 = Path().apply {
+                    moveTo(cx + r * 0.02f, cy - r * 0.54f)
+                    lineTo(cx + r * 0.72f, cy)
+                    lineTo(cx + r * 0.02f, cy + r * 0.54f)
+                    close()
+                }
+                c.drawPath(p1, p)
+                c.drawPath(p2, p)
             }
         }
     }
@@ -880,7 +952,7 @@ object BounzeWidgetArtRenderer {
     // ALL 15 STUDIO-IDENTICAL WIDGET RENDERERS
     // =====================================================================
 
-    // 1. Cream Pill Deck (NOW_PLAYING)
+    // 1. Cream Pill Deck (NOW_PLAYING) — exact match to ThemeAndWidgetStudioScreen
     private fun drawCreamPillDeck(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
@@ -888,6 +960,7 @@ object BounzeWidgetArtRenderer {
         val lilac = 0xFFCBB6FF.toInt()
         val cream = 0xFFF8F4E3.toInt()
         val acidLime = 0xFFCCFF00.toInt()
+        val purpleBadge = 0xFF6B4FE0.toInt()
         val stroke = 5.5f * s
 
         drawBrutalCard(c, RectF(stroke, stroke, w - stroke, h - stroke), corner, lilac, ink, stroke)
@@ -895,9 +968,9 @@ object BounzeWidgetArtRenderer {
         val pad = 22f * s
         val sh = 10f * s
         val inner = RectF(pad, pad, w - pad - sh, h - pad - sh)
-        drawBrutalCard(c, inner, (corner * 0.75f).coerceAtLeast(14f), cream, ink, stroke, sh)
+        drawBrutalCard(c, inner, (corner * 0.76f).coerceAtLeast(16f), cream, ink, stroke, sh)
 
-        val artSize = min(inner.height() * 0.46f, 114f * s)
+        val artSize = min(inner.height() * 0.48f, 118f * s)
         val artLeft = inner.left + 22f * s
         val artTop = inner.top + 20f * s
         drawRoundedArtwork(context, c, RectF(artLeft, artTop, artLeft + artSize, artTop + artSize), 18f * s, st, ink, 4.2f * s)
@@ -905,41 +978,29 @@ object BounzeWidgetArtRenderer {
         val textX = artLeft + artSize + 20f * s
         val textMaxW = (inner.right - 22f * s - textX).coerceAtLeast(40f)
 
-        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = displayTf(context)
-            textSize = 30f * s
-            color = ink
-        }
-        val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = bodyTf(context)
-            textSize = 21f * s
-            color = 0xFF423D4E.toInt()
-        }
-        val badgeTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = monoTf(context)
-            textSize = 17f * s
-            color = 0xFF6B4FE0.toInt()
-        }
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = 30f * s; color = ink }
+        val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = 21f * s; color = 0xFF423D4E.toInt() }
+        val badgeTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = 17f * s; color = purpleBadge }
 
         drawEllipsizedText(c, st.title, textX, artTop + 34f * s, textMaxW, titleTp)
-        drawEllipsizedText(c, st.artist, textX, artTop + 66f * s, textMaxW, artistTp)
+        drawEllipsizedText(c, st.artist, textX, artTop + 68f * s, textMaxW, artistTp)
         if (st.showTechBadge) {
-            drawEllipsizedText(c, st.techBadge, textX, artTop + 94f * s, textMaxW, badgeTp)
+            drawEllipsizedText(c, st.techBadge, textX, artTop + 98f * s, textMaxW, badgeTp)
         }
 
         val ctrlY = inner.bottom - 38f * s
         val cx = inner.centerX()
-        drawTransportIcon(c, "PREV", cx - 120f * s, ctrlY, 22f * s, ink)
+        drawTransportIcon(c, "PREV", cx - 134f * s, ctrlY, 21f * s, ink)
         drawPill(
             c, cx, ctrlY,
             if (st.isPlaying) "PAUSE" else "PLAY",
             monoTf(context), 20f * s,
-            acidLime, ink, ink, 4.2f * s, 26f * s, 10f * s, shadowOff = 4f * s
+            acidLime, ink, ink, 4.2f * s, 28f * s, 10f * s, shadowOff = 4f * s
         )
-        drawTransportIcon(c, "NEXT", cx + 120f * s, ctrlY, 22f * s, ink)
+        drawTransportIcon(c, "NEXT", cx + 134f * s, ctrlY, 21f * s, ink)
     }
 
-    // 2. Studio Deck Pro (STUDIO_DECK_PRO)
+    // 2. Studio Deck Pro (STUDIO_DECK_PRO) — exact match
     private fun drawStudioDeckPro(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
@@ -950,14 +1011,15 @@ object BounzeWidgetArtRenderer {
         drawBrutalCard(c, RectF(stroke, stroke, w - stroke, h - stroke), corner, obsidian, acidLime, stroke)
 
         val pad = 26f * s
-        val artSize = min(h * 0.46f, 128f * s)
+        val artSize = min(h * 0.48f, 132f * s)
         val artRect = RectF(pad, pad, pad + artSize, pad + artSize)
         drawRoundedArtwork(context, c, artRect, 20f * s, st, acidLime, 4f * s)
 
-        val btnR = 40f * s
+        val btnR = 42f * s
         val btnCx = w - pad - btnR
         val btnCy = artRect.centerY()
         c.drawCircle(btnCx, btnCy, btnR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = acidLime })
+        c.drawCircle(btnCx, btnCy, btnR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF111111.toInt(); style = Paint.Style.STROKE; strokeWidth = 4.2f * s })
         drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", btnCx, btnCy, 22f * s, 0xFF111111.toInt())
 
         val textX = artRect.right + 20f * s
@@ -976,12 +1038,12 @@ object BounzeWidgetArtRenderer {
         val railTop = h - pad - railH - 8f * s
         val railRect = RectF(pad, railTop, w - pad, railTop + railH)
         c.drawRoundRect(railRect, railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x29FFFFFF })
-        val frac = st.progressFrac.coerceIn(0.08f, 1f)
+        val frac = st.progressFrac.coerceIn(0.18f, 1f)
         val fillRect = RectF(railRect.left, railRect.top, railRect.left + railRect.width() * frac, railRect.bottom)
         c.drawRoundRect(fillRect, railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = acidLime })
     }
 
-    // 3. Click-Wheel Tall (IPOD_CLASSIC)
+    // 3. Click-Wheel Tall (IPOD_CLASSIC) — exact match
     private fun drawIpodClassic(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
@@ -995,20 +1057,20 @@ object BounzeWidgetArtRenderer {
         val pad = 22f * s
         val lcdH = h * 0.34f
         val lcdRect = RectF(pad, pad, w - pad, pad + lcdH)
-        drawBrutalCard(c, lcdRect, 18f * s, lcdBg, ink, 4.2f * s)
+        drawBrutalCard(c, lcdRect, 18f * s, lcdBg, ink, 4.4f * s)
 
-        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = 17f * s; color = 0xFF3300FF.toInt() }
+        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = 16.5f * s; color = 0xFF3300FF.toInt() }
         val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = 25f * s; color = ink }
         val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = 19f * s; color = 0xFF475166.toInt() }
         val innerMaxW = lcdRect.width() - 28f * s
         drawEllipsizedText(c, if (st.isPlaying) "▶ NOW PLAYING" else "❚❚ PAUSED", lcdRect.left + 14f * s, lcdRect.top + 32f * s, innerMaxW, tagTp)
         drawEllipsizedText(c, st.title, lcdRect.left + 14f * s, lcdRect.top + 70f * s, innerMaxW, titleTp)
-        drawEllipsizedText(c, st.artist, lcdRect.left + 14f * s, lcdRect.top + 102f * s, innerMaxW, artistTp)
+        drawEllipsizedText(c, st.artist, lcdRect.left + 14f * s, lcdRect.top + 104f * s, innerMaxW, artistTp)
 
         val pRect = RectF(lcdRect.left + 14f * s, lcdRect.bottom - 24f * s, lcdRect.right - 14f * s, lcdRect.bottom - 12f * s)
         drawBrutalCard(c, pRect, 6f * s, android.graphics.Color.WHITE, ink, 2.2f * s)
         c.drawRoundRect(
-            RectF(pRect.left + 2f, pRect.top + 2f, pRect.left + (pRect.width() - 4f) * st.progressFrac.coerceIn(0.1f, 1f), pRect.bottom - 2f),
+            RectF(pRect.left + 2f, pRect.top + 2f, pRect.left + (pRect.width() - 4f) * st.progressFrac.coerceIn(0.12f, 1f), pRect.bottom - 2f),
             4f * s, 4f * s, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3300FF.toInt() }
         )
 
@@ -1019,21 +1081,21 @@ object BounzeWidgetArtRenderer {
 
         c.drawCircle(cx + 4f * s, cy + 4f * s, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
         c.drawCircle(cx, cy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
-        c.drawCircle(cx, cy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = 4.5f * s })
+        c.drawCircle(cx, cy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = 4.6f * s })
 
         val centerR = wheelR * 0.36f
         c.drawCircle(cx, cy, centerR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD8DDF0.toInt() })
         c.drawCircle(cx, cy, centerR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = 3.8f * s })
 
         val wheelTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = 17f * s; color = ink }
-        drawEllipsizedText(c, "MENU", cx, cy - wheelR * 0.62f, wheelR, wheelTp, centered = true)
+        drawEllipsizedText(c, "MENU", cx, cy - wheelR * 0.60f, wheelR, wheelTp, centered = true)
         drawEllipsizedText(c, if (st.isPlaying) "II" else "OK", cx, cy + 6f * s, centerR * 1.8f, wheelTp, centered = true)
         drawTransportIcon(c, "PREV", cx - wheelR * 0.66f, cy, 13f * s, ink)
         drawTransportIcon(c, "NEXT", cx + wheelR * 0.66f, cy, 13f * s, ink)
         drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", cx, cy + wheelR * 0.68f, 13f * s, ink)
     }
 
-    // 4. Click-Wheel Wide (IPOD_MEDIUM)
+    // 4. Click-Wheel Wide (IPOD_MEDIUM) — exact match
     private fun drawIpodMedium(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
@@ -1050,7 +1112,7 @@ object BounzeWidgetArtRenderer {
         val artRect = RectF(pad, (h - artSize) / 2f, pad + artSize, (h + artSize) / 2f)
         drawRoundedArtwork(context, c, artRect, 20f * s, st, ink, 4.2f * s)
 
-        val wheelR = min((h - pad * 2f) * 0.44f, 82f * s)
+        val wheelR = min((h - pad * 2f) * 0.44f, 84f * s)
         val wheelCx = w - pad - wheelR
         val wheelCy = h / 2f
 
@@ -1064,20 +1126,20 @@ object BounzeWidgetArtRenderer {
         val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = 20f * s; color = 0xFF474259.toInt() }
         val maxW = (lcdRect.width() - 28f * s).coerceAtLeast(30f)
 
-        drawEllipsizedText(c, "CLICK DECK", lcdRect.left + 16f * s, lcdRect.top + 40f * s, maxW, tagTp)
+        drawEllipsizedText(c, "CLICK DECK", lcdRect.left + 16f * s, lcdRect.top + 42f * s, maxW, tagTp)
         drawEllipsizedText(c, st.title, lcdRect.left + 16f * s, lcdRect.centerY() + 10f * s, maxW, titleTp)
         drawEllipsizedText(c, st.artist, lcdRect.left + 16f * s, lcdRect.bottom - 26f * s, maxW, artistTp)
 
         c.drawCircle(wheelCx + 4f * s, wheelCy + 4f * s, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
         c.drawCircle(wheelCx, wheelCy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
-        c.drawCircle(wheelCx, wheelCy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = 4.4f * s })
+        c.drawCircle(wheelCx, wheelCy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = 4.5f * s })
         val innerR = wheelR * 0.42f
         c.drawCircle(wheelCx, wheelCy, innerR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = acidLime })
         c.drawCircle(wheelCx, wheelCy, innerR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = 3.8f * s })
         drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", wheelCx, wheelCy, 16f * s, ink)
     }
 
-    // 5. Turntable Vinyl (VINYL_RECORD)
+    // 5. Turntable Vinyl (VINYL_RECORD) — exact match
     private fun drawVinylRecordDeck(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
@@ -1089,7 +1151,7 @@ object BounzeWidgetArtRenderer {
         drawBrutalCard(c, RectF(stroke, stroke, w - stroke, h - stroke), corner, cream, ink, stroke)
 
         val pad = 24f * s
-        val discR = min((h - pad * 2f) * 0.47f, 112f * s)
+        val discR = min((h - pad * 2f) * 0.47f, 114f * s)
         val cx = pad + discR
         val cy = h / 2f
         val rot = if (st.isPlaying) ((st.revision * 34f) % 360f) else 0f
@@ -1097,21 +1159,20 @@ object BounzeWidgetArtRenderer {
         c.save()
         c.rotate(rot, cx, cy)
         c.drawCircle(cx, cy, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1D1B1C.toInt() })
-        val grooveP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26FFFFFF; style = Paint.Style.STROKE; strokeWidth = 2.6f * s }
-        c.drawCircle(cx, cy, discR * 0.84f, grooveP)
-        c.drawCircle(cx, cy, discR * 0.68f, grooveP)
-        c.drawCircle(cx, cy, discR * 0.54f, grooveP)
+        val grooveP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x28FFFFFF; style = Paint.Style.STROKE; strokeWidth = 2.6f * s }
+        c.drawCircle(cx, cy, discR * 0.80f, grooveP)
+        c.drawCircle(cx, cy, discR * 0.62f, grooveP)
         c.drawCircle(cx, cy, discR * 0.42f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = coral })
         c.drawCircle(cx, cy, discR * 0.12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cream })
         c.restore()
 
-        val armPivot = Offset(cx + discR * 0.90f, cy - discR * 0.78f)
-        val armTip = Offset(cx + discR * (if (st.isPlaying) 0.56f else 0.82f), cy + discR * 0.28f)
-        c.drawLine(armPivot.x, armPivot.y, armTip.x, armTip.y, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; strokeWidth = 5f * s; strokeCap = Paint.Cap.ROUND })
+        val armPivot = Offset(cx + discR * 0.88f, cy - discR * 0.78f)
+        val armTip = Offset(cx + discR * (if (st.isPlaying) 0.56f else 0.76f), cy + discR * 0.24f)
+        c.drawLine(armPivot.x, armPivot.y, armTip.x, armTip.y, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; strokeWidth = 5.4f * s; strokeCap = Paint.Cap.ROUND })
         c.drawCircle(armPivot.x, armPivot.y, 11f * s, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
 
         val pillRect = drawPill(
-            c, w - pad - 54f * s, h / 2f,
+            c, w - pad - 56f * s, h / 2f,
             if (st.isPlaying) "STOP" else "SPIN",
             monoTf(context), 20f * s,
             ink, android.graphics.Color.WHITE, ink, 3.5f * s, 22f * s, 10f * s
@@ -1128,7 +1189,7 @@ object BounzeWidgetArtRenderer {
         drawEllipsizedText(c, st.artist, textX, cy + 42f * s, textMaxW, artistTp)
     }
 
-    // 6. Square Vinyl Mini (COMPACT_VINYL)
+    // 6. Square Vinyl Mini (COMPACT_VINYL) — exact match
     private fun drawCompactVinyl(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
@@ -1147,16 +1208,16 @@ object BounzeWidgetArtRenderer {
         c.save()
         c.rotate(rot, cx, cy)
         c.drawCircle(cx, cy, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1B191E.toInt() })
-        c.drawCircle(cx, cy, discR * 0.72f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26FFFFFF; style = Paint.Style.STROKE; strokeWidth = 2.4f * s })
+        c.drawCircle(cx, cy, discR * 0.72f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26FFFFFF; style = Paint.Style.STROKE; strokeWidth = 2.6f * s })
         c.drawCircle(cx, cy, discR * 0.46f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lavender })
         c.drawCircle(cx, cy, discR * 0.14f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pink })
         c.restore()
 
-        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = 26f * s; color = ink }
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = 27f * s; color = ink }
         drawEllipsizedText(c, st.title, cx, h - 34f * s, w - 40f * s, titleTp, centered = true)
     }
 
-    // 7. Cassette J-Card (CASSETTE_TAPE)
+    // 7. Cassette J-Card (CASSETTE_TAPE) — exact match
     private fun drawCassetteTape(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
@@ -1177,7 +1238,10 @@ object BounzeWidgetArtRenderer {
             "SIDE A", monoTf(context), 18f * s, acidLime, ink, ink, 3.2f * s, 16f * s, 8f * s
         )
         val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = 27f * s; color = ink }
-        drawEllipsizedText(c, st.title, labelRect.left + 18f * s, labelRect.centerY() + 10f * s, (sidePill.left - 14f * s - (labelRect.left + 18f * s)).coerceAtLeast(40f), titleTp)
+        drawEllipsizedText(
+            c, st.title, labelRect.left + 18f * s, labelRect.centerY() + 10f * s,
+            (sidePill.left - 14f * s - (labelRect.left + 18f * s)).coerceAtLeast(40f), titleTp
+        )
 
         val spoolY = h * 0.74f
         val spoolR = 34f * s
@@ -1187,7 +1251,10 @@ object BounzeWidgetArtRenderer {
         val winRect = RectF(leftSpoolX + spoolR + 18f * s, spoolY - 24f * s, rightSpoolX - spoolR - 18f * s, spoolY + 24f * s)
         drawBrutalCard(c, winRect, 10f * s, 0xFF282433.toInt(), ink, 3.6f * s)
         val statusTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = 18f * s; color = acidLime }
-        drawEllipsizedText(c, if (st.isPlaying) "PLAYING ▸" else "PAUSED ❚❚", winRect.centerX(), winRect.centerY() + 6f * s, winRect.width() - 16f * s, statusTp, centered = true)
+        drawEllipsizedText(
+            c, if (st.isPlaying) "PLAYING ▸" else "PAUSED ❚❚",
+            winRect.centerX(), winRect.centerY() + 6f * s, winRect.width() - 16f * s, statusTp, centered = true
+        )
 
         listOf(leftSpoolX, rightSpoolX).forEach { sx ->
             c.drawCircle(sx, spoolY, spoolR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
@@ -1200,7 +1267,7 @@ object BounzeWidgetArtRenderer {
         }
     }
 
-    // 8. Live Spectrum Dock (SPECTRUM_BARS)
+    // 8. Live Spectrum Dock (SPECTRUM_BARS) — exact match
     private fun drawSpectrumBars(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
@@ -1215,7 +1282,7 @@ object BounzeWidgetArtRenderer {
         val pad = 26f * s
         val badgeRect = if (st.showTechBadge) {
             drawPill(
-                c, w - pad - 88f * s, pad + 26f * s,
+                c, w - pad - 92f * s, pad + 26f * s,
                 st.techBadge.take(15), monoTf(context), 16f * s, cyan, 0xFF111111.toInt(), 0xFF111111.toInt(), 3f * s, 14f * s, 6f * s
             )
         } else null
@@ -1224,7 +1291,7 @@ object BounzeWidgetArtRenderer {
         val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = 29f * s; color = android.graphics.Color.WHITE }
         drawEllipsizedText(c, st.title, pad, pad + 36f * s, titleMaxW, titleTp)
 
-        val heights = floatArrayOf(0.42f, 0.80f, 1.0f, 0.66f, 0.90f, 0.50f, 0.76f, 0.95f, 0.60f, 0.85f, 0.45f, 0.72f)
+        val heights = floatArrayOf(0.40f, 0.80f, 1.0f, 0.65f, 0.90f, 0.50f, 0.75f, 0.95f, 0.60f, 0.85f, 0.45f, 0.70f)
         val barTopMax = pad + 72f * s
         val barBottom = h - pad
         val maxBarH = (barBottom - barTopMax).coerceAtLeast(36f)
@@ -1233,9 +1300,9 @@ object BounzeWidgetArtRenderer {
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         heights.forEachIndexed { i, base ->
             val level = if (st.isPlaying) {
-                (base * (0.72f + 0.28f * abs(sin(st.revision * 0.7 + i * 0.85)).toFloat())).coerceIn(0.24f, 1f)
+                (base * (0.74f + 0.26f * abs(sin(st.revision * 0.7 + i * 0.85)).toFloat())).coerceIn(0.24f, 1f)
             } else {
-                base * 0.36f
+                base * 0.42f
             }
             val bh = maxBarH * level
             val x = pad + i * (bw + gap)
@@ -1244,7 +1311,7 @@ object BounzeWidgetArtRenderer {
         }
     }
 
-    // 9. Y2K Pop-Up Window (Y2K_WINDOW)
+    // 9. Y2K Pop-Up Window (Y2K_WINDOW) — exact match
     private fun drawY2kWindow(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
@@ -1281,14 +1348,14 @@ object BounzeWidgetArtRenderer {
         val barTop = h - pad - barH - 6f * s
         val barRect = RectF(pad, barTop, w - pad, barTop + barH)
         drawBrutalCard(c, barRect, 14f * s, android.graphics.Color.WHITE, deepPlum, 4.2f * s)
-        val fillW = (barRect.width() - 6f) * st.progressFrac.coerceIn(0.18f, 1f)
+        val fillW = (barRect.width() - 6f) * st.progressFrac.coerceIn(0.35f, 1f)
         c.drawRoundRect(
             RectF(barRect.left + 3f, barRect.top + 3f, barRect.left + 3f + fillW, barRect.bottom - 3f),
             10f * s, 10f * s, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = barPink }
         )
     }
 
-    // 10. Sector Tech HUD (TECH_TELEMETRY)
+    // 10. Sector Tech HUD (TECH_TELEMETRY) — exact match
     private fun drawTechTelemetry(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
@@ -1320,7 +1387,7 @@ object BounzeWidgetArtRenderer {
         drawEllipsizedText(c, btnLabel, btnRect.centerX(), btnRect.centerY() + 7f * s, btnRect.width() - 20f * s, btnTp, centered = true)
     }
 
-    // 11. Acid Lime Bento (CANDY_BENTO)
+    // 11. Acid Lime Bento (CANDY_BENTO) — exact match
     private fun drawCandyBento(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
@@ -1334,7 +1401,7 @@ object BounzeWidgetArtRenderer {
 
         val pad = 20f * s
         val gap = 16f * s
-        val rightW = (w * 0.28f).coerceIn(120f * s, 195f * s)
+        val rightW = (w * 0.28f).coerceIn(130f * s, 200f * s)
 
         val leftTile = RectF(pad, pad, w - pad - rightW - gap, h - pad)
         drawBrutalCard(c, leftTile, 24f * s, lavender, ink, 4.6f * s)
@@ -1355,35 +1422,40 @@ object BounzeWidgetArtRenderer {
         drawEllipsizedText(c, if (st.isPlaying) "PAUSE" else "PLAY", rightTile.centerX(), rightTile.centerY() + 8f * s, rightTile.width() - 14f * s, btnTp, centered = true)
     }
 
-    // 12. Live Synced Lyrics (LIVE_LYRICS)
+    // 12. Live Synced Lyrics (LIVE_LYRICS) — exact match with Dark Mode contrast guard
     private fun drawLiveLyrics(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
         val bg = st.themeBg.toArgb()
         val surface = st.themeSurface.toArgb()
-        val ink = st.themeInk.toArgb()
-        val accent = st.themeAccent.toArgb()
+        val border = st.themeBorder.toArgb()
+        val accent = ensureReadableTextColor(st.themeAccent, st.themeBg)
+        val surfInk = ensureReadableTextColor(st.themeInk, st.themeSurface)
         val stroke = 5.5f * s
 
-        drawBrutalCard(c, RectF(stroke, stroke, w - stroke, h - stroke), corner, bg, ink, stroke)
+        drawBrutalCard(c, RectF(stroke, stroke, w - stroke, h - stroke), corner, bg, border, stroke)
 
         val pad = 26f * s
         val hdrTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = 19f * s; color = accent }
         drawEllipsizedText(c, "LYRICS · ${st.title.uppercase(Locale.US)}", pad, pad + 24f * s, w - pad * 2f, hdrTp)
 
         val cardRect = RectF(pad, pad + 44f * s, w - pad, h - pad)
-        drawBrutalCard(c, cardRect, 22f * s, surface, ink, 4f * s)
+        drawBrutalCard(c, cardRect, 22f * s, surface, border, 4f * s)
 
-        val lrcTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = 27f * s; color = ink }
+        val lrcTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = 27f * s; color = surfInk }
         drawWrappedTwoLines(c, st.lyricCurrent, cardRect.left + 20f * s, cardRect.top + 24f * s, cardRect.width() - 40f * s, lrcTp, 8f * s)
 
         if (st.lyricNext.isNotBlank()) {
-            val nextTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = 19f * s; color = st.themeInk.copy(alpha = 0.6f).toArgb() }
+            val nextTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = bodyTf(context)
+                textSize = 19f * s
+                color = Color(surfInk).copy(alpha = 0.65f).toArgb()
+            }
             drawEllipsizedText(c, st.lyricNext, cardRect.left + 20f * s, cardRect.bottom - 20f * s, cardRect.width() - 40f * s, nextTp)
         }
     }
 
-    // 13. Zine Lyric Poster (LYRIC_POSTER)
+    // 13. Zine Lyric Poster (LYRIC_POSTER) — exact match
     private fun drawLyricPoster(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
@@ -1404,46 +1476,54 @@ object BounzeWidgetArtRenderer {
         drawEllipsizedText(c, "— ${st.artist} · ${st.title}", pad, h - pad - 4f * s, w - pad * 2f, signTp)
     }
 
-    // 14. Study Focus Timer (COMPANION_TIMER)
+    // 14. Study Focus Timer (COMPANION_TIMER) — exact match with Dark Mode contrast guard
     private fun drawStudyTimer(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
         val bg = st.themeBg.toArgb()
-        val ink = st.themeInk.toArgb()
-        val accent = st.themeAccent.toArgb()
+        val border = st.themeBorder.toArgb()
+        val ink = ensureReadableTextColor(st.themeInk, st.themeBg)
+        val btnBgColor = if (st.timerRunning) Color(0xFFFF9DE2) else st.themeAccent
+        val btnTextInk = ensureReadableTextColor(st.themeOnAccent, btnBgColor)
         val stroke = 5.5f * s
 
-        drawBrutalCard(c, RectF(stroke, stroke, w - stroke, h - stroke), corner, bg, ink, stroke)
+        drawBrutalCard(c, RectF(stroke, stroke, w - stroke, h - stroke), corner, bg, border, stroke)
 
         val pad = 28f * s
-        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = 19f * s; color = st.themeInk.copy(alpha = 0.68f).toArgb() }
+        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = monoTf(context)
+            textSize = 19f * s
+            color = Color(ink).copy(alpha = 0.72f).toArgb()
+        }
         val clockTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = 64f * s; color = ink }
 
         drawEllipsizedText(c, "STUDY FOCUS TIMER", pad, h * 0.36f, w * 0.62f, tagTp)
         drawEllipsizedText(c, st.timerText, pad, h * 0.74f, w * 0.62f, clockTp)
 
-        val btnColor = if (st.timerRunning) 0xFFFF9DE2.toInt() else accent
         drawPill(
-            c, w - pad - 76f * s, h / 2f,
+            c, w - pad - 80f * s, h / 2f,
             if (st.timerRunning) "PAUSE" else "FOCUS",
-            monoTf(context), 22f * s, btnColor, 0xFF111111.toInt(), ink, 4.4f * s, 26f * s, 14f * s, shadowOff = 5f * s
+            monoTf(context), 22f * s, btnBgColor.toArgb(), btnTextInk, border, 4.4f * s, 26f * s, 14f * s, shadowOff = 5f * s
         )
     }
 
-    // 15. Album Bookshelf (MINI_BOOKSHELF)
+    // 15. Album Bookshelf (MINI_BOOKSHELF) — exact match with Dark Mode contrast guard
     private fun drawMiniBookshelf(
         context: Context, c: AndroidCanvas, w: Int, h: Int, corner: Float, s: Float, st: BounzeWidgetRenderState
     ) {
         val bg = st.themeBg.toArgb()
-        val surface = st.themeSurface.toArgb()
-        val highlight = st.themeCardHighlight.toArgb()
-        val ink = st.themeInk.toArgb()
+        val border = st.themeBorder.toArgb()
+        val hdrInk = ensureReadableTextColor(st.themeInk, st.themeBg)
         val stroke = 5.5f * s
 
-        drawBrutalCard(c, RectF(stroke, stroke, w - stroke, h - stroke), corner, bg, ink, stroke)
+        drawBrutalCard(c, RectF(stroke, stroke, w - stroke, h - stroke), corner, bg, border, stroke)
 
         val pad = 26f * s
-        val hdrTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = 19f * s; color = st.themeInk.copy(alpha = 0.72f).toArgb() }
+        val hdrTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = monoTf(context)
+            textSize = 19f * s
+            color = Color(hdrInk).copy(alpha = 0.76f).toArgb()
+        }
         drawEllipsizedText(c, "ALBUM SHELF · QUICK PLAY", pad, pad + 24f * s, w - pad * 2f, hdrTp)
 
         val spines = st.shelfAlbums.take(4).ifEmpty { listOf("Vinyl", "Lo-Fi", "Synth", "Tape") }
@@ -1451,14 +1531,24 @@ object BounzeWidgetArtRenderer {
         val spineW = ((w - pad * 2f) - gap * (spines.size - 1)) / spines.size
         val top = pad + 48f * s
         val bottom = h - pad
-        val spineTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = 21f * s; color = 0xFF141218.toInt() }
-        val numTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = 15f * s; color = 0xFF423D4E.toInt() }
 
         spines.forEachIndexed { idx, label ->
             val left = pad + idx * (spineW + gap)
             val rect = RectF(left, top, left + spineW, bottom - 4f * s)
-            val fill = if (idx % 2 == 0) surface else highlight
-            drawBrutalCard(c, rect, 16f * s, fill, ink, 4f * s, shadowOff = 4f * s)
+            val tileColor = if (idx % 2 == 0) st.themeSurface else st.themeCardHighlight
+            val tileInk = ensureReadableTextColor(st.themeInk, tileColor)
+            drawBrutalCard(c, rect, 16f * s, tileColor.toArgb(), border, 4f * s, shadowOff = 4f * s)
+
+            val numTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = monoTf(context)
+                textSize = 15f * s
+                color = Color(tileInk).copy(alpha = 0.68f).toArgb()
+            }
+            val spineTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = displayTf(context)
+                textSize = 21f * s
+                color = tileInk
+            }
             drawEllipsizedText(c, "0${idx + 1}", rect.centerX(), rect.top + 32f * s, rect.width() - 12f * s, numTp, centered = true)
             drawEllipsizedText(c, label, rect.centerX(), rect.centerY() + 18f * s, rect.width() - 14f * s, spineTp, centered = true)
         }
