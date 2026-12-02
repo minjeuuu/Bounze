@@ -123,11 +123,13 @@ import com.example.orng.data.TrackSanitizer
 import com.example.orng.lyrics.LrcParser
 import com.example.orng.ui.AudioSignalInfoDialog
 import com.example.orng.ui.AuthSignInDialog
+import com.example.orng.ui.BounzeAppIconManager
 import com.example.orng.ui.BounzeSplashScreen
 import com.example.orng.ui.BrutalSlapStampOverlay
 import com.example.orng.ui.BrutalistCommandPaletteOverlay
 import com.example.orng.ui.BrutalistCreativeStudioScreen
 import com.example.orng.ui.DspAndToolsScreen
+import com.example.orng.ui.ExploreDestination
 import com.example.orng.ui.ExploreStudioHub
 import com.example.orng.ui.LaunchWalkthroughScreen
 import com.example.orng.ui.LibraryAndShelvesScreen
@@ -155,6 +157,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -389,6 +392,15 @@ private fun RetroMuseRootApp(
                 scope = scope
             )
         }
+        if (BounzeAppIconManager.isAutoTimeThemeEnabled(context)) {
+            val hr = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val timeTheme = when (hr) {
+                in 6..16 -> "acid_lime_brutal"
+                in 17..19 -> "brodish_cream_poster"
+                else -> "poweramp_dark_pro"
+            }
+            vm.selectTheme(timeTheme)
+        }
     }
 
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -459,6 +471,7 @@ private fun RetroMuseRootApp(
     }
 
     var selectedTab by remember { mutableIntStateOf(0) }
+    var exploreRequestedDestination by remember { mutableStateOf<ExploreDestination?>(null) }
     var isNowPlayingOpen by remember { mutableStateOf(false) }
     var nowPlayingInitialMode by remember { mutableStateOf("DECK") }
     var showSettingsDialog by remember { mutableStateOf(false) }
@@ -898,8 +911,17 @@ private fun RetroMuseRootApp(
                                                 onPetCompanion = { vm.onPetCompanion() },
                                                 onSmartAutoDj = { vm.startSmartAutoDjQueue() },
                                                 onBatchTagMood = { folderLabel, moodTag -> vm.batchTagFolderMood(folderLabel, moodTag) },
-                                                onOpenYouTubeMusic = { switchTab(3) },
-                                                onOpenAnalytics = { switchTab(3) },
+                                                onOpenYouTubeMusic = {
+                                                    playClickFeedback()
+                                                    exploreRequestedDestination = ExploreDestination.YOUTUBE_MUSIC
+                                                    switchTab(3)
+                                                },
+                                                onOpenAnalytics = {
+                                                    // 1D Streak pill opens Listening Stats directly inside Studio Hub!
+                                                    playClickFeedback()
+                                                    exploreRequestedDestination = ExploreDestination.ANALYTICS
+                                                    switchTab(3)
+                                                },
                                                 currentTrack = playback.currentTrack,
                                                 isPlaying = playback.isPlaying,
                                                 listeningEvents = listeningEvents,
@@ -1149,7 +1171,9 @@ private fun RetroMuseRootApp(
                                                 onToggleDarkMode = {
                                                     playClickFeedback()
                                                     vm.toggleQuickDarkMode()
-                                                }
+                                                },
+                                                requestedDestination = exploreRequestedDestination,
+                                                onConsumeRequestedDestination = { exploreRequestedDestination = null }
                                             )
                                         }
                                     }
@@ -1180,6 +1204,7 @@ private fun RetroMuseRootApp(
                         enter = slideInVertically(tween(200)) { it } + fadeIn(tween(180)),
                         exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140))
                     ) {
+                        val isYtStream = playback.currentTrack?.id?.startsWith("yt_") == true
                         MiniPlayerBar(
                             track = playback.currentTrack,
                             isPlaying = playback.isPlaying,
@@ -1192,10 +1217,20 @@ private fun RetroMuseRootApp(
                                 playClickFeedback()
                                 vm.skipNext()
                             },
+                            onSkipPrev = {
+                                playClickFeedback()
+                                vm.skipPrevious()
+                            },
                             onOpenQueue = {
                                 playClickFeedback()
                                 showQueueManager = true
                             },
+                            onOpenVideo = if (isYtStream) {
+                                {
+                                    playClickFeedback()
+                                    vm.openNativeStreamTheater(videoMode = true)
+                                }
+                            } else null,
                             onExpand = {
                                 playClickFeedback()
                                 nowPlayingInitialMode = "DECK"
@@ -1406,7 +1441,7 @@ private fun RetroMuseRootApp(
                                 onDownloadVideoById = { vid -> vm.downloadCurrentTrackOrVideo(downloadVideo = true, overrideVideoId = vid) },
                                 onTranslateLyrics = { lang -> vm.translateLyricsForCurrentTrack(lang) },
                                 onKaraokeChange = { strength ->
-                                    vm.updateSettings { it.copy(karaokeStrength = strength) }
+                                    vm.setKaraokeStrength(strength)
                                 },
                                 onOpenFullDsp = {
                                     playClickFeedback()
@@ -1677,6 +1712,12 @@ private fun RetroMuseRootApp(
                     onOpenAudioSettings = {
                         settingsInitialCategory = "AUDIO"
                         showSettingsDialog = true
+                    },
+                    onEditTags = { trk ->
+                        editingTrack = trk
+                    },
+                    onUpdateTrack = { updated ->
+                        vm.updateTrackMetadata(updated)
                     }
                 )
             }
