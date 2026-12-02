@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalOrngTokens
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -67,21 +70,21 @@ enum class BrutalStickerKind {
     SMILEY_BOMB,
     RETRO_TV,
     SYNTH_KEYS,
-    DANCING_NOTE
+    DANCING_NOTE,
+    HEADPHONES,
+    SPEAKER_STACK,
+    CROWN,
+    PIXEL_HEART
 }
 
 enum class BrutalDividerStyle {
     ZIGZAG,
     CHECKER,
-    HAZARD
+    HAZARD,
+    DASHED_CUT,
+    SAW_WAVE
 }
 
-/**
- * Rich Neo-Brutalist architectural ambient layer:
- * - Corner Swiss registration marks
- * - Orbiting 8-point starburst, bold Bauhaus cross, hollow ring, rotated triangle, and halftone cluster
- * - Beat-reactive scaling without cluttering foreground content
- */
 @Composable
 fun NeoBrutalAmbientCanvas(
     enabled: Boolean = true,
@@ -119,7 +122,7 @@ fun NeoBrutalAmbientCanvas(
         val arm = 9.dp.toPx()
         val sw = 1.5.dp.toPx()
 
-        // 4 corner registration ticks
+        // Architectural corner registration marks
         drawLine(tickColor, Offset(margin, margin), Offset(margin + arm, margin), sw)
         drawLine(tickColor, Offset(margin, margin), Offset(margin, margin + arm), sw)
 
@@ -132,14 +135,12 @@ fun NeoBrutalAmbientCanvas(
         drawLine(tickColor, Offset(size.width - margin, size.height - margin), Offset(size.width - margin - arm, size.height - margin), sw)
         drawLine(tickColor, Offset(size.width - margin, size.height - margin), Offset(size.width - margin, size.height - margin - arm), sw)
 
-        // Top-right orbiting 4-point starburst
         val starCenter = Offset(size.width * 0.88f, size.height * 0.15f + dy)
         val starR = 14.dp.toPx() * pulseScale
         rotate(rot, starCenter) {
             drawBrutalStar(starCenter, starR, starR * 0.34f, 4, accentA, tickColor, 1.6.dp.toPx())
         }
 
-        // Left-mid bold Neo-Brutal cross
         val crossCenter = Offset(size.width * 0.08f, size.height * 0.44f - dy)
         val crossArm = 8.dp.toPx() * pulseScale
         rotate(-rot * 0.7f, crossCenter) {
@@ -147,12 +148,10 @@ fun NeoBrutalAmbientCanvas(
             drawLine(accentB, Offset(crossCenter.x, crossCenter.y - crossArm), Offset(crossCenter.x, crossCenter.y + crossArm), 3.dp.toPx(), StrokeCap.Butt)
         }
 
-        // Bottom-left hollow geometric ring + inner dot
         val ringCenter = Offset(size.width * 0.11f, size.height * 0.78f + dy * 0.8f)
         drawCircle(accentC, radius = 11.dp.toPx() * pulseScale, center = ringCenter, style = Stroke(2.4.dp.toPx()))
         drawCircle(tickColor, radius = 2.5.dp.toPx(), center = ringCenter)
 
-        // Bottom-right rotated triangle
         val triCenter = Offset(size.width * 0.90f, size.height * 0.74f - dy * 0.7f)
         val triR = 10.dp.toPx() * pulseScale
         rotate(rot * 0.5f, triCenter) {
@@ -166,7 +165,6 @@ fun NeoBrutalAmbientCanvas(
             drawPath(tri, tickColor, style = Stroke(1.5.dp.toPx()))
         }
 
-        // Subtle 3x3 halftone dot cluster near top-left
         val dotBaseX = size.width * 0.07f
         val dotBaseY = size.height * 0.14f
         val dotGap = 6.dp.toPx()
@@ -201,10 +199,6 @@ private fun DrawScope.drawBrutalStar(
     drawPath(p, stroke, style = Stroke(strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
-/**
- * Full 12-variant Neo-Brutalist Vector Cartoon & Geometric Sticker Set.
- * Crisp ink borders (#111111), subtle offset drop-shadows, and bold flat fills.
- */
 @Composable
 fun NeoBrutalCartoonSticker(
     kind: BrutalStickerKind,
@@ -346,13 +340,55 @@ fun NeoBrutalCartoonSticker(
                 drawLine(ink, Offset(w * 0.48f, h * 0.72f), Offset(w * 0.48f, h * 0.22f), sw * 1.1f)
                 drawLine(ink, Offset(w * 0.48f, h * 0.22f), Offset(w * 0.76f, h * 0.32f), sw * 1.3f, StrokeCap.Round)
             }
+
+            BrutalStickerKind.HEADPHONES -> {
+                drawArc(ink, 180f, 180f, false, Offset(w * 0.18f, h * 0.18f), Size(w * 0.64f, h * 0.62f), style = Stroke(sw * 1.2f, cap = StrokeCap.Round))
+                drawRoundRect(primaryColor, Offset(w * 0.12f, h * 0.48f), Size(w * 0.20f, h * 0.34f), CornerRadius(w * 0.08f, w * 0.08f))
+                drawRoundRect(ink, Offset(w * 0.12f, h * 0.48f), Size(w * 0.20f, h * 0.34f), CornerRadius(w * 0.08f, w * 0.08f), style = stroke)
+                drawRoundRect(primaryColor, Offset(w * 0.68f, h * 0.48f), Size(w * 0.20f, h * 0.34f), CornerRadius(w * 0.08f, w * 0.08f))
+                drawRoundRect(ink, Offset(w * 0.68f, h * 0.48f), Size(w * 0.20f, h * 0.34f), CornerRadius(w * 0.08f, w * 0.08f), style = stroke)
+            }
+
+            BrutalStickerKind.SPEAKER_STACK -> {
+                drawRoundRect(primaryColor, Offset(w * 0.22f, h * 0.10f), Size(w * 0.56f, h * 0.80f), CornerRadius(w * 0.08f, w * 0.08f))
+                drawRoundRect(ink, Offset(w * 0.22f, h * 0.10f), Size(w * 0.56f, h * 0.80f), CornerRadius(w * 0.08f, w * 0.08f), style = stroke)
+                drawCircle(ink, w * 0.10f, Offset(cx, h * 0.32f))
+                drawCircle(ink, w * 0.17f, Offset(cx, h * 0.66f))
+                drawCircle(secondaryColor, w * 0.07f, Offset(cx, h * 0.66f))
+            }
+
+            BrutalStickerKind.CROWN -> {
+                val crown = Path().apply {
+                    moveTo(w * 0.14f, h * 0.76f)
+                    lineTo(w * 0.14f, h * 0.32f)
+                    lineTo(w * 0.34f, h * 0.52f)
+                    lineTo(w * 0.50f, h * 0.22f)
+                    lineTo(w * 0.66f, h * 0.52f)
+                    lineTo(w * 0.86f, h * 0.32f)
+                    lineTo(w * 0.86f, h * 0.76f)
+                    close()
+                }
+                drawPath(crown, primaryColor)
+                drawPath(crown, ink, style = stroke)
+            }
+
+            BrutalStickerKind.PIXEL_HEART -> {
+                val cell = w * 0.11f
+                val grid = listOf("01100110", "11111111", "11111111", "01111110", "00111100", "00011000")
+                val sx = cx - (8 * cell) * 0.5f
+                val sy = cy - (6 * cell) * 0.5f
+                grid.forEachIndexed { r, row ->
+                    row.forEachIndexed { col, ch ->
+                        if (ch == '1') {
+                            drawRect(primaryColor, Offset(sx + col * cell, sy + r * cell), Size(cell, cell))
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
-/**
- * Bouncy Neo-Brutalist cartoon Boombox with padded frame so bounce never crops.
- */
 @Composable
 fun NeoBrutalBouncingBoombox(
     isPlaying: Boolean,
@@ -370,7 +406,7 @@ fun NeoBrutalBouncingBoombox(
         label = "boombox_hop"
     )
     val scale by animateFloatAsState(
-        targetValue = if (isPlaying) 1f + (beatPulse.coerceIn(0f, 1f) * 0.06f) + (bounce * 0.03f) else 1f,
+        targetValue = if (isPlaying) 1f + (beatPulse.coerceIn(0f, 1f) * 0.05f) + (bounce * 0.03f) else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "boombox_scale"
     )
@@ -394,9 +430,6 @@ fun NeoBrutalBouncingBoombox(
     }
 }
 
-/**
- * Playful Neo-Brutalist comic speech bubble with hard offset shadow & pointer tail.
- */
 @Composable
 fun NeoBrutalComicSpeechBubble(
     text: String,
@@ -450,9 +483,6 @@ fun NeoBrutalComicSpeechBubble(
     }
 }
 
-/**
- * Staggered bouncing Neo-Brutalist geometric shape wave (circle, square, triangle, diamond).
- */
 @Composable
 fun NeoBrutalGeometricWaveRow(
     modifier: Modifier = Modifier
@@ -517,9 +547,6 @@ fun NeoBrutalGeometricWaveRow(
     }
 }
 
-/**
- * Crisp Neo-Brutalist geometric confetti burst for celebratory actions.
- */
 @Composable
 fun NeoBrutalConfettiBurst(
     triggerKey: Int,
@@ -538,7 +565,7 @@ fun NeoBrutalConfettiBurst(
     val palette = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF))
     val ink = Color(0xFF111111)
 
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(modifier = modifier.fillMaxSize().clipToBounds()) {
         val cx = size.width * 0.5f
         val cy = size.height * 0.45f
         val alpha = (1f - t).coerceIn(0f, 1f)
@@ -577,8 +604,9 @@ fun NeoBrutalConfettiBurst(
 }
 
 /**
- * Razor-clean Neo-Brutalist vector divider supporting ZIGZAG, CHECKER, and HAZARD styles.
- * Clipped strictly to bounds so hazard stripes never bleed outside the border.
+ * Razor-clean Neo-Brutalist divider strip:
+ * Uses both Modifier.clipToBounds() and Canvas clipRect() so diagonal HAZARD stripes,
+ * ZIGZAG peaks, and CHECKER tiles never bleed a single pixel outside the actual line.
  */
 @Composable
 fun NeoBrutalDividerStrip(
@@ -596,58 +624,82 @@ fun NeoBrutalDividerStrip(
             .height(height.coerceAtLeast(6.dp))
             .clipToBounds()
     ) {
-        when (style) {
-            BrutalDividerStyle.ZIGZAG -> {
-                val toothW = 12.dp.toPx()
-                val p = Path().apply {
-                    moveTo(0f, size.height - 1.dp.toPx())
-                    var x = 0f
-                    var up = true
-                    while (x < size.width + toothW) {
-                        x += toothW * 0.5f
-                        lineTo(x, if (up) 1.dp.toPx() else size.height - 1.dp.toPx())
-                        up = !up
-                    }
-                }
-                drawPath(p, ink, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
-
-            BrutalDividerStyle.CHECKER -> {
-                val cell = size.height * 0.5f
-                var x = 0f
-                var colIdx = 0
-                while (x < size.width) {
-                    drawRect(if (colIdx % 2 == 0) ink else accentColor, Offset(x, 0f), Size(cell, cell))
-                    drawRect(if (colIdx % 2 == 0) accentColor else ink, Offset(x, cell), Size(cell, cell))
-                    x += cell
-                    colIdx++
-                }
-            }
-
-            BrutalDividerStyle.HAZARD -> {
-                drawRect(accentColor, Offset.Zero, size)
-                val stripeW = 10.dp.toPx()
-                var x = -size.height
-                while (x < size.width + size.height) {
+        clipRect(0f, 0f, size.width, size.height) {
+            when (style) {
+                BrutalDividerStyle.ZIGZAG -> {
+                    val toothW = 12.dp.toPx()
                     val p = Path().apply {
-                        moveTo(x, size.height)
-                        lineTo(x + stripeW, size.height)
-                        lineTo(x + stripeW + size.height, 0f)
-                        lineTo(x + size.height, 0f)
-                        close()
+                        moveTo(0f, size.height - 1.dp.toPx())
+                        var x = 0f
+                        var up = true
+                        while (x < size.width + toothW) {
+                            x += toothW * 0.5f
+                            lineTo(x, if (up) 1.dp.toPx() else size.height - 1.dp.toPx())
+                            up = !up
+                        }
                     }
-                    drawPath(p, ink)
-                    x += stripeW * 2f
+                    drawPath(p, ink, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
-                drawRect(ink, Offset.Zero, size, style = Stroke(1.6.dp.toPx()))
+
+                BrutalDividerStyle.CHECKER -> {
+                    val cell = size.height * 0.5f
+                    var x = 0f
+                    var colIdx = 0
+                    while (x < size.width) {
+                        drawRect(if (colIdx % 2 == 0) ink else accentColor, Offset(x, 0f), Size(cell, cell))
+                        drawRect(if (colIdx % 2 == 0) accentColor else ink, Offset(x, cell), Size(cell, cell))
+                        x += cell
+                        colIdx++
+                    }
+                }
+
+                BrutalDividerStyle.HAZARD -> {
+                    drawRect(accentColor, Offset.Zero, size)
+                    val stripeW = 10.dp.toPx()
+                    var x = -size.height
+                    while (x < size.width + size.height) {
+                        val p = Path().apply {
+                            moveTo(x, size.height)
+                            lineTo(x + stripeW, size.height)
+                            lineTo(x + stripeW + size.height, 0f)
+                            lineTo(x + size.height, 0f)
+                            close()
+                        }
+                        drawPath(p, ink)
+                        x += stripeW * 2f
+                    }
+                    drawRect(ink, Offset.Zero, size, style = Stroke(1.6.dp.toPx()))
+                }
+
+                BrutalDividerStyle.DASHED_CUT -> {
+                    val dashW = 10.dp.toPx()
+                    val gapW = 6.dp.toPx()
+                    val cy = size.height * 0.5f
+                    var x = 0f
+                    while (x < size.width) {
+                        drawLine(ink, Offset(x, cy), Offset((x + dashW).coerceAtMost(size.width), cy), strokeWidth = 2.2.dp.toPx(), cap = StrokeCap.Butt)
+                        x += dashW + gapW
+                    }
+                }
+
+                BrutalDividerStyle.SAW_WAVE -> {
+                    val toothW = 14.dp.toPx()
+                    val p = Path().apply {
+                        moveTo(0f, size.height - 1.dp.toPx())
+                        var x = 0f
+                        while (x < size.width + toothW) {
+                            lineTo(x + toothW, 1.dp.toPx())
+                            lineTo(x + toothW, size.height - 1.dp.toPx())
+                            x += toothW
+                        }
+                    }
+                    drawPath(p, ink, style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Miter))
+                }
             }
         }
     }
 }
 
-/**
- * Tilted Neo-Brutalist corner stamp with hard offset ink shadow.
- */
 @Composable
 fun NeoBrutalCornerStamp(
     text: String,
@@ -690,5 +742,179 @@ fun NeoBrutalCornerStamp(
                 maxLines = 1
             )
         }
+    }
+}
+
+@Composable
+fun NeoBrutalTapeLabel(
+    text: String,
+    tapeColor: Color = Color(0xFFCCFF00),
+    textColor: Color = Color(0xFF111111),
+    rotationDeg: Float = -2.5f,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalOrngTokens.current
+    Box(
+        modifier = modifier
+            .graphicsLayer { rotationZ = rotationDeg }
+            .background(tapeColor.copy(alpha = 0.94f))
+            .border(1.6.dp, Color(0xFF111111))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = tokens.monoFont,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.9.sp
+            ),
+            color = textColor,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun NeoBrutalBarcodeTag(
+    seedText: String,
+    barColor: Color = Color(0xFF111111),
+    bgColor: Color = Color(0xFFFFFBF0),
+    modifier: Modifier = Modifier
+) {
+    Canvas(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bgColor)
+            .border(1.6.dp, barColor, RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .clipToBounds()
+    ) {
+        val bars = 26
+        val step = size.width / bars
+        val seed = abs(seedText.hashCode())
+        for (i in 0 until bars) {
+            val weight = when ((seed + i * 11) % 4) {
+                0 -> 0.72f
+                1 -> 0.44f
+                2 -> 0.28f
+                else -> 0.56f
+            }
+            drawRect(barColor, Offset(i * step, 0f), Size(step * weight, size.height))
+        }
+    }
+}
+
+@Composable
+fun NeoBrutalHalftoneCorner(
+    dotColor: Color = Color(0xFF111111).copy(alpha = 0.18f),
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.clipToBounds()) {
+        val cols = 6
+        val rows = 6
+        val dx = size.width / cols
+        val dy = size.height / rows
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                val dist = (r + c).toFloat() / (rows + cols - 2).coerceAtLeast(1)
+                val radius = ((1f - dist) * minOf(dx, dy) * 0.36f).coerceAtLeast(1.2f)
+                drawCircle(dotColor, radius, Offset(c * dx + dx * 0.5f, r * dy + dy * 0.5f))
+            }
+        }
+    }
+}
+
+@Composable
+fun NeoBrutalBeatPulseRing(
+    beatPulse: Float,
+    isPlaying: Boolean,
+    ringColor: Color = Color(0xFFCCFF00),
+    modifier: Modifier = Modifier
+) {
+    val animated by animateFloatAsState(
+        targetValue = if (isPlaying) beatPulse.coerceIn(0f, 1f) else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "beat_ring_anim"
+    )
+    Canvas(modifier = modifier) {
+        val baseR = size.minDimension * 0.42f
+        val expand = baseR * (1f + animated * 0.14f)
+        drawCircle(ringColor.copy(alpha = 0.25f + animated * 0.55f), expand, center, style = Stroke(3.dp.toPx()))
+        drawCircle(Color(0xFF111111), baseR, center, style = Stroke(2.dp.toPx()))
+    }
+}
+
+@Composable
+fun NeoBrutalEqualizerRibbon(
+    isPlaying: Boolean,
+    beatPulse: Float = 0.4f,
+    barCount: Int = 12,
+    modifier: Modifier = Modifier
+) {
+    val inf = rememberInfiniteTransition(label = "eq_ribbon")
+    val phase by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(950, easing = LinearEasing), RepeatMode.Restart),
+        label = "eq_ribbon_phase"
+    )
+    val palette = listOf(Color(0xFFCCFF00), Color(0xFF7CD4FF), Color(0xFFFF9DE2), Color(0xFFFFD84D))
+
+    Canvas(modifier = modifier.clipToBounds()) {
+        val gap = 3.dp.toPx()
+        val bw = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(2f)
+        for (i in 0 until barCount) {
+            val level = if (isPlaying) {
+                (0.24f + 0.66f * abs(sin(phase + i * 0.6f)) * (0.75f + beatPulse.coerceIn(0f, 1f) * 0.35f)).coerceIn(0.16f, 0.96f)
+            } else {
+                0.20f
+            }
+            val bh = size.height * level
+            val x = i * (bw + gap)
+            drawRoundRect(
+                color = palette[i % palette.size],
+                topLeft = Offset(x, size.height - bh),
+                size = Size(bw, bh),
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+            )
+        }
+    }
+}
+
+@Composable
+fun NeoBrutalStatusPill(
+    label: String,
+    active: Boolean,
+    activeColor: Color = Color(0xFFCCFF00),
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalOrngTokens.current
+    val shape = RoundedCornerShape(99.dp)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(if (active) activeColor else tokens.palette.surface2)
+            .border(1.8.dp, Color(0xFF111111), shape)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(if (active) Color(0xFF111111) else tokens.palette.inkMuted)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = tokens.monoFont,
+                fontWeight = FontWeight.Black,
+                fontSize = 9.sp
+            ),
+            color = if (active) Color(0xFF111111) else tokens.palette.ink,
+            maxLines = 1
+        )
     }
 }
