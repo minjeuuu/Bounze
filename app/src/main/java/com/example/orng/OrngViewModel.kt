@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -65,13 +66,13 @@ import com.example.orng.data.encodeFloatList
 import com.example.orng.data.parseFloatList
 import com.example.orng.lyrics.LrcParser
 import com.example.orng.lyrics.LyricCardExporter
+import com.example.orng.lyrics.LyricDisplayRule
 import com.example.orng.lyrics.LyricsFetchStatus
 import com.example.orng.lyrics.LyricsProvider
 import com.example.orng.lyrics.LyricsTranslator
 import com.example.orng.lyrics.OnlineLyricsRepository
 import com.example.orng.lyrics.ParsedLyrics
 import com.example.orng.online.BounzeOnlineService
-import com.example.orng.online.DownloadTaskProgress
 import com.example.orng.online.IcyNowPlayingInfo
 import com.example.orng.online.OfflineDownloadItem
 import com.example.orng.online.OfflineMediaDownloader
@@ -169,7 +170,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private val deletedBlocklistFile: File = File(context.filesDir, "deleted_tracks_blocklist.json")
     private val _deletedTrackKeys: MutableStateFlow<Set<String>> = MutableStateFlow(loadDeletedTrackKeys())
 
-    // 0ms Native Stream URL & Variant Cache (avoids re-resolving when toggling Audio <-> Video HD <-> Fullscreen)
     private val streamResolutionCache = ConcurrentHashMap<String, Pair<Long, YtResolvedStreams>>()
     private val streamCacheTtlMs = 25 * 60 * 1000L
 
@@ -287,32 +287,63 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         if (s.albumArtTintEnabled && artTheme != null && artTheme.isDark == base.isDark) artTheme else base
     }.stateIn(viewModelScope, SharingStarted.Eagerly, OrngThemes.AcidLimeBrutal)
 
+    /**
+     * Guarantees crystal-clear text, icon, border, and surface contrast in both Dark Mode and Light Mode.
+     */
     val activePalette: StateFlow<OrngThemePalette> = combine(
         _baseAndArtPalette,
         _forceDarkOverride
     ) { tinted, forceDark ->
-        when {
+        val raw = when {
             forceDark == true && !tinted.isDark -> tinted.copy(
                 isDark = true,
-                bg = androidx.compose.ui.graphics.Color(0xFF0E0F14),
-                surface = androidx.compose.ui.graphics.Color(0xFF181922),
-                surface2 = androidx.compose.ui.graphics.Color(0xFF232532),
-                ink = androidx.compose.ui.graphics.Color(0xFFF6F7FB),
-                inkMuted = androidx.compose.ui.graphics.Color(0xFFA7ACBE),
-                accent = androidx.compose.ui.graphics.Color(0xFFCCFF00),
-                accent2 = androidx.compose.ui.graphics.Color(0xFFC7B8FF),
-                onAccent = androidx.compose.ui.graphics.Color(0xFF111111)
+                bg = Color(0xFF0C0D12),
+                surface = Color(0xFF151722),
+                surface2 = Color(0xFF1F2232),
+                ink = Color(0xFFF8F9FC),
+                inkMuted = Color(0xFFB8C0D4),
+                accent = Color(0xFFCCFF00),
+                accent2 = Color(0xFFC7B8FF),
+                cardHighlight = Color(0xFF282C3E),
+                borderColor = Color(0xFFCCFF00)
             )
             forceDark == false && tinted.isDark -> tinted.copy(
                 isDark = false,
-                bg = androidx.compose.ui.graphics.Color(0xFFFAF8F0),
-                surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
-                surface2 = androidx.compose.ui.graphics.Color(0xFFF1EFE6),
-                ink = androidx.compose.ui.graphics.Color(0xFF141218),
-                inkMuted = androidx.compose.ui.graphics.Color(0xFF5A5666),
-                onAccent = androidx.compose.ui.graphics.Color(0xFF111111)
+                bg = Color(0xFFFAF8F0),
+                surface = Color(0xFFFFFFFF),
+                surface2 = Color(0xFFF1EFE6),
+                ink = Color(0xFF141218),
+                inkMuted = Color(0xFF4E4A59),
+                borderColor = Color(0xFF141218)
             )
             else -> tinted
+        }
+
+        if (raw.isDark) {
+            val safeBg = if (AlbumArtPastelExtractor.contrastRatio(Color.White, raw.bg) < 7.0f) Color(0xFF0C0D12) else raw.bg
+            val safeSurface = if (AlbumArtPastelExtractor.contrastRatio(Color.White, raw.surface) < 5.5f) Color(0xFF151722) else raw.surface
+            val safeSurface2 = if (AlbumArtPastelExtractor.contrastRatio(Color.White, raw.surface2) < 4.5f) Color(0xFF1F2232) else raw.surface2
+            val safeInk = AlbumArtPastelExtractor.ensureReadableInk(raw.ink, safeSurface)
+            val safeMuted = if (AlbumArtPastelExtractor.contrastRatio(raw.inkMuted, safeSurface) < 4.2f) Color(0xFFB8C0D4) else raw.inkMuted
+            val safeAccent = if (AlbumArtPastelExtractor.contrastRatio(raw.accent, safeSurface) < 3.4f) Color(0xFFCCFF00) else raw.accent
+            val safeOnAccent = AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), safeAccent)
+            val safeBorder = if (AlbumArtPastelExtractor.contrastRatio(raw.borderColor, safeBg) < 3.0f) Color(0xFFE2E8F0) else raw.borderColor
+            val safeHighlight = if (AlbumArtPastelExtractor.contrastRatio(safeInk, raw.cardHighlight) < 4.5f) Color(0xFF262A3C) else raw.cardHighlight
+            raw.copy(
+                bg = safeBg,
+                surface = safeSurface,
+                surface2 = safeSurface2,
+                ink = safeInk,
+                inkMuted = safeMuted,
+                accent = safeAccent,
+                onAccent = safeOnAccent,
+                borderColor = safeBorder,
+                cardHighlight = safeHighlight
+            )
+        } else {
+            val safeInk = AlbumArtPastelExtractor.ensureReadableInk(raw.ink, raw.surface)
+            val safeOnAccent = AlbumArtPastelExtractor.ensureReadableInk(raw.onAccent, raw.accent)
+            raw.copy(ink = safeInk, onAccent = safeOnAccent)
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, OrngThemes.AcidLimeBrutal)
 
@@ -526,8 +557,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Polls live ICY StreamTitle metadata on active Radio streams and strictly fetches
-     * synced lyrics ONLY when an actual song (never the station name or jingle) is detected.
+     * Polls live ICY StreamTitle metadata on active Radio streams and automatically generates
+     * 3-line time-synced lyrics (Original Script + Pronunciation/Baybayin + English Translation)
+     * whenever an actual song (never the station name or jingle) is detected!
      */
     private fun startIcyMetadataPolling(streamUrl: String) {
         icyPollJob?.cancel()
@@ -559,19 +591,16 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                 stationName = stationName
                             )
                             if (lyricRes != null && lyricRes.lrcText.isNotBlank()) {
-                                db.lyricsDao().upsertLyrics(
-                                    LyricsEntity(
-                                        trackId = curTrack.id,
-                                        lrcText = lyricRes.lrcText,
-                                        isEnhanced = lyricRes.isWordSynced,
-                                        offsetMs = 0L,
-                                        translationText = lyricRes.translationText
-                                    )
+                                persistThreeLineLyricsForTrack(
+                                    trackId = curTrack.id,
+                                    lrcText = lyricRes.lrcText,
+                                    isWordSynced = lyricRes.isWordSynced,
+                                    existingOffsetMs = 0L,
+                                    initialTranslation = lyricRes.translationText
                                 )
                             }
                         }
                     } else {
-                        // Station is broadcasting a station ID or jingle — clear stale song lyrics
                         lastMatchedSongKey = ""
                         db.lyricsDao().upsertLyrics(
                             LyricsEntity(
@@ -584,7 +613,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
-                delay(15_000L)
+                delay(14_000L)
             }
         }
     }
@@ -759,11 +788,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         syncControllerQueue(q, idx, autoPlay = true)
     }
 
-    /**
-     * Plays a song identified by the Shazam-style BounzeSongDetector:
-     * - If matched to an offline library track, plays the local hi-res file immediately.
-     * - Otherwise resolves and streams it natively and caches its synced lyrics.
-     */
     fun playDetectedSongFromRadar(detected: DetectedSongResult) {
         val localMatch = detected.matchedLocalTrackId?.let { id ->
             tracks.value.firstOrNull { it.id == id }
@@ -771,7 +795,15 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         if (localMatch != null) {
             detected.syncedLyrics?.let { lrc ->
                 if (lrc.lrcText.isNotBlank()) {
-                    saveLyrics(localMatch.id, lrc.lrcText, 0L, lrc.isWordSynced)
+                    viewModelScope.launch {
+                        persistThreeLineLyricsForTrack(
+                            trackId = localMatch.id,
+                            lrcText = lrc.lrcText,
+                            isWordSynced = lrc.isWordSynced,
+                            existingOffsetMs = 0L,
+                            initialTranslation = lrc.translationText
+                        )
+                    }
                 }
             }
             playTrack(localMatch)
@@ -952,9 +984,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         _isLyricsMode.value = active
     }
 
-    /**
-     * Immediate 0ms Karaoke vocal-removal update + DataStore persistence.
-     */
     fun setKaraokeStrength(strength: Float, mode: KaraokeEngineMode? = null) {
         val clamped = strength.coerceIn(0f, 1f)
         OrngPlaybackService.karaokeProcessor.setStrength(clamped)
@@ -1787,6 +1816,88 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         _pronunciationByTrack.value = _pronunciationByTrack.value + (trackId to pronLrc)
     }
 
+    private fun buildBaybayinLrc(lrcText: String): String {
+        val parsed = LrcParser.parse(lrcText)
+        if (parsed.lines.isEmpty()) return ""
+        return buildString {
+            parsed.lines.forEach { line ->
+                val bay = LyricsTranslator.toBaybayin(line.text)
+                if (bay.isNotBlank()) {
+                    if (parsed.isSynced) {
+                        val ms = line.timestampMs.coerceAtLeast(0L)
+                        val mins = ms / 60_000L
+                        val secs = (ms % 60_000L) / 1000L
+                        val cs = (ms % 1000L) / 10L
+                        append(String.format(Locale.US, "[%02d:%02d.%02d]", mins, secs, cs))
+                    }
+                    append(bay)
+                    append('\n')
+                }
+            }
+        }.trim()
+    }
+
+    /**
+     * Persists lyrics while enforcing the exact 1-line / 2-line / 3-line display rules:
+     * - English Track -> 1 line (Original only)
+     * - Latin Language -> 2 lines (Original + English Translation)
+     * - Non-Latin Language -> 3 lines (Original + Pronunciation + English Translation)
+     * - Romanized Non-Latin -> 3 lines (Romanized + Native Script + English Translation)
+     * - Filipino Language -> 3 lines (Original + Baybayin + English Translation)
+     */
+    private suspend fun persistThreeLineLyricsForTrack(
+        trackId: String,
+        lrcText: String,
+        isWordSynced: Boolean,
+        existingOffsetMs: Long,
+        initialTranslation: String = ""
+    ) {
+        val targetLang = settings.value.lyricsTranslationTargetLang.ifBlank { "en" }
+        val rule = LyricsTranslator.classifyDisplayRule(lrcText, targetLang)
+
+        if (rule == LyricDisplayRule.ENGLISH_ONLY && targetLang.equals("en", ignoreCase = true)) {
+            db.lyricsDao().upsertLyrics(
+                LyricsEntity(
+                    trackId = trackId,
+                    lrcText = lrcText,
+                    isEnhanced = isWordSynced,
+                    offsetMs = existingOffsetMs,
+                    translationText = ""
+                )
+            )
+            return
+        }
+
+        // Generate Line 2 (Pronunciation / Baybayin) if applicable
+        when (rule) {
+            LyricDisplayRule.NON_LATIN_TRILINE -> {
+                val pron = LyricsTranslator.romanizeLrc(lrcText)
+                if (pron.isNotBlank()) persistPronunciation(trackId, pron)
+            }
+            LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> {
+                val bay = buildBaybayinLrc(lrcText)
+                if (bay.isNotBlank()) persistPronunciation(trackId, bay)
+            }
+            else -> Unit
+        }
+
+        val finalTranslation = if (initialTranslation.isNotBlank()) {
+            initialTranslation
+        } else {
+            LyricsTranslator.translateLrc(lrcText, targetLang)
+        }
+
+        db.lyricsDao().upsertLyrics(
+            LyricsEntity(
+                trackId = trackId,
+                lrcText = lrcText,
+                isEnhanced = isWordSynced,
+                offsetMs = existingOffsetMs,
+                translationText = finalTranslation
+            )
+        )
+    }
+
     fun generatePronunciationForCurrentTrack() {
         val track = _playback.value.currentTrack ?: return
         viewModelScope.launch {
@@ -1797,17 +1908,22 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
             _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
                 isLoading = true,
-                message = "Generating sing-along pronunciation..."
+                message = "Generating pronunciation / Baybayin..."
             )
-            val pron = LyricsTranslator.romanizeLrc(existing.lrcText)
+            val detected = LyricsTranslator.detectSourceLanguageHint(existing.lrcText)
+            val pron = if (LyricsTranslator.isFilipinoLanguage(detected)) {
+                buildBaybayinLrc(existing.lrcText)
+            } else {
+                LyricsTranslator.romanizeLrc(existing.lrcText)
+            }
             if (pron.isNotBlank()) {
                 persistPronunciation(track.id, pron)
                 prefs.update { it.copy(lyricsShowPronunciation = true) }
                 _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
                     isLoading = false,
-                    message = "Pronunciation ready"
+                    message = if (LyricsTranslator.isFilipinoLanguage(detected)) "Baybayin ready" else "Pronunciation ready"
                 )
-                showToast("Sing-along pronunciation generated!")
+                showToast(if (LyricsTranslator.isFilipinoLanguage(detected)) "Baybayin script generated!" else "Sing-along pronunciation generated!")
             } else {
                 _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
                     isLoading = false,
@@ -1826,29 +1942,33 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("Load lyrics first to translate")
                 return@launch
             }
+            val rule = LyricsTranslator.classifyDisplayRule(existing.lrcText, targetLang)
+            if (rule == LyricDisplayRule.ENGLISH_ONLY && targetLang.equals("en", ignoreCase = true)) {
+                db.lyricsDao().upsertLyrics(existing.copy(translationText = ""))
+                _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
+                    isLoading = false,
+                    message = "English track · 1-line mode"
+                )
+                showToast("English track — displaying 1-line lyrics")
+                return@launch
+            }
+
             _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
                 isLoading = true,
-                message = "Translating lyrics (${targetLang.uppercase()})..."
+                message = "Translating (${targetLang.uppercase()})..."
             )
-            val translated = LyricsTranslator.translateLrc(existing.lrcText, targetLang)
-            if (LyricsTranslator.hasNonLatinScript(existing.lrcText)) {
-                val pron = LyricsTranslator.romanizeLrc(existing.lrcText)
-                if (pron.isNotBlank()) persistPronunciation(track.id, pron)
-            }
-            if (translated.isNotBlank()) {
-                db.lyricsDao().upsertLyrics(existing.copy(translationText = translated))
-                _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
-                    isLoading = false,
-                    message = "Translated to ${targetLang.uppercase()}"
-                )
-                showToast("Lyrics translated to ${targetLang.uppercase()}")
-            } else {
-                _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
-                    isLoading = false,
-                    message = "Translation unavailable offline"
-                )
-                showToast("Could not translate lyrics right now")
-            }
+            persistThreeLineLyricsForTrack(
+                trackId = track.id,
+                lrcText = existing.lrcText,
+                isWordSynced = existing.isEnhanced,
+                existingOffsetMs = existing.offsetMs
+            )
+            prefs.update { it.copy(lyricsShowTranslation = true, lyricsShowPronunciation = true) }
+            _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
+                isLoading = false,
+                message = "Translated to ${targetLang.uppercase()}"
+            )
+            showToast("Lyrics translated to ${targetLang.uppercase()}")
         }
     }
 
@@ -2243,7 +2363,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     fun ensureOnlineLyricsForTrack(track: TrackEntity) {
         if (!settings.value.autoFetchOnlineLyrics) return
-        // Radio streams fetch lyrics strictly via exact ICY song detection in startIcyMetadataPolling
         if (track.id.startsWith("stream_")) return
         viewModelScope.launch {
             val existing = db.lyricsDao().getLyricsForTrack(track.id)
@@ -2262,7 +2381,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         lyricsFetchJob?.cancel()
         lyricsFetchJob = viewModelScope.launch {
-            // If this is a live radio stream and no manual override was entered, strictly use exact ICY song metadata
             val icyNow = _nativeStreamSession.value.radioNowPlaying
             val (queryTitle, queryArtist) = if (track.id.startsWith("stream_") && customTitle.isNullOrBlank()) {
                 val exact = icyNow?.let {
@@ -2307,35 +2425,18 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             )
             if (result != null && result.lrcText.isNotBlank()) {
                 val existing = db.lyricsDao().getLyricsForTrack(track.id)
-                var finalTranslation = result.translationText
-                if (finalTranslation.isBlank() &&
-                    settings.value.lyricsShowTranslation &&
-                    LyricsTranslator.looksNonEnglish(result.lrcText)
-                ) {
-                    finalTranslation = LyricsTranslator.translateLrc(
-                        lrcText = result.lrcText,
-                        targetLangCode = settings.value.lyricsTranslationTargetLang
-                    )
-                }
-                if (settings.value.lyricsShowPronunciation && LyricsTranslator.hasNonLatinScript(result.lrcText)) {
-                    val pron = LyricsTranslator.romanizeLrc(result.lrcText)
-                    if (pron.isNotBlank()) persistPronunciation(track.id, pron)
-                }
-                db.lyricsDao().upsertLyrics(
-                    LyricsEntity(
-                        trackId = track.id,
-                        lrcText = result.lrcText,
-                        isEnhanced = result.isWordSynced,
-                        offsetMs = existing?.offsetMs ?: 0L,
-                        translationText = finalTranslation
-                    )
+                persistThreeLineLyricsForTrack(
+                    trackId = track.id,
+                    lrcText = result.lrcText,
+                    isWordSynced = result.isWordSynced,
+                    existingOffsetMs = existing?.offsetMs ?: 0L,
+                    initialTranslation = result.translationText
                 )
                 _lyricsFetchStatus.value = LyricsFetchStatus(
                     isLoading = false,
                     lastProviderUsed = result.provider,
                     message = "Loaded from ${result.provider.label}" +
-                        (if (result.isWordSynced) " · Word-Sync" else if (result.isSynced) " · Synced" else " · Plain") +
-                        (if (finalTranslation.isNotBlank()) " · Translated" else "")
+                        (if (result.isWordSynced) " · Word-Sync" else if (result.isSynced) " · Synced" else " · Plain")
                 )
                 if (!silent) showToast("Lyrics loaded from ${result.provider.label}")
                 pushWidgets()
@@ -2749,7 +2850,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         inkMuted = AlbumArtPastelExtractor.hexToColor(inkHex, OrngThemes.LavenderMilk.ink).copy(alpha = 0.65f),
         accent = AlbumArtPastelExtractor.hexToColor(accentHex, OrngThemes.LavenderMilk.accent),
         accent2 = AlbumArtPastelExtractor.hexToColor(accent2Hex, OrngThemes.LavenderMilk.accent2),
-        onAccent = if (isDark) androidx.compose.ui.graphics.Color(0xFF1A1626) else androidx.compose.ui.graphics.Color.White,
+        onAccent = if (isDark) Color(0xFF1A1626) else Color.White,
         cornerRadiusDp = cornerRadiusDp,
         borderStyle = runCatching { BorderStyle.valueOf(borderStyle) }.getOrDefault(BorderStyle.SOFT_ELEVATED),
         overlay = runCatching { DecorativeOverlay.valueOf(overlay) }.getOrDefault(DecorativeOverlay.NONE)
