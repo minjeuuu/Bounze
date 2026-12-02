@@ -145,7 +145,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -154,7 +153,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.orng.PlaybackUiState
 import com.example.orng.audio.AudioTelemetry
 import com.example.orng.companion.CompanionUiSnapshot
@@ -172,8 +170,6 @@ import com.example.orng.lyrics.LrcParser
 import com.example.orng.lyrics.LyricsFetchStatus
 import com.example.orng.lyrics.LyricsProvider
 import com.example.orng.online.AdFreeYouTubeVideoStage
-import com.example.orng.online.ArtistBioInfo
-import com.example.orng.online.BounzeOnlineService
 import com.example.orng.visualizer.RetroD3VisualizerStage
 import com.example.orng.visualizer.VisualizerConfig
 import com.example.orng.visualizer.liquidGlassVisualizer
@@ -421,7 +417,6 @@ fun PlayerTabScreen(
 
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    // Touch-consuming root barrier prevents accidental clicks from bleeding through to underlying screens
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -442,7 +437,7 @@ fun PlayerTabScreen(
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {}
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. SOLID EDGE-TO-EDGE TOP BAR (Zero hidden background cropping scroll in EQ/INFO/QUEUE/VIDEO)
+            // 1. SOLID EDGE-TO-EDGE TOP BAR
             if (mode != "LYRICS") {
                 Column(
                     modifier = Modifier
@@ -487,7 +482,7 @@ fun PlayerTabScreen(
                                 "VIDEO" -> "VIDEO"
                                 "QUEUE" -> "UP NEXT (${playback.queue.size})"
                                 "EQ" -> "EFFECTS"
-                                "INFO" -> "INFO"
+                                "INFO" -> "TRACK INFO"
                                 else -> "NOW PLAYING"
                             },
                             style = MaterialTheme.typography.titleSmall.copy(
@@ -583,7 +578,6 @@ fun PlayerTabScreen(
                     .then(if (mode == "LYRICS") Modifier else Modifier.padding(horizontal = 16.dp).padding(top = 4.dp)),
                 verticalArrangement = Arrangement.spacedBy(if (isDominantHeroStage) 7.dp else 9.dp)
             ) {
-                // 1B. STAGE SELECTOR PILL + QUICK THEME SWITCH
                 if (mode == "DECK") {
                     val activeStageLabel = when (settings.nowPlayingStageMode) {
                         "COVER" -> "BRUTAL COVER"
@@ -984,7 +978,6 @@ fun PlayerTabScreen(
                                 }
 
                                 Column(modifier = Modifier.fillMaxSize()) {
-                                    // SOLID OPAQUE LYRICS HEADER (Zero floating chip crop when scrolling lyrics!)
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1241,7 +1234,6 @@ fun PlayerTabScreen(
                                                             .padding(horizontal = 14.dp, vertical = if (isCurrent) 14.dp else 11.dp),
                                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
-                                                        // 1. ORIGINAL SCRIPT (always shown)
                                                         Text(
                                                             text = originalScript,
                                                             style = MaterialTheme.typography.titleLarge.copy(
@@ -1253,7 +1245,6 @@ fun PlayerTabScreen(
                                                             color = primaryInk
                                                         )
 
-                                                        // 2. PRONUNCIATION / ROMANIZATION
                                                         if (showPronunciation && pronLine.isNotBlank() && !pronLine.equals(originalScript, ignoreCase = true)) {
                                                             Box(
                                                                 modifier = Modifier
@@ -1273,7 +1264,6 @@ fun PlayerTabScreen(
                                                             }
                                                         }
 
-                                                        // 3. BILINGUAL TRANSLATION SHOWN SIMULTANEOUSLY BELOW ORIGINAL SCRIPT
                                                         if (showTranslation && resolvedTranslation.isNotBlank()) {
                                                             Column(
                                                                 modifier = Modifier.fillMaxWidth(),
@@ -1531,19 +1521,9 @@ fun PlayerTabScreen(
                             }
 
                             "INFO" -> {
-                                // EXPANDED EDITORIAL TRACK INFO & ARTIST PROFILE
-                                val primaryArtist = remember(track?.artist) {
-                                    track?.artist
-                                        ?.split("·", "•", ",", "&", "feat.", "ft.")
-                                        ?.firstOrNull()
-                                        ?.trim()
-                                        .orEmpty()
-                                }
-                                var artistBio by remember(primaryArtist) { mutableStateOf<ArtistBioInfo?>(null) }
-                                LaunchedEffect(primaryArtist) {
-                                    artistBio = if (primaryArtist.isNotBlank()) {
-                                        BounzeOnlineService.fetchArtistBio(primaryArtist)
-                                    } else null
+                                // REDESIGNED EDITORIAL TRACK INFO & SIGNAL INSPECTOR (Artist Bio Removed)
+                                val infoPeaks = remember(track?.waveformPeaksJson) {
+                                    parseRealAudioPeaks(track?.waveformPeaksJson.orEmpty(), 48)
                                 }
                                 Column(
                                     modifier = Modifier
@@ -1638,7 +1618,106 @@ fun PlayerTabScreen(
                                     }
 
                                     if (track != null) {
-                                        // 2. 2x3 Crisp Audio Specification Grid
+                                        // 2. Live Audio Signal Path & Structural Waveform Card
+                                        Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .matchParentSize()
+                                                    .offset(x = 4.dp, y = 4.dp)
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(tokens.palette.ink)
+                                            )
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(Color(0xFF14151E))
+                                                    .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
+                                                    .padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "AUDIO SIGNAL PATH",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black,
+                                                            letterSpacing = 1.sp
+                                                        ),
+                                                        color = Color(0xFFCCFF00)
+                                                    )
+                                                    OrngPillBadge(
+                                                        text = "${settings.audioOutputPlugin} · ${settings.bitDepth}-BIT",
+                                                        bgColor = Color(0xFF7CD4FF),
+                                                        contentColor = Color(0xFF111111),
+                                                        useMono = true
+                                                    )
+                                                }
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    listOf(
+                                                        "${track.codec.uppercase()} ${track.bitDepth}B",
+                                                        "32-BIT DSP",
+                                                        if (settings.eqEnabled) "10-BAND EQ" else "DIRECT",
+                                                        "OUTPUT"
+                                                    ).forEachIndexed { idx, node ->
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .clip(RoundedCornerShape(7.dp))
+                                                                .background(if (idx == 0) Color(0xFFCCFF00) else Color(0xFF232635))
+                                                                .border(1.4.dp, if (idx == 0) Color(0xFF111111) else Color(0xFF3E4258), RoundedCornerShape(7.dp))
+                                                                .padding(vertical = 5.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                text = node,
+                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                    fontFamily = tokens.monoFont,
+                                                                    fontWeight = FontWeight.Black,
+                                                                    fontSize = 8.sp
+                                                                ),
+                                                                color = if (idx == 0) Color(0xFF111111) else Color.White,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                Canvas(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(42.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Color(0xFF0A0B10))
+                                                        .padding(horizontal = 6.dp, vertical = 5.dp)
+                                                ) {
+                                                    val playedFrac = (playback.positionMs.toFloat() / playback.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                                                    val gap = 2.dp.toPx()
+                                                    val bw = ((size.width - gap * (infoPeaks.size - 1)) / infoPeaks.size).coerceAtLeast(2f)
+                                                    infoPeaks.forEachIndexed { i, peak ->
+                                                        val f = i.toFloat() / (infoPeaks.size - 1).coerceAtLeast(1)
+                                                        val bh = (size.height * peak).coerceAtLeast(4f)
+                                                        drawRoundRect(
+                                                            color = if (f <= playedFrac) Color(0xFFCCFF00) else Color(0x55FFFFFF),
+                                                            topLeft = Offset(i * (bw + gap), (size.height - bh) * 0.5f),
+                                                            size = Size(bw, bh),
+                                                            cornerRadius = CornerRadius(2f, 2f)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // 3. 2x3 Crisp Audio Specification Grid
                                         val khz = String.format(Locale.US, "%.1f kHz", track.sampleRateHz / 1000f)
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             InfoMetricTile("FORMAT", "${track.codec.uppercase()} · ${track.bitDepth}-BIT", Color(0xFFCCFF00), Modifier.weight(1f))
@@ -1649,7 +1728,7 @@ fun PlayerTabScreen(
                                             InfoMetricTile("GENRE", track.genre.ifBlank { "Music" }.uppercase(), Color(0xFFFF9DE2), Modifier.weight(1f))
                                         }
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            InfoMetricTile("SOURCE", if (track.uriString.startsWith("http")) "ONLINE STREAM" else "LOCAL VAULT", Color(0xFFC7B8FF), Modifier.weight(1f))
+                                            InfoMetricTile("CHANNELS", if (track.channels >= 2) "STEREO (${track.channels} CH)" else "MONO (1 CH)", Color(0xFFC7B8FF), Modifier.weight(1f))
                                             InfoMetricTile("FOLDER", track.folderLabel.ifBlank { "Library" }.uppercase(), Color(0xFF8CFF9B), Modifier.weight(1f))
                                         }
 
@@ -1666,97 +1745,6 @@ fun PlayerTabScreen(
                                                         contentColor = Color(0xFFCCFF00),
                                                         useMono = true
                                                     )
-                                                }
-                                            }
-                                        }
-
-                                        // 3. Dedicated Artist Profile Card (Strict Artist Info, Not Album)
-                                        artistBio?.let { bio ->
-                                            val looksLikeAlbumOnly = bio.tagline.contains("album", ignoreCase = true) &&
-                                                !bio.tagline.contains("singer", ignoreCase = true) &&
-                                                !bio.tagline.contains("band", ignoreCase = true) &&
-                                                !bio.tagline.contains("musician", ignoreCase = true) &&
-                                                !bio.tagline.contains("rapper", ignoreCase = true) &&
-                                                !bio.tagline.contains("group", ignoreCase = true)
-                                            if (!looksLikeAlbumOnly) {
-                                                Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .matchParentSize()
-                                                            .offset(x = 4.dp, y = 4.dp)
-                                                            .clip(RoundedCornerShape(16.dp))
-                                                            .background(tokens.palette.ink)
-                                                    )
-                                                    Column(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .clip(RoundedCornerShape(16.dp))
-                                                            .background(Color(0xFF14151E))
-                                                            .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
-                                                            .padding(14.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                                            verticalAlignment = Alignment.CenterVertically
-                                                        ) {
-                                                            if (!bio.thumbnailUrl.isNullOrBlank()) {
-                                                                AsyncImage(
-                                                                    model = bio.thumbnailUrl,
-                                                                    contentDescription = bio.name,
-                                                                    contentScale = ContentScale.Crop,
-                                                                    modifier = Modifier
-                                                                        .size(56.dp)
-                                                                        .clip(CircleShape)
-                                                                        .border(2.dp, Color(0xFFCCFF00), CircleShape)
-                                                                )
-                                                            }
-                                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                                Text(
-                                                                    text = "ARTIST PROFILE",
-                                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                                        fontFamily = tokens.monoFont,
-                                                                        fontWeight = FontWeight.Black,
-                                                                        letterSpacing = 1.sp
-                                                                    ),
-                                                                    color = Color(0xFFCCFF00)
-                                                                )
-                                                                Text(
-                                                                    text = bio.name,
-                                                                    style = MaterialTheme.typography.titleLarge.copy(
-                                                                        fontFamily = tokens.displayFont,
-                                                                        fontWeight = FontWeight.Black
-                                                                    ),
-                                                                    color = Color.White,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis
-                                                                )
-                                                                if (bio.tagline.isNotBlank()) {
-                                                                    Text(
-                                                                        text = bio.tagline.uppercase(Locale.US),
-                                                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
-                                                                        color = Color(0xFF7CD4FF),
-                                                                        maxLines = 1,
-                                                                        overflow = TextOverflow.Ellipsis
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .height(1.4.dp)
-                                                                .background(Color.White.copy(alpha = 0.14f))
-                                                        )
-                                                        Text(
-                                                            text = bio.summary,
-                                                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
-                                                            color = Color(0xFFD8DCE8),
-                                                            maxLines = 8,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
                                                 }
                                             }
                                         }
@@ -1790,7 +1778,7 @@ fun PlayerTabScreen(
                                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 Text(
-                                                    text = "CREDITS & RELEASE",
+                                                    text = "CREDITS & METADATA",
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontFamily = tokens.monoFont,
                                                         fontWeight = FontWeight.Black,
@@ -2558,7 +2546,7 @@ fun PlayerTabScreen(
                 }
             }
 
-            // 6. SOLID OPAQUE 5-ICON BOTTOM DOCK (Zero mid-air scroll crop in EQ, INFO, QUEUE, VIDEO!)
+            // 6. SOLID OPAQUE 5-ICON BOTTOM DOCK
             if (mode != "LYRICS") {
                 Column(
                     modifier = Modifier
@@ -2636,7 +2624,7 @@ fun PlayerTabScreen(
             }
         }
 
-        // TRUE EDGE-TO-EDGE MANAGE UP NEXT OVERLAY (Save input inside LazyColumn — zero scroll crop!)
+        // TRUE EDGE-TO-EDGE MANAGE UP NEXT OVERLAY
         AnimatedVisibility(
             visible = showQueueManageOverlay,
             enter = slideInVertically { it } + fadeIn(),
@@ -2979,64 +2967,107 @@ fun PlayerTabScreen(
         }
     }
 
+    // FULL-BLEED SEEKBAR STUDIO (Zero hidden padding / zero scroll crop!)
     if (showSkinPickerSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showSkinPickerSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = tokens.palette.bg
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "SEEKBAR STUDIO (${SeekbarStyle.entries.size})",
-                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                        color = tokens.palette.ink
-                    )
-                    NeoBrutalOptionPill(
-                        label = "Stages",
-                        selected = true,
-                        selectedColor = Color(0xFFCCFF00),
-                        onClick = {
-                            showSkinPickerSheet = false
-                            showStageGridSheet = true
-                        }
-                    )
-                }
-                SeekbarStyle.entries.forEach { st ->
-                    val isSelected = activeSeekbar == st
-                    OrngCard(
-                        containerColor = if (isSelected) tokens.palette.cardHighlight else tokens.palette.surface,
-                        onClick = { onSelectSeekbarStyle(st.id) },
-                        modifier = Modifier.testTag("modal_seekbar_${st.id}")
+        BounzeFullBleedDialog(onDismissRequest = { showSkinPickerSheet = false }) {
+            OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF7CD4FF))
+                            .statusBarsPadding()
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(st.label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = if (isSelected) Color(0xFF111111) else tokens.palette.ink)
-                                Text(st.id.replace('_', ' ').uppercase(Locale.US), style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = if (isSelected) Color(0xFF282433) else tokens.palette.inkMuted)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                NeoBrutalCircleButton(
+                                    onClick = { showSkinPickerSheet = false },
+                                    bgColor = Color(0xFF111111),
+                                    size = 42.dp
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
+                                }
+                                Column {
+                                    Text(
+                                        text = "SEEKBAR STUDIO",
+                                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                        color = Color(0xFF111111)
+                                    )
+                                    Text(
+                                        text = "${SeekbarStyle.entries.size} REAL-WAVEFORM STYLES",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                        color = Color(0xFF282433)
+                                    )
+                                }
                             }
-                            OrngPillBadge(text = if (isSelected) "Active" else "Use")
+                            NeoBrutalOptionPill(
+                                label = "STAGES",
+                                selected = true,
+                                selectedColor = Color(0xFFCCFF00),
+                                onClick = {
+                                    showSkinPickerSheet = false
+                                    showStageGridSheet = true
+                                }
+                            )
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).brutalElasticOverscroll(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = navBottomInset + 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        itemsIndexed(SeekbarStyle.entries) { _, st ->
+                            val isSelected = activeSeekbar == st
+                            OrngCard(
+                                containerColor = if (isSelected) tokens.palette.cardHighlight else tokens.palette.surface,
+                                onClick = { onSelectSeekbarStyle(st.id) },
+                                modifier = Modifier.testTag("modal_seekbar_${st.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = st.label,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                                            color = if (isSelected) Color(0xFF111111) else tokens.palette.ink
+                                        )
+                                        Text(
+                                            text = st.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isSelected) Color(0xFF282433) else tokens.palette.inkMuted
+                                        )
+                                    }
+                                    OrngPillBadge(
+                                        text = if (isSelected) "ACTIVE" else "USE",
+                                        bgColor = if (isSelected) Color(0xFF111111) else tokens.palette.surface2,
+                                        contentColor = if (isSelected) Color(0xFFCCFF00) else tokens.palette.ink,
+                                        useMono = true
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.navigationBarsPadding().height(16.dp))
             }
         }
     }
 
+    // FULL-BLEED STAGE GRID PICKER (Zero scroll crop!)
     if (showStageGridSheet) {
         data class StageGridItem(
             val id: String,
@@ -3080,135 +3111,158 @@ fun PlayerTabScreen(
                     StageGridItem("dot_scope", "Dot-Matrix Scope", "TE LED RACK", "DOT_MATRIX_SCOPE", null, Color(0xFF00E5FF))
                 ),
                 "ART & COLLECTIBLES" to listOf(
-                    StageGridItem("cartoon", "Neo-Brutal Art", "24 BOARDS", "CARTOON", null, Color(0xFFFFE14D)),
+                    StageGridItem("cartoon", "Neo-Brutal Art", "30 BOARDS", "CARTOON", null, Color(0xFFFFE14D)),
                     StageGridItem("holo_card", "Photocard", "3D FLIPPABLE", "HOLO_CARD", null, Color(0xFFFF9DE2)),
                     StageGridItem("polaroid", "Polaroid", "3D FLIPPABLE", "POLAROID", null, Color(0xFFFFD84D))
                 )
             )
         }
-        ModalBottomSheet(
-            onDismissRequest = { showStageGridSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = tokens.palette.bg
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            "CHOOSE STAGE STYLE",
-                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                            color = tokens.palette.ink
-                        )
-                        Text(
-                            "28 Neo-Brutalist stages",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tokens.palette.inkMuted
-                        )
-                    }
-                    NeoBrutalOptionPill(
-                        label = "Seekbars",
-                        selected = false,
-                        onClick = {
-                            showStageGridSheet = false
-                            showSkinPickerSheet = true
-                        }
-                    )
-                }
-
-                stageGroups.forEach { (groupTitle, items) ->
-                    Text(
-                        text = groupTitle,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp
-                        ),
-                        color = tokens.palette.accent,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                    items.chunked(2).forEach { pair ->
+        BounzeFullBleedDialog(onDismissRequest = { showStageGridSheet = false }) {
+            OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFCCFF00))
+                            .statusBarsPadding()
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            pair.forEach { item ->
-                                val isSelected = if (item.skinId != null) {
-                                    settings.nowPlayingStageMode == "SKIN" && settings.activeSkinId == item.skinId
-                                } else {
-                                    settings.nowPlayingStageMode == item.stageMode
-                                }
-                                OrngCard(
-                                    containerColor = if (isSelected) item.accent else tokens.palette.surface,
-                                    onClick = {
-                                        if (item.skinId != null) onSelectSkin(item.skinId)
-                                        if (item.stageMode == "VISUALIZER" && settings.visualizerMode == "OFF") {
-                                            onSetVisualizerMode("FULL_BLEED")
-                                        }
-                                        onSetStageMode(item.stageMode)
-                                        showStageGridSheet = false
-                                    },
-                                    modifier = Modifier.weight(1f).testTag("np_stage_${item.id}")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                NeoBrutalCircleButton(
+                                    onClick = { showStageGridSheet = false },
+                                    bgColor = Color(0xFF111111),
+                                    size = 42.dp
                                 ) {
-                                    val cardInk = if (isSelected) Color(0xFF111111) else tokens.palette.ink
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(12.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (isSelected) Color(0xFF111111) else item.accent)
-                                                    .border(1.4.dp, tokens.palette.ink, CircleShape)
-                                            )
-                                            Text(
-                                                text = if (isSelected) "ACTIVE" else item.tag,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = tokens.monoFont,
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 9.sp
-                                                ),
-                                                color = if (isSelected) Color(0xFF111111) else tokens.palette.inkMuted
-                                            )
-                                        }
-                                        Text(
-                                            text = item.label,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontFamily = tokens.displayFont,
-                                                fontWeight = FontWeight.Black
-                                            ),
-                                            color = cardInk,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
+                                }
+                                Column {
+                                    Text(
+                                        text = "CHOOSE STAGE STYLE",
+                                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                        color = Color(0xFF111111)
+                                    )
+                                    Text(
+                                        text = "28 NEO-BRUTALIST STAGES",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                        color = Color(0xFF282433)
+                                    )
                                 }
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            NeoBrutalOptionPill(
+                                label = "SEEKBARS",
+                                selected = true,
+                                selectedColor = Color(0xFF7CD4FF),
+                                onClick = {
+                                    showStageGridSheet = false
+                                    showSkinPickerSheet = true
+                                }
+                            )
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).brutalElasticOverscroll(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = navBottomInset + 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        stageGroups.forEach { (groupTitle, items) ->
+                            item {
+                                Text(
+                                    text = groupTitle,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 1.sp
+                                    ),
+                                    color = tokens.palette.accent,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            val pairs = items.chunked(2)
+                            itemsIndexed(pairs) { _, pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    pair.forEach { item ->
+                                        val isSelected = if (item.skinId != null) {
+                                            settings.nowPlayingStageMode == "SKIN" && settings.activeSkinId == item.skinId
+                                        } else {
+                                            settings.nowPlayingStageMode == item.stageMode
+                                        }
+                                        OrngCard(
+                                            containerColor = if (isSelected) item.accent else tokens.palette.surface,
+                                            onClick = {
+                                                if (item.skinId != null) onSelectSkin(item.skinId)
+                                                if (item.stageMode == "VISUALIZER" && settings.visualizerMode == "OFF") {
+                                                    onSetVisualizerMode("FULL_BLEED")
+                                                }
+                                                onSetStageMode(item.stageMode)
+                                                showStageGridSheet = false
+                                            },
+                                            modifier = Modifier.weight(1f).testTag("np_stage_${item.id}")
+                                        ) {
+                                            val cardInk = if (isSelected) Color(0xFF111111) else tokens.palette.ink
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(12.dp)
+                                                            .clip(CircleShape)
+                                                            .background(if (isSelected) Color(0xFF111111) else item.accent)
+                                                            .border(1.4.dp, tokens.palette.ink, CircleShape)
+                                                    )
+                                                    Text(
+                                                        text = if (isSelected) "ACTIVE" else item.tag,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black,
+                                                            fontSize = 9.sp
+                                                        ),
+                                                        color = if (isSelected) Color(0xFF111111) else tokens.palette.inkMuted
+                                                    )
+                                                }
+                                                Text(
+                                                    text = item.label,
+                                                    style = MaterialTheme.typography.titleSmall.copy(
+                                                        fontFamily = tokens.displayFont,
+                                                        fontWeight = FontWeight.Black
+                                                    ),
+                                                    color = cardInk,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.navigationBarsPadding().height(20.dp))
             }
         }
     }
 
-    // UPGRADED FULL-BLEED BOOKMARK STUDIO MODAL
     if (showBookmarkDialog && track != null) {
         var note by remember { mutableStateOf("") }
         val quickTags = remember { listOf("Chorus", "Drop", "Bridge", "Solo", "Favorite Line", "Outro") }
