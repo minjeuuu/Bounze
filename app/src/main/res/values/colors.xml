@@ -1,19 +1,103 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon_bg_acid_wink">#CCFF00</color>
-    <color name="icon_bg_pink_pop">#FF9DE2</color>
-    <color name="icon_bg_cyan_wave">#7CD4FF</color>
-    <color name="icon_bg_obsidian">#151720</color>
-    <color name="icon_bg_poster_gold">#FFD84D</color>
-    <color name="icon_bg_matcha">#B7F0B1</color>
-    <color name="icon_bg_lavender">#C7B8FF</color>
-    <color name="icon_bg_coral">#FF785A</color>
-    <color name="icon_bg_vinyl">#111111</color>
-    <color name="icon_bg_cyber">#0B1410</color>
-    <color name="icon_bg_chrome">#E5ECF6</color>
-    <color name="icon_bg_cherry">#FF4D6D</color>
-    <color name="icon_bg_studio">#1F2433</color>
-    <color name="icon_bg_radio">#FF9F68</color>
-    <color name="icon_bg_volt">#111111</color>
-    <color name="icon_bg_note">#FFFBF0</color>
+
+    <!-- =============================================================== -->
+    <!-- STANDARD ANDROID & MATERIAL BASELINE COLORS                     -->
+    <!-- =============================================================== -->
+    <color name="purple_200">#FFBB86FC</color>
+    <color name="purple_500">#FF6200EE</color>
+    <color name="purple_700">#FF3700B3</color>
+    <color name="teal_200">#FF03DAC5</color>
+    <color name="teal_700">#FF018786</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+
+    <!-- Default Adaptive Icon Background -->
+    <color name="ic_launcher_background">#FFCCFF00</color>
+
+    <!-- =============================================================== -->
+    <!-- 16 CUSTOM BOUNZE! LAUNCHER ICON BACKGROUNDS (mipmap-anydpi-v26) -->
+    <!-- =============================================================== -->
+    <color name="ic_bg_acid_wink">#FFCCFF00</color>
+    <color name="ic_bg_pink_pop">#FFFF9DE2</color>
+    <color name="ic_bg_cyan_wave">#FF7CD4FF</color>
+    <color name="ic_bg_obsidian">#FF151720</color>
+    <color name="ic_bg_poster_gold">#FFFFD84D</color>
+    <color name="ic_bg_matcha">#FFB7F0B1</color>
+    <color name="ic_bg_lavender">#FFC7B8FF</color>
+    <color name="ic_bg_coral">#FFFF785A</color>
+    <color name="ic_bg_vinyl">#FF111111</color>
+    <color name="ic_bg_cyber">#FF0B1410</color>
+    <color name="ic_bg_chrome">#FFE5ECF6</color>
+    <color name="ic_bg_cherry">#FFFF4D6D</color>
+    <color name="ic_bg_studio">#FF1F2433</color>
+    <color name="ic_bg_radio">#FFFF9F68</color>
+    <color name="ic_bg_volt">#FF111111</color>
+    <color name="ic_bg_note">#FFFFFBF0</color>
+
+    <!-- Legacy Alias Compatibility (ic_bounze_bg_*) -->
+    <color name="ic_bounze_bg_acid_wink">#FFCCFF00</color>
+    <color name="ic_bounze_bg_pink_pop">#FFFF9DE2</color>
+    <color name="ic_bounze_bg_cyan_wave">#FF7CD4FF</color>
+    <color name="ic_bounze_bg_obsidian">#FF151720</color>
+    <color name="ic_bounze_bg_poster_gold">#FFFFD84D</color>
+    <color name="ic_bounze_bg_matcha">#FFB7F0B1</color>
+    <color name="ic_bounze_bg_lavender">#FFC7B8FF</color>
+    <color name="ic_bounze_bg_coral">#FFFF785A</color>
+    <color name="ic_bounze_bg_vinyl">#FF111111</color>
+    <color name="ic_bounze_bg_cyber">#FF0B1410</color>
+    <color name="ic_bounze_bg_chrome">#FFE5ECF6</color>
+    <color name="ic_bounze_bg_cherry">#FFFF4D6D</color>
+    <color name="ic_bounze_bg_studio">#FF1F2433</color>
+    <color name="ic_bounze_bg_radio">#FFFF9F68</color>
+    <color name="ic_bounze_bg_volt">#FF111111</color>
+    <color name="ic_bounze_bg_note">#FFFFFBF0</color>
+
+    <!-- =============================================================== -->
+    <!-- BOUNZE! NEO-BRUTALIST BRAND & THEME PALETTE TOKENS              -->
+    <!-- =============================================================== -->
+    <color name="bounze_acid_lime">#FFCCFF00</color>
+    <color name="bounze_ink">#FF111111</color>
+    <color name="bounze_bg">#FFFAF8F0</color>
+    <color name="bounze_surface">#FFFFFFFF</color>
+    <color name="bounze_surface_2">#FFF1EFE6</color>
+    <color name="bounze_muted">#FF4E4A59</color>
+    <color name="bounze_accent">#FFCCFF00</color>
+    <color name="bounze_accent_2">#FFC7B8FF</color>
+
+    <!-- Dark / Obsidian Studio Tokens -->
+    <color name="bounze_obsidian_bg">#FF0C0D12</color>
+    <color name="bounze_obsidian_surface">#FF151722</color>
+    <color name="bounze_obsidian_surface_2">#FF1F2232</color>
+    <color name="bounze_ink_dark">#FFF8F9FC</color>
+    <color name="bounze_muted_dark">#FFB8C0D4</color>
+
+    <!-- Editorial & Pastel Accent Swatches -->
+    <color name="bounze_pink_pop">#FFFF9DE2</color>
+    <color name="bounze_cyan_wave">#FF7CD4FF</color>
+    <color name="bounze_poster_gold">#FFFFD84D</color>
+    <color name="bounze_lavender">#FFC7B8FF</color>
+    <color name="bounze_coral">#FFFF785A</color>
+    <color name="bounze_matcha">#FFB7F0B1</color>
+    <color name="bounze_cherry">#FFFF4D6D</color>
+    <color name="bounze_danger">#FFFF4D6D</color>
+    <color name="bounze_success">#FF22C55E</color>
+    <color name="bounze_warning">#FFFFD84D</color>
+
+    <!-- Legacy ORNG Compatibility Tokens -->
+    <color name="orng_bg">#FFFAF8F0</color>
+    <color name="orng_surface">#FFFFFFFF</color>
+    <color name="orng_ink">#FF141218</color>
+    <color name="orng_accent">#FFCCFF00</color>
+
+    <!-- =============================================================== -->
+    <!-- NEO-BRUTALIST NOTIFICATION CONTROLS & SEEKBAR TOKENS            -->
+    <!-- =============================================================== -->
+    <color name="notif_brutal_ink">#FF111111</color>
+    <color name="notif_brutal_track">#FF161820</color>
+    <color name="notif_brutal_fill_acid">#FFCCFF00</color>
+    <color name="notif_brutal_thumb_gold">#FFFFD84D</color>
+    <color name="notif_brutal_keycap_cream">#FFFFFBF0</color>
+    <color name="notif_brutal_buffer_cyan">#FF7CD4FF</color>
+
 </resources>
