@@ -49,7 +49,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -82,7 +81,10 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -92,6 +94,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -129,6 +132,8 @@ import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.TrackEntity
 import com.example.orng.data.WidgetLayoutEntity
 import com.example.orng.lyrics.LrcParser
+import com.example.orng.lyrics.LyricDisplayRule
+import com.example.orng.lyrics.LyricsTranslator
 import com.example.orng.lyrics.OnlineLyricsRepository
 import com.example.orng.lyrics.OnlineLyricsResult
 import com.example.orng.online.AdFreeYouTubeVideoStage
@@ -145,6 +150,8 @@ import com.example.ui.theme.BorderStyle
 import com.example.ui.theme.DecorativeOverlay
 import com.example.ui.theme.LocalOrngTokens
 import com.example.ui.theme.OrngThemes
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -172,6 +179,13 @@ private data class StudioTile(
     val icon: ImageVector,
     val testTag: String,
     val accent: Color
+)
+
+private data class RadioTriLineLyric(
+    val timestampMs: Long,
+    val line1Primary: String,
+    val line2Secondary: String = "",
+    val line3Translation: String = ""
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -788,44 +802,15 @@ private fun WorldwideCountryPickerModal(
         }
     }
 
-    BounzeFullBleedDialog(onDismissRequest = onDismiss) {
+    BounzeFullBleedDialog(onDismissRequest = onDismiss, lightStatusBarIcons = true) {
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Edge-to-edge top banner extending cleanly under status bar & display cutout
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFFCCFF00))
-                        .statusBarsPadding()
-                        .displayCutoutPadding()
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        NeoBrutalCircleButton(
-                            onClick = onDismiss,
-                            bgColor = Color(0xFF111111),
-                            size = 42.dp
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "SELECT COUNTRY OR TERRITORY",
-                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                color = Color(0xFF111111)
-                            )
-                            Text(
-                                text = "WORLDWIDE BROADCAST DIRECTORY",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                color = Color(0xFF282433)
-                            )
-                        }
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(Color(0xFF111111)))
-                }
+                BrutalModalTopHeader(
+                    title = "SELECT COUNTRY OR TERRITORY",
+                    subtitle = "WORLDWIDE BROADCAST DIRECTORY",
+                    headerBg = Color(0xFFCCFF00),
+                    onClose = onDismiss
+                )
 
                 LazyColumn(
                     modifier = Modifier.weight(1f).brutalElasticOverscroll(),
@@ -846,7 +831,7 @@ private fun WorldwideCountryPickerModal(
                             Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.ink, modifier = Modifier.size(18.dp))
                             Box(modifier = Modifier.weight(1f)) {
                                 if (filter.isEmpty()) {
-                                    Text("Search country or ISO code...", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
+                                    Text("Search", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
                                 }
                                 BasicTextField(
                                     value = filter,
@@ -899,6 +884,85 @@ private fun WorldwideCountryPickerModal(
     }
 }
 
+/**
+ * Builds 1-line / 2-line / 3-line time-synced lyric entries for a live radio song obeying
+ * all 5 BOUNZE language rules (English 1-line, Latin 2-line, Non-Latin 3-line, Romanized 3-line,
+ * Filipino + Baybayin + English 3-line).
+ */
+private suspend fun buildRadioThreeLineLyrics(lrcText: String): List<RadioTriLineLyric> = coroutineScope {
+    val parsed = LrcParser.parse(lrcText)
+    if (parsed.lines.isEmpty()) return@coroutineScope emptyList()
+
+    val rule = LyricsTranslator.classifyDisplayRule(lrcText, "en")
+    if (rule == LyricDisplayRule.ENGLISH_ONLY) {
+        return@coroutineScope parsed.lines.map { line ->
+            RadioTriLineLyric(timestampMs = line.timestampMs, line1Primary = line.text)
+        }
+    }
+
+    val pronDeferred = async {
+        when (rule) {
+            LyricDisplayRule.NON_LATIN_TRILINE -> LyricsTranslator.romanizeLrc(lrcText)
+            else -> ""
+        }
+    }
+    val transDeferred = async {
+        LyricsTranslator.translateLrc(lrcText, "en")
+    }
+
+    val pronLrc = pronDeferred.await()
+    val transLrc = transDeferred.await()
+
+    val pronLines = if (pronLrc.isNotBlank()) LrcParser.parse(pronLrc).lines else emptyList()
+    val transLines = if (transLrc.isNotBlank()) LrcParser.parse(transLrc).lines else emptyList()
+
+    parsed.lines.mapIndexed { idx, line ->
+        val rawTrans = transLines.getOrNull(idx)?.text.orEmpty()
+        val splitTrans = rawTrans.split('\n').map { it.trim() }.filter { it.isNotBlank() }
+
+        when (rule) {
+            LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> {
+                val bay = splitTrans.getOrNull(0).orEmpty().ifBlank { LyricsTranslator.toBaybayin(line.text) }
+                val eng = splitTrans.getOrNull(1).orEmpty()
+                RadioTriLineLyric(
+                    timestampMs = line.timestampMs,
+                    line1Primary = line.text,
+                    line2Secondary = bay,
+                    line3Translation = eng
+                )
+            }
+            LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE -> {
+                val nativeScript = splitTrans.getOrNull(0).orEmpty()
+                val eng = splitTrans.getOrNull(1).orEmpty()
+                RadioTriLineLyric(
+                    timestampMs = line.timestampMs,
+                    line1Primary = line.text,
+                    line2Secondary = nativeScript,
+                    line3Translation = eng
+                )
+            }
+            LyricDisplayRule.NON_LATIN_TRILINE -> {
+                val pron = pronLines.getOrNull(idx)?.text.orEmpty()
+                    .ifBlank { LyricsTranslator.offlinePhoneticTransliterate(line.text) }
+                RadioTriLineLyric(
+                    timestampMs = line.timestampMs,
+                    line1Primary = line.text,
+                    line2Secondary = pron,
+                    line3Translation = rawTrans
+                )
+            }
+            else -> {
+                RadioTriLineLyric(
+                    timestampMs = line.timestampMs,
+                    line1Primary = line.text,
+                    line2Secondary = "",
+                    line3Translation = rawTrans
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun LiveWebRadioScreen(
@@ -930,10 +994,14 @@ private fun LiveWebRadioScreen(
     var favoriteStationIds by remember { mutableStateOf(setOf<String>()) }
     var showFavoritesOnly by remember { mutableStateOf(false) }
 
-    // Live ICY + Shazam Acoustic Song Detector + Exact Song-Only Lyrics State
+    // Live ICY + Shazam Acoustic Song Detector + 3-Line Time-Synced Radio Lyrics State
     var liveIcyInfo by remember(currentStreamUrl) { mutableStateOf<IcyNowPlayingInfo?>(null) }
     var streamHealth by remember(currentStreamUrl) { mutableStateOf<StreamHealthProbeResult?>(null) }
     var exactRadioLyrics by remember(currentStreamUrl) { mutableStateOf<OnlineLyricsResult?>(null) }
+    var triLineRadioLyrics by remember(currentStreamUrl) { mutableStateOf<List<RadioTriLineLyric>>(emptyList()) }
+    var radioLyricsSynced by remember(currentStreamUrl) { mutableStateOf(false) }
+    var radioSongElapsedMs by remember(currentStreamUrl) { mutableLongStateOf(0L) }
+    var radioSyncOffsetMs by remember(currentStreamUrl) { mutableLongStateOf(0L) }
     var exactSongLabel by remember(currentStreamUrl) { mutableStateOf<String?>(null) }
     var showRadioLyricsPanel by remember { mutableStateOf(false) }
     var isFetchingRadioLyrics by remember { mutableStateOf(false) }
@@ -1000,13 +1068,23 @@ private fun LiveWebRadioScreen(
         loadStations(selectedGenre, searchQuery, selectedCountry.code)
     }
 
-    // Poll live ICY metadata & strictly fetch lyrics ONLY when an exact song (not station name) is detected
+    // Live ticker for time-synced radio lyrics highlighting
+    LaunchedEffect(isPlaying, triLineRadioLyrics, radioLyricsSynced) {
+        if (!isPlaying || triLineRadioLyrics.isEmpty() || !radioLyricsSynced) return@LaunchedEffect
+        while (isActive) {
+            delay(250L)
+            radioSongElapsedMs += 250L
+        }
+    }
+
+    // Poll live ICY metadata & build 3-line time-synced lyrics (Original + Pronunciation/Baybayin + Translation)
     LaunchedEffect(currentStreamUrl, isPlaying) {
         val isHttpStream = currentStreamUrl.startsWith("http://") || currentStreamUrl.startsWith("https://")
         if (!isHttpStream) {
             liveIcyInfo = null
             streamHealth = null
             exactRadioLyrics = null
+            triLineRadioLyrics = emptyList()
             exactSongLabel = null
             return@LaunchedEffect
         }
@@ -1026,18 +1104,29 @@ private fun LiveWebRadioScreen(
                     exactSongLabel = "${exactSong.artist} — ${exactSong.title}"
                     if (key != lastFetchedSongKey) {
                         lastFetchedSongKey = key
+                        radioSongElapsedMs = 0L
+                        radioSyncOffsetMs = 0L
                         isFetchingRadioLyrics = true
-                        exactRadioLyrics = OnlineLyricsRepository.fetchLyricsForRadioStream(
+                        val fetched = OnlineLyricsRepository.fetchLyricsForRadioStream(
                             icyRawTitle = icy.rawStreamTitle,
                             icyArtist = icy.artist,
                             stationName = currentStreamTitle.ifBlank { icy.stationName }
                         )
+                        exactRadioLyrics = fetched
+                        if (fetched != null && fetched.lrcText.isNotBlank()) {
+                            radioLyricsSynced = fetched.isSynced
+                            triLineRadioLyrics = buildRadioThreeLineLyrics(fetched.lrcText)
+                        } else {
+                            triLineRadioLyrics = emptyList()
+                            radioLyricsSynced = false
+                        }
                         isFetchingRadioLyrics = false
                     }
                 } else {
-                    // Station is airing a jingle/ID — never guess lyrics from station title
                     exactSongLabel = null
                     exactRadioLyrics = null
+                    triLineRadioLyrics = emptyList()
+                    radioLyricsSynced = false
                 }
             }
             delay(14_000L)
@@ -1135,7 +1224,6 @@ private fun LiveWebRadioScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Active Station Logo Preview
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
@@ -1211,7 +1299,7 @@ private fun LiveWebRadioScreen(
                         }
                     }
 
-                    // Shazam-Style Song Detector + Exact Song Lyrics Action Bar
+                    // Shazam-Style Song Detector + 3-Line Time-Synced Lyrics Bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1237,7 +1325,7 @@ private fun LiveWebRadioScreen(
 
                         BrutalMechanicalButton(
                             onClick = { showRadioLyricsPanel = !showRadioLyricsPanel },
-                            containerColor = if (exactRadioLyrics != null) Color(0xFF7CD4FF) else Color(0xFF282B38),
+                            containerColor = if (triLineRadioLyrics.isNotEmpty()) Color(0xFF7CD4FF) else Color(0xFF282B38),
                             shadowOffset = 2.dp,
                             cornerRadius = 10.dp,
                             modifier = Modifier.weight(1f),
@@ -1247,25 +1335,31 @@ private fun LiveWebRadioScreen(
                                 Icon(
                                     Icons.Rounded.Lyrics,
                                     contentDescription = null,
-                                    tint = if (exactRadioLyrics != null) Color(0xFF111111) else Color.White,
+                                    tint = if (triLineRadioLyrics.isNotEmpty()) Color(0xFF111111) else Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = if (isFetchingRadioLyrics) "MATCHING..." else if (exactRadioLyrics != null) "SONG LYRICS" else "LYRICS",
+                                    text = if (isFetchingRadioLyrics) "SYNCING..." else if (triLineRadioLyrics.isNotEmpty()) "3-LINE LYRICS" else "LYRICS",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
-                                    color = if (exactRadioLyrics != null) Color(0xFF111111) else Color.White,
+                                    color = if (triLineRadioLyrics.isNotEmpty()) Color(0xFF111111) else Color.White,
                                     maxLines = 1
                                 )
                             }
                         }
                     }
 
-                    // Expandable Exact Song Lyrics Box (strictly displays matched song lyrics — never station name guesses)
+                    // Expandable 3-Line Time-Synced Radio Lyrics (Original + Pronunciation/Baybayin + Translation)
                     AnimatedVisibility(
                         visible = showRadioLyricsPanel,
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut()
                     ) {
+                        val effectiveMs = (radioSongElapsedMs + radioSyncOffsetMs).coerceAtLeast(0L)
+                        val activeLineIdx = remember(triLineRadioLyrics, effectiveMs, radioLyricsSynced) {
+                            if (!radioLyricsSynced || triLineRadioLyrics.isEmpty()) -1
+                            else triLineRadioLyrics.indexOfLast { it.timestampMs <= effectiveMs }
+                        }
+
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1273,50 +1367,113 @@ private fun LiveWebRadioScreen(
                                 .background(Color(0xFF0D0E14))
                                 .border(2.dp, Color(0xFF7CD4FF), RoundedCornerShape(12.dp))
                                 .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = exactSongLabel?.uppercase(Locale.US) ?: "WAITING FOR EXACT SONG ID",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                    color = Color(0xFF7CD4FF),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Hide lyrics",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp).clickable { showRadioLyricsPanel = false }
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = exactSongLabel?.uppercase(Locale.US) ?: "WAITING FOR EXACT SONG ID",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                        color = Color(0xFF7CD4FF),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (radioLyricsSynced) {
+                                        Text(
+                                            text = "TIME-SYNCED · ${formatDurationMs(effectiveMs)} (TAP ±2S TO ALIGN)",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.5.sp),
+                                            color = Color(0xFFCCFF00)
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (radioLyricsSynced) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0xFF232636))
+                                                .clickable { radioSyncOffsetMs -= 2000L }
+                                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                                        ) {
+                                            Text("-2S", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.5.sp, fontWeight = FontWeight.Black), color = Color.White)
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0xFF232636))
+                                                .clickable { radioSyncOffsetMs += 2000L }
+                                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                                        ) {
+                                            Text("+2S", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.5.sp, fontWeight = FontWeight.Black), color = Color(0xFFCCFF00))
+                                        }
+                                    }
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Hide lyrics",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp).clickable { showRadioLyricsPanel = false }
+                                    )
+                                }
                             }
 
-                            val lrc = exactRadioLyrics
-                            if (lrc != null) {
-                                val parsedLines = remember(lrc.lrcText) { LrcParser.parse(lrc.lrcText).lines }
+                            if (triLineRadioLyrics.isNotEmpty()) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(max = 190.dp)
+                                        .heightIn(max = 240.dp)
                                         .verticalScroll(rememberScrollState()),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    parsedLines.forEach { line ->
-                                        Text(
-                                            text = line.text,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                            color = Color.White
-                                        )
+                                    triLineRadioLyrics.forEachIndexed { idx, entry ->
+                                        val isCurrent = idx == activeLineIdx
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(if (isCurrent) Color(0xFF1E2433) else Color.Transparent)
+                                                .border(
+                                                    width = if (isCurrent) 1.5.dp else 0.dp,
+                                                    color = if (isCurrent) Color(0xFFCCFF00) else Color.Transparent,
+                                                    shape = RoundedCornerShape(9.dp)
+                                                )
+                                                .clickable {
+                                                    if (radioLyricsSynced) {
+                                                        radioSongElapsedMs = entry.timestampMs
+                                                        radioSyncOffsetMs = 0L
+                                                    }
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = entry.line1Primary,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Black),
+                                                color = if (isCurrent) Color(0xFFCCFF00) else Color.White
+                                            )
+                                            if (entry.line2Secondary.isNotBlank()) {
+                                                Text(
+                                                    text = entry.line2Secondary,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
+                                                    color = Color(0xFF7CD4FF)
+                                                )
+                                            }
+                                            if (entry.line3Translation.isNotBlank()) {
+                                                Text(
+                                                    text = entry.line3Translation,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                                    color = Color(0xFFFFD84D)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             } else {
                                 Text(
-                                    text = "No song metadata broadcast right now. Tap DETECT SONG to identify the exact track via audio fingerprinting and load its lyrics.",
+                                    text = "No song metadata broadcast right now. Tap DETECT SONG to identify the exact track and load 3-line lyrics (Original, Pronunciation/Baybayin, and English Translation).",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFFB4B9C9)
                                 )
@@ -1374,7 +1531,7 @@ private fun LiveWebRadioScreen(
                         drawCircle(Color(0xFFCCFF00), radius = 5.dp.toPx(), center = Offset(nx, 10.dp.toPx()))
                     }
 
-                    // Country + Search + Go + Random + Favorites Bar
+                    // Country + Search ("Search" only) + Go + Favorites + Random Bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1412,7 +1569,7 @@ private fun LiveWebRadioScreen(
                             Box(modifier = Modifier.weight(1f)) {
                                 if (searchQuery.isEmpty()) {
                                     Text(
-                                        text = "Search any station worldwide...",
+                                        text = "Search",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = Color(0xFF666670),
                                         maxLines = 1,
@@ -1499,12 +1656,13 @@ private fun LiveWebRadioScreen(
                         }
                     }
 
-                    // Horizontal Scrollable Genre Packs Ribbon
-                    LazyRow(
+                    // Clean Wrapped Genre Packs Grid (Zero Left-Right Horizontal Scroll!)
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(genrePacks, key = { it.tag }) { pack ->
+                        genrePacks.forEach { pack ->
                             val active = selectedGenre == pack.tag && searchQuery.isBlank()
                             val packCol = Color(pack.accentHex)
                             Box(
@@ -1521,14 +1679,14 @@ private fun LiveWebRadioScreen(
                                         showFavoritesOnly = false
                                         selectedGenre = pack.tag
                                     }
-                                    .padding(horizontal = 11.dp, vertical = 6.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
                                     text = pack.label.uppercase(Locale.US),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black,
-                                        fontSize = 9.5.sp
+                                        fontSize = 9.sp
                                     ),
                                     color = if (active) Color(0xFF111111) else Color.White,
                                     maxLines = 1,
@@ -1696,7 +1854,6 @@ private fun LiveWebRadioScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Station Logo / Favicon Badge (matching Live TV visual polish)
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
@@ -1799,7 +1956,6 @@ private fun LiveWebRadioScreen(
                 }
             }
 
-            // Progressive Load More Button (unlocks all thousands of worldwide stations seamlessly)
             if (visibleCount < filteredStations.size || !showFavoritesOnly) {
                 item {
                     BrutalMechanicalButton(
@@ -1859,11 +2015,20 @@ private fun LiveWebRadioScreen(
             exactSongLabel = "${detected.artist} — ${detected.title}"
             exactRadioLyrics = detected.syncedLyrics
             showRadioLyricsPanel = true
+            detected.syncedLyrics?.let { lrc ->
+                scope.launch {
+                    radioLyricsSynced = lrc.isSynced
+                    radioSongElapsedMs = 0L
+                    radioSyncOffsetMs = 0L
+                    triLineRadioLyrics = buildRadioThreeLineLyrics(lrc.lrcText)
+                }
+            }
         },
         onDismiss = { showSongDetectorModal = false }
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AestheticLiveTvScreen(
     localTracks: List<TrackEntity>,
@@ -1882,20 +2047,37 @@ private fun AestheticLiveTvScreen(
     var channels by remember { mutableStateOf<List<IptvChannel>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var activeChannel by remember { mutableStateOf<IptvChannel?>(null) }
+    var activeChannelHealth by remember(activeChannel?.streamUrl) { mutableStateOf<StreamHealthProbeResult?>(null) }
     var visibleCount by remember { mutableIntStateOf(160) }
 
     var favoriteChannelIds by remember { mutableStateOf(setOf<String>()) }
     var showFavoritesOnly by remember { mutableStateOf(false) }
+    var httpsOnlyVerified by remember { mutableStateOf(true) }
     var showSongDetectorModal by remember { mutableStateOf(false) }
 
     fun loadChannels() {
         scope.launch {
             isLoading = true
             visibleCount = 160
-            channels = BounzeOnlineService.fetchIptvChannels(
+            val raw = BounzeOnlineService.fetchIptvChannels(
                 category = selectedCategory,
                 countryCode = selectedCountry.code
             )
+            // Keep clean playable HTTP/HTTPS streams and prioritize reliable HTTPS HLS feeds
+            channels = raw
+                .filter { ch ->
+                    val url = ch.streamUrl.trim()
+                    (url.startsWith("https://") || url.startsWith("http://")) &&
+                        !url.contains("localhost", ignoreCase = true) &&
+                        !url.contains("127.0.0.1")
+                }
+                .sortedByDescending { ch ->
+                    var score = 0
+                    if (ch.streamUrl.startsWith("https://")) score += 30
+                    if (ch.streamUrl.contains(".m3u8", ignoreCase = true)) score += 20
+                    if (!ch.logoUrl.isNullOrBlank()) score += 10
+                    score
+                }
             isLoading = false
         }
     }
@@ -1904,19 +2086,34 @@ private fun AestheticLiveTvScreen(
         loadChannels()
     }
 
-    val filteredChannels = remember(channels, searchQuery, showFavoritesOnly, favoriteChannelIds) {
+    // Live health check whenever a TV channel is tuned
+    LaunchedEffect(activeChannel?.streamUrl) {
+        val url = activeChannel?.streamUrl ?: return@LaunchedEffect
+        activeChannelHealth = BounzeOnlineService.probeStreamHealth(url)
+    }
+
+    val filteredChannels = remember(channels, searchQuery, showFavoritesOnly, favoriteChannelIds, httpsOnlyVerified) {
         val q = searchQuery.trim().lowercase(Locale.US)
         channels.filter { ch ->
             val favOk = !showFavoritesOnly || favoriteChannelIds.contains(ch.id)
+            val httpsOk = !httpsOnlyVerified || ch.streamUrl.startsWith("https://")
             val qOk = q.isEmpty() ||
                 ch.name.lowercase(Locale.US).contains(q) ||
                 ch.category.lowercase(Locale.US).contains(q) ||
                 ch.countryCode.lowercase(Locale.US).contains(q)
-            favOk && qOk
+            favOk && httpsOk && qOk
         }
     }
     val displayedChannels = remember(filteredChannels, visibleCount) {
         filteredChannels.take(visibleCount)
+    }
+
+    fun switchChannelByDelta(delta: Int) {
+        if (filteredChannels.isEmpty()) return
+        val curIdx = filteredChannels.indexOfFirst { it.streamUrl == activeChannel?.streamUrl }
+        val nextIdx = if (curIdx < 0) 0 else (curIdx + delta + filteredChannels.size) % filteredChannels.size
+        onPauseAudio()
+        activeChannel = filteredChannels[nextIdx]
     }
 
     LazyColumn(
@@ -1966,13 +2163,38 @@ private fun AestheticLiveTvScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val healthTag = activeChannelHealth?.let { h ->
+                                    if (h.isReachable) " · ${h.latencyMs}MS OK" else " · TRY NEXT CH"
+                                }.orEmpty()
                                 Text(
-                                    text = "${ch.countryCode} · ${ch.category.uppercase(Locale.US)}",
+                                    text = "${ch.countryCode} · ${ch.category.uppercase(Locale.US)}$healthTag",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                                    color = Color(0xFFCCFF00)
+                                    color = Color(0xFFCCFF00),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color(0xFF232635))
+                                        .clickable { switchChannelByDelta(-1) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous Channel", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color(0xFF232635))
+                                        .clickable { switchChannelByDelta(1) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next Channel", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
@@ -1985,7 +2207,6 @@ private fun AestheticLiveTvScreen(
                                         Text("ID SONG", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
                                     }
                                 }
-                                OrngPillBadge(text = "LIVE TV", bgColor = Color(0xFFFF4D6D), contentColor = Color.White, useMono = true)
                             }
                         }
                     }
@@ -2024,15 +2245,38 @@ private fun AestheticLiveTvScreen(
                                 color = Color.White
                             )
                         }
-                        OrngPillBadge(
-                            text = if (selectedCountry.code == "ALL") "GLOBAL HD" else selectedCountry.name.uppercase(Locale.US),
-                            bgColor = Color(0xFFCCFF00),
-                            contentColor = Color(0xFF111111),
-                            useMono = true
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (httpsOnlyVerified) Color(0xFFCCFF00) else Color(0xFF282B38))
+                                    .clickable { httpsOnlyVerified = !httpsOnlyVerified }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Icon(
+                                        Icons.Rounded.Verified,
+                                        contentDescription = "HTTPS Streams",
+                                        tint = if (httpsOnlyVerified) Color(0xFF111111) else Color.White,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = if (httpsOnlyVerified) "HD HTTPS" else "ALL",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp),
+                                        color = if (httpsOnlyVerified) Color(0xFF111111) else Color.White
+                                    )
+                                }
+                            }
+                            OrngPillBadge(
+                                text = "${filteredChannels.size} CH",
+                                bgColor = Color(0xFF7CD4FF),
+                                contentColor = Color(0xFF111111),
+                                useMono = true
+                            )
+                        }
                     }
 
-                    // Country Selector + Search + Favorites + Random Channel Bar
+                    // Country Selector + Search ("Search" only) + Favorites + Random Channel Bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2069,7 +2313,7 @@ private fun AestheticLiveTvScreen(
                             Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
                             Box(modifier = Modifier.weight(1f)) {
                                 if (searchQuery.isEmpty()) {
-                                    Text("Search any TV channel...", style = MaterialTheme.typography.bodySmall, color = Color(0xFF666670), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("Search", style = MaterialTheme.typography.bodySmall, color = Color(0xFF666670), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 BasicTextField(
                                     value = searchQuery,
@@ -2119,12 +2363,13 @@ private fun AestheticLiveTvScreen(
                         }
                     }
 
-                    // Always-Visible Smooth Horizontal Category Ribbon (never hides channels)
-                    LazyRow(
+                    // Clean Wrapped Category Grid (Zero Left-Right Horizontal Scroll!)
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(categories, key = { it.first }) { (id, label) ->
+                        categories.forEach { (id, label) ->
                             val active = selectedCategory == id
                             Box(
                                 modifier = Modifier
@@ -2139,14 +2384,14 @@ private fun AestheticLiveTvScreen(
                                         showFavoritesOnly = false
                                         selectedCategory = id
                                     }
-                                    .padding(horizontal = 11.dp, vertical = 6.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
                                     text = label.uppercase(Locale.US),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black,
-                                        fontSize = 9.5.sp
+                                        fontSize = 9.sp
                                     ),
                                     color = if (active) Color(0xFF111111) else Color.White,
                                     maxLines = 1,
@@ -2182,6 +2427,7 @@ private fun AestheticLiveTvScreen(
                         BrutalMechanicalButton(
                             onClick = {
                                 showFavoritesOnly = false
+                                httpsOnlyVerified = false
                                 searchQuery = ""
                                 selectedCountry = RadioCountryOption("ALL", "Worldwide")
                                 selectedCategory = "all"
@@ -2200,6 +2446,8 @@ private fun AestheticLiveTvScreen(
             items(displayedChannels, key = { "${it.id}_${it.streamUrl.hashCode()}" }) { ch ->
                 val isSelected = activeChannel?.streamUrl == ch.streamUrl
                 val isFav = favoriteChannelIds.contains(ch.id)
+                val isSecureHls = ch.streamUrl.startsWith("https://") && ch.streamUrl.contains(".m3u8", ignoreCase = true)
+
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                     Box(
                         modifier = Modifier
@@ -2251,7 +2499,7 @@ private fun AestheticLiveTvScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${ch.countryCode} · ${ch.category.uppercase(Locale.US)}",
+                                text = "${ch.countryCode} · ${ch.category.uppercase(Locale.US)}${if (isSecureHls) " · HLS HD" else ""}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                 color = if (isSelected) Color(0xFF282433) else tokens.palette.inkMuted,
                                 maxLines = 1,
