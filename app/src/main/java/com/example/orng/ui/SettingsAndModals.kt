@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -136,6 +137,7 @@ import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.SeekbarStyle
 import com.example.orng.data.TrackEntity
 import com.example.orng.lyrics.LyricsProvider
+import com.example.orng.lyrics.LyricsTranslator
 import com.example.orng.online.BounzeOnlineService
 import com.example.orng.online.OnlineMetadataMatch
 import com.example.ui.theme.AlbumArtPastelExtractor
@@ -146,8 +148,6 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.sin
 
 private data class SettingsCategorySpec(
     val id: String,
@@ -193,12 +193,24 @@ private val bounzeAppIconPresets = listOf(
 object BounzeAppIconManager {
     private const val PREF_NAME = "bounze_app_icon_prefs"
     private const val KEY_ACTIVE_ICON = "active_icon_id"
+    private const val KEY_AUTO_TIME_THEME = "auto_time_theme_enabled"
 
     fun getSelectedIconId(context: Context): String =
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getString(KEY_ACTIVE_ICON, "acid_wink")
             .orEmpty()
             .ifBlank { "acid_wink" }
+
+    fun isAutoTimeThemeEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_TIME_THEME, false)
+
+    fun setAutoTimeThemeEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUTO_TIME_THEME, enabled)
+            .apply()
+    }
 
     fun applyAppIcon(context: Context, iconId: String): Boolean {
         val target = bounzeAppIconPresets.firstOrNull { it.id == iconId } ?: return false
@@ -244,8 +256,8 @@ object BounzeAppIconManager {
 
 /**
  * True 100% Edge-to-Edge Full-Screen Dialog wrapper:
- * Eliminates top crop on Android 14/15 by setting FLAG_LAYOUT_NO_LIMITS,
- * zeroing decorView padding, and extending into display cutouts.
+ * Eliminates camera-notch top crop on Android 14/15/16 by setting LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS,
+ * FLAG_LAYOUT_NO_LIMITS, FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS, and zeroing decorView padding.
  */
 @Composable
 fun BounzeFullBleedDialog(
@@ -268,13 +280,18 @@ fun BounzeFullBleedDialog(
                 w.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
                 w.decorView.setPadding(0, 0, 0, 0)
                 w.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+                w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
                 w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 w.setDimAmount(0f)
                 @Suppress("DEPRECATION")
                 w.statusBarColor = android.graphics.Color.TRANSPARENT
                 @Suppress("DEPRECATION")
                 w.navigationBarColor = android.graphics.Color.TRANSPARENT
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val attrs = w.attributes
+                    attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    w.attributes = attrs
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     val attrs = w.attributes
                     attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                     w.attributes = attrs
@@ -299,6 +316,7 @@ private fun BrutalModalTopHeader(
             .fillMaxWidth()
             .background(headerBg)
             .statusBarsPadding()
+            .displayCutoutPadding()
     ) {
         Row(
             modifier = Modifier
@@ -447,9 +465,9 @@ fun SettingsFullScreen(
                 "lock screen notification pinned wake colored accent blur"
             ),
             SettingsCategorySpec(
-                "LYRICS", "Lyrics Engine", "Providers, size, translations", "6 opts",
+                "LYRICS", "Lyrics Engine", "10 sources, translation, size", "8 opts",
                 Icons.Rounded.Lyrics, Color(0xFFFF85B3),
-                "lyrics lrclib kugou netease provider auto fetch font size translation screen"
+                "lyrics lrclib kugou netease apple musixmatch spotify provider auto fetch font size translation pronunciation language screen"
             ),
             SettingsCategorySpec(
                 "GESTURES", "Gestures", "Cover swipe, double-tap, shake", "4 opts",
@@ -502,6 +520,7 @@ fun SettingsFullScreen(
                         .fillMaxWidth()
                         .background(tokens.palette.surface)
                         .statusBarsPadding()
+                        .displayCutoutPadding()
                 ) {
                     Box(
                         modifier = Modifier
@@ -1201,7 +1220,7 @@ private fun LookAndFeelSettingsPage(
     val context = LocalContext.current
     var selectedIconId by remember { mutableStateOf(BounzeAppIconManager.getSelectedIconId(context)) }
     var iconStatusText by remember { mutableStateOf("") }
-    var autoTimeEnabled by remember { mutableStateOf(false) }
+    var autoTimeEnabled by remember { mutableStateOf(BounzeAppIconManager.isAutoTimeThemeEnabled(context)) }
     val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val timeRecommendation = remember(currentHour) {
         when (currentHour) {
@@ -1212,11 +1231,28 @@ private fun LookAndFeelSettingsPage(
     }
 
     SettingsGroupCard("App Icon Studio (16 Styles) & Time-of-Day", Color(0xFF7CD4FF)) {
-        Text(
-            text = "CHOOSE APP ICON (${bounzeAppIconPresets.size} EDITIONS)",
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-            color = tokens.palette.inkMuted
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "CHOOSE APP ICON (${bounzeAppIconPresets.size} EDITIONS)",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                color = tokens.palette.inkMuted
+            )
+            if (selectedIconId != "acid_wink") {
+                NeoBrutalOptionPill(
+                    label = "RESET DEFAULT",
+                    selected = false,
+                    onClick = {
+                        selectedIconId = "acid_wink"
+                        val ok = BounzeAppIconManager.applyAppIcon(context, "acid_wink")
+                        iconStatusText = if (ok) "Restored Acid Mascot icon" else "Selected Acid Mascot"
+                    }
+                )
+            }
+        }
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1236,7 +1272,7 @@ private fun LookAndFeelSettingsPage(
                             iconStatusText = if (applied) {
                                 "Applied ${preset.label} to home screen icon"
                             } else {
-                                "Selected ${preset.label}"
+                                "Selected ${preset.label} (rebuild manifest aliases to activate)"
                             }
                         }
                         .padding(7.dp),
@@ -1327,6 +1363,7 @@ private fun LookAndFeelSettingsPage(
                 checked = autoTimeEnabled,
                 onCheckedChange = { on ->
                     autoTimeEnabled = on
+                    BounzeAppIconManager.setAutoTimeThemeEnabled(context, on)
                     if (on) {
                         onUpdateSettings { it.copy(activeThemeId = timeRecommendation.second) }
                     }
@@ -1955,10 +1992,14 @@ private fun LyricsSettingsPage(
     settings: OrngSettingsState,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
+    val featuredLanguages = remember {
+        LyricsTranslator.targetLanguages.take(16).map { it.code to it.label }
+    }
+
     SettingsGroupCard("Online Synced Lyrics Providers", Color(0xFFFF85B3)) {
         NeoSettingToggle(
             title = "Auto-Fetch Missing Synced Lyrics",
-            subtitle = "Search online automatically when no local .LRC is found",
+            subtitle = "Search all 10 online providers automatically when no local .LRC is found",
             checked = settings.autoFetchOnlineLyrics
         ) { on -> onUpdateSettings { it.copy(autoFetchOnlineLyrics = on) } }
         NeoSettingChoiceBlock(
@@ -1976,9 +2017,21 @@ private fun LyricsSettingsPage(
         )
         NeoSettingToggle(
             title = "Show Bilingual Translation Line",
-            subtitle = "Display secondary translated lyrics underneath active line",
+            subtitle = "Display original script and translation simultaneously",
             checked = settings.lyricsShowTranslation
         ) { on -> onUpdateSettings { it.copy(lyricsShowTranslation = on) } }
+        NeoSettingToggle(
+            title = "Show Pronunciation / Romanization",
+            subtitle = "Display phonetic reading guide for non-Latin lyrics",
+            checked = settings.lyricsShowPronunciation
+        ) { on -> onUpdateSettings { it.copy(lyricsShowPronunciation = on) } }
+        NeoSettingChoiceBlock(
+            title = "Default Translation Target Language",
+            subtitle = "Active: ${LyricsTranslator.languageLabelForCode(settings.lyricsTranslationTargetLang)}",
+            options = featuredLanguages,
+            selectedId = settings.lyricsTranslationTargetLang,
+            onSelect = { code -> onUpdateSettings { it.copy(lyricsTranslationTargetLang = code) } }
+        )
         NeoSettingToggle(
             title = "Keep Screen Awake in Lyrics",
             subtitle = "Prevent timeout during sing-along karaoke playback",
@@ -2305,6 +2358,7 @@ fun QueueManagerFullScreen(
                     .fillMaxWidth()
                     .background(tokens.palette.surface)
                     .statusBarsPadding()
+                    .displayCutoutPadding()
             ) {
                 Row(
                     modifier = Modifier
@@ -2717,11 +2771,12 @@ fun TrackTagEditorDialog(
                                             if (credits.isrc.isNotBlank()) isrc = credits.isrc
                                             if (credits.discNumber.isNotBlank()) discNoStr = credits.discNumber
                                             if (credits.copyright.isNotBlank()) copyright = credits.copyright
+                                            if (credits.releaseDate.length >= 4 && yearStr.isBlank()) yearStr = credits.releaseDate.take(4)
                                             onlineMatches = results
                                             onlineStatus = if (results.isEmpty()) {
-                                                "Credits updated · no cover match found"
+                                                "Credits synced from Apple/Deezer/MusicBrainz"
                                             } else {
-                                                "Loaded credits! Tap a cover below to apply"
+                                                "Found ${results.size} Hi-Res covers + studio credits — tap to apply"
                                             }
                                             onlineSearching = false
                                         }
@@ -2782,7 +2837,7 @@ fun TrackTagEditorDialog(
 
                         if (onlineMatches.isNotEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                onlineMatches.take(4).forEach { match ->
+                                onlineMatches.take(6).forEach { match ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -3298,7 +3353,7 @@ fun LyricsSourceFullScreen(
             Column(modifier = Modifier.fillMaxSize().imePadding()) {
                 BrutalModalTopHeader(
                     title = "LYRICS SOURCE",
-                    subtitle = "MANUAL SEARCH & SYNCED PROVIDER ENGINE",
+                    subtitle = "MANUAL SEARCH & 10 LIVE SYNCED PROVIDERS",
                     headerBg = Color(0xFF7CD4FF),
                     onClose = onDismiss
                 )
@@ -3362,7 +3417,7 @@ fun LyricsSourceFullScreen(
 }
 
 // =========================================================================
-// FULL-BLEED MODAL 6: EXPORT WAV CLIP / RINGTONE TRIMMER
+// FULL-BLEED MODAL 6: EXPORT WAV CLIP / RINGTONE TRIMMER (REAL WAVEFORM)
 // =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -3380,6 +3435,7 @@ fun ExportWavClipFullScreen(
     val safeDur = durationMs.coerceAtLeast(5_000L)
     var startMs by remember(track.id) { mutableLongStateOf(initialStartMs.coerceIn(0L, safeDur - 1_000L)) }
     var endMs by remember(track.id) { mutableLongStateOf(initialEndMs.coerceIn(startMs + 1_000L, safeDur)) }
+    val realPeaks = remember(track.waveformPeaksJson) { parseRealAudioPeaks(track.waveformPeaksJson, 44) }
 
     BounzeFullBleedDialog(onDismissRequest = onDismiss) {
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {
@@ -3399,26 +3455,26 @@ fun ExportWavClipFullScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    SettingsGroupCard("Waveform Trim Preview", Color(0xFFFFD84D)) {
+                    SettingsGroupCard("Real Waveform Trim Preview", Color(0xFFFFD84D)) {
                         val inFrac = (startMs.toFloat() / safeDur).coerceIn(0f, 1f)
                         val outFrac = (endMs.toFloat() / safeDur).coerceIn(inFrac, 1f)
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(68.dp)
+                                .height(72.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color(0xFF14151D))
                                 .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
                                 .padding(horizontal = 8.dp, vertical = 8.dp)
                         ) {
-                            val bars = 40
-                            val gap = 2.5.dp.toPx()
+                            val bars = realPeaks.size
+                            val gap = 2.4.dp.toPx()
                             val bw = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(2f)
                             val cy = size.height / 2f
                             for (i in 0 until bars) {
-                                val f = i.toFloat() / bars
+                                val f = i.toFloat() / (bars - 1).coerceAtLeast(1)
                                 val inRange = f in inFrac..outFrac
-                                val amp = (0.28f + 0.62f * abs(sin(i * 0.65f + track.title.hashCode() % 7))).coerceIn(0.2f, 0.95f)
+                                val amp = realPeaks[i].coerceIn(0.16f, 0.96f)
                                 val bh = size.height * amp
                                 drawRoundRect(
                                     color = if (inRange) Color(0xFFCCFF00) else Color(0xFF393D52),
