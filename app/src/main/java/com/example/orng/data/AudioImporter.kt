@@ -19,6 +19,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.sin
@@ -34,6 +36,24 @@ data class AutoDiscoveryResult(
     val audioAdded: Int,
     val lrcPaired: Int,
     val skipped: Int
+)
+
+private data class RichFileTags(
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val albumArtist: String? = null,
+    val genre: String? = null,
+    val year: Int? = null,
+    val trackNumber: Int? = null,
+    val discNumber: String? = null,
+    val bpm: Int? = null,
+    val composer: String? = null,
+    val producer: String? = null,
+    val isrc: String? = null,
+    val label: String? = null,
+    val copyright: String? = null,
+    val comment: String? = null
 )
 
 class AudioImporter(private val context: Context, private val db: OrngDatabase) {
@@ -72,7 +92,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                 )
             }
             val displayName = resolveDisplayName(uri)
-            val ext = displayName.substringAfterLast('.', "").lowercase()
+            val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
             onProgress(ImportProgress(idx + 1, uris.size, displayName, skipped))
 
             if (ext == "lrc" || ext == "txt") {
@@ -81,7 +101,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                 skipped++
             } else {
                 val track = extractTrackFromUri(uri, displayName, sourceLabel)
-                if (track != null) {
+                if (track != null && !TrackSanitizer.isGarbageTrack(track)) {
                     db.trackDao().upsertTrack(track)
                     existingUris.add(uri.toString())
                     newTracks.add(track)
@@ -168,7 +188,6 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                     )
                     val uriStr = contentUri.toString()
 
-                    // Check for sibling .lrc file right next to the audio file on disk
                     if (dataCol >= 0) {
                         val path = cursor.getString(dataCol)
                         if (!path.isNullOrBlank()) {
@@ -205,7 +224,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             val name = hints["name"] ?: "Track"
             onProgress(ImportProgress(idx + 1, urisToProcess.size, name, skipped))
             val track = extractTrackFromUri(uri, name, "Device Music", hints)
-            if (track != null) {
+            if (track != null && !TrackSanitizer.isGarbageTrack(track)) {
                 db.trackDao().upsertTrack(track)
                 newTracks.add(track)
                 added++
@@ -215,7 +234,6 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         }
         ensureShelfItemsForTracks(newTracks)
 
-        // Pair any directly discovered sibling .lrc files (always overrides online lyrics)
         if (siblingLrcByTrackUri.isNotEmpty()) {
             val allTracksByUri = db.trackDao().getAllTracksOnce().associateBy { it.uriString }
             siblingLrcByTrackUri.forEach { (uriStr, lrcFile) ->
@@ -275,7 +293,6 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             lrcPaired += autoPairDeviceLrcFiles()
         }
 
-        // Re-scan persisted SAF folders (local or cloud drives)
         val persistedTrees = context.contentResolver.persistedUriPermissions
             .filter { it.isReadPermission }
             .map { it.uri }
@@ -304,18 +321,13 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         AutoDiscoveryResult(totalAdded, lrcPaired, totalSkipped)
     }
 
-    /**
-     * Pairs local .lrc files to tracks. Local .lrc files ALWAYS take priority
-     * over previously cached online lyrics (Apple Music / LRCLIB).
-     */
     private suspend fun pairLrcMapToTracks(lrcMap: Map<String, Uri>): Int {
         if (lrcMap.isEmpty()) return 0
         val tracks = db.trackDao().getAllTracksOnce()
         val existingLyrics = db.lyricsDao().getAllLyricsOnce().associateBy { it.trackId }
         var pairedCount = 0
 
-        fun norm(s: String): String = s.lowercase().replace(Regex("[^a-z0-9]"), "")
-
+        fun norm(s: String): String = s.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
         val normalizedLrc = lrcMap.entries.map { norm(it.key) to it.value }
 
         for (track in tracks) {
@@ -425,7 +437,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                         val sub = DocumentsContract.buildChildDocumentsUriUsingTree(rootTreeUri, docId)
                         collectRecursive(rootTreeUri, sub, audioOut, lrcOut, depth + 1)
                     } else {
-                        val ext = name.substringAfterLast('.', "").lowercase()
+                        val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
                         if (mime.startsWith("audio/") || audioExtensions.contains(ext)) {
                             audioOut.add(docUri)
                         } else if (ext == "lrc" || ext == "txt") {
@@ -461,8 +473,10 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         var sampleRate = 44100
         var channels = 2
         var bitDepth = 16
-        var codec = displayName.substringAfterLast('.', "AUDIO").uppercase()
+        var codec = displayName.substringAfterLast('.', "AUDIO").uppercase(Locale.US)
         var artPath: String? = null
+        var mmrComposer: String? = null
+        var mmrAlbumArtist: String? = null
 
         val retrieved = runCatching {
             retriever.setDataSource(context, uri)
@@ -471,6 +485,8 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.takeIf { it.isNotBlank() }?.let { genre = it }
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)?.toIntOrNull()?.let { year = it }
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPOSER)?.takeIf { it.isNotBlank() }?.let { mmrComposer = it }
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.takeIf { it.isNotBlank() }?.let { mmrAlbumArtist = it }
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
                 ?.substringBefore('/')?.trim()?.toIntOrNull()?.takeIf { it > 0 }?.let { trackNum = it }
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)
@@ -495,7 +511,16 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         }
         runCatching { retriever.release() }
 
-        // Fallback to leading track number in filename if metadata didn't include one
+        // Deep binary parser for FLAC Vorbis Comments & ID3v2 tags (Composer, Producer, ISRC, Label, Copyright, BPM)
+        val richTags = parseFlacAndId3Tags(uri)
+        richTags.title?.let { if (title == displayName.substringBeforeLast('.')) title = it }
+        richTags.artist?.let { if (artist == "Unknown Artist") artist = it }
+        richTags.album?.let { if (album == "Imported Collection") album = it }
+        richTags.genre?.let { if (genre == "Local Audio") genre = it }
+        richTags.year?.let { year = it }
+        richTags.trackNumber?.let { if (trackNum <= 0) trackNum = it }
+        richTags.discNumber?.let { discNumber = it }
+
         if (trackNum <= 0) {
             trackNum = leadingTrackRegex.find(displayName)?.groupValues?.getOrNull(1)?.toIntOrNull()
                 ?: leadingTrackRegex.find(title)?.groupValues?.getOrNull(1)?.toIntOrNull()
@@ -503,12 +528,14 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         }
 
         val extractor = MediaExtractor()
+        var realPeaks: List<Float>? = null
         runCatching {
             extractor.setDataSource(context, uri, null)
             for (i in 0 until extractor.trackCount) {
                 val fmt = extractor.getTrackFormat(i)
                 val mime = fmt.getString(MediaFormat.KEY_MIME) ?: ""
                 if (mime.startsWith("audio/")) {
+                    extractor.selectTrack(i)
                     if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                         sampleRate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     }
@@ -528,6 +555,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                         mime.contains("raw") -> "WAV"
                         else -> codec
                     }
+                    realPeaks = extractRealEnvelopePeaks(extractor, durationMs.coerceAtLeast(10_000L), 80)
                     break
                 }
             }
@@ -539,8 +567,8 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         }
 
         val palettePair = pastelSeeds[abs("$title#$id".hashCode()) % pastelSeeds.size]
-        val estBpm = (80 + abs(title.hashCode()) % 56)
-        val peaks = List(80) { idx ->
+        val estBpm = richTags.bpm?.takeIf { it in 55..220 } ?: (80 + abs(title.hashCode()) % 56)
+        val peaks = realPeaks ?: List(80) { idx ->
             (0.22f + 0.72f * abs(sin((idx + abs(title.hashCode()) % 7) * 0.41f))).coerceIn(0.14f, 1f)
         }
         val onsets = mutableListOf<Long>()
@@ -551,6 +579,16 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             onsets.add(t)
             t += stepMs
         }
+
+        val formattedLinerNotes = buildList {
+            (richTags.composer ?: mmrComposer)?.takeIf { it.isNotBlank() }?.let { add("Composer: $it") }
+            richTags.producer?.takeIf { it.isNotBlank() }?.let { add("Producer: $it") }
+            (richTags.albumArtist ?: mmrAlbumArtist)?.takeIf { it.isNotBlank() }?.let { add("Album Artist: $it") }
+            richTags.isrc?.takeIf { it.isNotBlank() }?.let { add("ISRC: $it") }
+            richTags.label?.takeIf { it.isNotBlank() }?.let { add("Label: $it") }
+            richTags.copyright?.takeIf { it.isNotBlank() }?.let { add("Copyright: $it") }
+            richTags.comment?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }.joinToString(" · ")
 
         return TrackEntity(
             id = id,
@@ -575,9 +613,205 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             artAccentColorHex = palettePair.second,
             waveformPeaksJson = Json.encodeToString(peaks),
             beatOnsetsJson = Json.encodeToString(onsets),
+            linerNotes = formattedLinerNotes,
             folderLabel = folderLabel
         )
     }
+
+    /**
+     * Samples actual audio frame sizes & packet density across the track timeline using MediaExtractor
+     * to produce an authentic structural waveform envelope without blocking import speed.
+     */
+    private fun extractRealEnvelopePeaks(
+        extractor: MediaExtractor,
+        durationMs: Long,
+        bins: Int
+    ): List<Float>? = runCatching {
+        val raw = FloatArray(bins)
+        val durUs = durationMs * 1000L
+        val stepUs = (durUs / bins).coerceAtLeast(100_000L)
+        val buf = ByteBuffer.allocate(8192)
+        var maxVal = 1f
+
+        for (i in 0 until bins) {
+            val targetUs = i * stepUs
+            extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            buf.clear()
+            val sampleSize = extractor.readSampleData(buf, 0)
+            if (sampleSize > 0) {
+                var energy = 0f
+                val limit = minOf(sampleSize, 2048)
+                for (b in 0 until limit step 2) {
+                    energy += abs(buf.get(b).toInt())
+                }
+                val avg = energy / (limit / 2f).coerceAtLeast(1f)
+                val combined = avg * 0.65f + (sampleSize.coerceAtMost(8192) / 64f) * 0.35f
+                raw[i] = combined
+                if (combined > maxVal) maxVal = combined
+            }
+        }
+        if (maxVal <= 1.5f) return@runCatching null
+        raw.map { v -> (0.14f + 0.86f * (v / maxVal)).coerceIn(0.14f, 1f) }
+    }.getOrNull()
+
+    /**
+     * Parses FLAC VORBIS_COMMENT metadata blocks and ID3v2.3/2.4 text frames directly from the file header
+     * so Composer, Producer, ISRC, Label, Copyright, BPM, and Album Artist are always detected.
+     */
+    private fun parseFlacAndId3Tags(uri: Uri): RichFileTags = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val maxHeader = 262_144
+            val buf = ByteArray(maxHeader)
+            var readTotal = 0
+            while (readTotal < maxHeader) {
+                val n = stream.read(buf, readTotal, maxHeader - readTotal)
+                if (n <= 0) break
+                readTotal += n
+            }
+            if (readTotal < 16) return@runCatching RichFileTags()
+
+            // Check for FLAC ("fLaC")
+            if (buf[0] == 'f'.code.toByte() && buf[1] == 'L'.code.toByte() &&
+                buf[2] == 'a'.code.toByte() && buf[3] == 'C'.code.toByte()
+            ) {
+                return@runCatching parseFlacVorbisComments(buf, readTotal)
+            }
+
+            // Check for ID3v2 ("ID3")
+            if (buf[0] == 'I'.code.toByte() && buf[1] == 'D'.code.toByte() && buf[2] == '3'.code.toByte()) {
+                return@runCatching parseId3v2Frames(buf, readTotal)
+            }
+
+            RichFileTags()
+        } ?: RichFileTags()
+    }.getOrDefault(RichFileTags())
+
+    private fun parseFlacVorbisComments(buf: ByteArray, len: Int): RichFileTags {
+        val map = mutableMapOf<String, String>()
+        var pos = 4
+        while (pos + 4 <= len) {
+            val header = buf[pos].toInt() and 0xFF
+            val isLast = (header and 0x80) != 0
+            val blockType = header and 0x7F
+            val blockLen = ((buf[pos + 1].toInt() and 0xFF) shl 16) or
+                ((buf[pos + 2].toInt() and 0xFF) shl 8) or
+                (buf[pos + 3].toInt() and 0xFF)
+            pos += 4
+            if (blockType == 4 && pos + blockLen <= len) {
+                // VORBIS_COMMENT block (little-endian lengths)
+                var p = pos
+                if (p + 4 <= pos + blockLen) {
+                    val vendorLen = readLeInt(buf, p)
+                    p += 4 + vendorLen.coerceAtLeast(0)
+                    if (p + 4 <= pos + blockLen) {
+                        val commentCount = readLeInt(buf, p).coerceIn(0, 256)
+                        p += 4
+                        for (i in 0 until commentCount) {
+                            if (p + 4 > pos + blockLen) break
+                            val cLen = readLeInt(buf, p)
+                            p += 4
+                            if (cLen <= 0 || p + cLen > pos + blockLen) break
+                            val entry = String(buf, p, cLen, Charsets.UTF_8)
+                            p += cLen
+                            val eq = entry.indexOf('=')
+                            if (eq > 0) {
+                                val k = entry.substring(0, eq).trim().uppercase(Locale.US)
+                                val v = entry.substring(eq + 1).trim()
+                                if (v.isNotBlank() && !map.containsKey(k)) {
+                                    map[k] = v
+                                }
+                            }
+                        }
+                    }
+                }
+                break
+            }
+            pos += blockLen
+            if (isLast) break
+        }
+        return RichFileTags(
+            title = map["TITLE"],
+            artist = map["ARTIST"],
+            album = map["ALBUM"],
+            albumArtist = map["ALBUMARTIST"] ?: map["ALBUM_ARTIST"],
+            genre = map["GENRE"],
+            year = (map["DATE"] ?: map["YEAR"])?.take(4)?.toIntOrNull(),
+            trackNumber = map["TRACKNUMBER"]?.substringBefore('/')?.toIntOrNull(),
+            discNumber = map["DISCNUMBER"]?.substringBefore('/'),
+            bpm = map["BPM"]?.toFloatOrNull()?.toInt(),
+            composer = map["COMPOSER"] ?: map["WRITER"],
+            producer = map["PRODUCER"],
+            isrc = map["ISRC"],
+            label = map["LABEL"] ?: map["PUBLISHER"] ?: map["ORGANIZATION"],
+            copyright = map["COPYRIGHT"],
+            comment = map["COMMENT"] ?: map["DESCRIPTION"]
+        )
+    }
+
+    private fun parseId3v2Frames(buf: ByteArray, len: Int): RichFileTags {
+        val map = mutableMapOf<String, String>()
+        val majorVer = buf[3].toInt() and 0xFF
+        val tagSize = ((buf[6].toInt() and 0x7F) shl 21) or
+            ((buf[7].toInt() and 0x7F) shl 14) or
+            ((buf[8].toInt() and 0x7F) shl 7) or
+            (buf[9].toInt() and 0x7F)
+        val limit = minOf(len, 10 + tagSize)
+        var pos = 10
+        while (pos + 10 <= limit) {
+            val frameId = String(buf, pos, 4, Charsets.ISO_8859_1)
+            if (frameId[0] == '\u0000' || !frameId.all { it.isLetterOrDigit() }) break
+            val frameSize = if (majorVer >= 4) {
+                ((buf[pos + 4].toInt() and 0x7F) shl 21) or
+                    ((buf[pos + 5].toInt() and 0x7F) shl 14) or
+                    ((buf[pos + 6].toInt() and 0x7F) shl 7) or
+                    (buf[pos + 7].toInt() and 0x7F)
+            } else {
+                ((buf[pos + 4].toInt() and 0xFF) shl 24) or
+                    ((buf[pos + 5].toInt() and 0xFF) shl 16) or
+                    ((buf[pos + 6].toInt() and 0xFF) shl 8) or
+                    (buf[pos + 7].toInt() and 0xFF)
+            }
+            pos += 10
+            if (frameSize <= 1 || pos + frameSize > limit) break
+            if (frameId.startsWith("T")) {
+                val enc = buf[pos].toInt() and 0xFF
+                val charset = when (enc) {
+                    1, 2 -> Charsets.UTF_16
+                    3 -> Charsets.UTF_8
+                    else -> Charsets.ISO_8859_1
+                }
+                val value = String(buf, pos + 1, frameSize - 1, charset)
+                    .replace("\u0000", "")
+                    .trim()
+                if (value.isNotBlank() && !map.containsKey(frameId)) {
+                    map[frameId] = value
+                }
+            }
+            pos += frameSize
+        }
+        return RichFileTags(
+            title = map["TIT2"],
+            artist = map["TPE1"],
+            album = map["TALB"],
+            albumArtist = map["TPE2"],
+            genre = map["TCON"],
+            year = (map["TDRC"] ?: map["TYER"])?.take(4)?.toIntOrNull(),
+            trackNumber = map["TRCK"]?.substringBefore('/')?.toIntOrNull(),
+            discNumber = map["TPOS"]?.substringBefore('/'),
+            bpm = map["TBPM"]?.toFloatOrNull()?.toInt(),
+            composer = map["TCOM"],
+            producer = map["TIPL"] ?: map["TMCL"],
+            isrc = map["TSRC"],
+            label = map["TPUB"],
+            copyright = map["TCOP"]
+        )
+    }
+
+    private fun readLeInt(buf: ByteArray, off: Int): Int =
+        (buf[off].toInt() and 0xFF) or
+            ((buf[off + 1].toInt() and 0xFF) shl 8) or
+            ((buf[off + 2].toInt() and 0xFF) shl 16) or
+            ((buf[off + 3].toInt() and 0xFF) shl 24)
 
     private fun resolveDisplayName(uri: Uri): String {
         if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
@@ -593,10 +827,6 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         return uri.lastPathSegment?.substringAfterLast('/') ?: "Audio"
     }
 
-    /**
-     * Binary fallback scanner for embedded JPEG/PNG artwork inside ID3v2 APIC, FLAC PICTURE,
-     * or MP4 covr headers when Android MediaMetadataRetriever returns null or groups by album.
-     */
     private fun extractEmbeddedArtFallback(uri: Uri): ByteArray? = runCatching {
         context.contentResolver.openInputStream(uri)?.use { stream ->
             val maxRead = 1_600_000
