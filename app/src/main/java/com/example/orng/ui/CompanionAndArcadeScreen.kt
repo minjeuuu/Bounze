@@ -5,11 +5,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,12 +20,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,11 +34,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -47,10 +43,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CatchingPokemon
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Grid4x4
@@ -108,6 +102,7 @@ private data class CartridgeMeta(
     val needsVerticalScroll: Boolean = false
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CompanionAndArcadeScreen(
     companion: CompanionEntity,
@@ -139,7 +134,6 @@ fun CompanionAndArcadeScreen(
 ) {
     val tokens = LocalOrngTokens.current
     val view = LocalView.current
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     var section by remember { mutableStateOf(if (initialSection == "SCORES") "SCORES" else "ARCADE") }
@@ -203,15 +197,13 @@ fun CompanionAndArcadeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .brutalElasticOverscroll(),
-            contentPadding = PaddingValues(start = horizPad, end = horizPad, top = statusBarTop + 10.dp, bottom = 168.dp),
+            // Crisp 12dp top pad (ExploreStudioHub top bar already clears the status bar!)
+            contentPadding = PaddingValues(start = horizPad, end = horizPad, top = 12.dp, bottom = 168.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Top Arcade Header
             item {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .displayCutoutPadding(),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -266,7 +258,6 @@ fun CompanionAndArcadeScreen(
                 }
             }
 
-            // Beat-Reactive Live Library Sync Spotlight Banner
             item {
                 val activeBpm = currentTrack?.bpm ?: 116
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
@@ -378,7 +369,6 @@ fun CompanionAndArcadeScreen(
                 }
             }
 
-            // Live Ticker Bar
             item {
                 NeoBrutalTickerBar(
                     items = listOf(
@@ -391,7 +381,6 @@ fun CompanionAndArcadeScreen(
                 )
             }
 
-            // Primary Tab Switcher: Cartridges vs High Scores
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -415,13 +404,13 @@ fun CompanionAndArcadeScreen(
             }
 
             if (section == "ARCADE") {
-                // Genre / Cartridge Category Filter Ribbon
                 item {
-                    LazyRow(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(categoryTags, key = { it }) { tag ->
+                        categoryTags.forEach { tag ->
                             val isSel = selectedCategory == tag
                             val count = if (tag == "ALL") games.size else games.count { it.tag == tag }
                             Box(
@@ -451,7 +440,6 @@ fun CompanionAndArcadeScreen(
                     }
                 }
 
-                // Responsive 2-Col / 3-Col Cartridge Grid
                 val rows = visibleGames.chunked(gridCols)
                 items(rows.size) { rowIdx ->
                     val rowGames = rows[rowIdx]
@@ -621,7 +609,6 @@ fun CompanionAndArcadeScreen(
                     }
                 }
             } else {
-                // High Scores Telemetry Summary Tiles
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -650,11 +637,12 @@ fun CompanionAndArcadeScreen(
 
                 if (scoreGameNames.size > 2) {
                     item {
-                        LazyRow(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(scoreGameNames, key = { it }) { gName ->
+                            scoreGameNames.forEach { gName ->
                                 val active = selectedScoreFilter == gName
                                 Box(
                                     modifier = Modifier
@@ -761,8 +749,7 @@ fun CompanionAndArcadeScreen(
         }
     }
 
-    // TRUE EDGE-TO-EDGE FULL-BLEED ARCADE CABINET
-    // Accent banner bleeds seamlessly behind the status bar and camera punch-hole/notch — ZERO TOP CROP!
+    // TRUE EDGE-TO-EDGE ZERO-CROP FULL-BLEED ARCADE CABINET (ALL 12 GAMES)
     activeGame?.let { runningGameId ->
         val meta = games.firstOrNull { it.id == runningGameId }
         val useScrollContainer = meta?.needsVerticalScroll ?: true
@@ -771,7 +758,8 @@ fun CompanionAndArcadeScreen(
             onDismissRequest = {
                 onPauseAudio()
                 activeGame = null
-            }
+            },
+            lightStatusBarIcons = true
         ) {
             BackHandler(enabled = true) {
                 onPauseAudio()
@@ -779,104 +767,38 @@ fun CompanionAndArcadeScreen(
             }
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Edge-to-Edge Solid Top Header extending behind Status Bar & Display Cutout
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(meta?.accent ?: Color(0xFFCCFF00))
-                            .statusBarsPadding()
-                            .displayCutoutPadding()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(9.dp)
-                            ) {
+                    BrutalModalTopHeader(
+                        title = meta?.title ?: "ARCADE DECK",
+                        subtitle = if (runningGameId == "guess_track") "SPOILER-FREE MYSTERY MODE" else (meta?.desc ?: "").uppercase(Locale.US),
+                        headerBg = meta?.accent ?: Color(0xFFCCFF00),
+                        onClose = {
+                            onPauseAudio()
+                            activeGame = null
+                        },
+                        trailingAction = if (runningGameId != "guess_track" && currentTrack != null) {
+                            {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF111111)),
-                                    contentAlignment = Alignment.Center
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0x26111111))
+                                        .border(1.5.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 7.dp, vertical = 4.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = meta?.icon ?: Icons.Rounded.Bolt,
-                                        contentDescription = null,
-                                        tint = meta?.accent ?: Color(0xFFCCFF00),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Column {
                                     Text(
-                                        text = meta?.title ?: "ARCADE DECK",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontFamily = tokens.displayFont,
-                                            fontWeight = FontWeight.Black
+                                        text = "${currentTrack.bpm} BPM",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.sp
                                         ),
                                         color = Color(0xFF111111),
                                         maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = when (runningGameId) {
-                                            "guess_track" -> "SPOILER-FREE MYSTERY MODE"
-                                            else -> meta?.desc ?: ""
-                                        },
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
-                                        color = Color(0xFF282433),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = false
                                     )
                                 }
                             }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (runningGameId != "guess_track" && currentTrack != null) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color(0x26111111))
-                                            .border(1.5.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                                            .padding(horizontal = 7.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = "${currentTrack.bpm} BPM",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = tokens.monoFont,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = 9.sp
-                                            ),
-                                            color = Color(0xFF111111),
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF111111))
-                                        .bouncyClick {
-                                            onPauseAudio()
-                                            activeGame = null
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Exit Game", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
-                                }
-                            }
-                        }
-                        Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
-                    }
+                        } else null
+                    )
 
                     Box(
                         modifier = Modifier
@@ -892,7 +814,6 @@ fun CompanionAndArcadeScreen(
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                                 .padding(bottom = navBottomInset + 18.dp)
                         } else {
-                            // Uncontested pure-touch surface so swipes, drags & multi-touch never fight parent scrolling
                             Modifier
                                 .fillMaxSize()
                                 .widthIn(max = 680.dp)
