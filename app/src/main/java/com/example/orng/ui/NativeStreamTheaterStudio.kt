@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.PictureInPictureParams
 import android.os.Build
 import android.util.Rational
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -14,9 +15,15 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,18 +33,22 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
@@ -50,6 +61,9 @@ import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,6 +73,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +87,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -87,6 +103,7 @@ import com.example.orng.audio.AudioTelemetry
 import com.example.orng.online.AdFreeYouTubeVideoStage
 import com.example.orng.online.BounzeOnlineService
 import com.example.orng.online.OnlineRadioStation
+import com.example.orng.online.YouTubeMusicService
 import com.example.orng.online.YtMusicItem
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.delay
@@ -94,6 +111,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
@@ -129,11 +147,12 @@ private data class StreamReactionBurst(
 
 /**
  * Complete Neo-Brutalist Native Stream Theater Overlay for BOUNZE!:
- * - Embeds the pure native Media3 ExoPlayer (`AdFreeYouTubeVideoStage`) with fullscreen & gestures.
- * - Live 24-bar animated spectrum driven by Bounze's `AudioTelemetry`.
- * - Pure vector icon reaction bursts (zero emojis), instant Previous/Next stream switching,
+ * - Embeds the pure native Media3 ExoPlayer (`AdFreeYouTubeVideoStage`) with instant fullscreen & gestures.
+ * - Live 32-bar beat-reactive Neo-Brutalist spectrum with peak caps driven by `AudioTelemetry`.
+ * - Pure vector icon reaction bursts with combo counter, instant Previous/Next stream switching,
  *   Up-Next Queue rail, and 1-tap Offline HD Download.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NativeStreamTheaterOverlay(
     session: NativeStreamSessionState,
@@ -150,16 +169,25 @@ fun NativeStreamTheaterOverlay(
     val tokens = LocalOrngTokens.current
     val scope = rememberCoroutineScope()
     val reactions = remember { mutableStateListOf<StreamReactionBurst>() }
+    var reactionCombo by remember { mutableIntStateOf(0) }
     val activeItem = session.activeItem
     val activeVid = session.activeVideoId ?: activeItem?.videoId
 
+    LaunchedEffect(reactionCombo) {
+        if (reactionCombo > 0) {
+            delay(2_200L)
+            reactionCombo = 0
+        }
+    }
+
     fun fireReaction(icon: ImageVector, iconTint: Color, badgeBg: Color) {
+        reactionCombo++
         val burst = StreamReactionBurst(
             icon = icon,
             iconTint = iconTint,
             badgeBg = badgeBg,
             horizontalBias = Random.nextFloat().coerceIn(0.12f, 0.88f),
-            swayPx = Random.nextFloat() * 54f - 27f,
+            swayPx = Random.nextFloat() * 56f - 28f,
             targetRotationDeg = Random.nextFloat() * 34f - 17f
         )
         reactions.add(burst)
@@ -172,8 +200,9 @@ fun NativeStreamTheaterOverlay(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(tokens.palette.bg),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 140.dp),
+            .background(tokens.palette.bg)
+            .brutalElasticOverscroll(),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 144.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. TOP THEATER CONSOLE HEADER
@@ -194,7 +223,7 @@ fun NativeStreamTheaterOverlay(
                         useMono = true
                     )
                     OrngPillBadge(
-                        text = "ZERO WEBVIEW",
+                        text = if (session.isVideoMode) "HD VIDEO" else "AUDIO STREAM",
                         bgColor = Color(0xFF7CD4FF),
                         contentColor = Color(0xFF111111),
                         useMono = true
@@ -253,12 +282,26 @@ fun NativeStreamTheaterOverlay(
                         .aspectRatio(16f / 10f)
                 )
 
-                // Floating pure vector icon badges over stage
                 Box(modifier = Modifier.matchParentSize()) {
                     reactions.forEach { burst ->
                         AnimatedReactionParticle(
                             burst = burst,
                             modifier = Modifier.align(Alignment.BottomEnd)
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = reactionCombo >= 2,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 52.dp, end = 12.dp)
+                    ) {
+                        OrngPillBadge(
+                            text = "HYPE ${reactionCombo}x",
+                            bgColor = Color(0xFFFF9DE2),
+                            contentColor = Color(0xFF111111),
+                            useMono = true
                         )
                     }
                 }
@@ -289,7 +332,7 @@ fun NativeStreamTheaterOverlay(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 text = activeItem?.title ?: session.resolvedStreams?.title ?: "Ready to Stream",
                                 style = MaterialTheme.typography.titleMedium.copy(
@@ -298,7 +341,16 @@ fun NativeStreamTheaterOverlay(
                                 ),
                                 color = tokens.palette.ink,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .basicMarquee(
+                                        iterations = Int.MAX_VALUE,
+                                        initialDelayMillis = 1000,
+                                        repeatDelayMillis = 1400,
+                                        spacing = MarqueeSpacing(26.dp),
+                                        velocity = 34.dp
+                                    )
                             )
                             Text(
                                 text = buildString {
@@ -315,7 +367,7 @@ fun NativeStreamTheaterOverlay(
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             TheaterReactionButton(
                                 icon = Icons.Rounded.Favorite,
                                 tint = Color(0xFF111111),
@@ -337,16 +389,22 @@ fun NativeStreamTheaterOverlay(
                             ) {
                                 fireReaction(Icons.Rounded.Bolt, Color(0xFF111111), Color(0xFFCCFF00))
                             }
+                            TheaterReactionButton(
+                                icon = Icons.Rounded.AutoAwesome,
+                                tint = Color(0xFF111111),
+                                bgColor = Color(0xFFC7B8FF)
+                            ) {
+                                fireReaction(Icons.Rounded.AutoAwesome, Color(0xFF111111), Color(0xFFC7B8FF))
+                            }
                         }
                     }
 
-                    // Live moving 24-bar Neo-Brutalist spectrum visualizer
                     LiveNeoBrutalSpectrumBar(
                         telemetry = telemetry,
                         active = isPlayingAudio || session.isTheaterOpen,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(34.dp)
+                            .height(38.dp)
                     )
 
                     Row(
@@ -357,12 +415,12 @@ fun NativeStreamTheaterOverlay(
                             onClick = onPreviousStream,
                             containerColor = tokens.palette.surface2,
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 9.dp)
+                            contentPadding = PaddingValues(vertical = 10.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = tokens.palette.ink, modifier = Modifier.size(18.dp))
                                 Text(
-                                    "PREV STREAM",
+                                    "PREV",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
                                     color = tokens.palette.ink
                                 )
@@ -373,11 +431,11 @@ fun NativeStreamTheaterOverlay(
                             onClick = onNextStream,
                             containerColor = Color(0xFFCCFF00),
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 9.dp)
+                            contentPadding = PaddingValues(vertical = 10.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    "NEXT STREAM",
+                                    "NEXT",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
                                     color = Color(0xFF111111)
                                 )
@@ -389,9 +447,16 @@ fun NativeStreamTheaterOverlay(
                             BrutalMechanicalButton(
                                 onClick = { onDownloadVideo(activeVid) },
                                 containerColor = Color(0xFF7CD4FF),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
                             ) {
-                                Icon(Icons.Rounded.Download, contentDescription = "Save Offline", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Rounded.Download, contentDescription = "Save Offline", tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
+                                    Text(
+                                        "SAVE",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                                        color = Color(0xFF111111)
+                                    )
+                                }
                             }
                         }
                     }
@@ -433,6 +498,7 @@ fun NativeStreamTheaterOverlay(
 
             itemsIndexed(session.streamQueue, key = { idx, item -> "q_${item.videoId}_$idx" }) { idx, item ->
                 val isActive = item.videoId == activeVid
+                val isAudioItem = YouTubeMusicService.isLikelyAudioStream(item.title, item.artist, item.isVideo)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -493,7 +559,7 @@ fun NativeStreamTheaterOverlay(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${item.artist}${if (item.durationSec > 0L) " · ${formatDurationMs(item.durationSec * 1000L)}" else ""}",
+                            text = "${if (isAudioItem) "AUDIO" else "VIDEO"} · ${item.artist}${if (item.durationSec > 0L) " · ${formatDurationMs(item.durationSec * 1000L)}" else ""}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                             color = if (isActive) Color(0xFF282433) else tokens.palette.inkMuted,
                             maxLines = 1,
@@ -524,9 +590,9 @@ fun NativeStreamTheaterOverlay(
 
 /**
  * Interactive Native Live Radio Console with animated digital frequency dial,
- * live ICY Now-Airing metadata banner, real latency ping indicator, and genre tuner.
+ * live ICY Now-Airing metadata banner, real latency ping indicator, station search & random tune.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun NativeLiveRadioConsole(
     session: NativeStreamSessionState,
@@ -539,6 +605,7 @@ fun NativeLiveRadioConsole(
     val tokens = LocalOrngTokens.current
     val scope = rememberCoroutineScope()
     var selectedGenreTag by remember { mutableStateOf("all") }
+    var stationFilter by remember { mutableStateOf("") }
     var stations by remember { mutableStateOf<List<OnlineRadioStation>>(emptyList()) }
     var loadingStations by remember { mutableStateOf(true) }
 
@@ -554,8 +621,18 @@ fun NativeLiveRadioConsole(
         loadStations(selectedGenreTag)
     }
 
+    val visibleStations = remember(stations, stationFilter) {
+        val q = stationFilter.trim().lowercase(Locale.US)
+        if (q.isEmpty()) stations
+        else stations.filter {
+            it.name.lowercase(Locale.US).contains(q) ||
+                it.genre.lowercase(Locale.US).contains(q) ||
+                it.country.lowercase(Locale.US).contains(q)
+        }
+    }
+
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().brutalElasticOverscroll(),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -604,22 +681,35 @@ fun NativeLiveRadioConsole(
                             }
                         }
 
-                        if (activeStation != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(38.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFFCCFF00))
+                                    .background(Color(0xFFFF9DE2))
                                     .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                                    .bouncyClick { onTogglePlayPause() },
+                                    .bouncyClick { visibleStations.randomOrNull()?.let(onTuneStation) },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = "Play/Pause Radio",
-                                    tint = Color(0xFF111111),
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                Icon(Icons.Rounded.Shuffle, contentDescription = "Random Station", tint = Color(0xFF111111), modifier = Modifier.size(19.dp))
+                            }
+                            if (activeStation != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFFCCFF00))
+                                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                        .bouncyClick { onTogglePlayPause() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = "Play/Pause Radio",
+                                        tint = Color(0xFF111111),
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -638,29 +728,72 @@ fun NativeLiveRadioConsole(
                     Text(
                         text = icy?.let { "NOW AIRING: ${it.artist} — ${it.title}" }
                             ?: activeStation?.let { "${it.genre.uppercase()} · ${it.country} · ${it.bitrateKbps} kbps" }
-                            ?: "30+ curated global streams + live ICY track detection",
+                            ?: "Global FM stations + live ICY track detection",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Bold
                         ),
                         color = Color(0xFFCCFF00),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .basicMarquee(iterations = Int.MAX_VALUE, spacing = MarqueeSpacing(28.dp))
                     )
 
-                    // Animated Moving Analog Frequency Dial + Spectrum
                     AnimatedRadioFrequencyDial(
                         isPlaying = isPlaying && activeStation != null,
                         energy = telemetry.rms,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(42.dp)
+                            .height(46.dp)
                     )
                 }
             }
         }
 
-        // 2. GENRE PACK CHIPS
+        // 2. STATION QUICK FILTER
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tokens.palette.surface)
+                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.inkMuted, modifier = Modifier.size(18.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (stationFilter.isEmpty()) {
+                        Text(
+                            text = "Filter ${stations.size} stations by name, genre, or country...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.palette.inkMuted
+                        )
+                    }
+                    BasicTextField(
+                        value = stationFilter,
+                        onValueChange = { stationFilter = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(color = tokens.palette.ink, fontWeight = FontWeight.Bold),
+                        cursorBrush = SolidColor(tokens.palette.accent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (stationFilter.isNotEmpty()) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Clear",
+                        tint = tokens.palette.ink,
+                        modifier = Modifier.size(16.dp).clickable { stationFilter = "" }
+                    )
+                }
+            }
+        }
+
+        // 3. GENRE PACK CHIPS
         item {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -694,7 +827,7 @@ fun NativeLiveRadioConsole(
             }
         }
 
-        // 3. LIVE STATION CARDS
+        // 4. LIVE STATION CARDS
         if (loadingStations) {
             item {
                 Box(
@@ -704,8 +837,27 @@ fun NativeLiveRadioConsole(
                     CircularProgressIndicator(color = Color(0xFFCCFF00), strokeWidth = 3.dp)
                 }
             }
+        } else if (visibleStations.isEmpty()) {
+            item {
+                OrngCard(containerColor = tokens.palette.surface) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("No stations match your filter.", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
+                        BrutalMechanicalButton(
+                            onClick = { stationFilter = ""; loadStations(selectedGenreTag) },
+                            containerColor = Color(0xFFCCFF00),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Retry", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
         } else {
-            items(stations, key = { it.id }) { station ->
+            items(visibleStations, key = { it.id }) { station ->
                 val isCurrent = session.activeRadioStation?.streamUrl == station.streamUrl
                 Row(
                     modifier = Modifier
@@ -893,7 +1045,7 @@ private fun LiveNeoBrutalSpectrumBar(
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1_300, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(1_250, easing = LinearEasing)),
         label = "phase"
     )
 
@@ -904,8 +1056,8 @@ private fun LiveNeoBrutalSpectrumBar(
             .border(1.8.dp, Color(0xFF282C3D), RoundedCornerShape(10.dp))
             .padding(horizontal = 8.dp, vertical = 5.dp)
     ) {
-        val bars = 24
-        val gap = 3.dp.toPx()
+        val bars = 32
+        val gap = 2.4.dp.toPx()
         val barWidth = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(2f)
         val bassBoost = telemetry.bass.coerceIn(0f, 1f)
         val midBoost = telemetry.mid.coerceIn(0f, 1f)
@@ -919,11 +1071,11 @@ private fun LiveNeoBrutalSpectrumBar(
                 else -> trebleBoost
             }
             val wave = if (active) {
-                ((sin(phase + i * 0.52f) + 1f) * 0.5f) * (0.35f + bandEnergy * 0.65f)
+                ((sin(phase + i * 0.48f) + 1f) * 0.5f) * (0.32f + bandEnergy * 0.68f)
             } else {
                 0.14f
             }
-            val barH = (size.height * wave.coerceIn(0.12f, 1f))
+            val barH = (size.height * wave.coerceIn(0.12f, 0.94f))
             val x = i * (barWidth + gap)
             val color = when {
                 i % 3 == 0 -> Color(0xFFCCFF00)
@@ -936,6 +1088,15 @@ private fun LiveNeoBrutalSpectrumBar(
                 size = Size(barWidth, barH),
                 cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
             )
+            if (active && wave > 0.35f) {
+                val capY = (size.height - barH - 3.dp.toPx()).coerceAtLeast(0f)
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(x, capY),
+                    size = Size(barWidth, 1.8.dp.toPx()),
+                    cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                )
+            }
         }
     }
 }
@@ -960,10 +1121,10 @@ private fun AnimatedRadioFrequencyDial(
             .background(Color(0xFF0A0B10))
             .border(1.8.dp, Color(0xFFCCFF00), RoundedCornerShape(10.dp))
     ) {
-        val ticks = 36
+        val ticks = 40
         val step = size.width / ticks
         for (i in 1 until ticks) {
-            val major = i % 4 == 0
+            val major = i % 5 == 0
             val tickH = if (major) size.height * 0.52f else size.height * 0.28f
             val x = i * step
             drawLine(
@@ -973,15 +1134,28 @@ private fun AnimatedRadioFrequencyDial(
                 strokeWidth = if (major) 2.dp.toPx() else 1.2.dp.toPx(),
                 cap = StrokeCap.Round
             )
+            if (major) {
+                drawLine(
+                    color = Color(0x33CCFF00),
+                    start = Offset(x, 0f),
+                    end = Offset(x, size.height * 0.16f),
+                    strokeWidth = 1.4.dp.toPx()
+                )
+            }
         }
 
-        // Animated live needle reacting to audio RMS energy
         val needleNorm = if (isPlaying) {
-            (0.25f + drift * 0.5f + energy * 0.12f).coerceIn(0.08f, 0.92f)
+            (0.25f + drift * 0.5f + abs(energy) * 0.12f).coerceIn(0.08f, 0.92f)
         } else {
             0.5f
         }
         val needleX = size.width * needleNorm
+        drawLine(
+            color = Color(0x44FF3B5C),
+            start = Offset(needleX, 0f),
+            end = Offset(needleX, size.height),
+            strokeWidth = 10.dp.toPx()
+        )
         drawLine(
             color = Color(0xFFFF3B5C),
             start = Offset(needleX, 0f),
@@ -1006,14 +1180,14 @@ private fun TheaterReactionButton(
 ) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(32.dp)
             .clip(CircleShape)
             .background(bgColor)
             .border(2.dp, Color(0xFF111111), CircleShape)
             .bouncyClick { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
     }
 }
 
