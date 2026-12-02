@@ -4,15 +4,17 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,9 +36,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,14 +54,15 @@ import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,17 +70,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +92,8 @@ import com.example.orng.PlaybackUiState
 import com.example.orng.data.CustomThemeEntity
 import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.WidgetLayoutEntity
+import com.example.orng.widgets.BounzeWidgetArtRenderer
+import com.example.orng.widgets.BounzeWidgetRenderState
 import com.example.orng.widgets.CandyBentoWidgetReceiver
 import com.example.orng.widgets.CassetteTapeWidgetReceiver
 import com.example.orng.widgets.CompactVinylWidgetReceiver
@@ -100,6 +108,7 @@ import com.example.orng.widgets.SpectrumBarsWidgetReceiver
 import com.example.orng.widgets.StudioDeckProWidgetReceiver
 import com.example.orng.widgets.TechTelemetryWidgetReceiver
 import com.example.orng.widgets.VinylRecordWidgetReceiver
+import com.example.orng.widgets.WidgetSyncManager
 import com.example.orng.widgets.Y2kWindowWidgetReceiver
 import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.BorderStyle
@@ -110,6 +119,7 @@ import com.example.ui.theme.LocalOrngTokens
 import com.example.ui.theme.OrngFonts
 import com.example.ui.theme.OrngThemePalette
 import com.example.ui.theme.OrngThemes
+import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
@@ -119,25 +129,26 @@ private data class HomeWidgetSpec(
     val title: String,
     val subtitle: String,
     val gridSize: String,
+    val category: String,
     val badgeColor: Color
 )
 
 private val homeWidgetSpecs = listOf(
-    HomeWidgetSpec("NOW_PLAYING", "Cream Pill Deck", "Lilac neo-brutal card + hard shadow", "4x2", Color(0xFFCBB6FF)),
-    HomeWidgetSpec("STUDIO_DECK_PRO", "Studio Deck Pro", "Album cover + progress rail + transport", "4x2", Color(0xFFCCFF00)),
-    HomeWidgetSpec("IPOD_CLASSIC", "Click-Wheel Tall", "Backlit LCD + circular click wheel", "2x4", Color(0xFFDCEBF7)),
-    HomeWidgetSpec("IPOD_MEDIUM", "Click-Wheel Wide", "Side-by-side LCD & tactile wheel", "4x2", Color(0xFFE7E2F7)),
-    HomeWidgetSpec("VINYL_RECORD", "Turntable Vinyl", "Glossy 33 RPM disc + tonearm", "4x2", Color(0xFFFFB5A7)),
-    HomeWidgetSpec("COMPACT_VINYL", "Square Vinyl Mini", "Compact pocket vinyl sleeve", "2x2", Color(0xFFFFD6EC)),
-    HomeWidgetSpec("CASSETTE_TAPE", "Cassette J-Card", "Dual spool tape shell + track label", "4x2", Color(0xFFFFB58A)),
-    HomeWidgetSpec("SPECTRUM_BARS", "Live Spectrum Dock", "EQ bars + codec readout + controls", "4x2", Color(0xFF7CD4FF)),
-    HomeWidgetSpec("Y2K_WINDOW", "Y2K Pop-Up Window", "Lilac III/_[]X chrome + pink bar", "4x2", Color(0xFFCBAEE9)),
-    HomeWidgetSpec("TECH_TELEMETRY", "Sector Tech HUD", "Obsidian telemetry + signal lime", "4x2", Color(0xFFD6FF33)),
-    HomeWidgetSpec("CANDY_BENTO", "Acid Lime Bento", "Split lavender & acid lime tiles", "4x2", Color(0xFFCCFF00)),
-    HomeWidgetSpec("LIVE_LYRICS", "Live Synced Lyrics", "Real-time highlighted lyric card", "4x2", Color(0xFFFFE14D)),
-    HomeWidgetSpec("LYRIC_POSTER", "Zine Lyric Poster", "Bold quote stamp + artist signoff", "4x2", Color(0xFFFF9DE2)),
-    HomeWidgetSpec("COMPANION_TIMER", "Study Focus Timer", "Precision radial dial + instant toggle", "4x2", Color(0xFF8BE28B)),
-    HomeWidgetSpec("MINI_BOOKSHELF", "Album Bookshelf", "4 numbered spines for quick-play", "4x2", Color(0xFFFFB86C))
+    HomeWidgetSpec("NOW_PLAYING", "Cream Pill Deck", "Lilac neo-brutal card + hard shadow", "4x2", "PLAYERS", Color(0xFFCBB6FF)),
+    HomeWidgetSpec("STUDIO_DECK_PRO", "Studio Deck Pro", "Album cover + progress rail + transport", "4x2", "PLAYERS", Color(0xFFCCFF00)),
+    HomeWidgetSpec("IPOD_CLASSIC", "Click-Wheel Tall", "Backlit LCD + circular click wheel", "2x4", "RETRO", Color(0xFFDCEBF7)),
+    HomeWidgetSpec("IPOD_MEDIUM", "Click-Wheel Wide", "Side-by-side LCD & tactile wheel", "4x2", "RETRO", Color(0xFFE7E2F7)),
+    HomeWidgetSpec("VINYL_RECORD", "Turntable Vinyl", "Glossy 33 RPM disc + tonearm", "4x2", "RETRO", Color(0xFFFFB5A7)),
+    HomeWidgetSpec("COMPACT_VINYL", "Square Vinyl Mini", "Compact pocket vinyl sleeve", "2x2", "RETRO", Color(0xFFFFD6EC)),
+    HomeWidgetSpec("CASSETTE_TAPE", "Cassette J-Card", "Dual spool tape shell + track label", "4x2", "RETRO", Color(0xFFFFB58A)),
+    HomeWidgetSpec("SPECTRUM_BARS", "Live Spectrum Dock", "12-bar EQ + codec readout + controls", "4x2", "PLAYERS", Color(0xFF7CD4FF)),
+    HomeWidgetSpec("Y2K_WINDOW", "Y2K Pop-Up Window", "Lilac III/_[]X chrome + pink bar", "4x2", "PLAYERS", Color(0xFFCBAEE9)),
+    HomeWidgetSpec("TECH_TELEMETRY", "Sector Tech HUD", "Obsidian telemetry + signal lime", "4x2", "PLAYERS", Color(0xFFD6FF33)),
+    HomeWidgetSpec("CANDY_BENTO", "Acid Lime Bento", "Split lavender & acid lime tiles", "4x2", "PLAYERS", Color(0xFFCCFF00)),
+    HomeWidgetSpec("LIVE_LYRICS", "Live Synced Lyrics", "Real-time highlighted lyric card", "4x2", "LYRICS", Color(0xFFFFE14D)),
+    HomeWidgetSpec("LYRIC_POSTER", "Zine Lyric Poster", "Bold quote stamp + artist signoff", "4x2", "LYRICS", Color(0xFFFF9DE2)),
+    HomeWidgetSpec("COMPANION_TIMER", "Study Focus Timer", "Precision study clock + instant toggle", "4x2", "UTILITY", Color(0xFF8BE28B)),
+    HomeWidgetSpec("MINI_BOOKSHELF", "Album Bookshelf", "4 numbered spines for quick-play", "4x2", "UTILITY", Color(0xFFFFB86C))
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -173,12 +184,13 @@ fun ThemeAndWidgetStudioScreen(
     val context = LocalContext.current
     var section by remember(initialSection) { mutableStateOf(initialSection) }
     var themeCategory by remember { mutableStateOf("ALL") }
+    var themeSearch by remember { mutableStateOf("") }
     var showBuilderDialog by remember { mutableStateOf(false) }
 
     val hasImportedTt = remember(settings.fontPairingId) { OrngFonts.hasImportedTtFont(context) }
 
-    val filteredThemes = remember(themeCategory) {
-        when (themeCategory) {
+    val filteredThemes = remember(themeCategory, themeSearch) {
+        val base = when (themeCategory) {
             "NEOBRUTAL" -> OrngThemes.allBuiltIn.filter {
                 it.id in setOf(
                     "brain_orely_grid", "brodish_cream_poster", "split_pink_brutal",
@@ -205,7 +217,14 @@ fun ThemeAndWidgetStudioScreen(
             "GAMES" -> OrngThemes.allBuiltIn.filter {
                 it.id.startsWith("game_") || it.id == "diner_alien_fries"
             }
+            "DARK" -> OrngThemes.allBuiltIn.filter { it.isDark }
+            "LIGHT" -> OrngThemes.allBuiltIn.filter { !it.isDark }
             else -> OrngThemes.allBuiltIn
+        }
+        val q = themeSearch.trim().lowercase(Locale.US)
+        if (q.isEmpty()) base
+        else base.filter {
+            it.name.lowercase(Locale.US).contains(q) || it.subtitle.lowercase(Locale.US).contains(q)
         }
     }
 
@@ -323,6 +342,10 @@ fun ThemeAndWidgetStudioScreen(
                                     "NOTEBOOK_RULED" to "Notebook Paper",
                                     "VINTAGE_NEWSPRINT" to "Newsprint Zine",
                                     "TECH_WIREFRAME" to "Tech Wireframe",
+                                    "CROSSHATCH_BLUEPRINT" to "Crosshatch",
+                                    "ISOMETRIC_GRID" to "Isometric",
+                                    "CRT_SCANLINES" to "CRT Scanlines",
+                                    "SWISS_COLUMNS" to "Swiss Grid",
                                     "FLAT_BOLD" to "Flat Bold"
                                 ).forEach { (id, lbl) ->
                                     NeoBrutalOptionPill(
@@ -344,19 +367,53 @@ fun ThemeAndWidgetStudioScreen(
                     }
                 }
 
+                // Quick Theme Search + Category Filter Ribbon
                 item {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(tokens.palette.surface)
+                            .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf(
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.ink, modifier = Modifier.size(18.dp))
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (themeSearch.isEmpty()) {
+                                Text("Search themes...", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
+                            }
+                            BasicTextField(
+                                value = themeSearch,
+                                onValueChange = { themeSearch = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.Bold),
+                                cursorBrush = SolidColor(tokens.palette.accent),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (themeSearch.isNotEmpty()) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = tokens.palette.ink, modifier = Modifier.size(16.dp).clickable { themeSearch = "" })
+                        }
+                    }
+                }
+
+                item {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val cats = listOf(
                             "ALL" to "All (${OrngThemes.allBuiltIn.size})",
                             "NEOBRUTAL" to "Neo-Brutal",
                             "Y2K_TECH" to "Y2K & Tech",
                             "IOS_HIFI" to "iOS & Hi-Fi",
-                            "GAMES" to "Retro Game"
-                        ).forEach { (id, lbl) ->
+                            "GAMES" to "Retro Game",
+                            "DARK" to "Dark",
+                            "LIGHT" to "Light"
+                        )
+                        items(cats, key = { it.first }) { (id, lbl) ->
                             NeoBrutalOptionPill(
                                 label = lbl,
                                 selected = themeCategory == id,
@@ -367,7 +424,7 @@ fun ThemeAndWidgetStudioScreen(
                 }
 
                 val moodRows = filteredThemes.chunked(2)
-                items(moodRows.size, key = { "mrow_${themeCategory}_$it" }) { rIdx ->
+                items(moodRows.size, key = { "mrow_${themeCategory}_${themeSearch}_$it" }) { rIdx ->
                     val pair = moodRows[rIdx]
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -712,7 +769,8 @@ fun ThemeAndWidgetStudioScreen(
                         onSaveLayout = onSaveWidgetLayout,
                         onPinWidget = { widgetType ->
                             pinAndroidGlanceWidget(context, widgetType, onShowToast)
-                        }
+                        },
+                        onShowToast = onShowToast
                     )
                 }
             }
@@ -951,19 +1009,26 @@ private fun WidgetStudioSection(
     activeLyricLine: String,
     savedLayouts: List<WidgetLayoutEntity>,
     onSaveLayout: (WidgetLayoutEntity) -> Unit,
-    onPinWidget: (String) -> Unit
+    onPinWidget: (String) -> Unit,
+    onShowToast: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedWidgetId by remember { mutableStateOf("NOW_PLAYING") }
-    var transparency by remember { mutableFloatStateOf(1f) }
-    var cornerDp by remember { mutableFloatStateOf(20f) }
-    var showBadge by remember { mutableStateOf(true) }
+    var widgetFilter by remember { mutableStateOf("ALL") }
+    var transparency by remember { mutableFloatStateOf(WidgetSyncManager.getSavedOpacity(context)) }
+    var cornerDp by remember { mutableFloatStateOf(WidgetSyncManager.getSavedCornerDp(context)) }
+    var showBadge by remember { mutableStateOf(WidgetSyncManager.getSavedShowBadge(context)) }
     var presetName by remember { mutableStateOf("My Desk Widget") }
 
     val selectedSpec = homeWidgetSpecs.firstOrNull { it.id == selectedWidgetId } ?: homeWidgetSpecs.first()
+    val filteredSpecs = remember(widgetFilter) {
+        if (widgetFilter == "ALL") homeWidgetSpecs else homeWidgetSpecs.filter { it.category == widgetFilter }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OrngCard(windowTitle = "HOME SCREEN WIDGET STUDIO · ${homeWidgetSpecs.size} WIDGETS") {
+        OrngCard(windowTitle = "1-TO-1 HOME WIDGET STUDIO · ${homeWidgetSpecs.size} DECKS") {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -977,8 +1042,8 @@ private fun WidgetStudioSection(
                             color = tokens.palette.ink
                         )
                         Text(
-                            text = "${selectedSpec.gridSize} · ${selectedSpec.subtitle}",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "${selectedSpec.gridSize} · Exact Home Screen Render",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                             color = tokens.palette.inkMuted
                         )
                     }
@@ -995,30 +1060,35 @@ private fun WidgetStudioSection(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
                         .background(tokens.palette.surface2)
-                        .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
+                        .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
                         .padding(14.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(modifier = Modifier.alpha(transparency)) {
-                        WidgetLivePreviewCard(
-                            widgetId = selectedWidgetId,
-                            playback = playback,
-                            activeLyricLine = activeLyricLine,
-                            cornerDp = cornerDp,
-                            showBadge = showBadge
-                        )
-                    }
+                    WidgetLivePreviewCard(
+                        widgetId = selectedWidgetId,
+                        playback = playback,
+                        activeLyricLine = activeLyricLine,
+                        opacity = transparency,
+                        cornerDp = cornerDp,
+                        showBadge = showBadge
+                    )
                 }
 
-                Text("Opacity: ${(transparency * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
-                Slider(value = transparency, onValueChange = { transparency = it }, valueRange = 0.60f..1f)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Widget Opacity", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.inkMuted)
+                    OrngPillBadge(text = "${(transparency * 100).toInt()}%", bgColor = Color(0xFF7CD4FF), contentColor = Color(0xFF111111), useMono = true)
+                }
+                NeoBrutalSlider(value = transparency, onValueChange = { transparency = it }, valueRange = 0.60f..1f)
 
-                Text("Corner Radius: ${cornerDp.toInt()} dp", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
-                Slider(value = cornerDp, onValueChange = { cornerDp = it }, valueRange = 8f..28f)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Corner Radius", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.inkMuted)
+                    OrngPillBadge(text = "${cornerDp.toInt()} DP", bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111), useMono = true)
+                }
+                NeoBrutalSlider(value = cornerDp, onValueChange = { cornerDp = it }, valueRange = 8f..28f)
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Show Hi-Res Format Badge", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.ink)
-                    Switch(checked = showBadge, onCheckedChange = { showBadge = it })
+                    Text("Show Hi-Res Format Badge", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                    NeoBrutalSwitch(checked = showBadge, onCheckedChange = { showBadge = it })
                 }
 
                 OutlinedTextField(
@@ -1030,8 +1100,11 @@ private fun WidgetStudioSection(
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
+                    BrutalMechanicalButton(
                         onClick = {
+                            scope.launch {
+                                WidgetSyncManager.updateStyleAndRefreshAll(context, transparency, cornerDp, showBadge)
+                            }
                             onSaveLayout(
                                 WidgetLayoutEntity(
                                     id = "w_${UUID.randomUUID().toString().take(8)}",
@@ -1045,34 +1118,78 @@ private fun WidgetStudioSection(
                                     showLyricsLine = true
                                 )
                             )
+                            onShowToast("Synced style to all pinned Home Widgets")
                         },
-                        modifier = Modifier.weight(1f)
+                        containerColor = Color(0xFF7CD4FF),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(vertical = 11.dp)
                     ) {
-                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Save Preset")
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Rounded.Save, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                            Text("SAVE & SYNC", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                        }
                     }
-                    Button(
-                        onClick = { onPinWidget(selectedWidgetId) },
+                    BrutalMechanicalButton(
+                        onClick = {
+                            scope.launch {
+                                WidgetSyncManager.updateStyleAndRefreshAll(context, transparency, cornerDp, showBadge)
+                            }
+                            onPinWidget(selectedWidgetId)
+                        },
+                        containerColor = Color(0xFFCCFF00),
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("pin_widget_button")
+                            .testTag("pin_widget_button"),
+                        contentPadding = PaddingValues(vertical = 11.dp)
                     ) {
-                        Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Pin to Home")
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Rounded.PushPin, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                            Text("PIN TO HOME", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                        }
                     }
                 }
             }
         }
 
-        Text(
-            text = "All ${homeWidgetSpecs.size} Home Screen Widgets",
-            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-            color = tokens.palette.ink
-        )
+        // Category Filter Ribbon for all 15 Widgets
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "ALL ${homeWidgetSpecs.size} HOME SCREEN WIDGETS",
+                style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                color = tokens.palette.ink
+            )
+            NeoBrutalOptionPill(
+                label = "SYNC ALL",
+                selected = false,
+                leadingIcon = Icons.Rounded.Refresh,
+                onClick = {
+                    scope.launch {
+                        WidgetSyncManager.updateStyleAndRefreshAll(context, transparency, cornerDp, showBadge)
+                        onShowToast("Refreshed all home screen widgets!")
+                    }
+                }
+            )
+        }
 
-        homeWidgetSpecs.forEach { spec ->
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(listOf("ALL", "PLAYERS", "RETRO", "LYRICS", "UTILITY"), key = { it }) { cat ->
+                NeoBrutalOptionPill(
+                    label = cat,
+                    selected = widgetFilter == cat,
+                    selectedColor = Color(0xFFCCFF00),
+                    onClick = { widgetFilter = cat }
+                )
+            }
+        }
+
+        filteredSpecs.forEach { spec ->
             val isSelected = selectedWidgetId == spec.id
             OrngCard(
                 containerColor = if (isSelected) tokens.palette.cardHighlight.copy(alpha = 0.35f) else tokens.palette.surface,
@@ -1110,7 +1227,12 @@ private fun WidgetStudioSection(
                                 useMono = true,
                                 modifier = Modifier
                                     .testTag("pin_widget_${spec.id.lowercase(Locale.US)}")
-                                    .bouncyClick { onPinWidget(spec.id) }
+                                    .bouncyClick {
+                                        scope.launch {
+                                            WidgetSyncManager.updateStyleAndRefreshAll(context, transparency, cornerDp, showBadge)
+                                        }
+                                        onPinWidget(spec.id)
+                                    }
                             )
                         }
                     }
@@ -1119,7 +1241,8 @@ private fun WidgetStudioSection(
                         widgetId = spec.id,
                         playback = playback,
                         activeLyricLine = activeLyricLine,
-                        cornerDp = 18f,
+                        opacity = transparency,
+                        cornerDp = cornerDp,
                         showBadge = showBadge
                     )
                 }
@@ -1142,6 +1265,9 @@ private fun WidgetStudioSection(
                                 transparency = layout.opacity
                                 cornerDp = layout.cornerRadiusDp
                                 showBadge = layout.showTechBadge
+                                scope.launch {
+                                    WidgetSyncManager.updateStyleAndRefreshAll(context, transparency, cornerDp, showBadge)
+                                }
                             }) { Text("Load") }
                         }
                     }
@@ -1151,483 +1277,71 @@ private fun WidgetStudioSection(
     }
 }
 
+/**
+ * Renders the EXACT SAME bitmap produced by `BounzeWidgetArtRenderer` so that every widget
+ * preview inside Theme & Widget Studio is 100% pixel-for-pixel identical to the Home Screen Glance widget.
+ */
 @Composable
 private fun WidgetLivePreviewCard(
     widgetId: String,
     playback: PlaybackUiState,
     activeLyricLine: String,
+    opacity: Float,
     cornerDp: Float,
     showBadge: Boolean
 ) {
     val tokens = LocalOrngTokens.current
+    val context = LocalContext.current
     val track = playback.currentTrack
-    val title = track?.title ?: "Midnight Velvet"
-    val artist = track?.artist ?: "BOUNZE Studio"
-    val badge = track?.technicalBadge ?: "FLAC · 24-bit · 48 kHz"
     val progress = (playback.positionMs.toFloat() / playback.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
-    val shape = RoundedCornerShape(cornerDp.dp)
+    val timerText = String.format(
+        Locale.US,
+        "%02d:%02d",
+        playback.pomodoroRemainingSec / 60,
+        playback.pomodoroRemainingSec % 60
+    )
 
-    when (widgetId) {
-        "NOW_PLAYING" -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Color(0xFFCBB6FF))
-                    .border(2.2.dp, Color(0xFF141218), shape)
-                    .padding(10.dp)
-            ) {
-                Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
-                    Box(Modifier.matchParentSize().offset(4.dp, 4.dp).background(Color(0xFF141218), RoundedCornerShape(16.dp)))
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFFF8F4E3))
-                            .border(2.2.dp, Color(0xFF141218), RoundedCornerShape(16.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            GenerativeAlbumCover(track = track, size = 46.dp, cornerRadius = 10.dp)
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color(0xFF141218), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(artist, style = MaterialTheme.typography.labelSmall, color = Color(0xFF423D4E), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (showBadge) Text(badge, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFF6B4FE0), maxLines = 1)
-                            }
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                            Icon(RetroMuseIcons.SkipPrevTwin, contentDescription = null, tint = Color(0xFF141218), modifier = Modifier.size(20.dp))
-                            OrngPillBadge(if (playback.isPlaying) "PAUSE" else "PLAY", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF141218), useMono = true)
-                            Icon(RetroMuseIcons.SkipNextTwin, contentDescription = null, tint = Color(0xFF141218), modifier = Modifier.size(20.dp))
-                        }
-                    }
-                }
-            }
-        }
+    val renderState = BounzeWidgetRenderState(
+        title = track?.title ?: "Midnight Velvet",
+        artist = track?.artist ?: "BOUNZE Studio",
+        artPath = track?.artUri,
+        isPlaying = playback.isPlaying,
+        progressFrac = progress,
+        techBadge = track?.technicalBadge ?: "FLAC · 24-bit · 48 kHz",
+        lyricCurrent = activeLyricLine.ifBlank { "Synced lyric lines highlight live right on your home screen." },
+        lyricNext = "",
+        timerText = timerText,
+        timerRunning = playback.pomodoroRunning,
+        shelfAlbums = listOf("Vinyl", "Lo-Fi", "Synth", "Tape"),
+        themeBg = tokens.palette.bg,
+        themeSurface = tokens.palette.surface,
+        themeInk = tokens.palette.ink,
+        themeAccent = tokens.palette.accent,
+        themeAccent2 = tokens.palette.accent2,
+        themeCardHighlight = tokens.palette.cardHighlight,
+        opacity = opacity,
+        cornerRadiusDp = cornerDp,
+        showTechBadge = showBadge,
+        revision = if (playback.isPlaying) 3 else 0
+    )
 
-        "STUDIO_DECK_PRO" -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Color(0xFF14151C))
-                    .border(2.2.dp, Color(0xFFCCFF00), shape)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GenerativeAlbumCover(track = track, size = 50.dp, cornerRadius = 10.dp)
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(artist, style = MaterialTheme.typography.labelSmall, color = Color(0xFFB4B8C8), maxLines = 1)
-                        if (showBadge) Text(badge, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFFCCFF00), maxLines = 1)
-                    }
-                    Box(
-                        modifier = Modifier.size(38.dp).clip(CircleShape).background(Color(0xFFCCFF00)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111))
-                    }
-                }
-                Box(modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f))) {
-                    Box(modifier = Modifier.fillMaxWidth(progress.coerceAtLeast(0.25f)).fillMaxHeight().background(Color(0xFFCCFF00)))
-                }
-            }
-        }
+    val previewBitmap = remember(widgetId, renderState) {
+        BounzeWidgetArtRenderer.renderWidgetBitmap(context, widgetId, renderState, launcherSize = null)
+    }
 
-        "IPOD_CLASSIC" -> {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(
-                    modifier = Modifier
-                        .width(156.dp)
-                        .clip(shape)
-                        .background(Color(0xFFF3F4F8))
-                        .border(2.2.dp, Color(0xFF181A24), shape)
-                        .padding(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFDCEBF7))
-                            .border(1.6.dp, Color(0xFF181A24), RoundedCornerShape(10.dp))
-                            .padding(8.dp)
-                    ) {
-                        Text("NOW PLAYING", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Black), color = Color(0xFF3300FF))
-                        Text(title, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = Color(0xFF181A24), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(artist, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475166), maxLines = 1)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(94.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .border(1.8.dp, Color(0xFF181A24), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("MENU", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold), color = Color(0xFF181A24), modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFD8DDF0))
-                                .border(1.4.dp, Color(0xFF181A24), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("OK", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black), color = Color(0xFF181A24))
-                        }
-                    }
-                }
-            }
-        }
+    val boxModifier = when (widgetId) {
+        "IPOD_CLASSIC" -> Modifier.width(168.dp).aspectRatio(340f / 560f)
+        "COMPACT_VINYL" -> Modifier.size(144.dp)
+        else -> Modifier.fillMaxWidth().aspectRatio(660f / 310f)
+    }
 
-        "IPOD_MEDIUM" -> {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Color(0xFFE7E2F7))
-                    .border(2.2.dp, Color(0xFF181526), shape)
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                GenerativeAlbumCover(track = track, size = 56.dp, cornerRadius = 10.dp)
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFFDFCF5))
-                        .border(1.6.dp, Color(0xFF181526), RoundedCornerShape(12.dp))
-                        .padding(10.dp)
-                ) {
-                    Text("CLICK DECK", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF6B4FE0))
-                    Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color(0xFF181526), maxLines = 1)
-                    Text(artist, style = MaterialTheme.typography.labelSmall, color = Color(0xFF474259), maxLines = 1)
-                }
-                Box(
-                    modifier = Modifier
-                        .size(66.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .border(1.8.dp, Color(0xFF181526), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFCCFF00))
-                            .border(1.4.dp, Color(0xFF181526), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(if (playback.isPlaying) RetroMuseIcons.PauseSolid else RetroMuseIcons.PlaySolid, contentDescription = null, tint = Color(0xFF181526), modifier = Modifier.size(14.dp))
-                    }
-                }
-            }
-        }
-
-        "VINYL_RECORD" -> {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Color(0xFFFAF1E4))
-                    .border(2.2.dp, Color(0xFF1A1614), shape)
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Canvas(modifier = Modifier.size(72.dp)) {
-                    drawCircle(Color(0xFF1D1B1C))
-                    drawCircle(Color.White.copy(alpha = 0.14f), radius = size.minDimension * 0.36f, style = Stroke(1.5f))
-                    drawCircle(Color(0xFFFF6B57), radius = size.minDimension * 0.21f)
-                    drawCircle(Color(0xFFFAF1E4), radius = size.minDimension * 0.06f)
-                }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("33 RPM · VINYL DECK", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFFFF6B57))
-                    Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color(0xFF1A1614), maxLines = 1)
-                    Text(artist, style = MaterialTheme.typography.labelSmall, color = Color(0xFF5A524C), maxLines = 1)
-                }
-                OrngPillBadge(if (playback.isPlaying) "STOP" else "SPIN", bgColor = Color(0xFF1A1614), contentColor = Color.White, useMono = true)
-            }
-        }
-
-        "COMPACT_VINYL" -> {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(
-                    modifier = Modifier
-                        .size(128.dp)
-                        .clip(shape)
-                        .background(Color(0xFFFFD6EC))
-                        .border(2.2.dp, Color(0xFF1A1424), shape)
-                        .padding(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Canvas(modifier = Modifier.size(64.dp)) {
-                        drawCircle(Color(0xFF1B191E))
-                        drawCircle(Color(0xFFC9B5FF), radius = size.minDimension * 0.23f)
-                        drawCircle(Color(0xFFFFD6EC), radius = size.minDimension * 0.07f)
-                    }
-                    Text(title, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black), color = Color(0xFF1A1424), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-
-        "CASSETTE_TAPE" -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Color(0xFFFFB58A))
-                    .border(2.2.dp, Color(0xFF141218), shape)
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFFFFFBF0)).border(1.6.dp, Color(0xFF141218), RoundedCornerShape(10.dp)).padding(8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(title, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black), color = Color(0xFF141218), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    OrngPillBadge("SIDE A", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF141218), useMono = true)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF141218)))
-                    Box(Modifier.weight(1f).padding(horizontal = 10.dp).height(18.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF282433)))
-                    Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF141218)))
-                }
-            }
-        }
-
-        "SPECTRUM_BARS" -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Color(0xFF11131A))
-                    .border(2.2.dp, Color(0xFF7CD4FF), shape)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color.White, maxLines = 1, modifier = Modifier.weight(1f))
-                    if (showBadge) OrngPillBadge(badge, bgColor = Color(0xFF7CD4FF), contentColor = Color(0xFF111111), useMono = true)
-                }
-                Row(modifier = Modifier.fillMaxWidth().height(34.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
-                    val heights = listOf(0.4f, 0.8f, 1.0f, 0.65f, 0.9f, 0.5f, 0.75f, 0.95f, 0.6f, 0.85f, 0.45f, 0.7f)
-                    heights.forEachIndexed { i, h ->
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(if (playback.isPlaying) h else h * 0.35f)
-                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                .background(if (i % 2 == 0) Color(0xFFCCFF00) else Color(0xFFFF9DE2))
-                        )
-                    }
-                }
-            }
-        }
-
-        "Y2K_WINDOW" -> {
-            val deepPlum = Color(0xFF422258)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Color(0xFFFAF9EC))
-                    .border(2.2.dp, deepPlum, shape)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFFCBAEE9)).padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("III  PLAYER.EXE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = deepPlum)
-                    Text("_  []  X", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black), color = deepPlum)
-                }
-                Box(Modifier.fillMaxWidth().height(2.dp).background(deepPlum))
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("$title — $artist", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = deepPlum, maxLines = 1)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(12.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.White)
-                            .border(1.8.dp, deepPlum, RoundedCornerShape(6.dp))
-                    ) {
-                        Box(Modifier.fillMaxWidth(progress.coerceAtLeast(0.35f)).fillMaxHeight().background(Color(0xFFEC72B6)))
-                    }
-                }
-            }
-        }
-
-        "TECH_TELEMETRY" -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Color(0xFF0E0F12))
-                    .border(2.dp, Color(0xFFD6FF33), shape)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    OrngPillBadge("SECTOR // 01", bgColor = Color(0xFFD6FF33), contentColor = Color(0xFF0E0F12), useMono = true)
-                    if (showBadge) Text(badge, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFD6FF33))
-                }
-                Text(title.uppercase(Locale.US), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color(0xFFF3F4F6), maxLines = 1)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFFD6FF33))
-                        .padding(vertical = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(if (playback.isPlaying) "HOLD // PAUSE" else "ENGAGE // PLAY", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF0E0F12))
-                }
-            }
-        }
-
-        "CANDY_BENTO" -> {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Color(0xFFFFFBF2))
-                    .border(2.2.dp, Color(0xFF141218), shape)
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFC9B5FF))
-                        .border(1.8.dp, Color(0xFF141218), RoundedCornerShape(12.dp))
-                        .padding(10.dp)
-                ) {
-                    Text("BENTO AUDIO", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF141218))
-                    Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color(0xFF141218), maxLines = 1)
-                }
-                Column(
-                    modifier = Modifier
-                        .width(82.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFCCFF00))
-                        .border(1.8.dp, Color(0xFF141218), RoundedCornerShape(12.dp))
-                        .padding(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(if (playback.isPlaying) "PAUSE" else "PLAY", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF141218))
-                }
-            }
-        }
-
-        "LIVE_LYRICS" -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(tokens.palette.bg)
-                    .border(2.dp, tokens.palette.borderColor, shape)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text("LYRICS · $title", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold), color = tokens.palette.accent, maxLines = 1)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(tokens.palette.surface)
-                        .border(1.4.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
-                        .padding(10.dp)
-                ) {
-                    Text(activeLyricLine.ifBlank { "Synced lyric lines highlight live right on your home screen." }, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink, maxLines = 2)
-                }
-            }
-        }
-
-        "LYRIC_POSTER" -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Color(0xFFFF9DE2))
-                    .border(2.2.dp, Color(0xFF141218), shape)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                OrngPillBadge("LYRIC ZINE", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF141218), useMono = true)
-                Text(
-                    text = "“${activeLyricLine.ifBlank { "Every beat hits different in hi-fi." }}”",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                    color = Color(0xFF141218),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text("— $artist · $title", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFF282433), maxLines = 1)
-            }
-        }
-
-        "COMPANION_TIMER" -> {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(tokens.palette.bg)
-                    .border(2.dp, tokens.palette.borderColor, shape)
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("STUDY FOCUS TIMER", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold), color = tokens.palette.inkMuted)
-                    Text(
-                        String.format(Locale.US, "%02d:%02d", playback.pomodoroRemainingSec / 60, playback.pomodoroRemainingSec % 60),
-                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                        color = tokens.palette.ink
-                    )
-                }
-                OrngPillBadge(text = if (playback.pomodoroRunning) "PAUSE" else "FOCUS", bgColor = tokens.palette.accent, contentColor = tokens.palette.onAccent, useMono = true)
-            }
-        }
-
-        else -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(tokens.palette.bg)
-                    .border(2.dp, tokens.palette.borderColor, shape)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("ALBUM SHELF · QUICK PLAY", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold), color = tokens.palette.inkMuted)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("Vinyl", "Lo-Fi", "Synth", "Tape").forEachIndexed { idx, spine ->
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (idx % 2 == 0) tokens.palette.surface else tokens.palette.cardHighlight)
-                                .border(1.4.dp, tokens.palette.borderColor, RoundedCornerShape(8.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(spine, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = Color(0xFF141218), maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Image(
+            bitmap = previewBitmap.asImageBitmap(),
+            contentDescription = widgetId,
+            contentScale = ContentScale.Fit,
+            modifier = boxModifier
+        )
     }
 }
 
@@ -1673,8 +1387,7 @@ private fun pinAndroidGlanceWidget(
 }
 
 // =========================================================================
-// FULL-BLEED EDGE-TO-EDGE NEO-BRUTALIST CUSTOM THEME BUILDER
-// (Not floating, zero top/bottom crops, live preview, swatch pickers + hex)
+// FULL-BLEED EDGE-TO-EDGE NEO-BRUTALIST CUSTOM THEME BUILDER (ZERO TOP CROP)
 // =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1684,6 +1397,7 @@ private fun CustomThemeBuilderFullScreen(
     onSave: (String, Boolean, String, String, String, String, String, Float, BorderStyle, DecorativeOverlay) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     var name by remember { mutableStateOf("Acid Studio Mix") }
@@ -1732,55 +1446,40 @@ private fun CustomThemeBuilderFullScreen(
     val contrast = AlbumArtPastelExtractor.contrastRatio(inkColor, bgColor)
     val previewShape = RoundedCornerShape(radius.dp)
 
-    BounzeFullBleedDialog(onDismissRequest = onDismiss) {
+    BounzeFullBleedDialog(onDismissRequest = onDismiss, lightStatusBarIcons = true) {
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize().imePadding()) {
-                // 1. SOLID FULL-BLEED NEO-BRUTALIST HEADER
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFFCCFF00))
-                        .statusBarsPadding()
-                        .displayCutoutPadding()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        NeoBrutalCircleButton(
-                            onClick = onDismiss,
-                            bgColor = Color(0xFF111111),
-                            size = 42.dp
+                // 1. ZERO-CROP FULL-BLEED NEO-BRUTALIST HEADER (color extends into status bar & cutout)
+                BrutalModalTopHeader(
+                    title = "CUSTOM THEME STUDIO",
+                    subtitle = "WCAG CONTRAST ${String.format(Locale.US, "%.1f", contrast)}:1 · ${if (contrast >= 4.5f) "AA PASS" else "AUTO-GUARD"}",
+                    headerBg = Color(0xFFCCFF00),
+                    onClose = onDismiss,
+                    trailingAction = {
+                        BrutalMechanicalButton(
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                val p = presets.random()
+                                name = "${p.label} Mix"
+                                isDark = p.dark
+                                bgHex = p.bg
+                                surfaceHex = p.surface
+                                inkHex = p.ink
+                                accentHex = quickSwatches.random()
+                                accent2Hex = quickSwatches.random()
+                            },
+                            containerColor = Color(0xFF111111),
+                            shadowOffset = 2.dp,
+                            cornerRadius = 9.dp,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "CUSTOM THEME STUDIO",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.5.sp
-                                ),
-                                color = Color(0xFF111111),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "WCAG CONTRAST ${String.format(Locale.US, "%.1f", contrast)}:1 · ${if (contrast >= 4.5f) "AA PASS" else "AUTO-GUARD"}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = Color(0xFF282433)
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Rounded.Shuffle, contentDescription = "Randomize", tint = Color(0xFFCCFF00), modifier = Modifier.size(14.dp))
+                                Text("MIX", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFFCCFF00))
+                            }
                         }
                     }
-                    Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
-                }
+                )
 
                 // 2. SCROLLABLE STUDIO WORKSPACE
                 Column(
