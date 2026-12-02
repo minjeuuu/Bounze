@@ -39,6 +39,31 @@ enum class LyricDisplayRule {
 
 object LyricsTranslator {
 
+    /**
+     * Atomic single-line delimiter separating Line 2 (Pronunciation / Native Script / Baybayin)
+     * from Line 3 (English / Target Translation) inside a single `[mm:ss.xx]` LRC line so
+     * `LrcParser` NEVER drops Line 3 when splitting synced files by newline.
+     */
+    const val TRILINE_DELIMITER = " ||| "
+
+    /**
+     * Splits a stored translation string into `(line2Secondary, line3Translation)`.
+     * Supports both the atomic `|||` delimiter and legacy `\n` strings transparently.
+     */
+    fun splitDualTranslation(raw: String): Pair<String, String> {
+        val clean = raw.trim()
+        if (clean.isBlank()) return "" to ""
+        if (clean.contains("|||")) {
+            val parts = clean.split("|||", limit = 2)
+            return parts[0].trim() to parts.getOrNull(1).orEmpty().trim()
+        }
+        if (clean.contains('\n')) {
+            val parts = clean.split('\n', limit = 2)
+            return parts[0].trim() to parts.getOrNull(1).orEmpty().trim()
+        }
+        return "" to clean
+    }
+
     val targetLanguages: List<TranslationLanguage> = listOf(
         // Global & Major
         TranslationLanguage("en", "English"),
@@ -82,9 +107,10 @@ object LyricsTranslator {
         TranslationLanguage("min", "Minangkabau"),
         TranslationLanguage("tet", "Tetum"),
         // Caucasus, Turkic & Eastern Europe
-        TranslationLanguage("ce", "Chechen"),
-        TranslationLanguage("hy", "Armenian"),
         TranslationLanguage("ka", "Georgian"),
+        TranslationLanguage("hy", "Armenian"),
+        TranslationLanguage("kk", "Kazakh"),
+        TranslationLanguage("ce", "Chechen"),
         TranslationLanguage("az", "Azerbaijani"),
         TranslationLanguage("av", "Avar"),
         TranslationLanguage("os", "Ossetian"),
@@ -166,7 +192,6 @@ object LyricsTranslator {
         TranslationLanguage("sa", "Sanskrit"),
         TranslationLanguage("bo", "Tibetan"),
         TranslationLanguage("dz", "Dzongkha"),
-        TranslationLanguage("kk", "Kazakh"),
         TranslationLanguage("uz", "Uzbek"),
         TranslationLanguage("ky", "Kyrgyz"),
         TranslationLanguage("tg", "Tajik"),
@@ -271,15 +296,14 @@ object LyricsTranslator {
     private val romanizationCache = ConcurrentHashMap<String, String>()
     private val nativeScriptCache = ConcurrentHashMap<String, String>()
 
-    // Tight, fast HTTP client so translations never hang for 15+ seconds
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(3500, TimeUnit.MILLISECONDS)
-            .readTimeout(4500, TimeUnit.MILLISECONDS)
-            .callTimeout(6000, TimeUnit.MILLISECONDS)
+            .readTimeout(5000, TimeUnit.MILLISECONDS)
+            .callTimeout(7000, TimeUnit.MILLISECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
-            .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(14, 5, TimeUnit.MINUTES))
             .build()
     }
 
@@ -299,7 +323,7 @@ object LyricsTranslator {
             "so", "hwo", "ho", "vai", "vay", "sun", "hwan", "dog", "beza", "bezam", "noxchi",
             "nokhchi", "noxchiycho", "marshalla", "barkalla", "dela", "dika", "vu", "yu", "du",
             "bux", "buysa", "de", "malx", "malkh", "butt", "seda", "sedarsh", "lam", "lamnash",
-            "xaza", "khaza", "dag", "dagah", "san", "hwan", "shun", "tsun", "masso", "hinda"
+            "xaza", "khaza", "dag", "dagah", "san", "shun", "tsun", "masso", "hinda"
         ),
         "kk" to listOf(
             "men", "sen", "biz", "zhurek", "jurek", "zhuregim", "arman", "armanym", "alem",
@@ -319,7 +343,8 @@ object LyricsTranslator {
             "achker", "eraz", "yeraz", "erg", "yerg", "misht", "ov", "inchu", "barev",
             "jan", "djan", "ari", "gnum", "uzum", "karot", "hayastan", "qami", "kami", "par",
             "imn", "qonn", "sirelis", "txur", "urax", "shat", "miayn", "het", "nor", "hin",
-            "astgh", "lusin", "tsov", "sar", "tun", "or", "tari", "havet", "kyanqs", "hogis"
+            "astgh", "lusin", "tsov", "sar", "tun", "or", "tari", "havet", "kyanqs", "hogis",
+            "sirov", "chka", "vor", "bayts", "yev", "ankeghts", "imast", "karmir", "siro"
         ),
         "ka" to listOf(
             "shen", "me", "chven", "guli", "guls", "siyvaruli", "miyvarxar", "miyvarhar",
@@ -327,7 +352,8 @@ object LyricsTranslator {
             "chemi", "sheni", "tvali", "suli", "simgera", "simghera", "qari", "kari",
             "tsvim", "ocneba", "otsneba", "gza", "kvela", "yvela", "aravin", "modi", "sad",
             "rogor", "ratom", "minda", "vici", "ara", "ki", "kidev", "axla", "akhla", "dges",
-            "mtvare", "ca", "tsa", "deda", "mama", "megobari", "bednieri", "sevda", "tskhovreba"
+            "mtvare", "ca", "tsa", "deda", "mama", "megobari", "bednieri", "sevda", "tskhovreba",
+            "sakartvelo", "saqartvelo", "tbilisi", "gmerti", "ghmerti", "shuki", "tkbili", "lamazi"
         ),
         "uk" to listOf(
             "kokhayu", "kohayu", "tebe", "mene", "sertse", "nich", "zavzhdy", "nikoly",
@@ -524,14 +550,6 @@ object LyricsTranslator {
     fun isFilipinoLanguage(langCode: String): Boolean =
         filipinoLangCodes.contains(langCode.lowercase(Locale.US))
 
-    /**
-     * Classifies the exact display rule for any LRC text:
-     * 1. English Track -> 1 line (Original only)
-     * 2. Filipino Language -> 3 lines (Original -> Baybayin -> English Translation)
-     * 3. Non-Latin Script -> 3 lines (Original -> Pronunciation -> English Translation)
-     * 4. Romanized Non-Latin -> 3 lines (Romanized -> Native Script -> English Translation)
-     * 5. Other Latin Language -> 2 lines (Original -> English Translation)
-     */
     fun classifyDisplayRule(lrcText: String, targetLangCode: String = "en"): LyricDisplayRule {
         val detected = detectSourceLanguageHint(lrcText)
         val hasNonLatin = hasNonLatinScript(lrcText)
@@ -547,8 +565,6 @@ object LyricsTranslator {
 
     /**
      * 0ms Offline Filipino -> Baybayin (Tagalog Unicode U+1700..U+171F) Transliterator.
-     * Supports Tagalog, Ilocano, Cebuano, Hiligaynon, Kapampangan, Waray, Bikol & Pangasinan
-     * with proper `ng` (ᜅ), `i/e` (ᜒ), `u/o` (ᜓ), and krus-kudlit virama (᜔) handling.
      */
     fun toBaybayin(line: String): String {
         if (line.isBlank()) return ""
@@ -573,9 +589,9 @@ object LyricsTranslator {
             'e' to "\u1701", 'i' to "\u1701",
             'o' to "\u1702", 'u' to "\u1702"
         )
-        val kudlitI = "\u1712" // i / e
-        val kudlitU = "\u1713" // u / o
-        val virama = "\u1714"  // cancels inherent 'a'
+        val kudlitI = "\u1712"
+        val kudlitU = "\u1713"
+        val virama = "\u1714"
 
         val lower = line.lowercase(Locale.US)
         val out = StringBuilder()
@@ -583,19 +599,17 @@ object LyricsTranslator {
         while (i < lower.length) {
             val ch = lower[i]
             if (!ch.isLetter()) {
-                out.append(if (ch == ',' || ch == '.') " ᜵ " else line[i])
+                out.append(if (ch == ',' || ch == '.') " \u1735 " else line[i])
                 i++
                 continue
             }
 
-            // Standalone vowel
             if (standaloneVowels.containsKey(ch)) {
                 out.append(standaloneVowels[ch])
                 i++
                 continue
             }
 
-            // Consonant ("ng" digraph first)
             val consKey = if (ch == 'n' && i + 1 < lower.length && lower[i + 1] == 'g') {
                 i += 2
                 "ng"
@@ -613,7 +627,7 @@ object LyricsTranslator {
             out.append(baseGlyph)
             val next = if (i < lower.length) lower[i] else ' '
             when (next) {
-                'a' -> i++ // inherent 'a'
+                'a' -> i++
                 'e', 'i' -> {
                     out.append(kudlitI)
                     i++
@@ -630,7 +644,7 @@ object LyricsTranslator {
 
     fun detectSourceLanguageHint(lrcText: String): String {
         val plain = stripTimestamps(lrcText)
-        if (plain.length < 4) return "auto"
+        if (plain.length < 3) return "auto"
 
         var hangul = 0
         var kana = 0
@@ -676,7 +690,7 @@ object LyricsTranslator {
                 c in 0x4E00..0x9FFF -> cjk++
                 c in 0x0370..0x03FF || c in 0x1F00..0x1FFF -> greek++
                 c in 0x0530..0x058F -> armenian++
-                c in 0x10A0..0x10FF || c in 0x2D00..0x2D2F -> georgian++
+                c in 0x10A0..0x10FF || c in 0x2D00..0x2D2F || c in 0x1C90..0x1CBF -> georgian++
                 c in 0x0400..0x04FF -> {
                     cyrillic++
                     when (ch.lowercaseChar()) {
@@ -684,7 +698,7 @@ object LyricsTranslator {
                         'ў' -> belarusianSpecific++
                         'ђ', 'ћ' -> serbianSpecific++
                         'ѓ', 'ќ', 'ѕ' -> macedonianSpecific++
-                        'ә', 'ғ', 'қ', 'ұ', 'һ' -> kazakhSpecific++
+                        'ә', 'ғ', 'қ', 'ұ', 'һ', 'і' -> kazakhSpecific++
                         'ӏ', 'Ӏ' -> chechenSpecific++
                         'ң', 'ө', 'ү' -> {
                             kazakhSpecific++
@@ -721,45 +735,45 @@ object LyricsTranslator {
         }
 
         when {
-            hangul >= 3 -> return "ko"
-            kana >= 3 -> return "ja"
-            cjk >= 4 -> return "zh-CN"
-            greek >= 3 -> return "el"
-            armenian >= 3 -> return "hy"
-            georgian >= 3 -> return "ka"
-            cyrillic >= 4 -> return when {
-                chechenSpecific >= 2 -> "ce"
-                kazakhSpecific >= 2 -> "kk"
-                kyrgyzSpecific >= 2 -> "ky"
-                ukrainianSpecific >= 2 -> "uk"
-                belarusianSpecific >= 2 -> "be"
-                macedonianSpecific >= 2 -> "mk"
-                serbianSpecific >= 2 -> "sr"
+            hangul >= 2 -> return "ko"
+            kana >= 2 -> return "ja"
+            cjk >= 2 -> return "zh-CN"
+            greek >= 2 -> return "el"
+            armenian >= 2 -> return "hy"
+            georgian >= 2 -> return "ka"
+            cyrillic >= 2 -> return when {
+                chechenSpecific >= 1 -> "ce"
+                kazakhSpecific >= 1 -> "kk"
+                kyrgyzSpecific >= 1 -> "ky"
+                ukrainianSpecific >= 1 -> "uk"
+                belarusianSpecific >= 1 -> "be"
+                macedonianSpecific >= 1 -> "mk"
+                serbianSpecific >= 1 -> "sr"
                 else -> "ru"
             }
-            thai >= 4 -> return "th"
-            lao >= 4 -> return "lo"
-            khmer >= 4 -> return "km"
-            myanmar >= 4 -> return "my"
-            arabic >= 4 -> return when {
-                urduSpecific >= 2 -> "ur"
-                persianSpecific >= 2 -> "fa"
+            thai >= 2 -> return "th"
+            lao >= 2 -> return "lo"
+            khmer >= 2 -> return "km"
+            myanmar >= 2 -> return "my"
+            arabic >= 2 -> return when {
+                urduSpecific >= 1 -> "ur"
+                persianSpecific >= 1 -> "fa"
                 else -> "ar"
             }
-            hebrew >= 4 -> return "iw"
-            devanagari >= 4 -> return "hi"
-            bengali >= 4 -> return "bn"
-            gurmukhi >= 4 -> return "pa"
-            gujarati >= 4 -> return "gu"
-            oriya >= 4 -> return "or"
-            tamil >= 4 -> return "ta"
-            telugu >= 4 -> return "te"
-            kannada >= 4 -> return "kn"
-            malayalam >= 4 -> return "ml"
-            sinhala >= 4 -> return "si"
-            ethiopic >= 4 -> return "am"
-            thaana >= 4 -> return "dv"
-            tibetan >= 4 -> return "bo"
+            hebrew >= 2 -> return "iw"
+            devanagari >= 2 -> return "hi"
+            bengali >= 2 -> return "bn"
+            gurmukhi >= 2 -> return "pa"
+            gujarati >= 2 -> return "gu"
+            oriya >= 2 -> return "or"
+            tamil >= 2 -> return "ta"
+            telugu >= 2 -> return "te"
+            kannada >= 2 -> return "kn"
+            malayalam >= 2 -> return "ml"
+            sinhala >= 2 -> return "si"
+            ethiopic >= 2 -> return "am"
+            thaana >= 2 -> return "dv"
+            tibetan >= 2 -> return "bo"
         }
 
         val words = plain.lowercase(Locale.US)
@@ -793,9 +807,10 @@ object LyricsTranslator {
 
     fun looksNonEnglish(lrcText: String): Boolean {
         val plain = stripTimestamps(lrcText)
-        if (plain.length < 8) return false
+        if (plain.length < 4) return false
+        if (hasNonLatinScript(lrcText)) return true
         val nonAscii = plain.count { it.code > 127 }
-        if (nonAscii >= 4 || nonAscii.toFloat() / plain.length > 0.03f) return true
+        if (nonAscii >= 3 || nonAscii.toFloat() / plain.length > 0.03f) return true
         val detected = detectSourceLanguageHint(lrcText)
         return detected != "auto" && detected != "en"
     }
@@ -827,7 +842,8 @@ object LyricsTranslator {
         val key = "$sourceLang|$targetLang|${clean.lowercase(Locale.US)}"
         lineTranslationCache[key]?.let { return@withContext it }
         val result = decodeHtmlEntities(
-            translateChunkFastRace(clean, sourceLang, targetLang)?.lines()?.firstOrNull()?.trim().orEmpty()
+            translateChunkFastRace(clean, sourceLang, targetLang, expectedLineCount = 1)
+                ?.lines()?.firstOrNull()?.trim().orEmpty()
         )
         if (result.isNotBlank()) {
             lineTranslationCache[key] = result
@@ -836,26 +852,31 @@ object LyricsTranslator {
     }
 
     /**
-     * Ultra-Fast Rule-Compliant LRC Translator:
-     * - Rule 1 (English): Returns "" so only 1 line is displayed.
-     * - Rule 2 (Latin): Returns English Translation (2 lines total).
-     * - Rule 3 (Non-Latin): Returns English Translation (3 lines total with romanizeLrc pronunciation).
-     * - Rule 4 (Romanized Non-Latin): Returns `NativeScript\nEnglishTranslation` (3 lines total).
-     * - Rule 5 (Filipino: Tagalog, Ilocano, Cebuano, etc.): Returns `Baybayin\nEnglishTranslation` (3 lines total!).
+     * Ultra-Fast, 100%-Complete Rule-Compliant LRC Translator using atomic ` ||| ` encoding
+     * so `LrcParser` NEVER drops Line 3 (English Translation) when splitting synced LRC lines!
+     *
+     * Rules:
+     * 1. English Track (targeting English): returns `""` (1 line only).
+     * 2. Latin Language (French, Spanish, German, Dutch, etc.): `[ts]English` (2 lines).
+     * 3. Non-Latin Script (Georgian, Armenian, Kazakh, Chechen, Korean, Japanese, Russian, Greek, etc.):
+     *    `[ts]Pronunciation ||| English` (3 lines: Original -> Pronunciation -> English).
+     * 4. Romanized Non-Latin LRC (Georgian, Armenian, Kazakh, Chechen, etc. in Latin letters):
+     *    `[ts]NativeScript ||| English` (3 lines: Romanized -> Native Script -> English).
+     * 5. Filipino Languages (Tagalog, Ilocano, Cebuano, Hiligaynon, Kapampangan, Waray, Bikol, Pangasinan):
+     *    `[ts]Baybayin ||| English` (3 lines: Original -> Baybayin -> English).
      */
     suspend fun translateLrc(
         lrcText: String,
         targetLangCode: String = "en"
     ): String = withContext(Dispatchers.IO) {
         if (lrcText.isBlank()) return@withContext ""
-        val cacheKey = "${lrcText.hashCode()}|${lrcText.length}|$targetLangCode"
+        val cacheKey = "v3|${lrcText.hashCode()}|${lrcText.length}|$targetLangCode"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
         if (parsed.lines.isEmpty()) return@withContext ""
 
         val rule = classifyDisplayRule(lrcText, targetLangCode)
-        // Rule 1: English track targeting English -> strictly 1 line only!
         if (rule == LyricDisplayRule.ENGLISH_ONLY && targetLangCode.equals("en", ignoreCase = true)) {
             return@withContext ""
         }
@@ -863,68 +884,111 @@ object LyricsTranslator {
         val detectedSource = detectSourceLanguageHint(lrcText)
         val texts = parsed.lines.map { it.text.trim() }
         val uniqueOriginals = texts.filter { it.isNotBlank() }.distinct()
-
-        // Rule 4: Restore native script for romanized non-Latin LRC
-        val nativeByUnique: Map<String, String> = if (rule == LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE) {
-            val restored = restoreNativeScriptParallel(uniqueOriginals, detectedSource)
-            uniqueOriginals.indices.associate { i -> uniqueOriginals[i] to restored.getOrNull(i).orEmpty() }
-        } else {
-            emptyMap()
-        }
-
-        // Rule 5: Instant 0ms Baybayin conversion for Filipino languages
-        val baybayinByUnique: Map<String, String> = if (rule == LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE) {
-            uniqueOriginals.associateWith { toBaybayin(it) }
-        } else {
-            emptyMap()
-        }
-
         val sourceParam = if (detectedSource.equals(targetLangCode, ignoreCase = true)) "auto" else detectedSource
-        val uniqueForTranslate = uniqueOriginals.map { orig ->
-            if (rule == LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE) {
-                nativeByUnique[orig]?.takeIf { it.isNotBlank() } ?: orig
-            } else orig
+
+        // Run Line 2 (Native Script / Pronunciation / Baybayin) AND Line 3 (English Translation) concurrently!
+        val (line2ByUnique, transByUnique) = coroutineScope {
+            when (rule) {
+                LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE -> {
+                    val restoredList = restoreNativeScriptParallel(uniqueOriginals, detectedSource)
+                    val nativeMap = uniqueOriginals.indices.associate { i ->
+                        uniqueOriginals[i] to restoredList.getOrNull(i).orEmpty().trim()
+                    }
+                    val inputsForTranslation = uniqueOriginals.map { orig ->
+                        nativeMap[orig]?.takeIf { it.isNotBlank() } ?: orig
+                    }
+                    val translatedList = translateBatchParallel(
+                        lines = inputsForTranslation,
+                        fallbackOriginalLines = uniqueOriginals,
+                        sourceLang = sourceParam,
+                        targetLang = targetLangCode
+                    )
+                    val tMap = uniqueOriginals.indices.associate { i ->
+                        uniqueOriginals[i] to decodeHtmlEntities(translatedList.getOrNull(i).orEmpty().trim())
+                    }
+                    nativeMap to tMap
+                }
+
+                LyricDisplayRule.NON_LATIN_TRILINE -> {
+                    val pronDef = async {
+                        val romList = romanizeBatchParallel(uniqueOriginals)
+                        uniqueOriginals.indices.associate { i ->
+                            uniqueOriginals[i] to romList.getOrNull(i).orEmpty().trim()
+                        }
+                    }
+                    val transDef = async {
+                        val translatedList = translateBatchParallel(
+                            lines = uniqueOriginals,
+                            fallbackOriginalLines = uniqueOriginals,
+                            sourceLang = sourceParam,
+                            targetLang = targetLangCode
+                        )
+                        uniqueOriginals.indices.associate { i ->
+                            uniqueOriginals[i] to decodeHtmlEntities(translatedList.getOrNull(i).orEmpty().trim())
+                        }
+                    }
+                    pronDef.await() to transDef.await()
+                }
+
+                LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> {
+                    val bayMap = uniqueOriginals.associateWith { toBaybayin(it) }
+                    val translatedList = translateBatchParallel(
+                        lines = uniqueOriginals,
+                        fallbackOriginalLines = uniqueOriginals,
+                        sourceLang = sourceParam,
+                        targetLang = targetLangCode
+                    )
+                    val tMap = uniqueOriginals.indices.associate { i ->
+                        uniqueOriginals[i] to decodeHtmlEntities(translatedList.getOrNull(i).orEmpty().trim())
+                    }
+                    bayMap to tMap
+                }
+
+                else -> {
+                    val translatedList = translateBatchParallel(
+                        lines = uniqueOriginals,
+                        fallbackOriginalLines = uniqueOriginals,
+                        sourceLang = sourceParam,
+                        targetLang = targetLangCode
+                    )
+                    val tMap = uniqueOriginals.indices.associate { i ->
+                        uniqueOriginals[i] to decodeHtmlEntities(translatedList.getOrNull(i).orEmpty().trim())
+                    }
+                    emptyMap<String, String>() to tMap
+                }
+            }
         }
 
-        val translatedUnique = translateBatchParallel(
-            lines = uniqueForTranslate,
-            fallbackOriginalLines = uniqueOriginals,
-            sourceLang = sourceParam,
-            targetLang = targetLangCode
-        )
-        val transByUnique = uniqueOriginals.indices.associate { i ->
-            uniqueOriginals[i] to decodeHtmlEntities(translatedUnique.getOrNull(i).orEmpty().trim())
-        }
-
-        if (transByUnique.values.all { it.isBlank() } &&
-            nativeByUnique.values.all { it.isBlank() } &&
-            baybayinByUnique.values.all { it.isBlank() }
-        ) {
+        if (transByUnique.values.all { it.isBlank() } && line2ByUnique.values.all { it.isBlank() }) {
             return@withContext ""
         }
 
         val formatted = buildString {
             parsed.lines.forEach { line ->
                 val rawOrig = line.text.trim()
-                val rawTrans = transByUnique[rawOrig].orEmpty().trim()
-                val cleanTrans = if (rawTrans.equals(rawOrig, ignoreCase = true)) "" else rawTrans
+                val rawLine2 = line2ByUnique[rawOrig].orEmpty().replace('\n', ' ').replace("|||", "").trim()
+                val rawTrans = transByUnique[rawOrig].orEmpty().replace('\n', ' ').replace("|||", "").trim()
+
+                // Never emit an unchanged echo of the non-Latin script as English translation
+                val cleanTrans = when {
+                    rawTrans.isBlank() -> ""
+                    rule == LyricDisplayRule.NON_LATIN_TRILINE && hasNonLatinScript(rawTrans) && targetLangCode.equals("en", ignoreCase = true) -> ""
+                    rule == LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE && rawTrans.equals(rawLine2, ignoreCase = true) -> ""
+                    else -> rawTrans
+                }
 
                 val outputLine = when (rule) {
+                    LyricDisplayRule.NON_LATIN_TRILINE,
+                    LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE,
                     LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> {
-                        val bay = baybayinByUnique[rawOrig].orEmpty().trim()
                         when {
-                            bay.isNotBlank() && cleanTrans.isNotBlank() -> "$bay\n$cleanTrans"
-                            bay.isNotBlank() -> bay
-                            else -> cleanTrans
-                        }
-                    }
-                    LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE -> {
-                        val nat = nativeByUnique[rawOrig].orEmpty().trim()
-                        when {
-                            nat.isNotBlank() && cleanTrans.isNotBlank() && !cleanTrans.equals(nat, ignoreCase = true) ->
-                                "$nat\n$cleanTrans"
-                            nat.isNotBlank() -> nat
-                            else -> cleanTrans
+                            rawLine2.isNotBlank() && cleanTrans.isNotBlank() ->
+                                "$rawLine2$TRILINE_DELIMITER$cleanTrans"
+                            rawLine2.isNotBlank() ->
+                                "$rawLine2$TRILINE_DELIMITER"
+                            cleanTrans.isNotBlank() ->
+                                cleanTrans
+                            else -> ""
                         }
                     }
                     else -> cleanTrans
@@ -950,6 +1014,48 @@ object LyricsTranslator {
         formatted
     }
 
+    /**
+     * Convenience entry point returning every single lyric line completely populated
+     * with `(originalLine, nativeScript, romanization, translation)` for both Player and Radio.
+     */
+    suspend fun buildCompleteTriLineEntries(
+        lrcText: String,
+        targetLangCode: String = "en"
+    ): List<BilingualLineResult> = withContext(Dispatchers.IO) {
+        val parsed = LrcParser.parse(lrcText)
+        if (parsed.lines.isEmpty()) return@withContext emptyList()
+        val rule = classifyDisplayRule(lrcText, targetLangCode)
+        val transLrc = translateLrc(lrcText, targetLangCode)
+        val parsedWithTrans = LrcParser.parse(lrcText, transLrc)
+
+        parsedWithTrans.lines.map { line ->
+            val orig = line.text.trim()
+            val (line2, line3) = splitDualTranslation(line.translation)
+            when (rule) {
+                LyricDisplayRule.ENGLISH_ONLY -> BilingualLineResult(orig, "", "", "")
+                LyricDisplayRule.LATIN_BILINGUAL -> BilingualLineResult(orig, "", "", line3.ifBlank { line2 })
+                LyricDisplayRule.NON_LATIN_TRILINE -> BilingualLineResult(
+                    originalLine = orig,
+                    nativeScript = orig,
+                    romanization = line2.ifBlank { offlinePhoneticTransliterate(orig) },
+                    translation = line3
+                )
+                LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE -> BilingualLineResult(
+                    originalLine = orig,
+                    nativeScript = line2,
+                    romanization = orig,
+                    translation = line3
+                )
+                LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> BilingualLineResult(
+                    originalLine = orig,
+                    nativeScript = line2.ifBlank { toBaybayin(orig) },
+                    romanization = "",
+                    translation = line3
+                )
+            }
+        }
+    }
+
     private suspend fun restoreNativeScriptParallel(
         lines: List<String>,
         langCode: String
@@ -965,7 +1071,7 @@ object LyricsTranslator {
 
                 val online = if (itc != null) {
                     sem.withPermit {
-                        withTimeoutOrNull(2200L) {
+                        withTimeoutOrNull(2600L) {
                             transliterateViaInputTools(clean, itc)
                         }?.takeIf { it.isNotBlank() && !it.equals(clean, ignoreCase = true) }
                     }
@@ -981,11 +1087,11 @@ object LyricsTranslator {
     }
 
     private fun transliterateViaInputTools(line: String, itc: String): String? = runCatching {
-        val q = URLEncoder.encode(line.take(220), "UTF-8")
+        val q = URLEncoder.encode(line.take(240), "UTF-8")
         val url = "https://inputtools.google.com/request?text=$q&itc=$itc&num=1&cp=0&cs=1&ie=utf-8&oe=utf-8"
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/2.8")
+            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/2.9")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
@@ -1020,7 +1126,7 @@ object LyricsTranslator {
             )
             "hy" -> listOf(
                 "sh" to "շ", "ch" to "չ", "zh" to "ժ", "kh" to "խ", "gh" to "ղ", "ts" to "ց",
-                "dz" to "ձ", "ye" to "ե", "ev" to "և", "dj" to "ջ",
+                "dz" to "ձ", "ye" to "ե", "ev" to "և", "dj" to "ջ", "ou" to "ու",
                 "a" to "ա", "b" to "բ", "g" to "գ", "d" to "դ", "e" to "ե", "z" to "զ",
                 "i" to "ի", "l" to "լ", "k" to "կ", "h" to "հ", "m" to "մ", "y" to "յ",
                 "n" to "ն", "o" to "ո", "p" to "պ", "j" to "ջ", "r" to "ր", "s" to "ս",
@@ -1074,7 +1180,8 @@ object LyricsTranslator {
     }
 
     /**
-     * Parallel 24-line chunk batching across 6 concurrent workers for near-instant song translation.
+     * Parallel 16-line chunk batching across 6 concurrent workers with strict line-count alignment
+     * and automatic retry on romanized original if native-script translation echoes unchanged.
      */
     private suspend fun translateBatchParallel(
         lines: List<String>,
@@ -1082,7 +1189,7 @@ object LyricsTranslator {
         sourceLang: String,
         targetLang: String
     ): List<String> = coroutineScope {
-        val chunkSize = 24
+        val chunkSize = 16
         val sem = Semaphore(6)
         val chunks = (0 until lines.size step chunkSize).map { start ->
             start to (start + chunkSize).coerceAtMost(lines.size)
@@ -1113,11 +1220,17 @@ object LyricsTranslator {
     ): List<String> {
         if (slice.isEmpty()) return emptyList()
         val joined = slice.joinToString("\n")
-        var translatedChunk = translateChunkFastRace(joined, sourceLang, targetLang)
+        var translatedChunk = translateChunkFastRace(joined, sourceLang, targetLang, expectedLineCount = slice.size)
 
-        if (translatedChunk.isNullOrBlank() || translatedChunk.trim().equals(joined.trim(), ignoreCase = true)) {
+        // If native script failed or returned unchanged non-Latin text when targeting English, retry with original
+        val needsFallback = translatedChunk.isNullOrBlank() ||
+            translatedChunk.trim().equals(joined.trim(), ignoreCase = true) ||
+            (targetLang.equals("en", ignoreCase = true) && hasNonLatinScript(translatedChunk))
+
+        if (needsFallback) {
             val origJoined = origSlice.joinToString("\n")
-            translatedChunk = translateChunkFastRace(origJoined, "auto", targetLang)
+            translatedChunk = translateChunkFastRace(origJoined, sourceLang, targetLang, expectedLineCount = slice.size)
+                ?: translateChunkFastRace(origJoined, "auto", targetLang, expectedLineCount = slice.size)
         }
 
         val split = translatedChunk?.split('\n')?.map { it.trim() }.orEmpty()
@@ -1132,38 +1245,43 @@ object LyricsTranslator {
             return left + right
         }
 
-        val single = translateChunkFastRace(slice[0], sourceLang, targetLang)
-            ?: translateChunkFastRace(origSlice[0], "auto", targetLang)
+        val single = translateChunkFastRace(slice[0], sourceLang, targetLang, expectedLineCount = 1)
+            ?: translateChunkFastRace(origSlice[0], sourceLang, targetLang, expectedLineCount = 1)
+            ?: translateChunkFastRace(origSlice[0], "auto", targetLang, expectedLineCount = 1)
         return listOf(single?.lines()?.firstOrNull()?.trim().orEmpty())
     }
 
     /**
-     * Fast Concurrent Engine Race:
-     * Races Google GTX and Google Clients5 in parallel (first valid answer wins in ~250ms),
-     * falling back to Mobile Web / Lingva / MyMemory only if both primary engines fail.
+     * Fast Concurrent Engine Race with line-count validation:
+     * Races Google GTX and fixed multi-line Google Clients5 concurrently, ensuring a candidate
+     * with broken line count never beats a properly aligned translation.
      */
     private suspend fun translateChunkFastRace(
         text: String,
         sourceLang: String,
-        targetLang: String
+        targetLang: String,
+        expectedLineCount: Int
     ): String? {
         if (text.isBlank()) return null
 
-        val fastWinner = withTimeoutOrNull(4500L) {
+        fun isAcceptable(candidate: String?): Boolean {
+            if (candidate.isNullOrBlank()) return false
+            if (candidate.trim().equals(text.trim(), ignoreCase = true)) return false
+            if (expectedLineCount > 1 && candidate.split('\n').size != expectedLineCount) return false
+            return true
+        }
+
+        val fastWinner = withTimeoutOrNull(4800L) {
             coroutineScope {
                 val ch = Channel<String>(capacity = Channel.UNLIMITED)
                 val jobs = listOf(
                     launch(Dispatchers.IO) {
                         val res = translateViaGtx(text, sourceLang, targetLang)
-                        if (!res.isNullOrBlank() && !res.trim().equals(text.trim(), ignoreCase = true)) {
-                            ch.trySend(res)
-                        }
+                        if (isAcceptable(res)) ch.trySend(res!!)
                     },
                     launch(Dispatchers.IO) {
                         val res = translateViaClients5(text, sourceLang, targetLang)
-                        if (!res.isNullOrBlank() && !res.trim().equals(text.trim(), ignoreCase = true)) {
-                            ch.trySend(res)
-                        }
+                        if (isAcceptable(res)) ch.trySend(res!!)
                     }
                 )
                 val watcher = launch {
@@ -1178,7 +1296,10 @@ object LyricsTranslator {
         }
         if (!fastWinner.isNullOrBlank()) return fastWinner
 
-        // Fallback chain if primary race missed
+        // Fallback chain if race timed out or line counts mismatched
+        val gtxRetry = translateViaGtx(text, "auto", targetLang)
+        if (!gtxRetry.isNullOrBlank() && !gtxRetry.trim().equals(text.trim(), ignoreCase = true)) return gtxRetry
+
         val mobileWeb = translateViaGoogleMobileWeb(text, sourceLang, targetLang)
         if (!mobileWeb.isNullOrBlank() && !mobileWeb.trim().equals(text.trim(), ignoreCase = true)) return mobileWeb
 
@@ -1193,7 +1314,7 @@ object LyricsTranslator {
         val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=$sourceLang&tl=$targetLang&dt=t&q=$q"
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/2.8")
+            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/2.9")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
@@ -1210,6 +1331,10 @@ object LyricsTranslator {
         }
     }.getOrNull()
 
+    /**
+     * Fixed Clients5 multi-element parser: reads ALL elements of the response JSONArray
+     * so multi-line chunks are never truncated to sentence 0.
+     */
     private fun translateViaClients5(text: String, sourceLang: String, targetLang: String): String? = runCatching {
         val q = URLEncoder.encode(text, "UTF-8")
         val sl = if (sourceLang.isBlank()) "auto" else sourceLang
@@ -1223,12 +1348,18 @@ object LyricsTranslator {
             if (!resp.isSuccessful) return@runCatching null
             val body = resp.body?.string()?.trim() ?: return@runCatching null
             val root = JSONArray(body)
-            val first = root.opt(0)
-            when (first) {
-                is String -> first.trim().takeIf { it.isNotBlank() }
-                is JSONArray -> first.optString(0)?.trim()?.takeIf { it.isNotBlank() }
-                else -> null
-            }
+            buildString {
+                for (i in 0 until root.length()) {
+                    val item = root.opt(i)
+                    when (item) {
+                        is String -> append(item)
+                        is JSONArray -> {
+                            val s = item.optString(0)
+                            if (!s.isNullOrEmpty()) append(s)
+                        }
+                    }
+                }
+            }.trim().takeIf { it.isNotBlank() }
         }
     }.getOrNull()
 
@@ -1257,7 +1388,7 @@ object LyricsTranslator {
                 val url = "$host/api/v1/$sl/$targetLang/$q"
                 val req = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "Bounze/2.8 (Android)")
+                    .header("User-Agent", "Bounze/2.9 (Android)")
                     .get()
                     .build()
                 client.newCall(req).execute().use { resp ->
@@ -1278,7 +1409,7 @@ object LyricsTranslator {
         val url = "https://api.mymemory.translated.net/get?q=$q&langpair=$pairSrc|$targetLang"
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "Bounze/2.8 (Android)")
+            .header("User-Agent", "Bounze/2.9 (Android)")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
@@ -1304,6 +1435,7 @@ object LyricsTranslator {
                 c in 0x1F00..0x1FFF ||
                 c in 0x0530..0x058F ||
                 c in 0x10A0..0x10FF ||
+                c in 0x1C90..0x1CBF ||
                 c in 0x2D00..0x2D2F ||
                 c in 0x0E00..0x0EFF ||
                 c in 0x1780..0x17FF ||
@@ -1354,7 +1486,7 @@ object LyricsTranslator {
     }
 
     private suspend fun romanizeBatchParallel(lines: List<String>): List<String> = coroutineScope {
-        val chunkSize = 24
+        val chunkSize = 18
         val sem = Semaphore(6)
         val chunks = (0 until lines.size step chunkSize).map { start ->
             start to (start + chunkSize).coerceAtMost(lines.size)
@@ -1365,10 +1497,10 @@ object LyricsTranslator {
                     val slice = lines.subList(start, end)
                     val joined = slice.joinToString("\n")
                     val online = romanizeViaGtx(joined)
-                    if (!online.isNullOrBlank()) {
-                        val split = online.split('\n')
+                    val onlineLines = online?.split('\n')
+                    if (onlineLines != null && onlineLines.size == slice.size) {
                         slice.indices.map { i ->
-                            val candidate = split.getOrNull(i)?.trim().orEmpty()
+                            val candidate = onlineLines[i].trim()
                             candidate.ifBlank { offlinePhoneticTransliterate(slice[i]) }
                         }
                     } else {
@@ -1384,7 +1516,7 @@ object LyricsTranslator {
         val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=rm&q=$q"
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/2.8")
+            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/2.9")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
@@ -1407,6 +1539,11 @@ object LyricsTranslator {
         }
     }.getOrNull()
 
+    /**
+     * Comprehensive offline phonetic transliterator supporting Georgian (Mkhedruli + Mtavruli),
+     * Armenian (upper & lower), Kazakh/Chechen/Russian/Ukrainian/Serbian Cyrillic, Hangul,
+     * Hiragana/Katakana, Greek, Arabic/Persian/Urdu, Hebrew, Devanagari, and Thai.
+     */
     fun offlinePhoneticTransliterate(line: String): String {
         if (line.isBlank()) return ""
         val initials = arrayOf("g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h")
@@ -1514,6 +1651,7 @@ object LyricsTranslator {
         )
 
         fun toHira(ch: Char): Char = if (ch.code in 0x30A1..0x30F6) (ch.code - 0x60).toChar() else ch
+        fun normalizeGeorgian(ch: Char): Char = if (ch.code in 0x1C90..0x1CBA) (ch.code - 0x0BC0).toChar() else ch
 
         var changed = false
         val out = StringBuilder()
@@ -1522,6 +1660,7 @@ object LyricsTranslator {
             val ch = line[i]
             val lower = ch.lowercaseChar()
             val code = ch.code
+            val normGeo = normalizeGeorgian(ch)
 
             val h0 = toHira(ch)
             if (h0 == 'っ' && i + 1 < line.length) {
@@ -1566,7 +1705,7 @@ object LyricsTranslator {
                 cyrillicMap.containsKey(lower) -> { changed = true; out.append(cyrillicMap[lower]) }
                 greekMap.containsKey(lower) -> { changed = true; out.append(greekMap[lower]) }
                 armenianMap.containsKey(lower) -> { changed = true; out.append(armenianMap[lower]) }
-                georgianMap.containsKey(ch) -> { changed = true; out.append(georgianMap[ch]) }
+                georgianMap.containsKey(normGeo) -> { changed = true; out.append(georgianMap[normGeo]) }
                 arabicMap.containsKey(ch) -> { changed = true; out.append(arabicMap[ch]) }
                 hebrewMap.containsKey(ch) -> { changed = true; out.append(hebrewMap[ch]) }
                 devanagariMap.containsKey(ch) -> { changed = true; out.append(devanagariMap[ch]) }
