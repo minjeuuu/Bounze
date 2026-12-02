@@ -245,8 +245,8 @@ object LyricsTranslator {
 
     private val nonLatinScriptLangCodes = setOf(
         "kk", "ce", "av", "os", "ab", "ba", "cv", "sah", "hy", "ka", "ru", "uk", "be",
-        "bg", "sr", "mk", "el", "ko", "ja", "zh-CN", "zh-TW", "ar", "fa", "hi", "th",
-        "iw", "bn", "pa", "gu", "mr", "ta", "te", "kn", "ml", "si", "ne", "am", "ti",
+        "bg", "sr", "mk", "el", "ko", "ja", "zh-CN", "zh-TW", "zh", "ar", "fa", "hi", "th",
+        "iw", "he", "bn", "pa", "gu", "mr", "ta", "te", "kn", "ml", "si", "ne", "am", "ti",
         "ur", "ps", "ky", "tg", "mn", "km", "lo", "my", "dv", "ug", "tt", "yi", "or",
         "as", "bo", "dz", "chr", "iu"
     )
@@ -267,6 +267,7 @@ object LyricsTranslator {
         "fa" to "fa-t-i0-und",
         "hi" to "hi-t-i0-und",
         "iw" to "he-t-i0-und",
+        "he" to "he-t-i0-und",
         "bn" to "bn-t-i0-und",
         "ta" to "ta-t-i0-und",
         "te" to "te-t-i0-und",
@@ -282,7 +283,8 @@ object LyricsTranslator {
         "th" to "th-t-i0-und",
         "ja" to "ja-t-i0-und",
         "ko" to "ko-t-i0-und",
-        "zh-CN" to "zh-t-i0-pinyin"
+        "zh-CN" to "zh-t-i0-pinyin",
+        "zh" to "zh-t-i0-pinyin"
     )
 
     private val lingvaHosts = listOf(
@@ -295,6 +297,7 @@ object LyricsTranslator {
     private val lineTranslationCache = ConcurrentHashMap<String, String>()
     private val romanizationCache = ConcurrentHashMap<String, String>()
     private val nativeScriptCache = ConcurrentHashMap<String, String>()
+    private val onlineLangDetectCache = ConcurrentHashMap<Int, String>()
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -307,231 +310,314 @@ object LyricsTranslator {
             .build()
     }
 
-    private val englishCommonWords = setOf(
+    /**
+     * Common English words (deliberately excluding ambiguous 2-letter tokens like "me", "do", "no", "so", "to", "in"
+     * that collide heavily with Greek, Armenian, Spanish, French, Italian, and Georgian!).
+     */
+    private val strongEnglishWords = setOf(
         "the", "and", "you", "that", "was", "for", "are", "with", "his", "they", "this",
         "have", "from", "one", "had", "word", "but", "not", "what", "all", "were", "when",
-        "your", "can", "said", "there", "use", "each", "which", "she", "how", "their", "will",
+        "your", "can", "said", "there", "each", "which", "she", "how", "their", "will",
         "about", "out", "many", "then", "them", "these", "some", "her", "would", "make", "like",
         "into", "time", "has", "look", "two", "more", "write", "see", "way", "could", "my",
         "than", "been", "call", "who", "now", "find", "down", "day", "did", "get", "come",
         "made", "may", "love", "heart", "night", "never", "always", "know", "feel", "want",
-        "don't", "can't", "won't", "i'm", "you're", "we're", "it's", "baby", "yeah", "just"
+        "gonna", "wanna", "gotta", "don't", "can't", "won't", "i'm", "you're", "we're", "it's",
+        "they're", "that's", "there's", "didn't", "couldn't", "wouldn't", "shouldn't", "ain't",
+        "baby", "yeah", "just", "here", "where", "why", "because", "through", "before", "after",
+        "again", "still", "every", "never", "forever", "tonight", "today", "tomorrow", "dream",
+        "dreams", "world", "eyes", "hand", "hands", "mind", "soul", "light", "dark", "fire",
+        "rain", "sky", "stars", "away", "back", "over", "under", "around", "inside", "outside",
+        "without", "within", "everything", "nothing", "something", "someone", "everyone", "nobody",
+        "myself", "yourself", "ourselves", "holding", "falling", "running", "dancing", "singing",
+        "waiting", "thinking", "feeling", "looking", "trying", "crying", "breathing", "believing",
+        "leave", "stay", "hold", "break", "shine", "fly", "fall", "rise", "burn", "fade", "hide",
+        "tell", "told", "hear", "heard", "keep", "kept", "give", "gave", "take", "took", "find",
+        "found", "lose", "lost", "wait", "watch", "walk", "talk", "need", "wish", "hope", "miss",
+        "only", "even", "much", "very", "really", "maybe", "almost", "already", "together", "alone"
     )
 
-    private val romanizedLangHints: List<Pair<String, List<String>>> = listOf(
-        "ce" to listOf(
+    private val shortEnglishWords = setOf(
+        "i", "be", "we", "he", "us", "my", "is", "it", "of", "at", "by", "up", "go", "if", "or", "as"
+    )
+
+    private val armenianEjectiveRegex = Regex("""(?i)\b\w*(?:ch'|ts'|t'|p'|k')\w*\b""")
+    private val armenianSuffixRegex = Regex("""(?i)\b[a-z]{3,}(?:um|anq|enk|ery|eri|av|ir|nel|vel|tsir|tots)\b""")
+    private val greekEndingRegex = Regex("""(?i)\b[a-z]{4,}(?:eis|oun|ame|ete|mos|tis|mou|sou|fto|pso)\b""")
+    private val georgianClusterRegex = Regex("""(?i)\b\w*(?:tskh|gv|mk|tk|tsk|dz|gh|shv|stv|tqv|kvl)\w*\b""")
+    private val kazakhPatternRegex = Regex("""(?i)\b\w*(?:zh|gh|q[aeiou]|ng|ym\b|im\b|dy\b|syn\b|sin\b)\w*\b""")
+
+    private val romanizedLangHints: List<Pair<String, Set<String>>> = listOf(
+        // ARMENIAN (hy) — expanded with Western & Eastern romanization + everyday lyric words
+        "hy" to setOf(
+            "sirt", "sirts", "sirty", "ser", "sirum", "sirel", "sirelis", "sirov", "siro",
+            "yes", "es", "yem", "em", "es", "du", "menq", "menk", "duq", "nranq",
+            "qez", "kez", "indz", "mez", "dzez", "irar", "het", "im", "qo", "ko", "mer", "dzer",
+            "kianq", "kyanq", "kyank", "kyanqs", "luys", "luysy", "luysery", "gisher", "arev",
+            "ashxarh", "ashkharh", "kam", "chem", "chka", "chkar", "chuni", "hogi", "hogis",
+            "achqer", "achqery", "achker", "eraz", "yeraz", "erg", "yerg", "misht", "ov", "inch",
+            "inchu", "barev", "jan", "djan", "ari", "de", "gnum", "uzum", "karot", "hayastan",
+            "qami", "kami", "par", "parum", "marum", "txur", "tkhur", "urax", "urakh", "shat",
+            "miayn", "nor", "hin", "astgh", "lusin", "lusiny", "lusine", "tsov", "sar", "tun",
+            "tany", "or", "tari", "havet", "vor", "bayts", "yev", "ankeghts", "imast", "karmir",
+            "mut", "muty", "ynkav", "enkav", "eli", "yekav", "ekav", "hyur", "senyak", "senyakum",
+            "char", "katak", "katakum", "khaghanq", "xaghanq", "khaghal", "pahmtotsi", "taknvum",
+            "batsir", "batsel", "mi", "togh", "asa", "lsem", "lsir", "nayir", "nayum", "gitem",
+            "chigitem", "sirem", "karotum", "khor", "arev", "dzayn", "dzayny", "anun", "anuny",
+            "kaghak", "yerkir", "yerkinq", "amper", "andzrev", "tsurt", "taq", "krak", "havata"
+        ),
+        // GREEK (el) — expanded for Greeklish & Eurovision/pop Greek lyrics
+        "el" to setOf(
+            "thelo", "thelw", "agapi", "agaph", "kardia", "mou", "sou", "tou", "tis", "mas", "sas",
+            "ela", "matia", "nyxta", "nichta", "nyhta", "fos", "zoi", "zwi", "zo", "mesa", "panta",
+            "tora", "twra", "mono", "ola", "den", "tha", "einai", "ine", "poso", "sagapo", "s'agapo",
+            "ksero", "xero", "psichi", "psihi", "thalassa", "na", "po", "pw", "me", "se", "ton", "tin",
+            "thn", "ena", "mia", "enas", "ki", "kai", "ke", "ego", "egw", "esi", "esy", "echo", "exo",
+            "eimai", "ime", "polla", "poli", "poly", "fovo", "fovos", "ase", "afise", "do", "dw",
+            "oneirefto", "oneiro", "oniro", "dromo", "dromos", "vro", "vrw", "diarkos", "thymizeis",
+            "thymamai", "ochi", "oxi", "prepei", "prepi", "irthe", "irthes", "ora", "wra", "diki",
+            "diko", "dika", "foni", "fwni", "akouseis", "akou", "akouse", "pes", "pame", "fevgo",
+            "meno", "niotho", "niwtho", "xana", "ksana", "pote", "pou", "pos", "giati", "gia",
+            "otan", "prin", "meta", "choris", "xoris", "mazi", "allo", "alli", "kati", "tipota",
+            "kanenas", "oloi", "kosmos", "kosmo", "ourano", "ouranos", "asteria", "helios", "ilios",
+            "feggari", "fengari", "dakrya", "xamogelo", "hamogelo", "stigmh", "stigmi", "chronos",
+            "xronos", "alitheia", "alithia", "psemata", "psixh", "pono", "ponos", "elazo", "zois"
+        ),
+        // GEORGIAN (ka)
+        "ka" to setOf(
+            "shen", "me", "chven", "tkven", "isini", "guli", "guls", "gulshi", "siyvaruli",
+            "miyvarxar", "miyvarhar", "miyvarkhar", "mze", "mzes", "game", "ghame", "dge", "dghe",
+            "zghva", "zgva", "varskvlavi", "roca", "rotsa", "rom", "chemi", "sheni", "chveni",
+            "tvali", "tvalebi", "suli", "simgera", "simghera", "qari", "kari", "tsvim", "tsvima",
+            "ocneba", "otsneba", "gza", "gzaa", "kvela", "yvela", "aravin", "modi", "sad",
+            "rogor", "ratom", "minda", "vici", "vitsi", "ara", "ar", "ki", "kidev", "axla", "akhla",
+            "dges", "dghes", "mtvare", "ca", "tsa", "deda", "mama", "megobari", "bednieri", "sevda",
+            "tskhovreba", "cxovreba", "sakartvelo", "saqartvelo", "tbilisi", "gmerti", "ghmerti",
+            "shuki", "tkbili", "lamazi", "erti", "ori", "sami", "marto", "ertad", "chems", "shens",
+            "mogoneba", "nateli", "bneli", "tsetskhli", "tsqali", "kheli", "khelebi", "khma", "sityva"
+        ),
+        // KAZAKH (kk)
+        "kk" to setOf(
+            "men", "sen", "biz", "sender", "olar", "zhurek", "jurek", "zhuregim", "juregim",
+            "arman", "armanym", "alem", "alemdi", "mahabbat", "suyemin", "suiemin", "zhuldyz",
+            "juldyz", "aspan", "kun", "tun", "omir", "omirim", "bakytty", "bakyt", "zhanym",
+            "janym", "mening", "menin", "sening", "senin", "bolady", "bolsyn", "kerek", "zhok",
+            "jok", "bar", "birge", "alga", "zharqyn", "zharyq", "qazaq", "kazak", "ana", "bala",
+            "dostarym", "erkin", "qanat", "kanat", "samga", "sagyndym", "sagynysh", "koz", "kozin",
+            "kozing", "sezim", "uly", "dala", "zher", "zherim", "elim", "tughan", "tugan", "zhol",
+            "zholdar", "bary", "mangilik", "sulu", "korkem", "shyrqap", "an", "anim", "kui", "kuy",
+            "qazir", "qalai", "qalaisyn", "rahmet", "otan", "otany", "shyn", "ashyq", "zhylu", "zhaz",
+            "qys", "kuz", "koktem", "zhanbyr", "samal", "zhel", "tau", "teniz", "qala", "tungi"
+        ),
+        // CHECHEN (ce)
+        "ce" to setOf(
             "so", "hwo", "ho", "vai", "vay", "sun", "hwan", "dog", "beza", "bezam", "noxchi",
             "nokhchi", "noxchiycho", "marshalla", "barkalla", "dela", "dika", "vu", "yu", "du",
             "bux", "buysa", "de", "malx", "malkh", "butt", "seda", "sedarsh", "lam", "lamnash",
-            "xaza", "khaza", "dag", "dagah", "san", "shun", "tsun", "masso", "hinda"
+            "xaza", "khaza", "dag", "dagah", "san", "shun", "tsun", "masso", "hinda", "daymokhk"
         ),
-        "kk" to listOf(
-            "men", "sen", "biz", "zhurek", "jurek", "zhuregim", "arman", "armanym", "alem",
-            "alemdi", "mahabbat", "suyemin", "suiemin", "zhuldyz", "juldyz", "aspan", "kun",
-            "tun", "omir", "omirim", "bakytty", "bakyt", "zhanym", "janym", "mening", "menin",
-            "sening", "senin", "bolady", "bolsyn", "kerek", "zhok", "jok", "bar", "birge",
-            "alga", "zharqyn", "zharyq", "qazaq", "kazak", "ana", "bala", "dostarym", "erkin",
-            "qanat", "kanat", "samga", "sagyndym", "sagynysh", "koz", "kozin", "sezim", "uly",
-            "dala", "zher", "zherim", "elim", "tughan", "tugan", "zhol", "zholdar", "bary",
-            "mangilik", "sulu", "korkem", "shyrqap", "an", "anim", "kui", "kuy", "qazir",
-            "qalai", "qalaisyn", "rahmet", "otan", "otany", "shyn", "ashyq", "zhylu", "zhaz"
-        ),
-        "hy" to listOf(
-            "sirt", "sirts", "ser", "sirum", "sirel", "yes", "es", "du", "menq", "menk",
-            "qez", "kez", "indz", "kianq", "kyanq", "kyank", "luys", "gisher", "arev",
-            "ashxarh", "ashkharh", "kam", "chem", "im", "qo", "ko", "mer", "hogi", "achqer",
-            "achker", "eraz", "yeraz", "erg", "yerg", "misht", "ov", "inchu", "barev",
-            "jan", "djan", "ari", "gnum", "uzum", "karot", "hayastan", "qami", "kami", "par",
-            "imn", "qonn", "sirelis", "txur", "urax", "shat", "miayn", "het", "nor", "hin",
-            "astgh", "lusin", "tsov", "sar", "tun", "or", "tari", "havet", "kyanqs", "hogis",
-            "sirov", "chka", "vor", "bayts", "yev", "ankeghts", "imast", "karmir", "siro"
-        ),
-        "ka" to listOf(
-            "shen", "me", "chven", "guli", "guls", "siyvaruli", "miyvarxar", "miyvarhar",
-            "mze", "game", "ghame", "dge", "dghe", "zghva", "varskvlavi", "roca", "rom",
-            "chemi", "sheni", "tvali", "suli", "simgera", "simghera", "qari", "kari",
-            "tsvim", "ocneba", "otsneba", "gza", "kvela", "yvela", "aravin", "modi", "sad",
-            "rogor", "ratom", "minda", "vici", "ara", "ki", "kidev", "axla", "akhla", "dges",
-            "mtvare", "ca", "tsa", "deda", "mama", "megobari", "bednieri", "sevda", "tskhovreba",
-            "sakartvelo", "saqartvelo", "tbilisi", "gmerti", "ghmerti", "shuki", "tkbili", "lamazi"
-        ),
-        "uk" to listOf(
-            "kokhayu", "kohayu", "tebe", "mene", "sertse", "nich", "zavzhdy", "nikoly",
+        // UKRAINIAN (uk)
+        "uk" to setOf(
+            "kokhayu", "kohayu", "tebe", "mene", "sertse", "serce", "nich", "zavzhdy", "nikoly",
             "zori", "misto", "svitlo", "moya", "tvoya", "tut", "koly", "chomu", "dyakuyu",
             "shcho", "scho", "yak", "mriya", "mriyi", "nebo", "sonce", "sontse", "razom",
-            "serce", "volya", "dusha", "pisnya", "lyubov", "zhyttya", "svit", "vse", "tilky"
+            "volya", "dusha", "pisnya", "lyubov", "zhyttya", "svit", "vse", "tilky", "bez", "nash"
         ),
-        "be" to listOf(
+        // BELARUSIAN (be)
+        "be" to setOf(
             "kakhayu", "kahayu", "cyabe", "tsyabe", "myane", "serca", "noch", "zaysyody",
             "nikoli", "zorki", "horad", "svyatlo", "maya", "tvaya", "tut", "kali", "chamu",
             "dzyakuy", "shto", "yak", "mara", "neba", "sontsa", "razam", "dusha", "pesnya"
         ),
-        "bg" to listOf(
+        // BULGARIAN (bg)
+        "bg" to setOf(
             "obicham", "teb", "men", "sartse", "surce", "nosht", "den", "vinagi", "nikoga",
             "zvezdi", "nebe", "svetlina", "moya", "tvoya", "tuk", "kogato", "zashto",
             "blagodarya", "kakvo", "kak", "mechta", "zhivot", "lyubov", "samo", "nyama"
         ),
-        "sr" to listOf(
+        // SERBIAN (sr)
+        "sr" to setOf(
             "volim", "tebe", "mene", "srce", "ljubav", "noc", "dan", "uvek", "nikad",
             "zvezde", "nebo", "svetlo", "moja", "tvoja", "ovde", "kada", "zasto",
             "hvala", "sta", "kako", "san", "zivot", "samo", "nema", "bez", "zajedno"
         ),
-        "mk" to listOf(
+        // MACEDONIAN (mk)
+        "mk" to setOf(
             "sakam", "tebe", "mene", "srce", "ljubov", "nokj", "den", "sekogash", "nikogash",
             "zvezdi", "nebo", "svetlina", "moja", "tvoja", "tuka", "koga", "zoshto",
             "blagodaram", "shto", "kako", "son", "zhivot", "samo", "nema", "zaedno"
         ),
-        "ko" to listOf(
+        // KOREAN (ko)
+        "ko" to setOf(
             "sarang", "saranghae", "neoreul", "naega", "neoga", "geudae", "uri", "jigeum",
             "bogo", "sipeo", "hajima", "gwaenchana", "michyeo", "yeogi", "jeogi", "haru",
             "maeum", "naneun", "neoneun", "eodiseo", "geurae", "ani", "joha", "johahae",
             "modeun", "sigan", "bam", "byeol", "kkum", "chingu", "oppa", "eonni", "yaegi",
-            "neomu", "dasi", "gachi", "geunyang", "aljana", "mianhae", "gomawo", "nunmul"
+            "neomu", "dasi", "gachi", "geunyang", "aljana", "mianhae", "gomawo", "nunmul",
+            "geuttae", "ireoke", "jeongmal", "hoksi", "molla", "ara", "isseo", "eopseo"
         ),
-        "ja" to listOf(
+        // JAPANESE (ja)
+        "ja" to setOf(
             "kimi", "boku", "watashi", "anata", "kokoro", "daisuki", "suki", "arigatou",
             "sekai", "yume", "sora", "kaze", "hikari", "zutto", "dake", "koto", "nani",
             "itsumo", "ima", "ashita", "namida", "egao", "hitori", "futari", "koe", "uta",
-            "dakara", "demo", "kedo", "janai", "deshou", "yoake", "yoru", "hoshi", "koi"
+            "dakara", "demo", "kedo", "janai", "deshou", "yoake", "yoru", "hoshi", "koi",
+            "aishiteru", "sayonara", "wakaranai", "shinjite", "negai", "omoi", "mirai"
         ),
-        "zh-CN" to listOf(
+        // CHINESE (zh-CN)
+        "zh-CN" to setOf(
             "wo", "ni", "ta", "women", "nimen", "aini", "xiang", "shuo", "zhege",
             "nage", "meiyou", "keyi", "zenme", "weishenme", "xin", "meng", "shijian",
             "yige", "suoyi", "yinwei", "danshi", "ruguo", "ziji", "kuaile", "bu", "shi"
         ),
-        "el" to listOf(
-            "agapi", "kardia", "mou", "sou", "thelo", "ela", "matia", "nyxta", "nichta",
-            "fos", "zoi", "mesa", "panta", "tora", "mono", "ola", "den", "tha", "einai",
-            "poso", "s'agapo", "sagapo", "ksero", "xero", "psichi", "psihi", "thalassa"
-        ),
-        "ru" to listOf(
+        // RUSSIAN (ru)
+        "ru" to setOf(
             "lyublyu", "tebya", "menya", "serdtse", "noch", "den", "vsegda", "nikogda",
             "zvezdy", "nebo", "gorod", "svet", "tma", "moya", "tvoya", "nash", "zdes",
-            "tam", "kogda", "pochemu", "spasibo", "privet", "proshchai", "bez", "chto"
+            "tam", "kogda", "pochemu", "spasibo", "privet", "proshchai", "bez", "chto",
+            "tolko", "esli", "kogda", "moy", "tvoy", "lyubov", "zhizn", "dusha", "ogon"
         ),
-        "ar" to listOf(
+        // ARABIC (ar)
+        "ar" to setOf(
             "habibi", "habibti", "qalbi", "albi", "ana", "enta", "enti", "bahebak", "bahibak",
             "ya", "leil", "layl", "qamar", "shams", "rohi", "rouhi", "omri", "hayati",
-            "yalla", "wallah", "mish", "mesh", "kull", "dunya", "donya", "shoukran"
+            "yalla", "wallah", "mish", "mesh", "kull", "dunya", "donya", "shoukran", "hawa"
         ),
-        "fa" to listOf(
+        // PERSIAN (fa)
+        "fa" to setOf(
             "man", "to", "delam", "eshgh", "ashegh", "shab", "rooz", "khoda", "hame",
             "hich", "baraye", "ba", "bi", "cheshm", "setareh", "aseman", "baroon", "darya"
         ),
-        "hi" to listOf(
+        // HINDI (hi)
+        "hi" to setOf(
             "tum", "main", "hum", "dil", "pyar", "pyaar", "ishq", "mohabbat", "raat",
             "din", "zindagi", "sapna", "duniya", "saath", "bina", "nahi", "nahin", "kuch",
-            "kyun", "kaise", "tera", "mera", "meri", "teri", "sanam", "jaan", "yaad"
+            "kyun", "kaise", "tera", "mera", "meri", "teri", "sanam", "jaan", "yaad", "tu"
         ),
-        "th" to listOf(
+        // THAI (th)
+        "th" to setOf(
             "chan", "rak", "ter", "thoe", "khun", "jai", "chai", "mai", "dai", "laeo",
             "khuen", "wan", "khit", "thueng", "yu", "kap", "kwa", "mak", "phleng", "dao"
         ),
-        "iw" to listOf(
+        // HEBREW (iw)
+        "iw" to setOf(
             "ani", "ata", "at", "ohev", "ohevet", "lev", "ahava", "laila", "yom",
             "kol", "lo", "ken", "sheli", "shelcha", "olam", "shemesh", "yareach", "kochav"
         ),
-        // Filipino languages (auto-triggers 3-line Baybayin + English Translation rule!)
-        "tl" to listOf(
+        // FILIPINO LANGUAGES (Baybayin-enabled 3-line!)
+        "tl" to setOf(
             "ako", "ikaw", "mahal", "hindi", "lang", "naman", "sana", "bakit", "paano",
             "puso", "tayo", "lahat", "walang", "hanggan", "araw", "gabi", "sinta", "giliw",
             "ngayon", "bukas", "kahit", "saan", "dito", "doon", "iyon", "kailangan", "kita",
             "mutya", "tadhana", "pangarap", "bituin", "langit", "mundo", "buhay", "salamat",
-            "sa'yo", "sayo", "akin", "iyong", "ating", "natin", "kung", "dahil", "habang"
+            "sayo", "akin", "iyong", "ating", "natin", "kung", "dahil", "habang", "ikaw"
         ),
-        "ilo" to listOf(
+        "ilo" to setOf(
             "siak", "sika", "ayat", "ayaten", "puso", "saan", "ngem", "ken", "iti",
             "rabii", "aldaw", "biag", "koma", "apay", "kasano", "amin", "awan", "ditoy",
             "diay", "ngamin", "napintas", "agsangit", "agayat", "bituen", "langit", "toy"
         ),
-        "ceb" to listOf(
+        "ceb" to setOf(
             "ako", "ikaw", "gugma", "kasingkasing", "dili", "unta", "ngano", "unsaon",
             "tanan", "walay", "adlaw", "gabii", "karon", "ugma", "bisan", "asa", "diri",
             "didto", "kinahanglan", "kalibutan", "bituon", "langit", "salamat", "higugma"
         ),
-        "hil" to listOf(
+        "hil" to setOf(
             "palangga", "higugma", "tagipusuon", "indi", "tani", "ngaa", "paano", "tanan",
             "wala", "adlaw", "gab-i", "subong", "buwas", "bisan", "diin", "diri", "didto"
         ),
-        "pam" to listOf(
+        "pam" to setOf(
             "yaku", "ika", "kaluguran", "pusu", "ali", "sana", "bakit", "makananu",
             "gana", "ala", "aldo", "bengi", "ngeni", "bukas", "agya", "nukarin", "keni"
         ),
-        "war" to listOf(
+        "war" to setOf(
             "hinigugma", "kasingkasing", "diri", "unta", "kay-ano", "paunan-o", "ngatanan",
             "waray", "adlaw", "gab-i", "yana", "buwas", "bisan", "diin", "didi", "didto"
         ),
-        "bik" to listOf(
+        "bik" to setOf(
             "namomotan", "puso", "dai", "kuta", "tano", "paano", "gabos", "mayo",
             "aldaw", "banggi", "ngunyan", "aga", "maski", "sain", "digdi", "duman"
         ),
-        "pag" to listOf(
+        "pag" to setOf(
             "siak", "sika", "aro", "inaro", "puso", "ag", "komon", "akin", "panon",
             "amin", "angapo", "agew", "labi", "natan", "nabuas", "anggano", "iner", "dia"
         ),
-        "vi" to listOf(
+        // LATIN-SCRIPT LANGUAGES (2-line bilingual!)
+        "vi" to setOf(
             "anh", "em", "yeu", "thuong", "nho", "khong", "cua", "cho", "voi", "trong",
             "dem", "ngay", "trai", "tim", "doi", "nguoi", "mot", "nhung", "khi", "sao"
         ),
-        "id" to listOf(
+        "id" to setOf(
             "aku", "kamu", "cinta", "hati", "tidak", "jangan", "selalu", "malam",
             "rindu", "kita", "semua", "hanya", "untuk", "dalam", "bersama", "bisa", "pernah"
         ),
-        "ms" to listOf(
+        "ms" to setOf(
             "aku", "awak", "kau", "cinta", "hati", "tidak", "jangan", "sentiasa", "malam",
             "rindu", "kita", "semua", "hanya", "untuk", "bersama", "boleh", "kerana", "tetapi"
         ),
-        "es" to listOf(
+        "es" to setOf(
             "que", "para", "con", "por", "amor", "corazon", "quiero", "tengo", "noche",
             "siempre", "nunca", "todo", "nada", "como", "cuando", "donde", "vida", "solo",
             "eres", "estoy", "contigo", "sin", "mas", "pero", "sueno", "cielo", "estrellas"
         ),
-        "fr" to listOf(
-            "je", "tu", "nous", "vous", "c'est", "coeur", "amour", "pour", "avec",
-            "dans", "toujours", "jamais", "monde", "nuit", "jour", "rien", "tout", "mais",
+        "fr" to setOf(
+            "je", "tu", "nous", "vous", "coeur", "amour", "pour", "avec", "dans",
+            "toujours", "jamais", "monde", "nuit", "jour", "rien", "tout", "mais",
             "suis", "veux", "pas", "plus", "sans", "reve", "etoile", "ciel", "vie", "ame"
         ),
-        "pt" to listOf(
+        "pt" to setOf(
             "voce", "nao", "meu", "teu", "coracao", "saudade", "sempre", "noite",
             "tudo", "nada", "quero", "agora", "aqui", "comigo", "contigo", "sou", "esta"
         ),
-        "it" to listOf(
+        "it" to setOf(
             "che", "non", "sono", "per", "amore", "cuore", "sempre", "notte", "tutto",
             "niente", "quando", "dove", "vita", "senza", "come", "voglio", "sei", "mio"
         ),
-        "de" to listOf(
+        "de" to setOf(
             "ich", "und", "nicht", "das", "ist", "dich", "mich", "liebe", "herz",
             "nacht", "immer", "wenn", "alles", "welt", "mein", "dein", "wir", "bist", "bin"
         ),
-        "nl" to listOf(
+        "nl" to setOf(
             "ik", "jij", "wij", "niet", "het", "een", "hart", "liefde", "nacht",
             "altijd", "nooit", "alles", "niets", "met", "zonder", "voor", "maar", "droom"
         ),
-        "sv" to listOf(
+        "sv" to setOf(
             "jag", "du", "och", "inte", "det", "dig", "mig", "hjarta", "karlek",
             "natt", "dag", "alltid", "aldrig", "nar", "var", "fran", "med", "utan"
         ),
-        "no" to listOf(
+        "no" to setOf(
             "jeg", "deg", "meg", "og", "ikke", "hjerte", "kjaerlighet", "natt", "alltid",
             "aldri", "nar", "hvor", "med", "uten", "som", "til", "for", "drom"
         ),
-        "da" to listOf(
+        "da" to setOf(
             "jeg", "dig", "mig", "og", "ikke", "hjerte", "kaerlighed", "nat", "altid",
             "aldrig", "nar", "hvor", "med", "uden", "som", "til", "for", "drom"
         ),
-        "fi" to listOf(
+        "fi" to setOf(
             "mina", "sina", "rakas", "rakkaus", "sydan", "paiva", "aina", "ei", "ole",
             "kun", "jos", "mutta", "niin", "nyt", "tassa", "meidan", "kaikki", "en"
         ),
-        "pl" to listOf(
+        "pl" to setOf(
             "ja", "ty", "nie", "jest", "serce", "milosc", "noc", "dzien", "zawsze",
             "nigdy", "wszystko", "nic", "ciebie", "mnie", "tylko", "bez", "ale", "sen"
         ),
-        "tr" to listOf(
+        "tr" to setOf(
             "ben", "sen", "biz", "ask", "kalp", "gece", "gun", "her", "hic", "degil",
             "icin", "gibi", "ama", "ve", "bir", "seni", "beni", "yok", "var", "seviyorum"
         ),
-        "sw" to listOf(
+        "az" to setOf(
+            "men", "sen", "biz", "urek", "sevgi", "gece", "gun", "her", "hec", "deyil",
+            "ucun", "kimi", "amma", "ve", "bir", "seni", "meni", "yox", "var", "sevirem"
+        ),
+        "sq" to setOf(
+            "une", "ti", "ne", "zemer", "dashuri", "nate", "dite", "gjithmone", "kurre",
+            "gjithcka", "asgje", "vetem", "pa", "por", "dhe", "nje", "dua", "te", "nuk"
+        ),
+        "ro" to setOf(
+            "eu", "tu", "noi", "inima", "iubire", "noapte", "zi", "mereu", "niciodata",
+            "totul", "nimic", "doar", "fara", "dar", "si", "un", "vreau", "nu", "est"
+        ),
+        "sw" to setOf(
             "mimi", "wewe", "sisi", "moyo", "upendo", "usiku", "siku", "daima", "kamwe",
             "yote", "hakuna", "lini", "wapi", "bila", "na", "lakini", "kwa", "nakupenda"
         )
@@ -542,6 +628,7 @@ object LyricsTranslator {
         lineTranslationCache.clear()
         romanizationCache.clear()
         nativeScriptCache.clear()
+        onlineLangDetectCache.clear()
     }
 
     fun languageLabelForCode(code: String): String =
@@ -550,6 +637,48 @@ object LyricsTranslator {
     fun isFilipinoLanguage(langCode: String): Boolean =
         filipinoLangCodes.contains(langCode.lowercase(Locale.US))
 
+    private fun normalizeLatinToken(raw: String): String = raw
+        .lowercase(Locale.US)
+        .replace("'", "")
+        .replace("’", "")
+        .replace("`", "")
+        .replace("ʻ", "")
+        .trim()
+
+    /**
+     * Checks whether a single line is genuinely pure English (used in bilingual songs like
+     * Greek verses + English chorus so English chorus lines stay 1-line and don't get mangled).
+     */
+    fun isPureEnglishLine(line: String): Boolean {
+        if (hasNonLatinScript(line)) return false
+        val rawTokens = line.lowercase(Locale.US)
+            .replace(Regex("[^a-z'’\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+        if (rawTokens.isEmpty()) return false
+
+        // Armenian ejective apostrophe immediately disqualifies English
+        if (armenianEjectiveRegex.containsMatchIn(line)) return false
+
+        var enHits = 0
+        for (tok in rawTokens) {
+            if (strongEnglishWords.contains(tok) || shortEnglishWords.contains(tok)) {
+                enHits++
+            }
+        }
+        val ratio = enHits.toFloat() / rawTokens.size.toFloat()
+        return (rawTokens.size >= 3 && ratio >= 0.55f) || (rawTokens.size == 2 && enHits == 2)
+    }
+
+    /**
+     * Classifies the display rule cleanly with ZERO false-English fallbacks:
+     * - Filipino languages -> 3-line (Original + Baybayin + Target)
+     * - Native Non-Latin script -> 3-line (Original + Pronunciation + Target)
+     * - Romanized Non-Latin (Armenian, Greek, Georgian, Kazakh, Chechen, Russian, Korean, etc.)
+     *   -> 3-line (Romanized + Native Script + Target), even if the song has an English chorus!
+     * - Strictly English songs (`detected == "en"` AND predominantly English lines) -> 1-line
+     * - All other Latin-script or unknown non-English songs -> 2-line (`LATIN_BILINGUAL`)
+     */
     fun classifyDisplayRule(lrcText: String, targetLangCode: String = "en"): LyricDisplayRule {
         val detected = detectSourceLanguageHint(lrcText)
         val hasNonLatin = hasNonLatinScript(lrcText)
@@ -557,8 +686,7 @@ object LyricsTranslator {
             isFilipinoLanguage(detected) -> LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
             hasNonLatin -> LyricDisplayRule.NON_LATIN_TRILINE
             nonLatinScriptLangCodes.contains(detected) -> LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE
-            detected == "en" || (!looksNonEnglish(lrcText) && targetLangCode.equals("en", ignoreCase = true)) ->
-                LyricDisplayRule.ENGLISH_ONLY
+            detected == "en" && targetLangCode.equals("en", ignoreCase = true) -> LyricDisplayRule.ENGLISH_ONLY
             else -> LyricDisplayRule.LATIN_BILINGUAL
         }
     }
@@ -642,6 +770,11 @@ object LyricsTranslator {
         return out.toString().replace(Regex("\\s+"), " ").trim()
     }
 
+    /**
+     * High-accuracy script + romanized occurrence + phonetic fingerprint detector.
+     * Supports bilingual songs (e.g., Greek/Armenian/Georgian verses with an English chorus)
+     * without letting the repeated English chorus mask the foreign language!
+     */
     fun detectSourceLanguageHint(lrcText: String): String {
         val plain = stripTimestamps(lrcText)
         if (plain.length < 3) return "auto"
@@ -776,26 +909,73 @@ object LyricsTranslator {
             tibetan >= 2 -> return "bo"
         }
 
-        val words = plain.lowercase(Locale.US)
-            .replace(Regex("[^a-zà-öø-ÿ'\\s]"), " ")
+        // Check online cache if we already confirmed this exact LRC via Google GTX
+        onlineLangDetectCache[plain.hashCode()]?.let { cached ->
+            if (cached.isNotBlank() && cached != "auto") return cached
+        }
+
+        // Tokenize preserving contractions for English AND apostrophe-stripped forms for Armenian/Greek/Georgian
+        val rawTokens = plain.lowercase(Locale.US)
+            .replace(Regex("[^a-zà-öø-ÿ'’\\s]"), " ")
             .split(Regex("\\s+"))
             .filter { it.length >= 2 }
-        if (words.isEmpty()) return "auto"
-        val wordSet = words.toSet()
+        if (rawTokens.isEmpty()) return "auto"
+
+        val normalizedTokens = rawTokens.map { normalizeLatinToken(it) }.filter { it.length >= 2 }
+        val normalizedSet = normalizedTokens.toSet()
+
+        // Phonetic/morphological fingerprints for Romanized Non-Latin scripts
+        val hyEjectiveHits = armenianEjectiveRegex.findAll(plain).count()
+        val hySuffixHits = armenianSuffixRegex.findAll(normalizedTokens.joinToString(" ")).count()
+        val elEndingHits = greekEndingRegex.findAll(normalizedTokens.joinToString(" ")).count()
+        val kaClusterHits = georgianClusterRegex.findAll(normalizedTokens.joinToString(" ")).count()
+        val kkPatternHits = kazakhPatternRegex.findAll(normalizedTokens.joinToString(" ")).count()
 
         var bestLang = "auto"
         var bestScore = 0
+        var bestDistinct = 0
+
         for ((lang, hints) in romanizedLangHints) {
-            val hits = hints.count { hint -> wordSet.contains(hint) }
-            if (hits > bestScore) {
-                bestScore = hits
+            val totalHits = normalizedTokens.count { hints.contains(it) }
+            val distinctHits = normalizedSet.count { hints.contains(it) }
+            val phoneticBonus = when (lang) {
+                "hy" -> hyEjectiveHits * 5 + hySuffixHits * 2
+                "el" -> elEndingHits * 2
+                "ka" -> kaClusterHits * 2
+                "kk" -> kkPatternHits * 2
+                else -> 0
+            }
+            val combinedScore = distinctHits * 3 + totalHits + phoneticBonus
+            if (combinedScore > bestScore && (distinctHits >= 2 || phoneticBonus >= 8)) {
+                bestScore = combinedScore
+                bestDistinct = distinctHits
                 bestLang = lang
             }
         }
-        val enHits = words.count { englishCommonWords.contains(it) }
-        val enRatio = enHits.toFloat() / words.size.coerceAtLeast(1)
-        if (bestScore >= 2 && bestScore >= enHits / 2) return bestLang
-        if (enRatio >= 0.25f) return "en"
+
+        // Count genuinely English words & lines
+        val enTotalHits = rawTokens.count { strongEnglishWords.contains(it) || shortEnglishWords.contains(it) }
+        val enWordRatio = enTotalHits.toFloat() / rawTokens.size.coerceAtLeast(1)
+        val nonEmptyLines = plain.lines().map { it.trim() }.filter { it.length >= 4 }
+        val nonEnglishLineCount = nonEmptyLines.count { !isPureEnglishLine(it) }
+        val nonEnglishLineRatio = if (nonEmptyLines.isEmpty()) 0f else nonEnglishLineCount.toFloat() / nonEmptyLines.size
+
+        // Strong foreign match ALWAYS wins even on bilingual songs (e.g., Greek verses + English chorus!)
+        if (bestLang != "auto" && (bestDistinct >= 3 || bestScore >= 14)) {
+            return bestLang
+        }
+        if (bestLang != "auto" && bestDistinct >= 2 && enWordRatio < 0.50f) {
+            return bestLang
+        }
+
+        // Only return "en" when the song is genuinely English (NEVER when enWordRatio is 0%!)
+        if (enWordRatio >= 0.44f && nonEnglishLineRatio < 0.35f) {
+            return "en"
+        }
+
+        // If a song has very low English ratio (< 20%) and Armenian ejective apostrophes appeared, it's Armenian
+        if (hyEjectiveHits >= 2 && enWordRatio < 0.30f) return "hy"
+
         return "auto"
     }
 
@@ -812,7 +992,8 @@ object LyricsTranslator {
         val nonAscii = plain.count { it.code > 127 }
         if (nonAscii >= 3 || nonAscii.toFloat() / plain.length > 0.03f) return true
         val detected = detectSourceLanguageHint(lrcText)
-        return detected != "auto" && detected != "en"
+        if (detected == "en") return false
+        return true // "auto" with low English ratio IS non-English!
     }
 
     private fun stripTimestamps(lrc: String): String =
@@ -832,6 +1013,29 @@ object LyricsTranslator {
         .replace("&#x2F;", "/")
         .replace("&nbsp;", " ")
 
+    /**
+     * Online GTX source-language detector fallback when offline hints return `"auto"`.
+     * Automatically upgrades romanized songs from rare/unlisted languages into 3-line mode!
+     */
+    private fun detectLanguageOnlineViaGtx(sampleText: String): String? = runCatching {
+        val sample = sampleText.lines().filter { it.trim().length >= 5 }.take(8).joinToString("\n").take(380)
+        if (sample.isBlank()) return@runCatching null
+        val q = URLEncoder.encode(sample, "UTF-8")
+        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q=$q"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/2.9")
+            .get()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val body = resp.body?.string() ?: return@runCatching null
+            val root = JSONArray(body)
+            val lang = root.optString(2).trim()
+            lang.takeIf { it.isNotBlank() && it != "null" }
+        }
+    }.getOrNull()
+
     suspend fun translateSingleLine(
         line: String,
         sourceLang: String = "auto",
@@ -839,6 +1043,9 @@ object LyricsTranslator {
     ): String = withContext(Dispatchers.IO) {
         val clean = line.trim()
         if (clean.isBlank()) return@withContext ""
+        if (targetLang.equals("en", ignoreCase = true) && isPureEnglishLine(clean)) {
+            return@withContext ""
+        }
         val key = "$sourceLang|$targetLang|${clean.lowercase(Locale.US)}"
         lineTranslationCache[key]?.let { return@withContext it }
         val result = decodeHtmlEntities(
@@ -856,12 +1063,13 @@ object LyricsTranslator {
      * so `LrcParser` NEVER drops Line 3 (English Translation) when splitting synced LRC lines!
      *
      * Rules:
-     * 1. English Track (targeting English): returns `""` (1 line only).
+     * 1. Pure English Track (targeting English): returns `""` (1 line only).
      * 2. Latin Language (French, Spanish, German, Dutch, etc.): `[ts]English` (2 lines).
      * 3. Non-Latin Script (Georgian, Armenian, Kazakh, Chechen, Korean, Japanese, Russian, Greek, etc.):
      *    `[ts]Pronunciation ||| English` (3 lines: Original -> Pronunciation -> English).
-     * 4. Romanized Non-Latin LRC (Georgian, Armenian, Kazakh, Chechen, etc. in Latin letters):
+     * 4. Romanized Non-Latin LRC (Armenian, Greek, Georgian, Kazakh, Chechen, etc. in Latin letters):
      *    `[ts]NativeScript ||| English` (3 lines: Romanized -> Native Script -> English).
+     *    Bilingual chorus lines in pure English automatically stay clean 1-line!
      * 5. Filipino Languages (Tagalog, Ilocano, Cebuano, Hiligaynon, Kapampangan, Waray, Bikol, Pangasinan):
      *    `[ts]Baybayin ||| English` (3 lines: Original -> Baybayin -> English).
      */
@@ -870,89 +1078,117 @@ object LyricsTranslator {
         targetLangCode: String = "en"
     ): String = withContext(Dispatchers.IO) {
         if (lrcText.isBlank()) return@withContext ""
-        val cacheKey = "v3|${lrcText.hashCode()}|${lrcText.length}|$targetLangCode"
+        val cacheKey = "v4|${lrcText.hashCode()}|${lrcText.length}|$targetLangCode"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
         if (parsed.lines.isEmpty()) return@withContext ""
 
-        val rule = classifyDisplayRule(lrcText, targetLangCode)
+        val plain = stripTimestamps(lrcText)
+        var detectedSource = detectSourceLanguageHint(lrcText)
+
+        // Online language confirmation if offline detector returned "auto"
+        if (detectedSource == "auto" && !hasNonLatinScript(lrcText)) {
+            val onlineDetected = detectLanguageOnlineViaGtx(plain)
+            if (!onlineDetected.isNullOrBlank()) {
+                detectedSource = onlineDetected
+                onlineLangDetectCache[plain.hashCode()] = onlineDetected
+            }
+        }
+
+        val rule = when {
+            isFilipinoLanguage(detectedSource) -> LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
+            hasNonLatinScript(lrcText) -> LyricDisplayRule.NON_LATIN_TRILINE
+            nonLatinScriptLangCodes.contains(detectedSource) -> LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE
+            detectedSource == "en" && targetLangCode.equals("en", ignoreCase = true) -> LyricDisplayRule.ENGLISH_ONLY
+            else -> LyricDisplayRule.LATIN_BILINGUAL
+        }
+
         if (rule == LyricDisplayRule.ENGLISH_ONLY && targetLangCode.equals("en", ignoreCase = true)) {
             return@withContext ""
         }
 
-        val detectedSource = detectSourceLanguageHint(lrcText)
         val texts = parsed.lines.map { it.text.trim() }
-        val uniqueOriginals = texts.filter { it.isNotBlank() }.distinct()
+        // In bilingual songs targeting English, keep pure English chorus lines untouched (no fake Greek/Armenian on English lines!)
+        val linesToProcess = texts
+            .filter { it.isNotBlank() }
+            .distinct()
+            .filterNot { orig ->
+                targetLangCode.equals("en", ignoreCase = true) &&
+                    !hasNonLatinScript(orig) &&
+                    isPureEnglishLine(orig)
+            }
+
+        if (linesToProcess.isEmpty()) return@withContext ""
+
         val sourceParam = if (detectedSource.equals(targetLangCode, ignoreCase = true)) "auto" else detectedSource
 
-        // Run Line 2 (Native Script / Pronunciation / Baybayin) AND Line 3 (English Translation) concurrently!
         val (line2ByUnique, transByUnique) = coroutineScope {
             when (rule) {
                 LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE -> {
-                    val restoredList = restoreNativeScriptParallel(uniqueOriginals, detectedSource)
-                    val nativeMap = uniqueOriginals.indices.associate { i ->
-                        uniqueOriginals[i] to restoredList.getOrNull(i).orEmpty().trim()
+                    val restoredList = restoreNativeScriptParallel(linesToProcess, detectedSource)
+                    val nativeMap = linesToProcess.indices.associate { i ->
+                        linesToProcess[i] to restoredList.getOrNull(i).orEmpty().trim()
                     }
-                    val inputsForTranslation = uniqueOriginals.map { orig ->
+                    val inputsForTranslation = linesToProcess.map { orig ->
                         nativeMap[orig]?.takeIf { it.isNotBlank() } ?: orig
                     }
                     val translatedList = translateBatchParallel(
                         lines = inputsForTranslation,
-                        fallbackOriginalLines = uniqueOriginals,
+                        fallbackOriginalLines = linesToProcess,
                         sourceLang = sourceParam,
                         targetLang = targetLangCode
                     )
-                    val tMap = uniqueOriginals.indices.associate { i ->
-                        uniqueOriginals[i] to decodeHtmlEntities(translatedList.getOrNull(i).orEmpty().trim())
+                    val tMap = linesToProcess.indices.associate { i ->
+                        linesToProcess[i] to decodeHtmlEntities(translatedList.getOrNull(i).orEmpty().trim())
                     }
                     nativeMap to tMap
                 }
 
                 LyricDisplayRule.NON_LATIN_TRILINE -> {
                     val pronDef = async {
-                        val romList = romanizeBatchParallel(uniqueOriginals)
-                        uniqueOriginals.indices.associate { i ->
-                            uniqueOriginals[i] to romList.getOrNull(i).orEmpty().trim()
+                        val romList = romanizeBatchParallel(linesToProcess)
+                        linesToProcess.indices.associate { i ->
+                            linesToProcess[i] to romList.getOrNull(i).orEmpty().trim()
                         }
                     }
                     val transDef = async {
                         val translatedList = translateBatchParallel(
-                            lines = uniqueOriginals,
-                            fallbackOriginalLines = uniqueOriginals,
+                            lines = linesToProcess,
+                            fallbackOriginalLines = linesToProcess,
                             sourceLang = sourceParam,
                             targetLang = targetLangCode
                         )
-                        uniqueOriginals.indices.associate { i ->
-                            uniqueOriginals[i] to decodeHtmlEntities(translatedList.getOrNull(i).orEmpty().trim())
+                        linesToProcess.indices.associate { i ->
+                            linesToProcess[i] to decodeHtmlEntities(translatedList.getOrNull(i).orEmpty().trim())
                         }
                     }
                     pronDef.await() to transDef.await()
                 }
 
                 LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> {
-                    val bayMap = uniqueOriginals.associateWith { toBaybayin(it) }
+                    val bayMap = linesToProcess.associateWith { toBaybayin(it) }
                     val translatedList = translateBatchParallel(
-                        lines = uniqueOriginals,
-                        fallbackOriginalLines = uniqueOriginals,
+                        lines = linesToProcess,
+                        fallbackOriginalLines = linesToProcess,
                         sourceLang = sourceParam,
                         targetLang = targetLangCode
                     )
-                    val tMap = uniqueOriginals.indices.associate { i ->
-                        uniqueOriginals[i] to decodeHtmlEntities(translatedList.getOrNull(i).orEmpty().trim())
+                    val tMap = linesToProcess.indices.associate { i ->
+                        linesToProcess[i] to decodeHtmlEntities(translatedList.getOrNull(i).orEmpty().trim())
                     }
                     bayMap to tMap
                 }
 
                 else -> {
                     val translatedList = translateBatchParallel(
-                        lines = uniqueOriginals,
-                        fallbackOriginalLines = uniqueOriginals,
+                        lines = linesToProcess,
+                        fallbackOriginalLines = linesToProcess,
                         sourceLang = sourceParam,
                         targetLang = targetLangCode
                     )
-                    val tMap = uniqueOriginals.indices.associate { i ->
-                        uniqueOriginals[i] to decodeHtmlEntities(translatedList.getOrNull(i).orEmpty().trim())
+                    val tMap = linesToProcess.indices.associate { i ->
+                        linesToProcess[i] to decodeHtmlEntities(translatedList.getOrNull(i).orEmpty().trim())
                     }
                     emptyMap<String, String>() to tMap
                 }
@@ -969,11 +1205,11 @@ object LyricsTranslator {
                 val rawLine2 = line2ByUnique[rawOrig].orEmpty().replace('\n', ' ').replace("|||", "").trim()
                 val rawTrans = transByUnique[rawOrig].orEmpty().replace('\n', ' ').replace("|||", "").trim()
 
-                // Never emit an unchanged echo of the non-Latin script as English translation
                 val cleanTrans = when {
                     rawTrans.isBlank() -> ""
                     rule == LyricDisplayRule.NON_LATIN_TRILINE && hasNonLatinScript(rawTrans) && targetLangCode.equals("en", ignoreCase = true) -> ""
                     rule == LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE && rawTrans.equals(rawLine2, ignoreCase = true) -> ""
+                    rawTrans.equals(rawOrig, ignoreCase = true) && targetLangCode.equals("en", ignoreCase = true) -> ""
                     else -> rawTrans
                 }
 
@@ -1014,18 +1250,14 @@ object LyricsTranslator {
         formatted
     }
 
-    /**
-     * Convenience entry point returning every single lyric line completely populated
-     * with `(originalLine, nativeScript, romanization, translation)` for both Player and Radio.
-     */
     suspend fun buildCompleteTriLineEntries(
         lrcText: String,
         targetLangCode: String = "en"
     ): List<BilingualLineResult> = withContext(Dispatchers.IO) {
         val parsed = LrcParser.parse(lrcText)
         if (parsed.lines.isEmpty()) return@withContext emptyList()
-        val rule = classifyDisplayRule(lrcText, targetLangCode)
         val transLrc = translateLrc(lrcText, targetLangCode)
+        val rule = classifyDisplayRule(lrcText, targetLangCode)
         val parsedWithTrans = LrcParser.parse(lrcText, transLrc)
 
         parsedWithTrans.lines.map { line ->
@@ -1069,11 +1301,16 @@ object LyricsTranslator {
                 val key = "$langCode|${clean.lowercase(Locale.US)}"
                 nativeScriptCache[key]?.let { return@async it }
 
+                // Clean apostrophe artifacts for Google InputTools (e.g., Armenian `ch'ar` -> `char`)
+                val inputToolsQuery = if (langCode == "hy") {
+                    clean.replace("'", "").replace("’", "")
+                } else clean
+
                 val online = if (itc != null) {
                     sem.withPermit {
                         withTimeoutOrNull(2600L) {
-                            transliterateViaInputTools(clean, itc)
-                        }?.takeIf { it.isNotBlank() && !it.equals(clean, ignoreCase = true) }
+                            transliterateViaInputTools(inputToolsQuery, itc)
+                        }?.takeIf { it.isNotBlank() && hasNonLatinScript(it) }
                     }
                 } else null
 
@@ -1125,10 +1362,11 @@ object LyricsTranslator {
                 "t" to "т", "u" to "у", "f" to "ф", "h" to "х", "j" to "ж"
             )
             "hy" -> listOf(
-                "sh" to "շ", "ch" to "չ", "zh" to "ժ", "kh" to "խ", "gh" to "ղ", "ts" to "ց",
+                "ch'" to "չ", "ts'" to "ց", "t'" to "թ", "p'" to "փ", "k'" to "ք",
+                "sh" to "շ", "ch" to "ճ", "zh" to "ժ", "kh" to "խ", "gh" to "ղ", "ts" to "ծ",
                 "dz" to "ձ", "ye" to "ե", "ev" to "և", "dj" to "ջ", "ou" to "ու",
                 "a" to "ա", "b" to "բ", "g" to "գ", "d" to "դ", "e" to "ե", "z" to "զ",
-                "i" to "ի", "l" to "լ", "k" to "կ", "h" to "հ", "m" to "մ", "y" to "յ",
+                "i" to "ի", "l" to "լ", "k" to "կ", "h" to "հ", "m" to "մ", "y" to "ը",
                 "n" to "ն", "o" to "ո", "p" to "պ", "j" to "ջ", "r" to "ր", "s" to "ս",
                 "v" to "վ", "t" to "տ", "u" to "ու", "q" to "ք", "f" to "ֆ", "x" to "խ"
             )
@@ -1149,16 +1387,17 @@ object LyricsTranslator {
                 "u" to "у", "f" to "ф", "h" to "х", "j" to "й"
             )
             "el" -> listOf(
-                "th" to "θ", "ch" to "χ", "ps" to "ψ", "ks" to "ξ", "ou" to "ου",
+                "th" to "θ", "ch" to "χ", "ps" to "ψ", "ks" to "ξ", "ou" to "ου", "ei" to "ει",
+                "ai" to "αι", "oi" to "οι", "nt" to "ντ", "mp" to "μπ",
                 "a" to "α", "b" to "β", "v" to "β", "g" to "γ", "d" to "δ", "e" to "ε",
                 "z" to "ζ", "i" to "ι", "k" to "κ", "l" to "λ", "m" to "μ", "n" to "ν",
-                "x" to "ξ", "o" to "ο", "p" to "π", "r" to "ρ", "s" to "σ", "t" to "τ",
-                "y" to "υ", "u" to "ου", "f" to "φ"
+                "x" to "ξ", "o" to "ο", "w" to "ω", "p" to "π", "r" to "ρ", "s" to "σ",
+                "t" to "τ", "y" to "υ", "u" to "ου", "f" to "φ", "h" to "η"
             )
             else -> return ""
         }
 
-        val lower = line.lowercase(Locale.US)
+        val lower = line.lowercase(Locale.US).replace("’", "'")
         val out = StringBuilder()
         var i = 0
         while (i < lower.length) {
@@ -1179,10 +1418,6 @@ object LyricsTranslator {
         return out.toString().trim()
     }
 
-    /**
-     * Parallel 16-line chunk batching across 6 concurrent workers with strict line-count alignment
-     * and automatic retry on romanized original if native-script translation echoes unchanged.
-     */
     private suspend fun translateBatchParallel(
         lines: List<String>,
         fallbackOriginalLines: List<String>,
@@ -1222,7 +1457,6 @@ object LyricsTranslator {
         val joined = slice.joinToString("\n")
         var translatedChunk = translateChunkFastRace(joined, sourceLang, targetLang, expectedLineCount = slice.size)
 
-        // If native script failed or returned unchanged non-Latin text when targeting English, retry with original
         val needsFallback = translatedChunk.isNullOrBlank() ||
             translatedChunk.trim().equals(joined.trim(), ignoreCase = true) ||
             (targetLang.equals("en", ignoreCase = true) && hasNonLatinScript(translatedChunk))
@@ -1251,11 +1485,6 @@ object LyricsTranslator {
         return listOf(single?.lines()?.firstOrNull()?.trim().orEmpty())
     }
 
-    /**
-     * Fast Concurrent Engine Race with line-count validation:
-     * Races Google GTX and fixed multi-line Google Clients5 concurrently, ensuring a candidate
-     * with broken line count never beats a properly aligned translation.
-     */
     private suspend fun translateChunkFastRace(
         text: String,
         sourceLang: String,
@@ -1296,7 +1525,6 @@ object LyricsTranslator {
         }
         if (!fastWinner.isNullOrBlank()) return fastWinner
 
-        // Fallback chain if race timed out or line counts mismatched
         val gtxRetry = translateViaGtx(text, "auto", targetLang)
         if (!gtxRetry.isNullOrBlank() && !gtxRetry.trim().equals(text.trim(), ignoreCase = true)) return gtxRetry
 
@@ -1331,10 +1559,6 @@ object LyricsTranslator {
         }
     }.getOrNull()
 
-    /**
-     * Fixed Clients5 multi-element parser: reads ALL elements of the response JSONArray
-     * so multi-line chunks are never truncated to sentence 0.
-     */
     private fun translateViaClients5(text: String, sourceLang: String, targetLang: String): String? = runCatching {
         val q = URLEncoder.encode(text, "UTF-8")
         val sl = if (sourceLang.isBlank()) "auto" else sourceLang
@@ -1539,11 +1763,6 @@ object LyricsTranslator {
         }
     }.getOrNull()
 
-    /**
-     * Comprehensive offline phonetic transliterator supporting Georgian (Mkhedruli + Mtavruli),
-     * Armenian (upper & lower), Kazakh/Chechen/Russian/Ukrainian/Serbian Cyrillic, Hangul,
-     * Hiragana/Katakana, Greek, Arabic/Persian/Urdu, Hebrew, Devanagari, and Thai.
-     */
     fun offlinePhoneticTransliterate(line: String): String {
         if (line.isBlank()) return ""
         val initials = arrayOf("g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h")
