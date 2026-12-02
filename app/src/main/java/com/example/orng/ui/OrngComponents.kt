@@ -1,5 +1,8 @@
 package com.example.orng.ui
 
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -27,22 +30,33 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OndemandVideo
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,6 +86,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -78,6 +94,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -93,7 +110,12 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
+
+// =========================================================================
+// 1. ARCHITECTURAL & EDITORIAL PAPER BACKDROPS
+// =========================================================================
 
 @Composable
 fun OrngBackdrop(
@@ -108,6 +130,8 @@ fun OrngBackdrop(
     } else {
         tokens.paperBackdropStyle
     }
+    val clampedBeat = beatPulse.coerceIn(0f, 1f)
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -116,7 +140,7 @@ fun OrngBackdrop(
                     Brush.verticalGradient(
                         listOf(
                             tokens.palette.bg,
-                            tokens.palette.accent.copy(alpha = if (tokens.palette.isDark) 0.16f else 0.12f),
+                            tokens.palette.accent.copy(alpha = (if (tokens.palette.isDark) 0.16f else 0.12f) + clampedBeat * 0.05f),
                             tokens.palette.bg
                         )
                     )
@@ -129,24 +153,35 @@ fun OrngBackdrop(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val baseInk = tokens.palette.ink
                 val isDark = tokens.palette.isDark
+                val pulseBoost = clampedBeat * 0.05f
                 when (style) {
                     "GRAPH_GRID" -> {
                         val step = 24.dp.toPx()
-                        val lineColor = baseInk.copy(alpha = if (isDark) 0.11f else 0.09f)
-                        val majorColor = baseInk.copy(alpha = if (isDark) 0.20f else 0.16f)
-                        val accentTile = tokens.palette.accent.copy(alpha = if (isDark) 0.12f else 0.10f)
-                        val accentTile2 = tokens.palette.cardHighlight.copy(alpha = if (isDark) 0.11f else 0.14f)
+                        val lineColor = baseInk.copy(alpha = (if (isDark) 0.11f else 0.09f) + pulseBoost * 0.4f)
+                        val majorColor = baseInk.copy(alpha = (if (isDark) 0.20f else 0.16f) + pulseBoost * 0.7f)
+                        val accentTile = tokens.palette.accent.copy(alpha = (if (isDark) 0.12f else 0.10f) + pulseBoost)
+                        val accentTile2 = tokens.palette.cardHighlight.copy(alpha = (if (isDark) 0.11f else 0.14f) + pulseBoost)
                         var x = 0f
                         var col = 0
                         while (x <= size.width) {
-                            drawLine(if (col % 4 == 0) majorColor else lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = if (col % 4 == 0) 1.6f else 1f)
+                            drawLine(
+                                color = if (col % 4 == 0) majorColor else lineColor,
+                                start = Offset(x, 0f),
+                                end = Offset(x, size.height),
+                                strokeWidth = if (col % 4 == 0) 1.6f else 1f
+                            )
                             x += step
                             col++
                         }
                         var y = 0f
                         var row = 0
                         while (y <= size.height) {
-                            drawLine(if (row % 4 == 0) majorColor else lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = if (row % 4 == 0) 1.6f else 1f)
+                            drawLine(
+                                color = if (row % 4 == 0) majorColor else lineColor,
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = if (row % 4 == 0) 1.6f else 1f
+                            )
                             y += step
                             row++
                         }
@@ -166,6 +201,7 @@ fun OrngBackdrop(
                             bIdx++
                         }
                     }
+
                     "SQUARES_CHECKER" -> {
                         val step = 42.dp.toPx()
                         val tileSoft = if (isDark) {
@@ -173,7 +209,7 @@ fun OrngBackdrop(
                         } else {
                             tokens.palette.ink.copy(alpha = 0.038f)
                         }
-                        val tileAccent = tokens.palette.cardHighlight.copy(alpha = if (isDark) 0.06f else 0.10f)
+                        val tileAccent = tokens.palette.cardHighlight.copy(alpha = (if (isDark) 0.06f else 0.10f) + pulseBoost)
                         val gridHairline = baseInk.copy(alpha = if (isDark) 0.08f else 0.065f)
                         val crossColor = baseInk.copy(alpha = if (isDark) 0.22f else 0.18f)
                         var row = 0
@@ -226,11 +262,12 @@ fun OrngBackdrop(
                             rIdx++
                         }
                     }
+
                     "BRUTAL_TILES" -> {
                         val step = 44.dp.toPx()
                         val gap = 7.dp.toPx()
                         val strokeC = baseInk.copy(alpha = if (isDark) 0.11f else 0.085f)
-                        val popC = tokens.palette.cardHighlight.copy(alpha = if (isDark) 0.08f else 0.12f)
+                        val popC = tokens.palette.cardHighlight.copy(alpha = (if (isDark) 0.08f else 0.12f) + pulseBoost)
                         val r = 6.dp.toPx()
                         var row = 0
                         var y = gap
@@ -250,9 +287,10 @@ fun OrngBackdrop(
                             row++
                         }
                     }
+
                     "DOT_MATRIX" -> {
                         val step = 22.dp.toPx()
-                        val dotColor = baseInk.copy(alpha = if (isDark) 0.18f else 0.14f)
+                        val dotColor = baseInk.copy(alpha = (if (isDark) 0.18f else 0.14f) + pulseBoost)
                         var x = step * 0.5f
                         while (x < size.width) {
                             var y = step * 0.5f
@@ -263,6 +301,7 @@ fun OrngBackdrop(
                             x += step
                         }
                     }
+
                     "NOTEBOOK_RULED" -> {
                         val step = 28.dp.toPx()
                         val ruleColor = Color(0xFF4F82D6).copy(alpha = if (isDark) 0.18f else 0.16f)
@@ -275,6 +314,7 @@ fun OrngBackdrop(
                         val marginX = 34.dp.toPx()
                         drawLine(marginColor, Offset(marginX, 0f), Offset(marginX, size.height), strokeWidth = 1.8f)
                     }
+
                     "VINTAGE_NEWSPRINT" -> {
                         val step = 26.dp.toPx()
                         val dotColor = baseInk.copy(alpha = if (isDark) 0.10f else 0.07f)
@@ -293,9 +333,10 @@ fun OrngBackdrop(
                             rowIdx++
                         }
                     }
+
                     "TECH_WIREFRAME" -> {
                         val step = 44.dp.toPx()
-                        val wireColor = baseInk.copy(alpha = if (isDark) 0.16f else 0.12f)
+                        val wireColor = baseInk.copy(alpha = (if (isDark) 0.16f else 0.12f) + pulseBoost * 0.6f)
                         var x = 0f
                         while (x <= size.width) {
                             drawLine(wireColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5f)
@@ -307,6 +348,57 @@ fun OrngBackdrop(
                             y += step
                         }
                     }
+
+                    "CROSSHATCH_BLUEPRINT" -> {
+                        val step = 30.dp.toPx()
+                        val diagCol = baseInk.copy(alpha = if (isDark) 0.09f else 0.07f)
+                        var start = -size.height
+                        while (start < size.width + size.height) {
+                            drawLine(diagCol, Offset(start, 0f), Offset(start + size.height, size.height), strokeWidth = 1.1f)
+                            drawLine(diagCol, Offset(start, size.height), Offset(start + size.height, 0f), strokeWidth = 1.1f)
+                            start += step
+                        }
+                    }
+
+                    "ISOMETRIC_GRID" -> {
+                        val step = 36.dp.toPx()
+                        val isoCol = baseInk.copy(alpha = if (isDark) 0.12f else 0.09f)
+                        val dy = step * 0.577f
+                        var x = -size.height
+                        while (x < size.width + size.height) {
+                            drawLine(isoCol, Offset(x, 0f), Offset(x + size.height * 1.732f, size.height), strokeWidth = 1.1f)
+                            drawLine(isoCol, Offset(x, size.height), Offset(x + size.height * 1.732f, 0f), strokeWidth = 1.1f)
+                            x += step
+                        }
+                        var gx = 0f
+                        while (gx <= size.width) {
+                            drawLine(isoCol.copy(alpha = isoCol.alpha * 0.8f), Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1f)
+                            gx += dy * 1.5f
+                        }
+                    }
+
+                    "CRT_SCANLINES" -> {
+                        val step = 6.dp.toPx()
+                        val scanCol = baseInk.copy(alpha = if (isDark) 0.14f else 0.055f)
+                        var y = 0f
+                        while (y < size.height) {
+                            drawLine(scanCol, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.8f)
+                            y += step
+                        }
+                    }
+
+                    "SWISS_COLUMNS" -> {
+                        val cols = 6
+                        val colW = size.width / cols
+                        val bandCol = tokens.palette.accent.copy(alpha = if (isDark) 0.055f else 0.045f)
+                        val ruleCol = baseInk.copy(alpha = if (isDark) 0.14f else 0.10f)
+                        for (c in 0 until cols) {
+                            if (c % 2 == 0) {
+                                drawRect(bandCol, Offset(c * colW, 0f), Size(colW, size.height))
+                            }
+                            drawLine(ruleCol, Offset(c * colW, 0f), Offset(c * colW, size.height), strokeWidth = 1.2f)
+                        }
+                    }
                 }
             }
         }
@@ -315,7 +407,7 @@ fun OrngBackdrop(
                 enabled = true,
                 reducedMotion = false,
                 alpha = if (tokens.palette.isDark) 0.72f else 0.85f,
-                beatPulse = beatPulse
+                beatPulse = clampedBeat
             )
         }
         content()
@@ -371,19 +463,24 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFourLeafClover(
     }
 }
 
+// =========================================================================
+// 2. CORE NEO-BRUTALIST CARDS, HEADERS & BADGES
+// =========================================================================
+
 @Composable
 fun OrngCard(
     modifier: Modifier = Modifier,
     containerColor: Color? = null,
     onClick: (() -> Unit)? = null,
     windowTitle: String? = null,
+    headerAccentColor: Color? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val tokens = LocalOrngTokens.current
     val shape = RoundedCornerShape(if (tokens.isIosGlass) 24.dp else tokens.cardRadius)
     val baseBg = containerColor ?: tokens.palette.surface
     val bg = if (tokens.isIosGlass) {
-        baseBg.copy(alpha = if (tokens.palette.isDark) 0.52f else 0.78f)
+        baseBg.copy(alpha = if (tokens.palette.isDark) 0.54f else 0.80f)
     } else if (baseBg.alpha < 0.99f) {
         baseBg.compositeOver(tokens.palette.surface)
     } else {
@@ -396,7 +493,7 @@ fun OrngCard(
     } else {
         tokens.palette.borderColor
     }
-    val showRetroDots = tokens.isRetroWindow && windowTitle != null
+    val showRetroDots = (tokens.isRetroWindow && windowTitle != null) || (headerAccentColor != null && windowTitle != null)
 
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -408,7 +505,7 @@ fun OrngCard(
     )
     LaunchedEffect(pressed) {
         if (pressed && onClick != null) {
-            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
     }
 
@@ -443,18 +540,20 @@ fun OrngCard(
                 )
         ) {
             if (showRetroDots) {
-                val barInk = AlbumArtPastelExtractor.ensureReadableInk(tokens.palette.ink, tokens.palette.cardHighlight)
+                val barBg = headerAccentColor ?: tokens.palette.cardHighlight
+                val barInk = AlbumArtPastelExtractor.ensureReadableInk(tokens.palette.ink, barBg)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(tokens.palette.cardHighlight)
+                        .background(barBg)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
                     ) {
                         repeat(3) {
                             Box(
@@ -552,7 +651,13 @@ fun WorlyCurvedHeaderCard(
     val tokens = LocalOrngTokens.current
     val waveColor = if (tokens.showCurvedHeader) tokens.palette.accent else tokens.palette.accent.copy(alpha = 0.88f)
     val onWave = tokens.palette.onAccent
-    val armWave = 0f
+    val inf = rememberInfiniteTransition(label = "worly_wave_anim")
+    val armWave by inf.animateFloat(
+        initialValue = -6f,
+        targetValue = 6f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "worly_arm"
+    )
 
     OrngCard(containerColor = tokens.palette.surface, onClick = onClick, modifier = modifier) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -689,12 +794,17 @@ fun OrngPillBadge(
     }
 }
 
+// =========================================================================
+// 3. COVER ART & MULTI-ART COLLAGE RENDERERS
+// =========================================================================
+
 @Composable
 fun GenerativeAlbumCover(
     track: TrackEntity?,
     size: Dp = 64.dp,
     cornerRadius: Dp = 14.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showHiResBadge: Boolean = false
 ) {
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
@@ -706,8 +816,8 @@ fun GenerativeAlbumCover(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(Brush.linearGradient(listOf(seed, accent.copy(alpha = 0.65f))))
-            .border(1.2.dp, tokens.palette.borderColor, shape),
+            .background(Brush.linearGradient(listOf(seed, accent.copy(alpha = 0.72f))))
+            .border(1.6.dp, tokens.palette.borderColor, shape),
         contentAlignment = Alignment.Center
     ) {
         if (!track?.artUri.isNullOrBlank()) {
@@ -715,7 +825,7 @@ fun GenerativeAlbumCover(
                 ImageRequest.Builder(context)
                     .data(track?.artUri)
                     .allowHardware(false)
-                    .crossfade(false)
+                    .crossfade(160)
                     .build()
             }
             AsyncImage(
@@ -728,19 +838,51 @@ fun GenerativeAlbumCover(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = this.size.width * 0.5f
                 val cy = this.size.height * 0.5f
-                drawCircle(Color.White.copy(alpha = 0.25f), radius = this.size.minDimension * 0.36f, center = Offset(cx, cy))
-                drawCircle(accent.copy(alpha = 0.35f), radius = this.size.minDimension * 0.22f, center = Offset(cx, cy), style = Stroke(2.5f))
-                drawCircle(Color.White.copy(alpha = 0.85f), radius = this.size.minDimension * 0.08f, center = Offset(cx, cy))
+                val minDim = this.size.minDimension
+                drawCircle(Color(0xFF14151E).copy(alpha = 0.22f), radius = minDim * 0.42f, center = Offset(cx, cy))
+                drawCircle(Color.White.copy(alpha = 0.24f), radius = minDim * 0.34f, center = Offset(cx, cy))
+                drawCircle(accent.copy(alpha = 0.42f), radius = minDim * 0.23f, center = Offset(cx, cy), style = Stroke(2.5f))
+                drawCircle(Color.White.copy(alpha = 0.88f), radius = minDim * 0.085f, center = Offset(cx, cy))
+                if (minDim > 80f) {
+                    val tick = 5.dp.toPx()
+                    val m = 5.dp.toPx()
+                    drawLine(Color(0x55111111), Offset(m, m), Offset(m + tick, m), 1.5f)
+                    drawLine(Color(0x55111111), Offset(m, m), Offset(m, m + tick), 1.5f)
+                }
             }
             if (size >= 56.dp) {
                 Icon(
                     imageVector = Icons.Rounded.MusicNote,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
+                    tint = Color.White.copy(alpha = 0.88f),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(4.dp)
+                        .padding(5.dp)
                         .size(14.dp)
+                )
+            }
+        }
+
+        if (showHiResBadge && track != null && (track.bitDepth >= 24 || track.sampleRateHz >= 88_200) && size >= 64.dp) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Color(0xFFFFD84D))
+                    .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(5.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.5.dp)
+            ) {
+                Text(
+                    text = "HR",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Black
+                    ),
+                    color = Color(0xFF111111),
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -813,6 +955,10 @@ fun AlbumMultiCoverArtwork(
     }
 }
 
+// =========================================================================
+// 4. PRECISION SEEKBARS & ROTARY AUDIO KNOBS
+// =========================================================================
+
 @Composable
 fun WaveformScrubber(
     peaksJson: String,
@@ -824,12 +970,22 @@ fun WaveformScrubber(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val peaks = remember(peaksJson) {
         runCatching { Json.decodeFromString<List<Float>>(peaksJson) }
             .getOrDefault(List(72) { 0.42f })
             .ifEmpty { List(72) { 0.42f } }
     }
     var isScrubbing by remember { mutableStateOf(false) }
+    var lastHapticBucket by remember { mutableIntStateOf(-1) }
+
+    fun fireScrubHaptic(frac: Float) {
+        val bucket = (frac * 24f).roundToInt()
+        if (bucket != lastHapticBucket) {
+            lastHapticBucket = bucket
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
 
     Canvas(
         modifier = modifier
@@ -838,8 +994,10 @@ fun WaveformScrubber(
             .testTag("waveform_scrubber")
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
+                    val f = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     onScrubbingChanged(true)
-                    onSeekFraction((offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
+                    onSeekFraction(f)
                     onScrubbingChanged(false)
                 }
             }
@@ -847,6 +1005,7 @@ fun WaveformScrubber(
                 detectHorizontalDragGestures(
                     onDragStart = {
                         isScrubbing = true
+                        lastHapticBucket = -1
                         onScrubbingChanged(true)
                     },
                     onDragEnd = {
@@ -858,7 +1017,9 @@ fun WaveformScrubber(
                         onScrubbingChanged(false)
                     },
                     onHorizontalDrag = { change, _ ->
-                        onSeekFraction((change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
+                        val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        fireScrubHaptic(f)
+                        onSeekFraction(f)
                     }
                 )
             }
@@ -876,6 +1037,8 @@ fun WaveformScrubber(
                 size = Size((abEndFrac - abStartFrac) * w, h - 4f),
                 cornerRadius = CornerRadius(10f, 10f)
             )
+            drawLine(tokens.palette.success, Offset(abStartFrac * w, 4f), Offset(abStartFrac * w, h - 4f), strokeWidth = 2.6f)
+            drawLine(tokens.palette.warning, Offset(abEndFrac * w, 4f), Offset(abEndFrac * w, h - 4f), strokeWidth = 2.6f)
         }
 
         peaks.forEachIndexed { idx, amp ->
@@ -898,6 +1061,13 @@ fun WaveformScrubber(
         }
 
         val px = (progress.coerceIn(0f, 1f) * w)
+        if (isScrubbing) {
+            drawCircle(
+                color = tokens.palette.accent.copy(alpha = 0.28f),
+                radius = 15f,
+                center = Offset(px, h * 0.5f)
+            )
+        }
         drawLine(
             color = tokens.palette.ink,
             start = Offset(px, 2f),
@@ -907,15 +1077,21 @@ fun WaveformScrubber(
         )
         drawCircle(
             color = tokens.palette.accent,
-            radius = if (isScrubbing) 8f else 5.5f,
+            radius = if (isScrubbing) 8.5f else 5.5f,
             center = Offset(px, h * 0.5f)
+        )
+        drawCircle(
+            color = tokens.palette.ink,
+            radius = if (isScrubbing) 8.5f else 5.5f,
+            center = Offset(px, h * 0.5f),
+            style = Stroke(width = 1.8f)
         )
 
         abStartFrac?.let {
-            drawCircle(tokens.palette.success, radius = 6f, center = Offset(it * w, 6f))
+            drawCircle(tokens.palette.success, radius = 5.5f, center = Offset(it * w, 6f))
         }
         abEndFrac?.let {
-            drawCircle(tokens.palette.warning, radius = 6f, center = Offset(it * w, 6f))
+            drawCircle(tokens.palette.warning, radius = 5.5f, center = Offset(it * w, 6f))
         }
     }
 }
@@ -1265,11 +1441,25 @@ fun PowerampRotaryKnob(
     value: Float,
     onValueChange: (Float) -> Unit,
     accentColor: Color? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    defaultValue: Float = 0.5f
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val activeCol = accentColor ?: tokens.palette.accent
     val clamped = value.coerceIn(0f, 1f)
+    var lastDetent by remember { mutableIntStateOf((clamped * 10f).roundToInt()) }
+
+    fun updateWithDetent(nextVal: Float) {
+        val safe = nextVal.coerceIn(0f, 1f)
+        val detent = (safe * 10f).roundToInt()
+        if (detent != lastDetent) {
+            lastDetent = detent
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        onValueChange(safe)
+    }
+
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1280,14 +1470,20 @@ fun PowerampRotaryKnob(
                 .size(102.dp)
                 .pointerInput(clamped) {
                     detectVerticalDragGestures { _, dragAmount ->
-                        onValueChange((clamped - dragAmount / 240f).coerceIn(0f, 1f))
+                        updateWithDetent(clamped - dragAmount / 240f)
                     }
                 }
                 .pointerInput(clamped) {
-                    detectTapGestures { offset ->
-                        val frac = if (offset.x > size.width * 0.5f) (clamped + 0.1f) else (clamped - 0.1f)
-                        onValueChange(frac.coerceIn(0f, 1f))
-                    }
+                    detectTapGestures(
+                        onDoubleTap = {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            updateWithDetent(defaultValue)
+                        },
+                        onTap = { offset ->
+                            val frac = if (offset.x > size.width * 0.5f) (clamped + 0.1f) else (clamped - 0.1f)
+                            updateWithDetent(frac)
+                        }
+                    )
                 },
             contentAlignment = Alignment.Center
         ) {
@@ -1315,6 +1511,10 @@ fun PowerampRotaryKnob(
                 drawCircle(tokens.palette.ink, radius = knobR, center = Offset(cx + 3.dp.toPx(), cy + 3.dp.toPx()))
                 drawCircle(tokens.palette.surface, radius = knobR, center = Offset(cx, cy))
                 drawCircle(tokens.palette.ink, radius = knobR, center = Offset(cx, cy), style = Stroke(2.5.dp.toPx()))
+
+                // Subtle inner center cap
+                drawCircle(tokens.palette.surface2, radius = knobR * 0.36f, center = Offset(cx, cy))
+                drawCircle(tokens.palette.ink.copy(alpha = 0.35f), radius = knobR * 0.36f, center = Offset(cx, cy), style = Stroke(1.4.dp.toPx()))
 
                 drawArc(
                     color = activeCol,
@@ -1345,6 +1545,10 @@ fun PowerampRotaryKnob(
     }
 }
 
+// =========================================================================
+// 5. FLOATING MINI PLAYER BAR & LIVE AUDIO EQ
+// =========================================================================
+
 @Composable
 fun MiniPlayerBar(
     track: TrackEntity?,
@@ -1355,14 +1559,17 @@ fun MiniPlayerBar(
     onExpand: () -> Unit,
     onOpenQueue: (() -> Unit)? = null,
     onOpenVideo: (() -> Unit)? = null,
+    onSkipPrev: (() -> Unit)? = null,
     trailingBuddy: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     if (track == null) return
     val shape = RoundedCornerShape(tokens.cardRadius)
     val shadowDp = if (tokens.shadowOffset > 0.dp) 3.5.dp else 2.dp
     var dragAccumY by remember { mutableFloatStateOf(0f) }
+    var dragAccumX by remember { mutableFloatStateOf(0f) }
 
     val isOnlineStream = remember(track.id, track.uriString) {
         track.id.startsWith("yt_") ||
@@ -1403,8 +1610,30 @@ fun MiniPlayerBar(
                         onDragStart = { dragAccumY = 0f },
                         onVerticalDrag = { _, dragAmount -> dragAccumY += dragAmount },
                         onDragEnd = {
-                            if (dragAccumY < -42f) onExpand()
+                            if (dragAccumY < -42f) {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                onExpand()
+                            }
                             dragAccumY = 0f
+                        }
+                    )
+                }
+                .pointerInput(onSkipPrev) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragAccumX = 0f },
+                        onHorizontalDrag = { _, dragAmount -> dragAccumX += dragAmount },
+                        onDragEnd = {
+                            when {
+                                dragAccumX < -72f -> {
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    onSkipNext()
+                                }
+                                dragAccumX > 72f && onSkipPrev != null -> {
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    onSkipPrev()
+                                }
+                            }
+                            dragAccumX = 0f
                         }
                     )
                 }
@@ -1597,11 +1826,37 @@ fun NeoBrutalMiniEqBars(
     }
 }
 
+// =========================================================================
+// 6. TIME, SIZE & HAPTIC INTERACTION HELPERS
+// =========================================================================
+
 fun formatDurationMs(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val min = totalSec / 60L
+    val hrs = totalSec / 3600L
+    val min = (totalSec % 3600L) / 60L
     val sec = totalSec % 60L
-    return String.format(Locale.US, "%d:%02d", min, sec)
+    return if (hrs > 0L) {
+        String.format(Locale.US, "%d:%02d:%02d", hrs, min, sec)
+    } else {
+        String.format(Locale.US, "%d:%02d", min, sec)
+    }
+}
+
+fun formatDurationVerbose(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hrs = totalSec / 3600L
+    val min = (totalSec % 3600L) / 60L
+    val sec = totalSec % 60L
+    return when {
+        hrs > 0L -> "${hrs}h ${min}m"
+        min > 0L -> "${min}m ${sec}s"
+        else -> "${sec}s"
+    }
+}
+
+fun formatEstimatedFileSizeMb(bitrateKbps: Int, durationMs: Long): String {
+    val mb = (bitrateKbps.coerceAtLeast(64) * (durationMs / 1000.0)) / 8192.0
+    return String.format(Locale.US, "%.1f MB", mb)
 }
 
 fun Modifier.bouncyClick(onClick: () -> Unit): Modifier = composed {
@@ -1610,7 +1865,7 @@ fun Modifier.bouncyClick(onClick: () -> Unit): Modifier = composed {
     val view = LocalView.current
     LaunchedEffect(pressed) {
         if (pressed) {
-            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
     }
     val scale by animateFloatAsState(
@@ -1649,7 +1904,7 @@ fun CuteSparkleOverlay(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
-    val progress = remember { androidx.compose.animation.core.Animatable(1f) }
+    val progress = remember { Animatable(1f) }
     LaunchedEffect(burstKey) {
         if (burstKey > 0) {
             progress.snapTo(0f)
@@ -1718,6 +1973,10 @@ fun CuteMoodAndStudyStrip(
     }
 }
 
+// =========================================================================
+// 7. TACTILE NEO-BRUTALIST FORM CONTROLS (SWITCH, SLIDER, BUTTONS, PILLS)
+// =========================================================================
+
 @Composable
 fun NeoBrutalSwitch(
     checked: Boolean,
@@ -1726,7 +1985,12 @@ fun NeoBrutalSwitch(
     activeTrackColor: Color? = null
 ) {
     val tokens = LocalOrngTokens.current
-    val trackBg = if (checked) (activeTrackColor ?: tokens.palette.accent) else tokens.palette.surface2
+    val view = LocalView.current
+    val trackBg by animateColorAsState(
+        targetValue = if (checked) (activeTrackColor ?: tokens.palette.accent) else tokens.palette.surface2,
+        animationSpec = tween(150),
+        label = "nb_switch_track"
+    )
     val thumbOffset by animateFloatAsState(
         targetValue = if (checked) 24f else 0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
@@ -1735,7 +1999,10 @@ fun NeoBrutalSwitch(
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .bouncyClick { onCheckedChange(!checked) },
+            .bouncyClick {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onCheckedChange(!checked)
+            },
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -1781,9 +2048,21 @@ fun NeoBrutalSlider(
     fillColor: Color? = null
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val frac = ((value - valueRange.start) / span).coerceIn(0f, 1f)
     val barFill = fillColor ?: tokens.palette.accent
+    var lastDetent by remember { mutableIntStateOf((frac * 20f).roundToInt()) }
+
+    fun emitValue(f: Float) {
+        val clamped = f.coerceIn(0f, 1f)
+        val detent = (clamped * 20f).roundToInt()
+        if (detent != lastDetent) {
+            lastDetent = detent
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        onValueChange(valueRange.start + clamped * span)
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -1791,15 +2070,13 @@ fun NeoBrutalSlider(
             .height(36.dp)
             .pointerInput(valueRange) {
                 detectTapGestures { pos ->
-                    val f = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    onValueChange(valueRange.start + f * span)
+                    emitValue(pos.x / size.width.coerceAtLeast(1))
                 }
             }
             .pointerInput(valueRange) {
                 detectHorizontalDragGestures { change, _ ->
                     change.consume()
-                    val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    onValueChange(valueRange.start + f * span)
+                    emitValue(change.position.x / size.width.coerceAtLeast(1))
                 }
             },
         contentAlignment = Alignment.CenterStart
@@ -1827,8 +2104,16 @@ fun NeoBrutalSlider(
                     .background(barFill)
             )
         }
-        val thumbW = 18.dp
+        val thumbW = 19.dp
         val thumbX = (totalW - thumbW) * frac
+        Box(
+            modifier = Modifier
+                .offset(x = thumbX + 1.5.dp, y = 1.5.dp)
+                .width(thumbW)
+                .height(24.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(tokens.palette.ink)
+        )
         Box(
             modifier = Modifier
                 .offset(x = thumbX)
@@ -1836,8 +2121,16 @@ fun NeoBrutalSlider(
                 .height(24.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(tokens.palette.cardHighlight)
-                .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(6.dp))
-        )
+                .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(6.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .height(10.dp)
+                    .background(Color(0xFF111111))
+            )
+        }
     }
 }
 
@@ -1854,7 +2147,7 @@ fun NeoBrutalCircleButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val view = LocalView.current
     LaunchedEffect(pressed) {
-        if (pressed) view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+        if (pressed) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     }
     val shift by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
@@ -1910,7 +2203,7 @@ fun NeoBrutalOptionPill(
     val pressed by interactionSource.collectIsPressedAsState()
     val view = LocalView.current
     LaunchedEffect(pressed) {
-        if (pressed) view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+        if (pressed) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     }
     val bg = if (selected) (selectedColor ?: tokens.palette.accent) else if (tokens.isIosGlass) tokens.palette.surface.copy(alpha = 0.65f) else tokens.palette.surface
     val fg = AlbumArtPastelExtractor.ensureReadableInk(
@@ -2078,6 +2371,506 @@ fun NeoBrutalTickerBar(
                         spacing = MarqueeSpacing(0.dp),
                         velocity = 44.dp
                     )
+            )
+        }
+    }
+}
+
+// =========================================================================
+// 8. SHARED ZERO-CROP EDGE-TO-EDGE MODAL KIT & EDITORIAL STUDIO COMPONENTS
+// =========================================================================
+
+/**
+ * Universal zero-crop edge-to-edge full-screen modal sheet for Library Options, Seekbar Studio,
+ * Custom Theme Studio, Delete Track, Account Sign-In, and Country Picker modals.
+ * Extends [headerColor] seamlessly behind the status bar & camera cutout.
+ */
+@Composable
+fun BounzeEdgeToEdgeModalSheet(
+    title: String,
+    subtitle: String,
+    headerColor: Color,
+    onDismiss: () -> Unit,
+    trailingAction: (@Composable () -> Unit)? = null,
+    scrollable: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val isLightHeader = headerColor.luminance() > 0.35f
+
+    BounzeFullBleedDialog(
+        onDismissRequest = onDismiss,
+        lightStatusBarIcons = isLightHeader
+    ) {
+        OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+            ) {
+                BrutalModalTopHeader(
+                    title = title,
+                    subtitle = subtitle,
+                    headerBg = headerColor,
+                    onClose = onDismiss,
+                    trailingAction = trailingAction
+                )
+                val bodyMod = if (scrollable) {
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .padding(bottom = navBottomInset + 20.dp)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .padding(bottom = navBottomInset + 12.dp)
+                }
+                Column(
+                    modifier = bodyMod,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    content = content
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Edge-to-edge Neo-Brutalist confirmation modal for destructive or high-impact actions
+ * (Delete Track, Clear Playlist, Reset Studio, etc.) with zero top crop.
+ */
+@Composable
+fun BounzeBrutalConfirmModal(
+    title: String,
+    subtitle: String,
+    message: String,
+    confirmLabel: String = "CONFIRM",
+    cancelLabel: String = "CANCEL",
+    isDestructive: Boolean = true,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val view = LocalView.current
+    val headerBg = if (isDestructive) Color(0xFFFF6B57) else Color(0xFFFFD84D)
+
+    BounzeEdgeToEdgeModalSheet(
+        title = title,
+        subtitle = subtitle,
+        headerColor = headerBg,
+        onDismiss = onDismiss,
+        scrollable = false
+    ) {
+        Spacer(Modifier.weight(0.35f))
+        NeoBrutal3DCard(
+            faceColor = tokens.palette.surface,
+            extrudeColor = headerBg
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(headerBg)
+                        .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isDestructive) Icons.Rounded.DeleteForever else Icons.Rounded.Warning,
+                        contentDescription = null,
+                        tint = Color(0xFF111111),
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                    color = tokens.palette.ink,
+                    textAlign = TextAlign.Center
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    BrutalMechanicalButton(
+                        onClick = onDismiss,
+                        containerColor = tokens.palette.surface2,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(vertical = 13.dp)
+                    ) {
+                        Text(
+                            text = cancelLabel,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = tokens.palette.ink,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    BrutalMechanicalButton(
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            onConfirm()
+                            onDismiss()
+                        },
+                        containerColor = if (isDestructive) Color(0xFFFF4D6D) else Color(0xFFCCFF00),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(vertical = 13.dp)
+                    ) {
+                        Text(
+                            text = confirmLabel,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = if (isDestructive) Color.White else Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.weight(0.65f))
+    }
+}
+
+@Composable
+fun BounzeSectionBanner(
+    title: String,
+    badge: String? = null,
+    badgeColor: Color = Color(0xFFCCFF00),
+    actionLabel: String? = null,
+    onActionClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalOrngTokens.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(5.dp)
+                    .height(20.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(badgeColor)
+                    .border(1.2.dp, tokens.palette.ink, RoundedCornerShape(3.dp))
+            )
+            Text(
+                text = title.uppercase(Locale.US),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = tokens.displayFont,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.6.sp
+                ),
+                color = tokens.palette.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!badge.isNullOrBlank()) {
+                OrngPillBadge(text = badge, bgColor = badgeColor, contentColor = Color(0xFF111111), useMono = true)
+            }
+        }
+        if (!actionLabel.isNullOrBlank() && onActionClick != null) {
+            NeoBrutalOptionPill(
+                label = actionLabel,
+                selected = false,
+                onClick = onActionClick
+            )
+        }
+    }
+}
+
+@Composable
+fun BounzeMetricBadgeTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    subtext: String? = null,
+    onClick: (() -> Unit)? = null
+) {
+    val tokens = LocalOrngTokens.current
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = modifier
+            .padding(end = 3.5.dp, bottom = 3.5.dp)
+            .then(if (onClick != null) Modifier.bouncyClick(onClick) else Modifier)
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 3.5.dp, y = 3.5.dp)
+                .clip(shape)
+                .background(tokens.palette.ink)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(accent)
+                .border(2.2.dp, tokens.palette.ink, shape)
+                .padding(horizontal = 11.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label.uppercase(Locale.US),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 8.5.sp
+                ),
+                color = Color(0xFF111111),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontFamily = tokens.displayFont,
+                    fontWeight = FontWeight.Black
+                ),
+                color = Color(0xFF111111),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtext.isNullOrBlank()) {
+                Text(
+                    text = subtext,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.5.sp),
+                    color = Color(0xFF282433),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BounzeAudioFormatBadgeRow(
+    track: TrackEntity,
+    modifier: Modifier = Modifier
+) {
+    val isLossless = track.codec.uppercase(Locale.US) in setOf("FLAC", "WAV", "ALAC", "AIFF", "DSF")
+    val isHiRes = track.bitDepth >= 24 || track.sampleRateHz >= 88_200
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (isHiRes) {
+            OrngPillBadge(text = "HI-RES ${track.bitDepth}-BIT", bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111), useMono = true)
+        }
+        OrngPillBadge(
+            text = if (isLossless) "LOSSLESS ${track.codec}" else track.codec,
+            bgColor = Color(0xFFCCFF00),
+            contentColor = Color(0xFF111111),
+            useMono = true
+        )
+        OrngPillBadge(
+            text = "${String.format(Locale.US, "%.1f", track.sampleRateHz / 1000f)} KHZ",
+            bgColor = Color(0xFF7CD4FF),
+            contentColor = Color(0xFF111111),
+            useMono = true
+        )
+        if (track.bitrateKbps > 0) {
+            OrngPillBadge(
+                text = "${track.bitrateKbps} KBPS",
+                bgColor = Color(0xFFC7B8FF),
+                contentColor = Color(0xFF111111),
+                useMono = true
+            )
+        }
+    }
+}
+
+@Composable
+fun BounzeSegmentedControl(
+    options: List<Pair<String, String>>,
+    selectedId: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    activeBg: Color = Color(0xFFCCFF00)
+) {
+    val tokens = LocalOrngTokens.current
+    val shape = RoundedCornerShape(14.dp)
+    Box(modifier = modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 3.dp, y = 3.dp)
+                .clip(shape)
+                .background(tokens.palette.ink)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(tokens.palette.surface)
+                .border(2.2.dp, tokens.palette.ink, shape)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            options.forEach { (id, label) ->
+                val isSel = id == selectedId
+                val pillBg by animateColorAsState(
+                    targetValue = if (isSel) activeBg else Color.Transparent,
+                    animationSpec = tween(140),
+                    label = "seg_bg_$id"
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(pillBg)
+                        .then(if (isSel) Modifier.border(1.8.dp, Color(0xFF111111), RoundedCornerShape(10.dp)) else Modifier)
+                        .bouncyClick { onSelect(id) }
+                        .padding(vertical = 8.dp, horizontal = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label.uppercase(Locale.US),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 10.sp
+                        ),
+                        color = if (isSel) Color(0xFF111111) else tokens.palette.inkMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BounzeEmptyStateCard(
+    title: String,
+    subtitle: String,
+    ctaLabel: String? = null,
+    onCtaClick: (() -> Unit)? = null,
+    accentColor: Color = Color(0xFFFFD84D),
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalOrngTokens.current
+    OrngCard(containerColor = tokens.palette.surface, modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            NeoBrutalWinkingMascot(size = 64.dp, isWinking = true, beatPulse = 0.25f)
+            Text(
+                text = title.uppercase(Locale.US),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = tokens.displayFont,
+                    fontWeight = FontWeight.Black
+                ),
+                color = tokens.palette.ink,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.palette.inkMuted,
+                textAlign = TextAlign.Center
+            )
+            if (!ctaLabel.isNullOrBlank() && onCtaClick != null) {
+                BrutalMechanicalButton(
+                    onClick = onCtaClick,
+                    containerColor = accentColor,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 11.dp)
+                ) {
+                    Text(
+                        text = ctaLabel.uppercase(Locale.US),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = Color(0xFF111111)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BounzeLoadingPulseBanner(
+    label: String,
+    accentColor: Color = Color(0xFFCCFF00),
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalOrngTokens.current
+    val inf = rememberInfiniteTransition(label = "bounze_loading_pulse")
+    val slideFrac by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(950, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "loading_slide"
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF14151E))
+            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = label.uppercase(Locale.US),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = tokens.monoFont,
+                fontWeight = FontWeight.Black
+            ),
+            color = accentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(Color(0xFF282B3A))
+        ) {
+            val pillW = maxWidth * 0.36f
+            Box(
+                modifier = Modifier
+                    .offset(x = (maxWidth - pillW) * slideFrac)
+                    .width(pillW)
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(accentColor)
             )
         }
     }
