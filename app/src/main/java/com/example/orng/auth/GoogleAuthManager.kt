@@ -39,6 +39,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -66,7 +68,7 @@ internal data class StoredAuthSession(
 ) {
     fun toSnapshot(): GoogleAccountSnapshot = GoogleAccountSnapshot(
         uid = uid,
-        displayName = displayName.ifBlank { email.substringBefore('@').ifBlank { "Bounze Listener" } },
+        displayName = displayName.ifBlank { email.substringBefore('@').ifBlank { "BOUNZE Listener" } },
         email = email,
         photoUrl = photoUrl,
         authProvider = provider
@@ -80,9 +82,10 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 /**
- * Auth Manager supporting:
- * 1. Google OIDC via Jetpack Credential Manager (stock Play Services & microG GmsCore).
- * 2. Supabase Auth (GoTrue) with Google OAuth & Email/Password (`bounze://auth/callback`).
+ * Full-stack Auth Manager supporting:
+ * 1. Native Google OIDC via Jetpack Credential Manager (with SHA-256 nonce + 2-tier option fallback).
+ * 2. Supabase GoTrue Auth: ID-Token Exchange, OAuth 2.0 PKCE (`?code=...`), Implicit (`#access_token=...`),
+ *    Email/Password, and automatic refresh token rotation.
  * 3. Instant local session persistence with NonCancellable sign-out cleanup.
  */
 object GoogleAuthManager {
@@ -100,9 +103,11 @@ object GoogleAuthManager {
     private const val KEY_PROVIDER = "provider"
     private const val KEY_SUPABASE_URL = "supabase_url"
     private const val KEY_SUPABASE_PUBLISHABLE_KEY = "supabase_publishable_key"
+    private const val KEY_PKCE_VERIFIER = "pkce_code_verifier"
     private const val OAUTH_REDIRECT_URI = "bounze://auth/callback"
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val secureRandom = SecureRandom()
 
     @Volatile
     private var appContextRef: Context? = null
@@ -115,7 +120,9 @@ object GoogleAuthManager {
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
             .callTimeout(18, TimeUnit.SECONDS)
-            .connectionPool(ConnectionPool(4, 5, TimeUnit.MINUTES))
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
             .build()
     }
 
@@ -163,6 +170,21 @@ object GoogleAuthManager {
         )
         cachedSession = restored
         return restored
+    }
+
+    internal suspend fun ensureValidAccessToken(context: Context): String? {
+        val appCtx = context.applicationContext
+        val session = currentSession(appCtx) ?: return null
+        if (session.accessToken.isBlank()) return null
+        val nowSec = System.currentTimeMillis() / 1000L
+        if (session.expiresAtEpochSec > 0L && nowSec >= session.expiresAtEpochSec - 90L && session.refreshToken.isNotBlank()) {
+            val refreshed = refreshSupabaseToken(appCtx, session)
+            if (refreshed != null) {
+                saveSession(appCtx, refreshed)
+                return refreshed.accessToken.takeIf { it.isNotBlank() }
+            }
+        }
+        return session.accessToken
     }
 
     internal fun persistExternalSession(
@@ -221,6 +243,7 @@ object GoogleAuthManager {
             .remove(KEY_REFRESH_TOKEN)
             .remove(KEY_EXPIRES_AT)
             .remove(KEY_PROVIDER)
+            .remove(KEY_PKCE_VERIFIER)
             .apply()
     }
 
@@ -259,9 +282,13 @@ object GoogleAuthManager {
             return
         }
 
+        val rawNonce = generateRandomUrlSafeString(32)
+        val hashedNonce = sha256Hex(rawNonce)
+
         val googleIdOption = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(true)
             .setServerClientId(clientId)
+            .setNonce(hashedNonce)
             .setAutoSelectEnabled(true)
             .build()
         val request = GetCredentialRequest.Builder()
@@ -273,7 +300,7 @@ object GoogleAuthManager {
                 val cred = credentialManager.getCredential(context, request).credential
                 if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
-                    val session = finalizeGoogleIdToken(appCtx, googleCred)
+                    val session = finalizeGoogleIdToken(appCtx, googleCred, rawNonce)
                     if (session != null) {
                         saveSession(appCtx, session)
                         onAuthSuccess(session.toSnapshot())
@@ -301,7 +328,7 @@ object GoogleAuthManager {
         appContextRef = appCtx
         val activity = context.findActivity()
         if (activity == null) {
-            onAuthError("Unable to launch Sign-In from current context")
+            onAuthError("Unable to launch Sign-In from current screen")
             return
         }
 
@@ -310,8 +337,14 @@ object GoogleAuthManager {
 
         if (clientId.isBlank()) {
             if (supabaseCfg != null) {
-                launchSupabaseGoogleOAuthBrowser(activity, supabaseCfg.first)
-                onAuthError("Complete sign-in in your browser and return to Bounze")
+                val opened = launchSupabaseGoogleOAuthBrowser(activity, supabaseCfg.first)
+                if (opened) {
+                    onAuthError("Complete Google sign-in in your browser and return to BOUNZE!")
+                } else {
+                    val localSession = createOfflineSyncSession(appCtx)
+                    saveSession(appCtx, localSession)
+                    onAuthSuccess(localSession.toSnapshot())
+                }
             } else {
                 val localSession = createOfflineSyncSession(appCtx)
                 saveSession(appCtx, localSession)
@@ -320,51 +353,87 @@ object GoogleAuthManager {
             return
         }
 
-        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(signInOption)
+        val rawNonce = generateRandomUrlSafeString(32)
+        val hashedNonce = sha256Hex(rawNonce)
+
+        val primaryOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId)
+            .setNonce(hashedNonce)
+            .build()
+        val primaryRequest = GetCredentialRequest.Builder()
+            .addCredentialOption(primaryOption)
             .build()
 
         scope.launch {
             try {
-                val cred = credentialManager.getCredential(activity, request).credential
-                if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
-                    val session = finalizeGoogleIdToken(appCtx, googleCred)
-                    if (session != null) {
-                        saveSession(appCtx, session)
-                        onAuthSuccess(session.toSnapshot())
-                    } else {
-                        onAuthError("Could not parse Google account profile")
-                    }
-                } else {
-                    onAuthError("Unexpected credential type returned")
-                }
+                val cred = credentialManager.getCredential(activity, primaryRequest).credential
+                handleGoogleCredentialResult(appCtx, cred, rawNonce, onAuthSuccess, onAuthError)
             } catch (e: GetCredentialCancellationException) {
                 Log.w(TAG, "Sign-In cancelled by user: ${e.message}")
                 onAuthCancelled()
-            } catch (e: NoCredentialException) {
-                Log.w(TAG, "No Credential Manager provider: ${e.message}")
-                if (supabaseCfg != null) {
-                    launchSupabaseGoogleOAuthBrowser(activity, supabaseCfg.first)
-                    onAuthError("Opened browser sign-in — return to Bounze after signing in")
-                } else {
-                    val localSession = createOfflineSyncSession(appCtx)
-                    saveSession(appCtx, localSession)
-                    onAuthSuccess(localSession.toSnapshot())
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Google OIDC Sign-In failed", e)
-                if (supabaseCfg != null) {
-                    launchSupabaseGoogleOAuthBrowser(activity, supabaseCfg.first)
-                    onAuthError("Opened browser sign-in — return to Bounze after signing in")
-                } else {
-                    onAuthError(e.localizedMessage ?: "Sign-In failed")
+            } catch (primaryErr: Exception) {
+                Log.w(TAG, "Primary Sign-In option failed (${primaryErr.javaClass.simpleName}): ${primaryErr.message}")
+                // Tier 2: Try GetGoogleIdOption (works on older Play Services & microG GmsCore)
+                try {
+                    val fallbackOption = GetGoogleIdOption.Builder()
+                        .setFilterByAuthorizedAccounts(false)
+                        .setServerClientId(clientId)
+                        .setNonce(hashedNonce)
+                        .build()
+                    val fallbackRequest = GetCredentialRequest.Builder()
+                        .addCredentialOption(fallbackOption)
+                        .build()
+                    val cred = credentialManager.getCredential(activity, fallbackRequest).credential
+                    handleGoogleCredentialResult(appCtx, cred, rawNonce, onAuthSuccess, onAuthError)
+                } catch (cancelErr: GetCredentialCancellationException) {
+                    onAuthCancelled()
+                } catch (tier2Err: Exception) {
+                    Log.w(TAG, "Tier-2 GoogleIdOption failed: ${tier2Err.message}")
+                    // Tier 3: Seamless Supabase OAuth PKCE in browser
+                    if (supabaseCfg != null) {
+                        val opened = launchSupabaseGoogleOAuthBrowser(activity, supabaseCfg.first)
+                        if (opened) {
+                            onAuthError("Opened browser for Google sign-in — return to BOUNZE! after signing in")
+                        } else {
+                            onAuthError(tier2Err.localizedMessage ?: "Sign-In unavailable on this device")
+                        }
+                    } else if (tier2Err is NoCredentialException) {
+                        val localSession = createOfflineSyncSession(appCtx)
+                        saveSession(appCtx, localSession)
+                        onAuthSuccess(localSession.toSnapshot())
+                    } else {
+                        onAuthError(tier2Err.localizedMessage ?: "Google Sign-In failed")
+                    }
                 }
             }
         }
     }
 
+    private suspend fun handleGoogleCredentialResult(
+        appCtx: Context,
+        cred: androidx.credentials.Credential,
+        rawNonce: String,
+        onAuthSuccess: (GoogleAccountSnapshot) -> Unit,
+        onAuthError: (String) -> Unit
+    ) {
+        if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
+            val session = finalizeGoogleIdToken(appCtx, googleCred, rawNonce)
+            if (session != null) {
+                saveSession(appCtx, session)
+                onAuthSuccess(session.toSnapshot())
+            } else {
+                onAuthError("Could not parse Google account profile")
+            }
+        } else {
+            onAuthError("Unexpected credential type returned")
+        }
+    }
+
+    /**
+     * Handles BOTH Supabase OAuth redirect formats on `bounze://auth/callback`:
+     * 1. PKCE Authorization Code (`bounze://auth/callback?code=...`) -> exchanges with stored `code_verifier`.
+     * 2. Implicit Token Fragment (`bounze://auth/callback#access_token=...&refresh_token=...`).
+     */
     fun handleOAuthCallbackUri(
         context: Context,
         uri: Uri?,
@@ -372,6 +441,23 @@ object GoogleAuthManager {
         onAuthSuccess: (GoogleAccountSnapshot) -> Unit
     ): Boolean {
         if (uri == null || uri.scheme != "bounze" || uri.host != "auth") return false
+        val appCtx = context.applicationContext
+        appContextRef = appCtx
+
+        // 1. Check for PKCE Authorization Code (`?code=...`)
+        val authCode = uri.getQueryParameter("code")?.trim().orEmpty()
+        if (authCode.isNotBlank()) {
+            scope.launch {
+                val exchanged = exchangePkceCodeWithSupabase(appCtx, authCode)
+                if (exchanged != null) {
+                    saveSession(appCtx, exchanged)
+                    onAuthSuccess(exchanged.toSnapshot())
+                }
+            }
+            return true
+        }
+
+        // 2. Check for Implicit Flow Tokens (`#access_token=...` or `?access_token=...`)
         val fragment = uri.fragment.orEmpty()
         val fragmentParams = fragment.split("&")
             .mapNotNull { part ->
@@ -385,8 +471,6 @@ object GoogleAuthManager {
             .ifBlank { uri.getQueryParameter("refresh_token").orEmpty() }
         if (accessToken.isBlank()) return false
 
-        val appCtx = context.applicationContext
-        appContextRef = appCtx
         scope.launch {
             val claims = decodeJwtPayload(accessToken)
             val userMeta = claims?.optJSONObject("user_metadata")
@@ -394,7 +478,7 @@ object GoogleAuthManager {
             val email = claims?.optString("email").orEmpty()
             val name = userMeta?.optString("full_name")?.takeIf { it.isNotBlank() }
                 ?: userMeta?.optString("name")?.takeIf { it.isNotBlank() }
-                ?: email.substringBefore('@').ifBlank { "Bounze Listener" }
+                ?: email.substringBefore('@').ifBlank { "BOUNZE Listener" }
             val photo = userMeta?.optString("avatar_url")?.takeIf { it.isNotBlank() }
                 ?: userMeta?.optString("picture")?.takeIf { it.isNotBlank() }
             val exp = claims?.optLong("exp", 0L) ?: 0L
@@ -442,7 +526,8 @@ object GoogleAuthManager {
 
     private suspend fun finalizeGoogleIdToken(
         context: Context,
-        credential: GoogleIdTokenCredential
+        credential: GoogleIdTokenCredential,
+        rawNonce: String
     ): StoredAuthSession? = withContext(Dispatchers.IO) {
         val rawJwt = credential.idToken
         val claims = decodeJwtPayload(rawJwt)
@@ -457,7 +542,8 @@ object GoogleAuthManager {
             val exchanged = exchangeGoogleIdTokenWithSupabase(
                 supabaseUrl = supabaseCfg.first,
                 publishableKey = supabaseCfg.second,
-                idToken = rawJwt
+                idToken = rawJwt,
+                rawNonce = rawNonce
             )
             if (exchanged != null) return@withContext exchanged
         }
@@ -486,11 +572,13 @@ object GoogleAuthManager {
     private fun exchangeGoogleIdTokenWithSupabase(
         supabaseUrl: String,
         publishableKey: String,
-        idToken: String
+        idToken: String,
+        rawNonce: String
     ): StoredAuthSession? = runCatching {
         val bodyJson = JSONObject().apply {
             put("provider", "google")
             put("id_token", idToken)
+            if (rawNonce.isNotBlank()) put("nonce", rawNonce)
         }
         val req = Request.Builder()
             .url("$supabaseUrl/auth/v1/token?grant_type=id_token")
@@ -501,13 +589,43 @@ object GoogleAuthManager {
 
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
-                Log.w(TAG, "Auth exchange HTTP ${resp.code}")
+                Log.w(TAG, "Supabase id_token exchange HTTP ${resp.code}")
                 return@runCatching null
             }
             val raw = resp.body?.string().orEmpty()
             parseSupabaseAuthResponse(raw, idToken)
         }
     }.getOrNull()
+
+    private suspend fun exchangePkceCodeWithSupabase(
+        context: Context,
+        authCode: String
+    ): StoredAuthSession? = withContext(Dispatchers.IO) {
+        val cfg = resolveSupabaseConfig(context) ?: return@withContext null
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val verifier = prefs.getString(KEY_PKCE_VERIFIER, "").orEmpty()
+        prefs.edit().remove(KEY_PKCE_VERIFIER).apply()
+
+        runCatching {
+            val payload = JSONObject().apply {
+                put("auth_code", authCode)
+                if (verifier.isNotBlank()) put("code_verifier", verifier)
+            }
+            val req = Request.Builder()
+                .url("${cfg.first}/auth/v1/token?grant_type=pkce")
+                .header("apikey", cfg.second)
+                .header("Content-Type", "application/json")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "PKCE exchange failed HTTP ${resp.code}")
+                    return@runCatching null
+                }
+                parseSupabaseAuthResponse(resp.body?.string().orEmpty(), "")
+            }
+        }.getOrNull()
+    }
 
     private suspend fun refreshSupabaseToken(
         context: Context,
@@ -557,7 +675,7 @@ object GoogleAuthManager {
         val meta = user.optJSONObject("user_metadata")
         val name = meta?.optString("full_name")?.takeIf { it.isNotBlank() }
             ?: meta?.optString("name")?.takeIf { it.isNotBlank() }
-            ?: email.substringBefore('@').ifBlank { "Bounze Listener" }
+            ?: email.substringBefore('@').ifBlank { "BOUNZE Listener" }
         val photo = meta?.optString("avatar_url")?.takeIf { it.isNotBlank() }
             ?: meta?.optString("picture")?.takeIf { it.isNotBlank() }
         return StoredAuthSession(
@@ -573,12 +691,25 @@ object GoogleAuthManager {
         )
     }
 
-    private fun launchSupabaseGoogleOAuthBrowser(activity: Activity, supabaseUrl: String) {
+    private fun launchSupabaseGoogleOAuthBrowser(activity: Activity, supabaseUrl: String): Boolean {
+        val verifier = generateRandomUrlSafeString(48)
+        val challenge = sha256Base64Url(verifier)
+        activity.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PKCE_VERIFIER, verifier)
+            .apply()
+
         val redirect = URLEncoder.encode(OAUTH_REDIRECT_URI, "UTF-8")
-        val authUrl = "$supabaseUrl/auth/v1/authorize?provider=google&redirect_to=$redirect"
-        runCatching {
+        val authUrl = "$supabaseUrl/auth/v1/authorize" +
+            "?provider=google" +
+            "&redirect_to=$redirect" +
+            "&code_challenge=$challenge" +
+            "&code_challenge_method=s256"
+        return runCatching {
             activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)))
-        }
+            true
+        }.getOrDefault(false)
     }
 
     private fun createOfflineSyncSession(context: Context): StoredAuthSession {
@@ -589,7 +720,7 @@ object GoogleAuthManager {
             }
         return StoredAuthSession(
             uid = stableId,
-            displayName = "Bounze Listener",
+            displayName = "BOUNZE Listener",
             email = "local@bounze.studio",
             photoUrl = null,
             idToken = "",
@@ -598,6 +729,22 @@ object GoogleAuthManager {
             expiresAtEpochSec = 0L,
             provider = "local"
         )
+    }
+
+    private fun generateRandomUrlSafeString(byteLen: Int): String {
+        val bytes = ByteArray(byteLen)
+        secureRandom.nextBytes(bytes)
+        return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+    }
+
+    private fun sha256Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun sha256Base64Url(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
     }
 
     private fun decodeJwtPayload(jwt: String): JSONObject? = runCatching {
@@ -630,7 +777,7 @@ data class SavedYouTubeTrackDoc(
         videoId = videoId,
         title = title,
         artist = artist,
-        album = "Bounze Cloud",
+        album = "BOUNZE Cloud",
         durationSec = durationSec,
         thumbnailUrl = thumbnailUrl,
         isVideo = videoFlag
@@ -735,7 +882,7 @@ class YouTubeCloudRepository(context: Context) {
                 userId = uid,
                 videoId = item.videoId.take(64),
                 title = item.title.ifBlank { "Untitled" }.take(240),
-                artist = item.artist.ifBlank { "Bounze Stream" }.take(160),
+                artist = item.artist.ifBlank { "BOUNZE Stream" }.take(160),
                 thumbnailUrl = item.thumbnailUrl.take(600),
                 durationSec = item.durationSec.coerceIn(0L, 86400L),
                 videoFlag = item.isVideo,
@@ -779,9 +926,9 @@ class YouTubeCloudRepository(context: Context) {
         }
     }
 
-    private fun fetchSupabaseTracks(uid: String): List<SavedYouTubeTrackDoc>? {
+    private suspend fun fetchSupabaseTracks(uid: String): List<SavedYouTubeTrackDoc>? {
         val cfg = GoogleAuthManager.resolveSupabaseConfig(appContext) ?: return null
-        val token = GoogleAuthManager.currentSession(appContext)?.accessToken?.takeIf { it.isNotBlank() } ?: return null
+        val token = GoogleAuthManager.ensureValidAccessToken(appContext) ?: return null
         return try {
             val encodedUid = URLEncoder.encode(uid, "UTF-8")
             val req = Request.Builder()
@@ -805,9 +952,9 @@ class YouTubeCloudRepository(context: Context) {
         }
     }
 
-    private fun upsertSupabaseTrack(doc: SavedYouTubeTrackDoc) {
+    private suspend fun upsertSupabaseTrack(doc: SavedYouTubeTrackDoc) {
         val cfg = GoogleAuthManager.resolveSupabaseConfig(appContext) ?: return
-        val token = GoogleAuthManager.currentSession(appContext)?.accessToken?.takeIf { it.isNotBlank() } ?: return
+        val token = GoogleAuthManager.ensureValidAccessToken(appContext) ?: return
         runCatching {
             val req = Request.Builder()
                 .url("${cfg.first}/rest/v1/youtube_saved")
@@ -820,9 +967,9 @@ class YouTubeCloudRepository(context: Context) {
         }
     }
 
-    private fun deleteSupabaseTrack(uid: String, docId: String) {
+    private suspend fun deleteSupabaseTrack(uid: String, docId: String) {
         val cfg = GoogleAuthManager.resolveSupabaseConfig(appContext) ?: return
-        val token = GoogleAuthManager.currentSession(appContext)?.accessToken?.takeIf { it.isNotBlank() } ?: return
+        val token = GoogleAuthManager.ensureValidAccessToken(appContext) ?: return
         runCatching {
             val encodedUid = URLEncoder.encode(uid, "UTF-8")
             val encodedId = URLEncoder.encode(docId, "UTF-8")
