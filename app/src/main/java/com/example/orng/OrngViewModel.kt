@@ -14,11 +14,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.orng.audio.AmbientAudioEngine
@@ -72,6 +75,7 @@ import com.example.orng.lyrics.LyricsProvider
 import com.example.orng.lyrics.LyricsTranslator
 import com.example.orng.lyrics.OnlineLyricsRepository
 import com.example.orng.lyrics.ParsedLyrics
+import com.example.orng.online.ActiveNativePlayerCoordinator
 import com.example.orng.online.BounzeOnlineService
 import com.example.orng.online.IcyNowPlayingInfo
 import com.example.orng.online.OfflineDownloadItem
@@ -112,6 +116,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 data class ToastMessage(
@@ -172,14 +177,17 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private val _deletedTrackKeys: MutableStateFlow<Set<String>> = MutableStateFlow(loadDeletedTrackKeys())
 
     private val streamResolutionCache = ConcurrentHashMap<String, Pair<Long, YtResolvedStreams>>()
-    private val streamCacheTtlMs = 25 * 60 * 1000L
+    private val streamCacheTtlMs = 20 * 60 * 1000L
 
     private val _nativeStreamSession = MutableStateFlow(NativeStreamSessionState())
     val nativeStreamSession: StateFlow<NativeStreamSessionState> = _nativeStreamSession.asStateFlow()
 
     private var icyPollJob: Job? = null
     private var streamPrefetchJob: Job? = null
+    private var ytPlayJob: Job? = null
+    private val playbackRequestToken = AtomicLong(0L)
     private val streamErrorRetryIds = ConcurrentHashMap<String, Int>()
+    private val silentTrackRecoveryIds = ConcurrentHashMap<String, Int>()
 
     val settings: StateFlow<OrngSettingsState> = prefs.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, OrngSettingsState())
@@ -378,6 +386,11 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        // Register single-owner audio stopper so inline/fullscreen video stages immediately silence background audio
+        ActiveNativePlayerCoordinator.registerBackgroundAudioStopper {
+            stopBackgroundPlaybackForVideo()
+        }
+
         ContextCompat.registerReceiver(
             context,
             widgetCommandReceiver,
@@ -473,7 +486,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Ultra-responsive 45ms (~22 Hz) playback clock for zero-delay synced lyrics & waveform tracking
+        // Ultra-responsive 45 ms (~22 Hz) playback clock for zero-delay synced lyrics & waveform tracking
         viewModelScope.launch {
             while (true) {
                 delay(45L)
@@ -500,7 +513,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
                     if (playing && !cur.isMuted && cur.volume > 0.05f) {
                         playbackTickAccum++
-                        if (playbackTickAccum >= 222) { // ~10 seconds at 45ms/tick
+                        if (playbackTickAccum >= 222) { // ~10 seconds at 45 ms/tick
                             playbackTickAccum = 0
                             onRealPlaybackChunk(cur.currentTrack)
                         }
@@ -514,6 +527,78 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    /**
+     * Safely stops and clears the background Media3 Audio player on the Main thread
+     * whenever an inline/fullscreen video player takes over playback.
+     */
+    fun stopBackgroundPlaybackForVideo() {
+        viewModelScope.launch(Dispatchers.Main.immediate) {
+            stopIcyMetadataPolling()
+            mediaController?.let { mc ->
+                runCatching {
+                    mc.playWhenReady = false
+                    mc.pause()
+                    mc.stop()
+                    mc.clearMediaItems()
+                }
+            }
+            if (_playback.value.isPlaying) {
+                _playback.value = _playback.value.copy(isPlaying = false)
+            }
+        }
+    }
+
+    /**
+     * Guarantees audible output when starting a newly selected track or stream
+     * (prevents previous muted state or zero volume from silencing new streams).
+     */
+    private fun ensureAudibleVolumeState(): Float {
+        val cur = _playback.value
+        val restoredVol = if (cur.volume <= 0.05f) 1f else cur.volume.coerceIn(0.05f, 1f)
+        if (cur.isMuted || cur.volume != restoredVol) {
+            _playback.value = cur.copy(isMuted = false, volume = restoredVol)
+        }
+        return restoredVol
+    }
+
+    private fun enforceStereoControllerConfig(mc: MediaController, audibleVolume: Float) {
+        runCatching {
+            mc.trackSelectionParameters = mc.trackSelectionParameters
+                .buildUpon()
+                .setMaxAudioChannelCount(2)
+                .setPreferredAudioMimeTypes(
+                    MimeTypes.AUDIO_AAC,
+                    MimeTypes.AUDIO_OPUS,
+                    MimeTypes.AUDIO_MPEG
+                )
+                .build()
+        }
+        mc.volume = if (_playback.value.isMuted) 0f else audibleVolume
+    }
+
+    private fun buildSmartTrackMediaItem(t: TrackEntity): MediaItem {
+        val uriStr = t.uriString.trim()
+        val lower = uriStr.lowercase(Locale.US)
+        val builder = MediaItem.Builder()
+            .setMediaId(t.id)
+            .setUri(Uri.parse(uriStr))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(t.title)
+                    .setArtist(t.artist)
+                    .setAlbumTitle(t.album)
+                    .setArtworkUri(t.artUri?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) })
+                    .build()
+            )
+        when {
+            lower.contains(".m3u8") || lower.contains("manifest/hls") || lower.contains("/hls/") ->
+                builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            lower.contains(".mpd") || lower.contains("manifest/dash") ->
+                builder.setMimeType(MimeTypes.APPLICATION_MPD)
+        }
+        return builder.build()
     }
 
     fun getCachedResolvedStreams(videoId: String): YtResolvedStreams? {
@@ -545,7 +630,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openNativeStreamTheater(videoMode: Boolean = true) {
         if (videoMode) {
-            mediaController?.pause()
+            playbackRequestToken.incrementAndGet()
+            ytPlayJob?.cancel()
+            stopBackgroundPlaybackForVideo()
         }
         _nativeStreamSession.value = _nativeStreamSession.value.copy(
             isTheaterOpen = true,
@@ -554,6 +641,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeNativeStreamTheater() {
+        ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
         _nativeStreamSession.value = _nativeStreamSession.value.copy(
             isTheaterOpen = false,
             isFullscreenRequested = false
@@ -652,6 +740,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             runCatching {
                 val controller = future.get()
                 mediaController = controller
+                enforceStereoControllerConfig(controller, _playback.value.volume.coerceIn(0.05f, 1f))
                 controller.addListener(object : Player.Listener {
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         val id = mediaItem?.mediaId ?: return
@@ -692,10 +781,47 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         _playback.value = _playback.value.copy(isPlaying = isPlaying)
                     }
 
+                    /**
+                     * Anti-Muted-Audio Guard on MediaController:
+                     * If an online `yt_*` audio stream becomes ready with zero selected audio tracks,
+                     * automatically force-refresh a verified stereo AAC/Opus stream!
+                     */
+                    override fun onTracksChanged(tracks: Tracks) {
+                        val cur = _playback.value.currentTrack ?: return
+                        if (!cur.id.startsWith("yt_") || cur.isLocalFile) return
+                        if (tracks.groups.isEmpty()) return
+                        val hasAudio = tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+                        if (!hasAudio) {
+                            val vid = cur.id.removePrefix("yt_")
+                            val tries = silentTrackRecoveryIds.getOrDefault(vid, 0)
+                            if (tries < 2) {
+                                silentTrackRecoveryIds[vid] = tries + 1
+                                streamResolutionCache.remove(vid)
+                                val myToken = playbackRequestToken.get()
+                                viewModelScope.launch {
+                                    val fresh = withTimeoutOrNull(8500L) {
+                                        YouTubeMusicService.resolveStreams(vid, forceRefresh = true)
+                                    }
+                                    if (myToken != playbackRequestToken.get()) return@launch
+                                    val fallbackUrl = fresh?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
+                                        ?: fresh?.audioStreamUrl
+                                        ?: fresh?.videoStreamUrl
+                                    if (!fallbackUrl.isNullOrBlank()) {
+                                        cacheResolvedStreams(fresh!!)
+                                        val refreshedTrack = cur.copy(uriString = fallbackUrl)
+                                        _playback.value = _playback.value.copy(currentTrack = refreshedTrack)
+                                        syncControllerQueue(listOf(refreshedTrack), 0, autoPlay = true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     override fun onPlayerError(error: PlaybackException) {
                         val cur = _playback.value.currentTrack ?: return
                         if (cur.id.startsWith("yt_") && !cur.isLocalFile) {
                             val vid = cur.id.removePrefix("yt_")
+                            val myToken = playbackRequestToken.get()
                             val attempts = streamErrorRetryIds.getOrDefault(vid, 0)
                             if (attempts < 2) {
                                 streamErrorRetryIds[vid] = attempts + 1
@@ -709,11 +835,14 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                     val fresh = withTimeoutOrNull(8500L) {
                                         YouTubeMusicService.resolveStreams(vid, forceRefresh = true)
                                     }
+                                    if (myToken != playbackRequestToken.get()) return@launch
                                     _nativeStreamSession.value = _nativeStreamSession.value.copy(
                                         isResolvingStream = false,
                                         resolvedStreams = fresh ?: _nativeStreamSession.value.resolvedStreams
                                     )
-                                    val freshUrl = fresh?.audioStreamUrl ?: fresh?.videoStreamUrl
+                                    val freshUrl = fresh?.audioStreamUrl
+                                        ?: fresh?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
+                                        ?: fresh?.videoStreamUrl
                                     if (!freshUrl.isNullOrBlank()) {
                                         cacheResolvedStreams(fresh!!)
                                         val refreshedTrack = cur.copy(uriString = freshUrl)
@@ -721,12 +850,12 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                         syncControllerQueue(listOf(refreshedTrack), 0, autoPlay = true, startPositionMs = resumePos)
                                         showToast("Refreshed native stream seamlessly")
                                     } else {
-                                        mediaController?.pause()
+                                        stopBackgroundPlaybackForVideo()
                                         _youtubeFallbackEvent.value = System.nanoTime() to vid
                                     }
                                 }
                             } else {
-                                mediaController?.pause()
+                                stopBackgroundPlaybackForVideo()
                                 _youtubeFallbackEvent.value = System.nanoTime() to vid
                             }
                         } else if (cur.id.startsWith("stream_")) {
@@ -736,7 +865,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 })
 
                 val q = _playback.value.queue
-                if (q.isNotEmpty() && controller.mediaItemCount == 0) {
+                if (q.isNotEmpty() && controller.mediaItemCount == 0 && !_nativeStreamSession.value.isTheaterOpen) {
                     syncControllerQueue(q, _playback.value.queueIndex, autoPlay = false)
                 }
             }
@@ -750,35 +879,59 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         startPositionMs: Long = 0L
     ) {
         val mc = mediaController ?: return
-        val items = queue.map { t ->
-            MediaItem.Builder()
-                .setMediaId(t.id)
-                .setUri(Uri.parse(t.uriString))
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(t.title)
-                        .setArtist(t.artist)
-                        .setAlbumTitle(t.album)
-                        .setArtworkUri(t.artUri?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) })
-                        .build()
-                )
-                .build()
-        }
+        val items = queue
+            .filter { it.uriString.isNotBlank() }
+            .map { t -> buildSmartTrackMediaItem(t) }
         if (items.isEmpty()) return
+
+        if (autoPlay) {
+            // Stop any active inline/fullscreen video player before background audio starts
+            ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
+        }
+
+        val audibleVol = if (autoPlay) ensureAudibleVolumeState() else _playback.value.volume.coerceIn(0.05f, 1f)
+        enforceStereoControllerConfig(mc, audibleVol)
+
+        mc.playWhenReady = false
+        mc.stop()
+        mc.clearMediaItems()
         mc.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), startPositionMs.coerceAtLeast(0L))
         mc.prepare()
         applyRepeatAndShuffle(mc)
         applySpeedAndPitch(mc)
+        mc.volume = if (_playback.value.isMuted) 0f else audibleVol
         if (autoPlay) mc.play()
     }
 
     fun playTrack(track: TrackEntity, newQueue: List<TrackEntity>? = null) {
+        // Cancel any pending YouTube resolution job and stop any active video player immediately!
+        ytPlayJob?.cancel()
+        val myToken = playbackRequestToken.incrementAndGet()
+        ActiveNativePlayerCoordinator.nextGeneration()
+        ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
+
+        _nativeStreamSession.value = _nativeStreamSession.value.copy(
+            isTheaterOpen = false,
+            isVideoMode = false,
+            isResolvingStream = false
+        )
+
+        playTrackInternal(track = track, newQueue = newQueue, expectedToken = myToken)
+    }
+
+    private fun playTrackInternal(
+        track: TrackEntity,
+        newQueue: List<TrackEntity>?,
+        expectedToken: Long
+    ) {
+        if (expectedToken != playbackRequestToken.get()) return
         val q = newQueue ?: if (_playback.value.queue.any { it.id == track.id }) {
             _playback.value.queue
         } else {
             tracks.value.ifEmpty { listOf(track) }
         }
         val idx = q.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        val restoredVol = ensureAudibleVolumeState()
         _playback.value = _playback.value.copy(
             currentTrack = track,
             queue = q,
@@ -786,7 +939,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             positionMs = 0L,
             durationMs = track.durationMs,
             abLoopStartMs = null,
-            abLoopEndMs = null
+            abLoopEndMs = null,
+            isMuted = false,
+            volume = restoredVol
         )
         if (!track.id.startsWith("stream_")) {
             stopIcyMetadataPolling()
@@ -844,7 +999,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         mediaController?.let { mc ->
             mc.addMediaItem(
                 insertIdx.coerceAtMost(mc.mediaItemCount),
-                MediaItem.Builder().setMediaId(track.id).setUri(Uri.parse(track.uriString)).build()
+                buildSmartTrackMediaItem(track)
             )
         }
         showToast("Playing next: ${track.title}")
@@ -854,9 +1009,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         val curQ = _playback.value.queue.toMutableList()
         curQ.add(track)
         _playback.value = _playback.value.copy(queue = curQ)
-        mediaController?.addMediaItem(
-            MediaItem.Builder().setMediaId(track.id).setUri(Uri.parse(track.uriString)).build()
-        )
+        mediaController?.addMediaItem(buildSmartTrackMediaItem(track))
         showToast("Added to queue: ${track.title}")
     }
 
@@ -908,7 +1061,10 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearQueue() {
+        ytPlayJob?.cancel()
+        playbackRequestToken.incrementAndGet()
         stopIcyMetadataPolling()
+        ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
         mediaController?.stop()
         mediaController?.clearMediaItems()
         _playback.value = _playback.value.copy(
@@ -927,6 +1083,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 getApplication<Application>().cacheDir.listFiles()?.forEach { it.deleteRecursively() }
             }
             streamResolutionCache.clear()
+            YouTubeMusicService.clearCaches()
             LyricsTranslator.clearCaches()
             showToast("Cleared image, stream & lyrics temp cache")
         }
@@ -942,7 +1099,14 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             syncControllerQueue(_playback.value.queue, _playback.value.queueIndex, autoPlay = true)
             return
         }
-        if (mc.isPlaying) mc.pause() else mc.play()
+        if (mc.isPlaying) {
+            mc.pause()
+        } else {
+            ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
+            val vol = if (_playback.value.isMuted) 0f else _playback.value.volume.coerceIn(0.05f, 1f)
+            mc.volume = vol
+            mc.play()
+        }
     }
 
     fun skipNext() {
@@ -1106,13 +1270,15 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setVolume(vol: Float) {
         val v = vol.coerceIn(0f, 1f)
-        mediaController?.volume = if (_playback.value.isMuted) 0f else v
-        _playback.value = _playback.value.copy(volume = v)
+        val unmute = v > 0.01f && _playback.value.isMuted
+        val nextMuted = if (unmute) false else _playback.value.isMuted
+        mediaController?.volume = if (nextMuted) 0f else v
+        _playback.value = _playback.value.copy(volume = v, isMuted = nextMuted)
     }
 
     fun toggleMute() {
         val muted = !_playback.value.isMuted
-        mediaController?.volume = if (muted) 0f else _playback.value.volume
+        mediaController?.volume = if (muted) 0f else _playback.value.volume.coerceIn(0.05f, 1f)
         _playback.value = _playback.value.copy(isMuted = muted)
     }
 
@@ -1442,7 +1608,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             activeRadioStation = stationObj,
             radioNowPlaying = null,
             streamHealth = null,
-            isVideoMode = false
+            isVideoMode = false,
+            isTheaterOpen = false
         )
         playTrack(streamTrack, listOf(streamTrack))
         startIcyMetadataPolling(cleanUrl)
@@ -1491,13 +1658,35 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         playYouTubeMusicQueue(session.streamQueue, prevIdx, openVideo, onReadyOpenPlayer)
     }
 
+    /**
+     * Strictly serialized YouTube Audio/Video switcher:
+     * 1. Cancels any previous resolution coroutine (`ytPlayJob?.cancel()`) and advances `playbackRequestToken`.
+     * 2. Immediately stops & clears BOTH `MediaController` and any active `AdFreeYouTubeVideoStage` so the
+     *    previous video/song NEVER keeps playing while the new one loads.
+     * 3. Unmutes audio and validates the token after every `suspend` call so stale network results are dropped.
+     */
     fun playYouTubeMusicItem(
         item: YtMusicItem,
         openVideo: Boolean = false,
         onReadyOpenPlayer: (videoMode: Boolean) -> Unit = {}
     ) {
-        viewModelScope.launch {
-            stopIcyMetadataPolling()
+        ytPlayJob?.cancel()
+        val myToken = playbackRequestToken.incrementAndGet()
+        ActiveNativePlayerCoordinator.nextGeneration()
+
+        // Immediately stop & clear both players BEFORE launching async resolution!
+        stopIcyMetadataPolling()
+        ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
+        mediaController?.let { mc ->
+            runCatching {
+                mc.playWhenReady = false
+                mc.pause()
+                mc.stop()
+                mc.clearMediaItems()
+            }
+        }
+
+        ytPlayJob = viewModelScope.launch {
             val initialVideoId = item.videoId.takeIf { it.isNotBlank() && !it.startsWith("search_") }
             val (cleanTitle, cleanArtist) = YouTubeMusicService.cleanTrackMetadata(
                 item.title.ifBlank { "YouTube Music" },
@@ -1515,10 +1704,12 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             val qIdx = updatedQueue.indexOfFirst { it.videoId == cleanedItem.videoId }.coerceAtLeast(0)
 
             _nativeStreamSession.value = prevSession.copy(
+                isTheaterOpen = openVideo,
                 isVideoMode = openVideo,
-                isResolvingStream = true,
+                isResolvingStream = !openVideo,
                 activeVideoId = initialVideoId,
                 activeItem = cleanedItem,
+                resolvedStreams = null,
                 activeRadioStation = null,
                 radioNowPlaying = null,
                 streamQueue = updatedQueue,
@@ -1527,6 +1718,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 autoRecoveryAttempts = 0
             )
 
+            val restoredVol = ensureAudibleVolumeState()
             val provisionalTrack = TrackEntity(
                 id = if (initialVideoId != null) "yt_$initialVideoId" else "yt_${cleanTitle.hashCode()}",
                 uriString = if (initialVideoId != null) "https://www.youtube.com/watch?v=$initialVideoId" else "",
@@ -1546,20 +1738,18 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 currentTrack = provisionalTrack,
                 queue = listOf(provisionalTrack),
                 queueIndex = 0,
+                isPlaying = false,
                 positionMs = 0L,
                 durationMs = provisionalTrack.durationMs,
                 abLoopStartMs = null,
-                abLoopEndMs = null
+                abLoopEndMs = null,
+                isMuted = false,
+                volume = restoredVol
             )
             updateArtTintForTrack(provisionalTrack)
             ensureOnlineLyricsForTrack(provisionalTrack)
 
             if (openVideo) {
-                mediaController?.pause()
-                _nativeStreamSession.value = _nativeStreamSession.value.copy(
-                    isTheaterOpen = true,
-                    isResolvingStream = false
-                )
                 onReadyOpenPlayer(true)
                 if (initialVideoId != null) prefetchStreamForVideoId(initialVideoId)
                 return@launch
@@ -1573,14 +1763,22 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 cleanedItem
             }
+            if (myToken != playbackRequestToken.get()) return@launch
+
             streamErrorRetryIds.remove(effectiveItem.videoId)
+            silentTrackRecoveryIds.remove(effectiveItem.videoId)
 
             val resolved = getCachedResolvedStreams(effectiveItem.videoId)
                 ?: withTimeoutOrNull(9000L) {
                     YouTubeMusicService.resolveStreams(effectiveItem.videoId)
                 }?.also { cacheResolvedStreams(it) }
 
-            val audioUrl = resolved?.audioStreamUrl ?: resolved?.videoStreamUrl
+            if (myToken != playbackRequestToken.get()) return@launch
+
+            val audioUrl = resolved?.audioStreamUrl
+                ?: resolved?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
+                ?: resolved?.videoStreamUrl
+
             val ytTrack = TrackEntity(
                 id = "yt_${effectiveItem.videoId}",
                 uriString = audioUrl ?: "https://www.youtube.com/watch?v=${effectiveItem.videoId}",
@@ -1589,7 +1787,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 album = effectiveItem.album.ifBlank { "YouTube Music" },
                 genre = if (effectiveItem.isVideo) "Music Video" else "YouTube Music",
                 durationMs = (resolved?.durationSec?.takeIf { it > 0 } ?: effectiveItem.durationSec).coerceAtLeast(180L) * 1000L,
-                codec = if (audioUrl != null) "NATIVE OPUS/AAC" else "NATIVE HD",
+                codec = if (audioUrl != null) "NATIVE STEREO" else "NATIVE HD",
                 sampleRateHz = 48000,
                 bitDepth = 24,
                 bitrateKbps = 256,
@@ -1604,16 +1802,17 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             )
 
             if (audioUrl != null) {
-                playTrack(ytTrack, listOf(ytTrack))
+                playTrackInternal(ytTrack, listOf(ytTrack), expectedToken = myToken)
                 updatedQueue.getOrNull(qIdx + 1)?.let { prefetchStreamForVideoId(it.videoId) }
             } else {
                 _playback.value = _playback.value.copy(
                     currentTrack = ytTrack,
                     queue = listOf(ytTrack),
                     queueIndex = 0,
+                    isPlaying = false,
                     durationMs = ytTrack.durationMs
                 )
-                mediaController?.pause()
+                stopBackgroundPlaybackForVideo()
                 _nativeStreamSession.value = _nativeStreamSession.value.copy(
                     isVideoMode = true,
                     isTheaterOpen = true
@@ -1771,6 +1970,11 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             OfflineMediaDownloader.refreshDownloads(context)
             return
         }
+        ytPlayJob?.cancel()
+        playbackRequestToken.incrementAndGet()
+        ActiveNativePlayerCoordinator.nextGeneration()
+        ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
+
         val trk = TrackEntity(
             id = "yt_${dl.videoId}",
             uriString = Uri.fromFile(file).toString(),
@@ -1787,11 +1991,12 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             folderLabel = "Offline Downloads"
         )
         if (dl.isVideo) {
-            mediaController?.pause()
+            stopBackgroundPlaybackForVideo()
             _playback.value = _playback.value.copy(
                 currentTrack = trk,
                 queue = listOf(trk),
                 queueIndex = 0,
+                isPlaying = false,
                 durationMs = trk.durationMs
             )
             _nativeStreamSession.value = _nativeStreamSession.value.copy(
@@ -1853,10 +2058,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }.trim()
     }
 
-    /**
-     * Extracts Line 2 (Pronunciation / Restored Native Script / Baybayin) from an atomic `|||`
-     * translation LRC so `pronunciationByTrack` stays 100% populated alongside `translationText`.
-     */
     private fun extractLine2LrcFromAtomic(lrcText: String, atomicTranslationLrc: String): String {
         val parsed = LrcParser.parse(lrcText, atomicTranslationLrc)
         if (parsed.lines.isEmpty()) return ""
@@ -1878,14 +2079,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }.trim()
     }
 
-    /**
-     * Persists complete 1-line / 2-line / 3-line lyrics using atomic ` ||| ` single-line encoding:
-     * - English Track -> 1 line (Original only)
-     * - Latin Language -> 2 lines (Original + English Translation)
-     * - Non-Latin (Georgian, Armenian, Kazakh, Chechen, Korean, Japanese, etc.) -> 3 lines (Original + Pronunciation + English)
-     * - Romanized Non-Latin -> 3 lines (Romanized + Native Script + English)
-     * - Filipino (Tagalog, Ilocano, Cebuano, etc.) -> 3 lines (Original + Baybayin + English)
-     */
     private suspend fun persistThreeLineLyricsForTrack(
         trackId: String,
         lrcText: String,
@@ -1910,7 +2103,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Always build atomic `Line2 ||| English` for 3-line rules so English translation is never missing
         val needsAtomicRebuild = forceReTranslate ||
             initialTranslation.isBlank() ||
             (rule in setOf(
@@ -1925,7 +2117,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             initialTranslation
         }
 
-        // Persist Line 2 (Pronunciation / Native Script / Baybayin) to pronunciation store as well
         val extractedLine2 = extractLine2LrcFromAtomic(lrcText, finalTranslation)
         when {
             extractedLine2.isNotBlank() -> persistPronunciation(trackId, extractedLine2)
@@ -2421,7 +2612,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val existing = db.lyricsDao().getLyricsForTrack(track.id)
             if (existing != null && existing.lrcText.isNotBlank()) {
-                // Upgrade any existing 3-line track whose legacy translation lacked the atomic `|||` English line
                 val targetLang = settings.value.lyricsTranslationTargetLang.ifBlank { "en" }
                 val rule = LyricsTranslator.classifyDisplayRule(existing.lrcText, targetLang)
                 val needsUpgrade = settings.value.lyricsShowTranslation &&
@@ -2902,8 +3092,14 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        stopIcyMetadataPolling()
+        ytPlayJob?.cancel()
         streamPrefetchJob?.cancel()
+        lyricsFetchJob?.cancel()
+        sleepJob?.cancel()
+        pomodoroJob?.cancel()
+        stopIcyMetadataPolling()
+        ActiveNativePlayerCoordinator.registerBackgroundAudioStopper {}
+        ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
         runCatching { context.unregisterReceiver(widgetCommandReceiver) }
         ambientEngine.stop()
         controllerFuture?.let { MediaController.releaseFuture(it) }
