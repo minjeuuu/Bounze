@@ -20,6 +20,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -149,6 +151,7 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 data class YtMusicItem(
@@ -209,9 +212,12 @@ object YouTubeMusicService {
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 
     private const val STREAM_CACHE_TTL_MS = 4 * 60 * 1000L
+    private const val SEARCH_CACHE_TTL_MS = 10 * 60 * 1000L
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val resolvedCache = ConcurrentHashMap<String, Pair<Long, YtResolvedStreams>>()
+    private val searchCache = ConcurrentHashMap<String, Pair<Long, List<YtMusicItem>>>()
+    private val relatedCache = ConcurrentHashMap<String, Pair<Long, List<YtMusicItem>>>()
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -240,23 +246,31 @@ object YouTubeMusicService {
         "https://api.piped.private.coffee",
         "https://pipedapi.adminforge.de",
         "https://pipedapi.leptons.xyz",
-        "https://pipedapi.us.projectsegfau.lt"
+        "https://pipedapi.us.projectsegfau.lt",
+        "https://pipedapi.moomoo.me"
     )
 
     private val invidiousHosts = listOf(
         "https://inv.nadeko.net",
         "https://invidious.nerdvpn.de",
         "https://yewtu.be",
-        "https://invidious.jing.rocks"
+        "https://invidious.jing.rocks",
+        "https://invidious.privacyredirect.com"
     )
 
     val moodPresets = listOf(
         "Energize" to "upbeat pop dance hits official audio",
-        "Feel good" to "feel good indie pop happy songs",
-        "Relax" to "lofi chill beats acoustic relaxing music",
-        "Workout" to "high energy workout phonk edm hype mix",
-        "Focus" to "instrumental ambient focus study music",
-        "Party" to "club party dance remix official audio"
+        "Feel good" to "feel good indie pop happy songs official audio",
+        "Relax" to "lofi chill beats acoustic relaxing music audio",
+        "Workout" to "high energy workout phonk edm hype mix audio",
+        "Focus" to "instrumental ambient focus study music audio",
+        "Party" to "club party dance remix official audio",
+        "Late Night" to "late night chill rnb synthwave vibes official audio",
+        "Throwback" to "throwback 2000s 2010s pop classics official audio",
+        "Acoustic" to "unplugged acoustic guitar vocal sessions official audio",
+        "Heartbreak" to "emotional ballad indie heartbreak songs official audio",
+        "Roadtrip" to "roadtrip sing along pop rock classics official audio",
+        "Hyper" to "hyperpop glitch electronic high bpm official audio"
     )
 
     private val ytUrlRegex = Regex(
@@ -278,6 +292,12 @@ object YouTubeMusicService {
         "live performance", "concert", "dance practice", "behind the scenes",
         "trailer", "vlog", "reaction"
     )
+
+    fun clearCaches() {
+        resolvedCache.clear()
+        searchCache.clear()
+        relatedCache.clear()
+    }
 
     fun isLikelyAudioStream(rawTitle: String, rawArtist: String = "", isVideoFlag: Boolean = false): Boolean {
         if (isVideoFlag) return false
@@ -321,6 +341,18 @@ object YouTubeMusicService {
         return ytUrlRegex.find(trimmed)?.groupValues?.getOrNull(1)
     }
 
+    fun buildBestYtThumbnail(videoId: String): String =
+        "https://i.ytimg.com/vi/$videoId/maxresdefault.jpg"
+
+    private fun fetchOEmbedMetadata(videoId: String): Pair<String, String>? = runCatching {
+        val url = "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$videoId&format=json"
+        val body = httpGet(url, fast = true) ?: return@runCatching null
+        val obj = JSONObject(body)
+        val t = obj.optString("title").trim()
+        val a = obj.optString("author_name").trim()
+        if (t.isBlank()) null else (t to a)
+    }.getOrNull()
+
     suspend fun searchMusic(
         query: String,
         videosOnly: Boolean = false
@@ -330,9 +362,14 @@ object YouTubeMusicService {
 
         extractYouTubeVideoId(clean)?.let { directId ->
             val info = resolveStreams(directId)
+            val fallbackOEmbed = if (info?.title.isNullOrBlank()) fetchOEmbedMetadata(directId) else null
             val (cTitle, cArtist) = cleanTrackMetadata(
-                info?.title?.ifBlank { "Track ($directId)" } ?: "Track ($directId)",
-                info?.artist?.ifBlank { "Stream" } ?: "Stream"
+                info?.title?.ifBlank { fallbackOEmbed?.first ?: "Track ($directId)" }
+                    ?: fallbackOEmbed?.first
+                    ?: "Track ($directId)",
+                info?.artist?.ifBlank { fallbackOEmbed?.second ?: "Stream" }
+                    ?: fallbackOEmbed?.second
+                    ?: "Stream"
             )
             return@withContext listOf(
                 YtMusicItem(
@@ -349,8 +386,18 @@ object YouTubeMusicService {
             )
         }
 
+        val cacheKey = "${clean.lowercase(Locale.US)}|$videosOnly"
+        searchCache[cacheKey]?.let { (ts, cached) ->
+            if (System.currentTimeMillis() - ts < SEARCH_CACHE_TTL_MS && cached.isNotEmpty()) {
+                return@withContext cached
+            }
+        }
+
         val innerTubeHits = searchInnerTube(clean, videosOnly)
-        if (innerTubeHits.isNotEmpty()) return@withContext innerTubeHits
+        if (innerTubeHits.isNotEmpty()) {
+            searchCache[cacheKey] = System.currentTimeMillis() to innerTubeHits
+            return@withContext innerTubeHits
+        }
 
         val filter = if (videosOnly) "music_videos" else "music_songs"
 
@@ -360,14 +407,20 @@ object YouTubeMusicService {
                 ?: httpGet("$host/search?q=$encoded&filter=videos")
                 ?: continue
             val parsed = parsePipedSearch(body, videosOnly)
-            if (parsed.isNotEmpty()) return@withContext parsed
+            if (parsed.isNotEmpty()) {
+                searchCache[cacheKey] = System.currentTimeMillis() to parsed
+                return@withContext parsed
+            }
         }
 
         for (host in invidiousHosts) {
             val encoded = URLEncoder.encode(clean, "UTF-8")
             val body = httpGet("$host/api/v1/search?q=$encoded&type=video") ?: continue
             val parsed = parseInvidiousSearch(body, videosOnly)
-            if (parsed.isNotEmpty()) return@withContext parsed
+            if (parsed.isNotEmpty()) {
+                searchCache[cacheKey] = System.currentTimeMillis() to parsed
+                return@withContext parsed
+            }
         }
 
         val itunes = BounzeOnlineService.searchOnlineArtworkAndTags(clean, "")
@@ -382,6 +435,139 @@ object YouTubeMusicService {
                 viewsText = m.genre,
                 isVideo = videosOnly
             )
+        }
+    }
+
+    /**
+     * Fetches Up-Next / Related tracks for a given YouTube videoId using InnerTube /next,
+     * Piped relatedStreams, and Invidious recommendedVideos.
+     */
+    suspend fun fetchRelatedTracks(videoId: String): List<YtMusicItem> = withContext(Dispatchers.IO) {
+        if (videoId.isBlank() || videoId.startsWith("search_")) return@withContext emptyList()
+        relatedCache[videoId]?.let { (ts, cached) ->
+            if (System.currentTimeMillis() - ts < SEARCH_CACHE_TTL_MS && cached.isNotEmpty()) {
+                return@withContext cached
+            }
+        }
+
+        val innerTubeRelated = runCatching {
+            val payload = JSONObject().apply {
+                put("videoId", videoId)
+                put(
+                    "context",
+                    JSONObject().put(
+                        "client",
+                        JSONObject()
+                            .put("clientName", "WEB")
+                            .put("clientVersion", "2.20261101.01.00")
+                            .put("hl", "en")
+                            .put("gl", "US")
+                    )
+                )
+            }
+            val body = httpPostJson(
+                url = "https://www.youtube.com/youtubei/v1/next?prettyPrint=false",
+                json = payload.toString(),
+                userAgent = CHROME_MOBILE_UA,
+                fast = true
+            ) ?: return@runCatching emptyList()
+            val root = JSONObject(body)
+            val collected = mutableListOf<YtMusicItem>()
+            val seen = mutableSetOf(videoId)
+            collectCompactVideoRenderers(root, seen, collected)
+            collected.take(18)
+        }.getOrDefault(emptyList())
+
+        if (innerTubeRelated.isNotEmpty()) {
+            relatedCache[videoId] = System.currentTimeMillis() to innerTubeRelated
+            return@withContext innerTubeRelated
+        }
+
+        for (host in pipedHosts) {
+            val body = httpGet("$host/streams/$videoId", fast = true) ?: continue
+            val parsed = runCatching {
+                val arr = JSONObject(body).optJSONArray("relatedStreams") ?: return@runCatching emptyList()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val url = o.optString("url")
+                        val vid = url.substringAfter("v=", "").substringBefore("&").ifBlank { url.substringAfterLast("/") }
+                        if (vid.length !in 8..16 || vid == videoId) continue
+                        val (cTitle, cArtist) = cleanTrackMetadata(
+                            o.optString("title").ifBlank { "Track" },
+                            o.optString("uploaderName").ifBlank { "Stream" }
+                        )
+                        add(
+                            YtMusicItem(
+                                videoId = vid,
+                                title = cTitle,
+                                artist = cArtist,
+                                album = "Up Next",
+                                durationSec = o.optLong("duration", 200L),
+                                thumbnailUrl = o.optString("thumbnail").ifBlank { "https://i.ytimg.com/vi/$vid/hqdefault.jpg" },
+                                viewsText = "RELATED",
+                                isVideo = false
+                            )
+                        )
+                    }
+                }.take(18)
+            }.getOrDefault(emptyList())
+            if (parsed.isNotEmpty()) {
+                relatedCache[videoId] = System.currentTimeMillis() to parsed
+                return@withContext parsed
+            }
+        }
+        emptyList()
+    }
+
+    private fun collectCompactVideoRenderers(
+        node: Any?,
+        seenIds: MutableSet<String>,
+        out: MutableList<YtMusicItem>
+    ) {
+        if (out.size >= 18 || node == null) return
+        when (node) {
+            is JSONObject -> {
+                val vr = node.optJSONObject("compactVideoRenderer") ?: node.optJSONObject("videoRenderer")
+                if (vr != null) {
+                    val vid = vr.optString("videoId").trim()
+                    if (vid.length == 11 && seenIds.add(vid)) {
+                        val rawTitle = extractYtText(vr.optJSONObject("title")).trim()
+                        if (rawTitle.isNotBlank()) {
+                            val rawArtist = extractYtText(vr.optJSONObject("shortBylineText"))
+                                .ifBlank { extractYtText(vr.optJSONObject("longBylineText")) }
+                                .ifBlank { "Stream" }
+                            val (cTitle, cArtist) = cleanTrackMetadata(rawTitle, rawArtist)
+                            val durText = extractYtText(vr.optJSONObject("lengthText"))
+                            val thumb = extractBestThumbnail(vr.optJSONObject("thumbnail"))
+                                .ifBlank { "https://i.ytimg.com/vi/$vid/hqdefault.jpg" }
+                            out.add(
+                                YtMusicItem(
+                                    videoId = vid,
+                                    title = cTitle,
+                                    artist = cArtist,
+                                    album = "Up Next",
+                                    durationSec = parseDurationTextToSec(durText),
+                                    thumbnailUrl = thumb,
+                                    viewsText = "RELATED",
+                                    isVideo = !isLikelyAudioStream(rawTitle, rawArtist, false)
+                                )
+                            )
+                        }
+                    }
+                    return
+                }
+                val keys = node.keys()
+                while (keys.hasNext() && out.size < 18) {
+                    collectCompactVideoRenderers(node.opt(keys.next()), seenIds, out)
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    if (out.size >= 18) break
+                    collectCompactVideoRenderers(node.opt(i), seenIds, out)
+                }
+            }
         }
     }
 
@@ -706,18 +892,20 @@ object YouTubeMusicService {
 
         val (cTitle, cArtist) = cleanTrackMetadata(resolved.title, resolved.artist)
 
-        val bestSquareArt = withTimeoutOrNull(1800L) {
+        val bestSquareArt = withTimeoutOrNull(2000L) {
             runCatching {
                 BounzeOnlineService.searchOnlineArtworkAndTags(cTitle, cArtist)
                     .firstOrNull { it.artworkUrl.startsWith("http") }
                     ?.artworkUrl
+                    ?.let { BounzeOnlineService.upgradeToMaxResArtwork(it) }
             }.getOrNull()
         }
 
         val finalStreams = resolved.copy(
             title = cTitle,
             artist = cArtist,
-            thumbnailUrl = bestSquareArt ?: resolved.thumbnailUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }
+            thumbnailUrl = bestSquareArt
+                ?: resolved.thumbnailUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }
         )
         resolvedCache[videoId] = System.currentTimeMillis() to finalStreams
         finalStreams
@@ -738,7 +926,6 @@ object YouTubeMusicService {
             val okCode = resp.code in 200..299
             if (!okCode) return@use false
             val ct = resp.header("Content-Type").orEmpty().lowercase(Locale.US)
-            // Reject HTML challenge/error pages masquerading as 200 OK
             !ct.contains("text/html")
         }
     }.getOrDefault(false)
@@ -932,6 +1119,12 @@ object YouTubeMusicService {
             clientIdHeader = "26",
             userAgent = "com.google.ios.youtubemusic/7.29 (iPhone16,2; U; CPU iOS 18_4 like Mac OS X;)",
             extraFields = mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.4.0.22E240")
+        ),
+        InnerTubeClientProfile(
+            clientName = "WEB_REMIX",
+            clientVersion = "1.20261101.01.00",
+            clientIdHeader = "67",
+            userAgent = WEB_EMBED_UA
         )
     )
 
@@ -1101,6 +1294,8 @@ object YouTubeMusicService {
             .take(6)
 
         val primaryVideo = sortedMuxed.firstOrNull()?.videoUrl ?: allVariants.firstOrNull()?.videoUrl ?: hls
+        val detailThumb = extractBestThumbnail(details?.optJSONObject("thumbnail"))
+            .ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }
 
         YtResolvedStreams(
             videoId = videoId,
@@ -1108,7 +1303,7 @@ object YouTubeMusicService {
             videoStreamUrl = primaryVideo,
             title = details?.optString("title").orEmpty(),
             artist = details?.optString("author").orEmpty(),
-            thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+            thumbnailUrl = detailThumb,
             durationSec = details?.optString("lengthSeconds")?.toLongOrNull() ?: 0L,
             videoVariants = allVariants,
             userAgent = userAgent
@@ -1454,8 +1649,14 @@ fun AdFreeYouTubeVideoStage(
     var isLooping by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var isTempBoost2x by remember { mutableStateOf(false) }
     var showQualityMenu by remember { mutableStateOf(false) }
+    var showSpeedMenu by remember { mutableStateOf(false) }
     var showTelemetry by remember { mutableStateOf(false) }
+
+    // Optional A-B loop points inside the native video player
+    var abLoopStartMs by remember(cleanInputId, directVideoUrl) { mutableStateOf<Long?>(null) }
+    var abLoopEndMs by remember(cleanInputId, directVideoUrl) { mutableStateOf<Long?>(null) }
 
     var isPlaying by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
@@ -1625,7 +1826,6 @@ fun AdFreeYouTubeVideoStage(
                     selectedVariantIndex += 1
                     prepareNativeMedia(preservePosition = true)
                 } else if (autoHttpRetryCount < 2 && !resolvedVideoId.isNullOrBlank()) {
-                    // Auto-recover from HTTP 403 / expired URL by force-refreshing from backup clients
                     autoHttpRetryCount += 1
                     isBuffering = true
                     reloadNonce += 1
@@ -1702,27 +1902,34 @@ fun AdFreeYouTubeVideoStage(
         )
     }
 
-    LaunchedEffect(exoPlayer) {
+    LaunchedEffect(exoPlayer, abLoopStartMs, abLoopEndMs) {
         while (isActive) {
             if (!isUserScrubbing) {
-                positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
+                positionMs = cur
+                val a = abLoopStartMs
+                val b = abLoopEndMs
+                if (a != null && b != null && b > a + 500L && cur >= b) {
+                    exoPlayer.seekTo(a)
+                    positionMs = a
+                }
             }
             bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
             val dur = exoPlayer.duration
             if (dur > 0L) durationMs = dur
-            delay(220L)
+            delay(200L)
         }
     }
 
-    LaunchedEffect(hudInteractionNonce, isPlaying, audioOnlyMode, showQualityMenu, isLocked) {
-        if (isHudVisible && isPlaying && !audioOnlyMode && !showQualityMenu) {
+    LaunchedEffect(hudInteractionNonce, isPlaying, audioOnlyMode, showQualityMenu, showSpeedMenu, isLocked) {
+        if (isHudVisible && isPlaying && !audioOnlyMode && !showQualityMenu && !showSpeedMenu) {
             delay(3_400L)
             isHudVisible = false
         }
     }
 
     LaunchedEffect(gestureHudNonce) {
-        if (gestureHudText != null) {
+        if (gestureHudText != null && !isTempBoost2x) {
             delay(850L)
             gestureHudText = null
             gestureHudIcon = null
@@ -1743,15 +1950,18 @@ fun AdFreeYouTubeVideoStage(
     @Composable
     fun RenderNativeStageBody(inFullscreen: Boolean, stageModifier: Modifier) {
         var pinchScaleAccum by remember { mutableFloatStateOf(1f) }
+        var dragScrubStartPos by remember { mutableLongStateOf(0L) }
+        var dragScrubAccumPx by remember { mutableFloatStateOf(0f) }
 
         Box(
             modifier = stageModifier
                 .background(Color(0xFF0B0C11))
-                .pointerInput(isLocked, audioOnlyMode) {
+                .pointerInput(isLocked, audioOnlyMode, playbackSpeed) {
                     detectTapGestures(
                         onTap = {
-                            if (showQualityMenu) {
+                            if (showQualityMenu || showSpeedMenu) {
                                 showQualityMenu = false
+                                showSpeedMenu = false
                             } else {
                                 isHudVisible = !isHudVisible
                                 if (isHudVisible) hudInteractionNonce++
@@ -1768,6 +1978,58 @@ fun AdFreeYouTubeVideoStage(
                                 text = if (delta > 0) "+10s" else "-10s",
                                 icon = if (delta > 0) Icons.Rounded.Forward10 else Icons.Rounded.Replay10
                             )
+                        },
+                        onPress = {
+                            if (isLocked) return@detectTapGestures
+                            var boosted = false
+                            val holdJob = kotlinx.coroutines.coroutineScope {
+                                launch {
+                                    delay(360L)
+                                    boosted = true
+                                    isTempBoost2x = true
+                                    exoPlayer.playbackParameters = PlaybackParameters(2.0f)
+                                    gestureHudText = "2.0x BOOST"
+                                    gestureHudIcon = Icons.Rounded.Speed
+                                    gestureHudNonce++
+                                }
+                                tryAwaitRelease()
+                            }
+                            holdJob.cancel()
+                            if (boosted) {
+                                isTempBoost2x = false
+                                exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+                                gestureHudText = null
+                                gestureHudIcon = null
+                            }
+                        }
+                    )
+                }
+                .pointerInput(isLocked, inFullscreen, durationMs) {
+                    if (!inFullscreen || isLocked || durationMs <= 0L) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            isUserScrubbing = true
+                            dragScrubStartPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                            dragScrubAccumPx = 0f
+                        },
+                        onHorizontalDrag = { _, dragAmount ->
+                            dragScrubAccumPx += dragAmount
+                            val deltaMs = ((dragScrubAccumPx / size.width.toFloat().coerceAtLeast(300f)) * 90_000L).toLong()
+                            val target = (dragScrubStartPos + deltaMs).coerceIn(0L, durationMs)
+                            scrubPreviewMs = target
+                            val sign = if (deltaMs >= 0L) "+" else "-"
+                            showGestureFeedback(
+                                "$sign${formatNativeClock(abs(deltaMs))} (${formatNativeClock(target)})",
+                                if (deltaMs >= 0L) Icons.Rounded.Forward10 else Icons.Rounded.Replay10
+                            )
+                        },
+                        onDragEnd = {
+                            exoPlayer.seekTo(scrubPreviewMs)
+                            positionMs = scrubPreviewMs
+                            isUserScrubbing = false
+                        },
+                        onDragCancel = {
+                            isUserScrubbing = false
                         }
                     )
                 }
@@ -2062,6 +2324,7 @@ fun AdFreeYouTubeVideoStage(
                                         label = activeVariantLabel,
                                         bgColor = Color(0xFFFFD84D),
                                         onClick = {
+                                            showSpeedMenu = false
                                             showQualityMenu = !showQualityMenu
                                             touchHud()
                                         }
@@ -2083,11 +2346,8 @@ fun AdFreeYouTubeVideoStage(
                                     label = String.format(Locale.US, "%.2gx", playbackSpeed),
                                     bgColor = Color(0xFFFF9DE2),
                                     onClick = {
-                                        val steps = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                                        val nextIdx = (steps.indexOf(playbackSpeed) + 1) % steps.size
-                                        playbackSpeed = steps[nextIdx]
-                                        exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
-                                        showGestureFeedback("SPEED ${playbackSpeed}x", Icons.Rounded.Speed)
+                                        showQualityMenu = false
+                                        showSpeedMenu = !showSpeedMenu
                                         touchHud()
                                     }
                                 )
@@ -2259,6 +2519,8 @@ fun AdFreeYouTubeVideoStage(
                                 positionMs = activePos,
                                 bufferedMs = bufferedMs,
                                 durationMs = durationMs,
+                                abStartMs = abLoopStartMs,
+                                abEndMs = abLoopEndMs,
                                 onScrubStart = { frac ->
                                     isUserScrubbing = true
                                     scrubPreviewMs = (durationMs * frac).toLong()
@@ -2310,6 +2572,42 @@ fun AdFreeYouTubeVideoStage(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    if (inFullscreen) {
+                                        val abLabel = when {
+                                            abLoopStartMs == null -> "A-B"
+                                            abLoopEndMs == null -> "SET B"
+                                            else -> "A-B ON"
+                                        }
+                                        NativeHudChip(
+                                            icon = Icons.Rounded.Repeat,
+                                            label = abLabel,
+                                            bgColor = if (abLoopEndMs != null) Color(0xFFCCFF00) else Color(0xFFC7B8FF),
+                                            onClick = {
+                                                val now = exoPlayer.currentPosition.coerceAtLeast(0L)
+                                                when {
+                                                    abLoopStartMs == null -> {
+                                                        abLoopStartMs = now
+                                                        showGestureFeedback("LOOP A: ${formatNativeClock(now)}", Icons.Rounded.Repeat)
+                                                    }
+                                                    abLoopEndMs == null -> {
+                                                        if (now > (abLoopStartMs ?: 0L) + 500L) {
+                                                            abLoopEndMs = now
+                                                            showGestureFeedback("LOOP A-B ACTIVE", Icons.Rounded.RepeatOne)
+                                                        } else {
+                                                            abLoopStartMs = null
+                                                        }
+                                                    }
+                                                    else -> {
+                                                        abLoopStartMs = null
+                                                        abLoopEndMs = null
+                                                        showGestureFeedback("LOOP A-B OFF", Icons.Rounded.Repeat)
+                                                    }
+                                                }
+                                                touchHud()
+                                            }
+                                        )
+                                    }
+
                                     NativeIconBlockButton(
                                         icon = if (isLooping) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                                         contentDescription = "Loop",
@@ -2443,6 +2741,67 @@ fun AdFreeYouTubeVideoStage(
                     }
                 }
             }
+
+            AnimatedVisibility(
+                visible = showSpeedMenu,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 48.dp, start = 104.dp)
+            ) {
+                val speedSteps = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+                Column(
+                    modifier = Modifier
+                        .width(150.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xF512141E))
+                        .border(2.4.dp, Color(0xFFFF9DE2), RoundedCornerShape(14.dp))
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "PLAYBACK SPEED",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 9.5.sp
+                        ),
+                        color = Color(0xFFFF9DE2),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                    speedSteps.forEach { spd ->
+                        val isSel = abs(playbackSpeed - spd) < 0.01f
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isSel) Color(0xFFFF9DE2) else Color(0xFF1E2130))
+                                .clickable {
+                                    playbackSpeed = spd
+                                    showSpeedMenu = false
+                                    exoPlayer.playbackParameters = PlaybackParameters(spd)
+                                    showGestureFeedback("SPEED ${spd}x", Icons.Rounded.Speed)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, "%.2gx", spd),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = if (isSel) Color(0xFF111111) else Color.White
+                            )
+                            if (isSel) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -2472,7 +2831,6 @@ fun AdFreeYouTubeVideoStage(
         ) {
             BackHandler { isFullscreen = false }
             val dialogView = LocalView.current
-            // Synchronous SideEffect locks MATCH_PARENT + black background BEFORE frame 1 (zero bad-square flash!)
             SideEffect {
                 val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
                 if (dialogWindow != null) {
@@ -2694,6 +3052,8 @@ private fun NativeBrutalScrubber(
     positionMs: Long,
     bufferedMs: Long,
     durationMs: Long,
+    abStartMs: Long? = null,
+    abEndMs: Long? = null,
     onScrubStart: (Float) -> Unit,
     onScrubMove: (Float) -> Unit,
     onScrubEnd: (Float) -> Unit
@@ -2748,6 +3108,30 @@ private fun NativeBrutalScrubber(
                 size = Size(size.width * bufFrac, trackH),
                 cornerRadius = corner
             )
+            if (abStartMs != null) {
+                val aX = size.width * (abStartMs.toFloat() / safeDur).coerceIn(0f, 1f)
+                val bX = abEndMs?.let { size.width * (it.toFloat() / safeDur).coerceIn(0f, 1f) } ?: aX
+                if (bX > aX) {
+                    drawRoundRect(
+                        color = Color(0xCCFF9DE2),
+                        topLeft = Offset(aX, cy - trackH / 2f),
+                        size = Size((bX - aX).coerceAtLeast(4f), trackH),
+                        cornerRadius = corner
+                    )
+                }
+                drawRect(
+                    color = Color(0xFFFF9DE2),
+                    topLeft = Offset(aX - 1.5.dp.toPx(), 1.dp.toPx()),
+                    size = Size(3.dp.toPx(), size.height - 2.dp.toPx())
+                )
+                if (abEndMs != null) {
+                    drawRect(
+                        color = Color(0xFFFF9DE2),
+                        topLeft = Offset(bX - 1.5.dp.toPx(), 1.dp.toPx()),
+                        size = Size(3.dp.toPx(), size.height - 2.dp.toPx())
+                    )
+                }
+            }
             drawRoundRect(
                 color = Color(0xFFCCFF00),
                 topLeft = Offset(0f, cy - trackH / 2f),
