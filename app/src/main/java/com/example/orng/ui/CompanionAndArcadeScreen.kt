@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,7 +74,8 @@ private data class CartridgeMeta(
     val desc: String,
     val icon: ImageVector,
     val tag: String,
-    val accent: Color
+    val accent: Color,
+    val needsVerticalScroll: Boolean = false
 )
 
 @Composable
@@ -113,18 +115,18 @@ fun CompanionAndArcadeScreen(
 
     val games = remember {
         listOf(
-            CartridgeMeta("block_blast", "BLOCK BLAST", "Nonstop 8x8 line blast", Icons.Rounded.Apps, "PUZZLE", Color(0xFFCCFF00)),
-            CartridgeMeta("brick_breaker", "BRICK BREAKER", "60FPS paddle & smash", Icons.Rounded.Casino, "ACTION", Color(0xFFFF9DE2)),
-            CartridgeMeta("rhythm_tap", "RHYTHM TAP", "Full-song chords & holds", Icons.Rounded.MusicNote, "RHYTHM", Color(0xFF7CD4FF)),
-            CartridgeMeta("beat_2048", "BEAT 2048", "Swipe neon tile merge", Icons.Rounded.Grid4x4, "PUZZLE", Color(0xFFFFD84D)),
-            CartridgeMeta("pastel_tetris", "TETRIS DECK", "10x18 falling blocks", Icons.Rounded.Extension, "RETRO", Color(0xFFC7B8FF)),
-            CartridgeMeta("beat_catcher", "BEAT CATCHER", "60FPS beat drop arena", Icons.Rounded.CatchingPokemon, "ARCADE", Color(0xFF8CFF9B)),
-            CartridgeMeta("simon_beats", "SIMON BEATS", "4-pad BPM memory", Icons.Rounded.Memory, "RHYTHM", Color(0xFFFFB58A)),
-            CartridgeMeta("synth_snake", "SYNTH SNAKE", "Swipe 14x14 arcade", Icons.Rounded.Timeline, "RETRO", Color(0xFF7AE7DF)),
-            CartridgeMeta("guess_track", "GUESS TRACK", "Spoiler-free clip quiz", Icons.Rounded.Quiz, "QUIZ", Color(0xFFFF85B3)),
-            CartridgeMeta("lyric_blank", "LYRIC BLANK", "Synced lyric fill-in", Icons.Rounded.TextFields, "LYRICS", Color(0xFFA7C7FF)),
-            CartridgeMeta("memory_match", "COVER MATCH", "Pure cover art flip", Icons.Rounded.GridView, "PUZZLE", Color(0xFFFFE14D)),
-            CartridgeMeta("tempo_tapper", "TEMPO TAPPER", "Precision BPM reflex", Icons.Rounded.Speed, "RHYTHM", Color(0xFFD2F56F))
+            CartridgeMeta("block_blast", "BLOCK BLAST", "Nonstop 8x8 line blast", Icons.Rounded.Apps, "PUZZLE", Color(0xFFCCFF00), needsVerticalScroll = false),
+            CartridgeMeta("brick_breaker", "BRICK BREAKER", "60FPS paddle & smash", Icons.Rounded.Casino, "ACTION", Color(0xFFFF9DE2), needsVerticalScroll = false),
+            CartridgeMeta("rhythm_tap", "RHYTHM TAP", "Full-song chords & holds", Icons.Rounded.MusicNote, "RHYTHM", Color(0xFF7CD4FF), needsVerticalScroll = false),
+            CartridgeMeta("beat_2048", "BEAT 2048", "Swipe neon tile merge", Icons.Rounded.Grid4x4, "PUZZLE", Color(0xFFFFD84D), needsVerticalScroll = false),
+            CartridgeMeta("pastel_tetris", "TETRIS DECK", "10x18 falling blocks + Hold", Icons.Rounded.Extension, "RETRO", Color(0xFFC7B8FF), needsVerticalScroll = false),
+            CartridgeMeta("beat_catcher", "BEAT CATCHER", "60FPS beat drop arena", Icons.Rounded.CatchingPokemon, "ARCADE", Color(0xFF8CFF9B), needsVerticalScroll = false),
+            CartridgeMeta("simon_beats", "SIMON BEATS", "4-pad BPM memory", Icons.Rounded.Memory, "RHYTHM", Color(0xFFFFB58A), needsVerticalScroll = false),
+            CartridgeMeta("synth_snake", "SYNTH SNAKE", "14x14 Wall-Wrap & D-Pad", Icons.Rounded.Timeline, "RETRO", Color(0xFF7AE7DF), needsVerticalScroll = false),
+            CartridgeMeta("guess_track", "GUESS TRACK", "Spoiler-free clip quiz", Icons.Rounded.Quiz, "QUIZ", Color(0xFFFF85B3), needsVerticalScroll = true),
+            CartridgeMeta("lyric_blank", "LYRIC BLANK", "Synced lyric fill-in", Icons.Rounded.TextFields, "LYRICS", Color(0xFFA7C7FF), needsVerticalScroll = true),
+            CartridgeMeta("memory_match", "COVER MATCH", "Pure cover art flip", Icons.Rounded.GridView, "PUZZLE", Color(0xFFFFE14D), needsVerticalScroll = true),
+            CartridgeMeta("tempo_tapper", "TEMPO TAPPER", "Precision BPM reflex", Icons.Rounded.Speed, "RHYTHM", Color(0xFFD2F56F), needsVerticalScroll = false)
         )
     }
 
@@ -138,6 +140,7 @@ fun CompanionAndArcadeScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .displayCutoutPadding()
                 .brutalElasticOverscroll(),
             contentPadding = PaddingValues(start = horizPad, end = horizPad, top = statusBarTop + 10.dp, bottom = 168.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -444,9 +447,12 @@ fun CompanionAndArcadeScreen(
         }
     }
 
-    // TRUE EDGE-TO-EDGE FULL-BLEED ARCADE CABINET (Header bleeds seamlessly into status bar — zero top crop!)
+    // TRUE EDGE-TO-EDGE FULL-BLEED ARCADE CABINET
+    // Accent color extends all the way behind the status bar & display cutout with zero top crop!
     activeGame?.let { runningGameId ->
         val meta = games.firstOrNull { it.id == runningGameId }
+        val useScrollContainer = meta?.needsVerticalScroll ?: true
+
         BounzeFullBleedDialog(
             onDismissRequest = {
                 onPauseAudio()
@@ -459,12 +465,13 @@ fun CompanionAndArcadeScreen(
             }
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Full-Width Solid Opaque Top Header bleeding behind Status Bar
+                    // Full-Bleed Solid Top Banner extending into Status Bar & Display Cutout
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(meta?.accent ?: Color(0xFFCCFF00))
                             .statusBarsPadding()
+                            .displayCutoutPadding()
                     ) {
                         Row(
                             modifier = Modifier
@@ -525,14 +532,25 @@ fun CompanionAndArcadeScreen(
                             .weight(1f),
                         contentAlignment = Alignment.TopCenter
                     ) {
-                        Column(
-                            modifier = Modifier
+                        val contentModifier = if (useScrollContainer) {
+                            Modifier
                                 .fillMaxSize()
                                 .widthIn(max = 680.dp)
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
-                                .padding(bottom = navBottomInset + 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .padding(bottom = navBottomInset + 18.dp)
+                        } else {
+                            // Uncontested touch surface for drag/swipe games (Snake, Tetris, Block Blast, 2048)
+                            Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 680.dp)
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .padding(bottom = navBottomInset + 8.dp)
+                        }
+
+                        Column(
+                            modifier = contentModifier,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             when (runningGameId) {
                                 "rhythm_tap" -> RhythmTapGame(
