@@ -1,18 +1,15 @@
 package com.example.orng.audio
 
-import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
-import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -20,393 +17,368 @@ import kotlin.math.tanh
 
 data class DspConfig(
     val eqEnabled: Boolean = true,
-    val eqBypassAB: Boolean = false,
     val preampDb: Float = 0f,
     val bandsDb: List<Float> = List(10) { 0f },
     val bassBoost: Float = 0f,
-    val trebleBoost: Float = 0f,
-    val stereoWidth: Float = 0.5f,
+    val stereoWidth: Float = 1f,
     val autoPan8dSpeed: Float = 0f,
     val balanceLr: Float = 0f,
     val monoDownmix: Boolean = false,
     val karaokeStrength: Float = 0f,
-    val karaokeMode: String = "Full", // Full, Guide, Acapella
-    val reverbPreset: String = "Off",
+    val reverbPreset: String = "NONE",
     val reverbWet: Float = 0f,
     val loudnessGainDb: Float = 0f
 )
 
-@OptIn(UnstableApi::class)
-class OrngDspAudioProcessor : BaseAudioProcessor() {
+private class DspBiquad {
+    private var b0 = 1f
+    private var b1 = 0f
+    private var b2 = 0f
+    private var a1 = 0f
+    private var a2 = 0f
+    private var z1 = 0f
+    private var z2 = 0f
 
-    @Volatile
-    private var config = DspConfig()
-
-    private var sampleRate = 44100f
-    private var channelCount = 2
-
-    // 10-band biquad state per channel (L, R)
-    private val b0 = FloatArray(10) { 1f }
-    private val b1 = FloatArray(10)
-    private val b2 = FloatArray(10)
-    private val a1 = FloatArray(10)
-    private val a2 = FloatArray(10)
-    private val z1L = FloatArray(10)
-    private val z2L = FloatArray(10)
-    private val z1R = FloatArray(10)
-    private val z2R = FloatArray(10)
-
-    // Phase-coherent 3-band complementary crossover for clean Karaoke (zero comb-filtering)
-    private var alphaLow = 0.03f
-    private var alphaHigh = 0.40f
-    private var lpLow1 = 0f
-    private var lpLow2 = 0f
-    private var lpHigh1 = 0f
-    private var lpHigh2 = 0f
-    private var smoothedKaraoke = 0f
-
-    // Schroeder comb delay buffers
-    private val combDelays = intArrayOf(1557, 1617, 1491, 1422)
-    private val combBufL = Array(4) { FloatArray(2400) }
-    private val combBufR = Array(4) { FloatArray(2400) }
-    private val combIdx = IntArray(4)
-
-    private var lfoPhase = 0.0
-    private val fftSize = 128
-    private val fftWindow = FloatArray(fftSize)
-    private val smoothBins = FloatArray(32)
-    private var smoothPeakL = 0f
-    private var smoothPeakR = 0f
-    private var smoothRmsL = 0f
-    private var smoothRmsR = 0f
-    private var fftWriteIdx = 0
-    private var prevBassEnergy = 0f
-    private var beatPulse = 0f
-    private var sampleCounter = 0
-    private var publishIntervalFrames = 735
-
-    fun updateConfig(next: DspConfig) {
-        config = next
-        recalculateBiquads()
+    fun setPeaking(sr: Float, freqHz: Float, q: Float, gainDb: Float) {
+        if (abs(gainDb) < 0.05f) {
+            b0 = 1f; b1 = 0f; b2 = 0f; a1 = 0f; a2 = 0f
+            return
+        }
+        val f = freqHz.coerceIn(20f, sr * 0.45f)
+        val a = 10.0.pow(gainDb / 40.0).toFloat()
+        val w0 = (2.0 * PI * f / sr).toFloat()
+        val cosW = cos(w0)
+        val alpha = sin(w0) / (2f * q.coerceAtLeast(0.2f))
+        val a0 = 1f + alpha / a
+        b0 = (1f + alpha * a) / a0
+        b1 = (-2f * cosW) / a0
+        b2 = (1f - alpha * a) / a0
+        a1 = (-2f * cosW) / a0
+        a2 = (1f - alpha / a) / a0
     }
 
+    fun setLowShelf(sr: Float, freqHz: Float, gainDb: Float) {
+        if (abs(gainDb) < 0.05f) {
+            b0 = 1f; b1 = 0f; b2 = 0f; a1 = 0f; a2 = 0f
+            return
+        }
+        val f = freqHz.coerceIn(30f, sr * 0.40f)
+        val a = 10.0.pow(gainDb / 40.0).toFloat()
+        val w0 = (2.0 * PI * f / sr).toFloat()
+        val cosW = cos(w0)
+        val sinW = sin(w0)
+        val alpha = sinW * 0.70710678f
+        val twoSqrtAAlpha = 2f * sqrt(a) * alpha
+        val a0 = (a + 1f) + (a - 1f) * cosW + twoSqrtAAlpha
+        b0 = (a * ((a + 1f) - (a - 1f) * cosW + twoSqrtAAlpha)) / a0
+        b1 = (2f * a * ((a - 1f) - (a + 1f) * cosW)) / a0
+        b2 = (a * ((a + 1f) - (a - 1f) * cosW - twoSqrtAAlpha)) / a0
+        a1 = (-2f * ((a - 1f) + (a + 1f) * cosW)) / a0
+        a2 = ((a + 1f) + (a - 1f) * cosW - twoSqrtAAlpha) / a0
+    }
+
+    fun process(x: Float): Float {
+        val y = b0 * x + z1
+        z1 = b1 * x - a1 * y + z2
+        z2 = b2 * x - a2 * y
+        return y
+    }
+
+    fun reset() {
+        z1 = 0f
+        z2 = 0f
+    }
+}
+
+private class DampedCombFilter(size: Int) {
+    private val buffer = FloatArray(size.coerceAtLeast(32))
+    private var idx = 0
+    private var filterStore = 0f
+
+    fun process(input: Float, feedback: Float, damp: Float): Float {
+        val output = buffer[idx]
+        filterStore = output * (1f - damp) + filterStore * damp
+        buffer[idx] = input + filterStore * feedback
+        idx++
+        if (idx >= buffer.size) idx = 0
+        return output
+    }
+
+    fun reset() {
+        buffer.fill(0f)
+        idx = 0
+        filterStore = 0f
+    }
+}
+
+private class ReverbAllPassFilter(size: Int) {
+    private val buffer = FloatArray(size.coerceAtLeast(16))
+    private var idx = 0
+
+    fun process(input: Float): Float {
+        val bufOut = buffer[idx]
+        val output = -input + bufOut
+        buffer[idx] = input + bufOut * 0.5f
+        idx++
+        if (idx >= buffer.size) idx = 0
+        return output
+    }
+
+    fun reset() {
+        buffer.fill(0f)
+        idx = 0
+    }
+}
+
+@UnstableApi
+class OrngDspAudioProcessor : BaseAudioProcessor() {
+
+    companion object {
+        val EQ_FREQUENCIES_HZ = floatArrayOf(
+            31f, 62f, 125f, 250f, 500f,
+            1000f, 2000f, 4000f, 8000f, 16000f
+        )
+        private const val FFT_SIZE = 256
+    }
+
+    private val configRef = AtomicReference(DspConfig())
+    private var appliedConfig = DspConfig()
+    private var sampleRate = 44100f
+
+    // 10-band stereo EQ + bass boost shelf
+    private val eqLeft = Array(10) { DspBiquad() }
+    private val eqRight = Array(10) { DspBiquad() }
+    private val bassShelfL = DspBiquad()
+    private val bassShelfR = DspBiquad()
+
+    // Damped Schroeder stereo reverb (4 parallel combs + 2 all-pass diffusers per channel)
+    private var combL = arrayOf(
+        DampedCombFilter(1116), DampedCombFilter(1188),
+        DampedCombFilter(1277), DampedCombFilter(1356)
+    )
+    private var combR = arrayOf(
+        DampedCombFilter(1139), DampedCombFilter(1211),
+        DampedCombFilter(1300), DampedCombFilter(1379)
+    )
+    private var apL = arrayOf(ReverbAllPassFilter(556), ReverbAllPassFilter(441))
+    private var apR = arrayOf(ReverbAllPassFilter(579), ReverbAllPassFilter(464))
+
+    // 8D Auto-Pan LFO state
+    private var panPhase = 0.0
+
+    // Real-time FFT & VU telemetry state
+    private val fftRing = FloatArray(FFT_SIZE)
+    private val fftReal = FloatArray(FFT_SIZE)
+    private val fftImag = FloatArray(FFT_SIZE)
+    private val hannWindow = FloatArray(FFT_SIZE) { i ->
+        (0.5 * (1.0 - cos(2.0 * PI * i / (FFT_SIZE - 1)))).toFloat()
+    }
+    private var fftWriteIdx = 0
+    private var samplesSinceTelemetry = 0
+    private var vuEnvL = 0f
+    private var vuEnvR = 0f
+    private var bassEnvAvg = 0.08f
+    private var beatDecay = 0f
+
+    fun updateConfig(config: DspConfig) {
+        configRef.set(config)
+    }
+
+    fun getConfig(): DspConfig = configRef.get()
+
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount != 2) {
             return AudioFormat.NOT_SET
         }
         sampleRate = inputAudioFormat.sampleRate.toFloat().coerceAtLeast(8000f)
-        channelCount = inputAudioFormat.channelCount.coerceIn(1, 2)
-        publishIntervalFrames = (sampleRate / 60f).toInt().coerceIn(256, 2048)
-        recalculateBiquads()
-        recalculateKaraokeCrossovers()
+        rebuildReverbBuffers(sampleRate)
+        recomputeFilters(configRef.get(), force = true)
+        resetDspState()
         return inputAudioFormat
     }
 
-    override fun onFlush() {
-        z1L.fill(0f)
-        z2L.fill(0f)
-        z1R.fill(0f)
-        z2R.fill(0f)
-        lpLow1 = 0f
-        lpLow2 = 0f
-        lpHigh1 = 0f
-        lpHigh2 = 0f
-        combBufL.forEach { it.fill(0f) }
-        combBufR.forEach { it.fill(0f) }
-        combIdx.fill(0)
-        smoothBins.fill(0f)
-        smoothPeakL = 0f
-        smoothPeakR = 0f
-        smoothRmsL = 0f
-        smoothRmsR = 0f
-        fftWriteIdx = 0
-    }
-
-    override fun onReset() {
-        smoothedKaraoke = 0f
-        onFlush()
-    }
-
-    private fun recalculateKaraokeCrossovers() {
-        val sr = sampleRate.toDouble()
-        alphaLow = (1.0 - exp(-2.0 * PI * 220.0 / sr)).toFloat().coerceIn(0.001f, 0.5f)
-        alphaHigh = (1.0 - exp(-2.0 * PI * 3600.0 / sr)).toFloat().coerceIn(0.05f, 0.85f)
-    }
-
-    private fun recalculateBiquads() {
-        val sr = sampleRate
-        val cfg = config
-        for (i in 0 until 10) {
-            val freq = EqPresets.bandFrequenciesHz[i].coerceAtMost(sr * 0.45f)
-            val extraBass = if (i <= 1) cfg.bassBoost * 6f else 0f
-            val extraTreble = if (i >= 8) cfg.trebleBoost * 6f else 0f
-            val gainDb = if (cfg.eqEnabled && !cfg.eqBypassAB) {
-                (cfg.bandsDb.getOrElse(i) { 0f } + extraBass + extraTreble).coerceIn(-12f, 12f)
-            } else {
-                0f
-            }
-            if (abs(gainDb) < 0.05f) {
-                b0[i] = 1f; b1[i] = 0f; b2[i] = 0f; a1[i] = 0f; a2[i] = 0f
-                continue
-            }
-            val a = 10.0.pow(gainDb / 40.0).toFloat()
-            val w0 = (2.0 * PI * freq / sr).toFloat()
-            val cosW0 = cos(w0)
-            val sinW0 = sin(w0)
-            val q = 1.41f
-            val alpha = sinW0 / (2f * q)
-
-            val normA0 = 1f + alpha / a
-            b0[i] = (1f + alpha * a) / normA0
-            b1[i] = (-2f * cosW0) / normA0
-            b2[i] = (1f - alpha * a) / normA0
-            a1[i] = (-2f * cosW0) / normA0
-            a2[i] = (1f - alpha / a) / normA0
-        }
-    }
+    override fun isActive(): Boolean = super.isActive()
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
-        val outBuffer = replaceOutputBuffer(remaining)
-        val cfg = config
-        val bypassAll = cfg.eqBypassAB
-        val preampGain = if (bypassAll) 1f else 10.0.pow((cfg.preampDb + cfg.loudnessGainDb) / 20.0).toFloat()
-        val widthGain = 0.5f + cfg.stereoWidth.coerceIn(0f, 1.5f)
-        val targetKaraoke = if (bypassAll || channelCount != 2) 0f else cfg.karaokeStrength.coerceIn(0f, 1f)
-        val modeUpper = cfg.karaokeMode.trim().uppercase(Locale.US)
-        val smoothStep = 0.0025f
-
-        val reverbKey = cfg.reverbPreset.trim().uppercase(Locale.US)
-        val reverbFeedback = when (reverbKey) {
-            "SMALL ROOM", "SMALL_ROOM" -> 0.54f
-            "CONCERT HALL", "LARGE_HALL", "HALL" -> 0.74f
-            "CATHEDRAL" -> 0.84f
-            "DREAMY CLOUD", "DREAMY_CLOUD" -> 0.80f
-            else -> 0f
+        val cfg = configRef.get()
+        if (cfg != appliedConfig) {
+            recomputeFilters(cfg, force = false)
         }
-        val reverbWet = if (reverbFeedback <= 0f || bypassAll) 0f else cfg.reverbWet.coerceIn(0f, 0.85f)
+
+        val out = replaceOutputBuffer(remaining)
+        val frameCount = remaining / 4
+
+        val totalPreampDb = (cfg.preampDb + cfg.loudnessGainDb).coerceIn(-15f, 15f)
+        val preampGain = 10.0.pow(totalPreampDb / 20.0).toFloat()
+        val width = cfg.stereoWidth.coerceIn(0f, 2f)
+        val balance = cfg.balanceLr.coerceIn(-1f, 1f)
+        val balL = if (balance > 0f) 1f - balance else 1f
+        val balR = if (balance < 0f) 1f + balance else 1f
+        val panSpeedHz = (cfg.autoPan8dSpeed.coerceIn(0f, 1f) * 0.42).toDouble()
+        val panStep = 2.0 * PI * panSpeedHz / sampleRate.toDouble()
+
+        val reverbWet = if (cfg.reverbPreset.equals("NONE", ignoreCase = true)) 0f else cfg.reverbWet.coerceIn(0f, 0.85f)
+        val (reverbFeedback, reverbDamp) = when (cfg.reverbPreset.uppercase()) {
+            "SMALL_ROOM" -> 0.72f to 0.36f
+            "STUDIO_BOOTH" -> 0.66f to 0.44f
+            "LARGE_HALL" -> 0.84f to 0.24f
+            "CATHEDRAL" -> 0.90f to 0.18f
+            else -> 0.76f to 0.30f
+        }
+
+        val eqOn = cfg.eqEnabled
+        val bassOn = cfg.bassBoost > 0.01f
+        val monoOn = cfg.monoDownmix
 
         var peakL = 0f
         var peakR = 0f
-        var sumSqL = 0.0
-        var sumSqR = 0.0
-        var windowFrames = 0
+        var sumSq = 0f
         var clipped = false
 
-        val bytesPerFrame = 2 * channelCount
-        while (inputBuffer.remaining() >= bytesPerFrame) {
-            val rawL = inputBuffer.short / 32768f
-            val rawR = if (channelCount == 2) inputBuffer.short / 32768f else rawL
+        for (i in 0 until frameCount) {
+            var l = (inputBuffer.short / 32768f) * preampGain
+            var r = (inputBuffer.short / 32768f) * preampGain
 
-            var l = rawL * preampGain
-            var r = rawR * preampGain
-
-            smoothedKaraoke += (targetKaraoke - smoothedKaraoke) * smoothStep
-            val k = smoothedKaraoke.coerceIn(0f, 1f)
-
-            if (!bypassAll) {
-                for (band in 0 until 10) {
-                    if (b0[band] != 1f || b1[band] != 0f) {
-                        val outL = b0[band] * l + z1L[band]
-                        z1L[band] = b1[band] * l - a1[band] * outL + z2L[band]
-                        z2L[band] = b2[band] * l - a2[band] * outL
-                        l = outL
-
-                        val outR = b0[band] * r + z1R[band]
-                        z1R[band] = b1[band] * r - a1[band] * outR + z2R[band]
-                        z2R[band] = b2[band] * r - a2[band] * outR
-                        r = outR
-                    }
-                }
-
-                val rawMid = (l + r) * 0.5f
-                val rawSide = (l - r) * 0.5f
-
-                if (k > 0.004f && channelCount == 2) {
-                    // Phase-coherent complementary 3-band split: midLow + midVocal + midHigh == rawMid
-                    lpLow1 += (rawMid - lpLow1) * alphaLow
-                    lpLow2 += (lpLow1 - lpLow2) * alphaLow
-                    val midLow = lpLow2
-
-                    val midAboveLow = rawMid - midLow
-                    lpHigh1 += (midAboveLow - lpHigh1) * alphaHigh
-                    lpHigh2 += (lpHigh1 - lpHigh2) * alphaHigh
-                    val midVocal = lpHigh2
-                    val midHigh = midAboveLow - midVocal
-
-                    val processedMid: Float
-                    val sideScale: Float
-
-                    when (modeUpper) {
-                        "ACAPELLA" -> {
-                            processedMid = midLow * (1f - k * 0.85f) + midVocal * (1f + k * 0.25f) + midHigh * (1f - k * 0.55f)
-                            sideScale = (1f - k * 0.92f).coerceIn(0.05f, 1f)
-                        }
-                        "GUIDE" -> {
-                            processedMid = midLow * (1f + k * 0.12f) + midVocal * (1f - k * 0.58f) + midHigh * (1f - k * 0.10f)
-                            sideScale = widthGain * (1f + k * 0.14f)
-                        }
-                        else -> {
-                            // Full clean instrumental: bass/kick preserved, lead vocal cleanly removed, air crisp
-                            processedMid = midLow * (1f + k * 0.18f) + midVocal * (1f - k * 0.92f) + midHigh * (1f - k * 0.15f)
-                            sideScale = widthGain * (1f + k * 0.20f)
-                        }
-                    }
-
-                    val side = rawSide * sideScale
-                    l = processedMid + side
-                    r = processedMid - side
-                } else {
-                    val side = rawSide * widthGain
-                    l = rawMid + side
-                    r = rawMid - side
-                }
-
-                if (cfg.monoDownmix) {
-                    val m = (l + r) * 0.5f
-                    l = m; r = m
-                }
-
-                var pan = cfg.balanceLr.coerceIn(-1f, 1f)
-                if (cfg.autoPan8dSpeed > 0.01f) {
-                    lfoPhase += (2.0 * PI * (cfg.autoPan8dSpeed * 0.45)) / sampleRate
-                    if (lfoPhase > 2.0 * PI) lfoPhase -= 2.0 * PI
-                    pan = (pan + sin(lfoPhase).toFloat() * 0.72f).coerceIn(-1f, 1f)
-                }
-                if (abs(pan) > 0.01f) {
-                    l *= (1f - max(0f, pan) * 0.75f)
-                    r *= (1f - max(0f, -pan) * 0.75f)
-                }
-
-                if (reverbWet > 0.01f && reverbFeedback > 0f) {
-                    var revL = 0f
-                    var revR = 0f
-                    for (c in 0 until 4) {
-                        val delay = combDelays[c]
-                        val idx = combIdx[c]
-                        val bufL = combBufL[c]
-                        val bufR = combBufR[c]
-                        val dL = bufL[idx]
-                        val dR = bufR[idx]
-                        bufL[idx] = l + dL * reverbFeedback
-                        bufR[idx] = r + dR * reverbFeedback
-                        combIdx[c] = (idx + 1) % delay
-                        revL += dL
-                        revR += dR
-                    }
-                    revL *= 0.25f
-                    revR *= 0.25f
-                    l = l * (1f - reverbWet * 0.4f) + revL * reverbWet
-                    r = r * (1f - reverbWet * 0.4f) + revR * reverbWet
+            // 1. 10-Band Peaking EQ
+            if (eqOn) {
+                for (b in 0 until 10) {
+                    l = eqLeft[b].process(l)
+                    r = eqRight[b].process(r)
                 }
             }
 
-            if (abs(l) > 0.94f || abs(r) > 0.94f) {
-                clipped = true
-                l = tanh(l.toDouble()).toFloat() * 0.96f
-                r = tanh(r.toDouble()).toFloat() * 0.96f
+            // 2. Sub-Bass Shelf Boost
+            if (bassOn) {
+                l = bassShelfL.process(l)
+                r = bassShelfR.process(r)
             }
 
-            peakL = max(peakL, abs(l))
-            peakR = max(peakR, abs(r))
-            sumSqL += (l * l).toDouble()
-            sumSqR += (r * r).toDouble()
-            windowFrames++
-
-            fftWindow[fftWriteIdx] = (l + r) * 0.5f
-            fftWriteIdx = (fftWriteIdx + 1) % fftSize
-            sampleCounter++
-            if (sampleCounter >= publishIntervalFrames) {
-                val count = max(1, windowFrames)
-                val rmsL = sqrt(sumSqL / count).toFloat().coerceIn(0f, 1f)
-                val rmsR = sqrt(sumSqR / count).toFloat().coerceIn(0f, 1f)
-                sampleCounter = 0
-                publishAnalysis(peakL, peakR, rmsL, rmsR, clipped)
-                peakL = 0f; peakR = 0f; sumSqL = 0.0; sumSqR = 0.0; windowFrames = 0; clipped = false
+            // 3. Mono Downmix or Mid-Side Stereo Width
+            if (monoOn) {
+                val m = (l + r) * 0.5f
+                l = m
+                r = m
+            } else if (abs(width - 1f) > 0.01f) {
+                val mid = (l + r) * 0.5f
+                val side = (l - r) * 0.5f * width
+                l = mid + side
+                r = mid - side
             }
 
-            outBuffer.putShort((l * 32767f).toInt().coerceIn(-32768, 32767).toShort())
-            if (channelCount == 2) {
-                outBuffer.putShort((r * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+            // 4. 8D Auto-Pan LFO
+            if (panSpeedHz > 0.001) {
+                panPhase += panStep
+                if (panPhase > 2.0 * PI) panPhase -= 2.0 * PI
+                val pan = sin(panPhase).toFloat() // -1..1
+                val pL = sqrt(((1f - pan) * 0.5f).coerceIn(0.05f, 1f)) * 1.12f
+                val pR = sqrt(((1f + pan) * 0.5f).coerceIn(0.05f, 1f)) * 1.12f
+                l *= pL
+                r *= pR
             }
+
+            // 5. Damped Schroeder Studio Reverb
+            if (reverbWet > 0.005f) {
+                val revInL = l * 0.25f
+                val revInR = r * 0.25f
+                var wetL = 0f
+                var wetR = 0f
+                for (c in 0 until 4) {
+                    wetL += combL[c].process(revInL, reverbFeedback, reverbDamp)
+                    wetR += combR[c].process(revInR, reverbFeedback, reverbDamp)
+                }
+                wetL = apL[1].process(apL[0].process(wetL))
+                wetR = apR[1].process(apR[0].process(wetR))
+                val dry = 1f - reverbWet * 0.45f
+                l = l * dry + wetL * reverbWet
+                r = r * dry + wetR * reverbWet
+            }
+
+            // 6. L/R Balance + Soft-Knee Anti-Clip Limiter
+            l *= balL
+            r *= balR
+
+            if (abs(l) > 0.96f || abs(r) > 0.96f) clipped = true
+            l = softClip(l)
+            r = softClip(r)
+
+            val absL = abs(l)
+            val absR = abs(r)
+            if (absL > peakL) peakL = absL
+            if (absR > peakR) peakR = absR
+
+            val monoSample = (l + r) * 0.5f
+            sumSq += monoSample * monoSample
+            fftRing[fftWriteIdx] = monoSample
+            fftWriteIdx = (fftWriteIdx + 1) and (FFT_SIZE - 1)
+
+            out.putShort((l * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+            out.putShort((r * 32767f).toInt().coerceIn(-32768, 32767).toShort())
         }
-        outBuffer.flip()
+
+        // Publish ~60 FPS audio telemetry to AudioAnalysisBus
+        samplesSinceTelemetry += frameCount
+        val telemetryThreshold = (sampleRate / 60f).toInt().coerceAtLeast(256)
+        if (samplesSinceTelemetry >= telemetryThreshold && frameCount > 0) {
+            samplesSinceTelemetry = 0
+            val rms = sqrt(sumSq / frameCount).coerceIn(0f, 1f)
+            vuEnvL = vuEnvL * 0.55f + peakL * 0.45f
+            vuEnvR = vuEnvR * 0.55f + peakR * 0.45f
+            publishTelemetry(rms, vuEnvL.coerceIn(0f, 1f), vuEnvR.coerceIn(0f, 1f), clipped)
+        }
+
+        out.flip()
     }
 
-    private fun publishAnalysis(peakL: Float, peakR: Float, rmsL: Float, rmsR: Float, clipped: Boolean) {
-        val real = FloatArray(fftSize)
-        val imag = FloatArray(fftSize)
-        val waveformOut = MutableList(32) { idx ->
-            fftWindow[(fftWriteIdx + idx * 4) % fftSize].coerceIn(-1f, 1f)
+    private fun publishTelemetry(rms: Float, leftVu: Float, rightVu: Float, isClipping: Boolean) {
+        // Copy ring buffer with Hann window
+        for (i in 0 until FFT_SIZE) {
+            val idx = (fftWriteIdx + i) and (FFT_SIZE - 1)
+            fftReal[i] = fftRing[idx] * hannWindow[i]
+            fftImag[i] = 0f
         }
-        for (i in 0 until fftSize) {
-            val hann = 0.5f * (1f - cos(2.0 * PI * i / (fftSize - 1)).toFloat())
-            real[i] = fftWindow[(fftWriteIdx + i) % fftSize] * hann
-        }
-        fftRadix2(real, imag)
+        runRadix2Fft(fftReal, fftImag)
 
-        val bins = MutableList(32) { b ->
-            val start = 1 + b * 2
-            val end = min(fftSize / 2 - 1, start + 2)
-            var mag = 0f
-            for (k in start until end) {
-                mag += sqrt(real[k] * real[k] + imag[k] * imag[k])
+        // Aggregate 16 logarithmic spectrum bands
+        val bands = FloatArray(16)
+        val half = FFT_SIZE / 2
+        for (b in 0 until 16) {
+            val startBin = (1 + (b * b * half) / 256).coerceIn(1, half - 1)
+            val endBin = (1 + ((b + 1) * (b + 1) * half) / 256).coerceIn(startBin + 1, half)
+            var magSum = 0f
+            for (k in startBin until endBin) {
+                magSum += sqrt(fftReal[k] * fftReal[k] + fftImag[k] * fftImag[k])
             }
-            val raw = ((mag / max(1, end - start)) * 0.30f).coerceIn(0f, 1f)
-            val smoothed = if (raw > smoothBins[b]) {
-                smoothBins[b] * 0.35f + raw * 0.65f
-            } else {
-                smoothBins[b] * 0.78f + raw * 0.22f
-            }
-            smoothBins[b] = smoothed
-            smoothed
+            val avg = magSum / (endBin - startBin).coerceAtLeast(1)
+            bands[b] = (avg * 0.42f).coerceIn(0f, 1f)
         }
 
-        smoothPeakL = if (peakL > smoothPeakL) peakL else smoothPeakL * 0.80f + peakL * 0.20f
-        smoothPeakR = if (peakR > smoothPeakR) peakR else smoothPeakR * 0.80f + peakR * 0.20f
-        smoothRmsL = smoothRmsL * 0.45f + rmsL * 0.55f
-        smoothRmsR = smoothRmsR * 0.45f + rmsR * 0.55f
+        val bass = ((bands[0] + bands[1] + bands[2]) / 3f).coerceIn(0f, 1f)
+        val mid = ((bands[4] + bands[5] + bands[6] + bands[7] + bands[8]) / 5f).coerceIn(0f, 1f)
+        val treble = ((bands[10] + bands[11] + bands[12] + bands[13] + bands[14]) / 5f).coerceIn(0f, 1f)
 
-        val subBass = bins.take(3).average().toFloat().coerceIn(0f, 1f)
-        val bass = bins.take(6).average().toFloat().coerceIn(0f, 1f)
-        val mid = bins.subList(6, 18).average().toFloat().coerceIn(0f, 1f)
-        val treble = bins.drop(18).average().toFloat().coerceIn(0f, 1f)
-        val peakLevel = max(smoothPeakL, smoothPeakR).coerceIn(0f, 1f)
-        val rmsLevel = ((smoothRmsL + smoothRmsR) * 0.5f).coerceIn(0f, 1f)
-        val overall = (rmsLevel * 0.65f + peakLevel * 0.35f).coerceIn(0f, 1f)
-
-        val flux = bass - prevBassEnergy
-        prevBassEnergy = prevBassEnergy * 0.72f + bass * 0.28f
-        beatPulse = if (flux > 0.075f && bass > 0.12f) {
-            1f
-        } else {
-            max(rmsLevel * 0.38f, beatPulse * 0.84f).coerceIn(0f, 1f)
-        }
+        bassEnvAvg = bassEnvAvg * 0.92f + bass * 0.08f
+        val onset = ((bass - bassEnvAvg * 1.18f) * 3.2f).coerceIn(0f, 1f)
+        beatDecay = max(onset, beatDecay * 0.82f)
 
         AudioAnalysisBus.publish(
             AudioTelemetry(
-                fftBins = bins,
-                waveform = waveformOut,
-                leftVu = smoothPeakL.coerceIn(0f, 1f),
-                rightVu = smoothPeakR.coerceIn(0f, 1f),
-                leftRms = smoothRmsL.coerceIn(0f, 1f),
-                rightRms = smoothRmsR.coerceIn(0f, 1f),
-                rmsLevel = rmsLevel,
-                peakLevel = peakLevel,
-                subBassEnergy = subBass,
+                rms = rms,
                 bassEnergy = bass,
                 midEnergy = mid,
                 trebleEnergy = treble,
-                overallEnergy = overall,
-                beatPulse = beatPulse,
-                isClipping = clipped
+                beatPulse = beatDecay,
+                leftVu = leftVu,
+                rightVu = rightVu,
+                isClipping = isClipping,
+                bands = bands.toList()
             )
         )
     }
 
-    private fun fftRadix2(real: FloatArray, imag: FloatArray) {
+    private fun runRadix2Fft(real: FloatArray, imag: FloatArray) {
         val n = real.size
         var j = 0
         for (i in 1 until n) {
@@ -423,22 +395,23 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         }
         var len = 2
         while (len <= n) {
-            val ang = -2.0 * PI / len
-            val wLenR = cos(ang).toFloat()
-            val wLenI = sin(ang).toFloat()
+            val ang = (-2.0 * PI / len).toFloat()
+            val wLenR = cos(ang)
+            val wLenI = sin(ang)
             var i = 0
             while (i < n) {
                 var wR = 1f
                 var wI = 0f
-                for (k in 0 until len / 2) {
+                val half = len shr 1
+                for (k in 0 until half) {
                     val uR = real[i + k]
                     val uI = imag[i + k]
-                    val vR = real[i + k + len / 2] * wR - imag[i + k + len / 2] * wI
-                    val vI = real[i + k + len / 2] * wI + imag[i + k + len / 2] * wR
+                    val vR = real[i + k + half] * wR - imag[i + k + half] * wI
+                    val vI = real[i + k + half] * wI + imag[i + k + half] * wR
                     real[i + k] = uR + vR
                     imag[i + k] = uI + vI
-                    real[i + k + len / 2] = uR - vR
-                    imag[i + k + len / 2] = uI - vI
+                    real[i + k + half] = uR - vR
+                    imag[i + k + half] = uI - vI
                     val nextWR = wR * wLenR - wI * wLenI
                     wI = wR * wLenI + wI * wLenR
                     wR = nextWR
@@ -447,5 +420,62 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             }
             len = len shl 1
         }
+    }
+
+    private fun softClip(x: Float): Float {
+        if (x in -0.88f..0.88f) return x
+        return tanh(x.toDouble()).toFloat() * 0.97f
+    }
+
+    private fun recomputeFilters(cfg: DspConfig, force: Boolean) {
+        val bands = cfg.bandsDb
+        for (i in 0 until 10) {
+            val gain = bands.getOrElse(i) { 0f }.coerceIn(-12f, 12f)
+            if (force || appliedConfig.bandsDb.getOrElse(i) { 0f } != gain) {
+                eqLeft[i].setPeaking(sampleRate, EQ_FREQUENCIES_HZ[i], 1.41f, gain)
+                eqRight[i].setPeaking(sampleRate, EQ_FREQUENCIES_HZ[i], 1.41f, gain)
+            }
+        }
+        if (force || appliedConfig.bassBoost != cfg.bassBoost) {
+            val bassDb = (cfg.bassBoost.coerceIn(0f, 1f) * 9.5f)
+            bassShelfL.setLowShelf(sampleRate, 85f, bassDb)
+            bassShelfR.setLowShelf(sampleRate, 85f, bassDb)
+        }
+        appliedConfig = cfg
+    }
+
+    private fun rebuildReverbBuffers(sr: Float) {
+        val scale = (sr / 44100f).coerceIn(0.5f, 4.5f)
+        val baseCombsL = intArrayOf(1116, 1188, 1277, 1356)
+        val baseCombsR = intArrayOf(1139, 1211, 1300, 1379)
+        combL = Array(4) { i -> DampedCombFilter((baseCombsL[i] * scale).toInt()) }
+        combR = Array(4) { i -> DampedCombFilter((baseCombsR[i] * scale).toInt()) }
+        apL = arrayOf(ReverbAllPassFilter((556 * scale).toInt()), ReverbAllPassFilter((441 * scale).toInt()))
+        apR = arrayOf(ReverbAllPassFilter((579 * scale).toInt()), ReverbAllPassFilter((464 * scale).toInt()))
+    }
+
+    override fun onFlush() {
+        resetDspState()
+    }
+
+    override fun onReset() {
+        resetDspState()
+        panPhase = 0.0
+    }
+
+    private fun resetDspState() {
+        eqLeft.forEach { it.reset() }
+        eqRight.forEach { it.reset() }
+        bassShelfL.reset()
+        bassShelfR.reset()
+        combL.forEach { it.reset() }
+        combR.forEach { it.reset() }
+        apL.forEach { it.reset() }
+        apR.forEach { it.reset() }
+        fftRing.fill(0f)
+        fftWriteIdx = 0
+        vuEnvL = 0f
+        vuEnvR = 0f
+        beatDecay = 0f
     }
 }
