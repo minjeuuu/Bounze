@@ -21,31 +21,38 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -64,11 +71,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -108,7 +113,6 @@ import com.example.ui.theme.OrngThemes
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
-import kotlin.math.sin
 
 private data class HomeWidgetSpec(
     val id: String,
@@ -167,8 +171,8 @@ fun ThemeAndWidgetStudioScreen(
 ) {
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
-    var section by remember(initialSection) { mutableStateOf(initialSection) } // THEMES, FONTS, WIDGETS
-    var themeCategory by remember { mutableStateOf("ALL") } // ALL, NEOBRUTAL, Y2K_TECH, IOS_HIFI, GAMES
+    var section by remember(initialSection) { mutableStateOf(initialSection) }
+    var themeCategory by remember { mutableStateOf("ALL") }
     var showBuilderDialog by remember { mutableStateOf(false) }
 
     val hasImportedTt = remember(settings.fontPairingId) { OrngFonts.hasImportedTtFont(context) }
@@ -206,7 +210,7 @@ fun ThemeAndWidgetStudioScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().brutalElasticOverscroll(),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 164.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -534,15 +538,28 @@ fun ThemeAndWidgetStudioScreen(
                                     modifier = Modifier.testTag("toggle_art_tint")
                                 )
                             }
-                            Button(
+                            BrutalMechanicalButton(
                                 onClick = { showBuilderDialog = true },
+                                containerColor = Color(0xFFCCFF00),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .height(52.dp)
                                     .testTag("open_custom_theme_builder")
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Build Custom Theme")
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFF111111))
+                                    Text(
+                                        text = "OPEN CUSTOM THEME STUDIO",
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = Color(0xFF111111)
+                                    )
+                                }
                             }
                         }
                     }
@@ -703,7 +720,7 @@ fun ThemeAndWidgetStudioScreen(
     }
 
     if (showBuilderDialog) {
-        CustomThemeBuilderDialog(
+        CustomThemeBuilderFullScreen(
             onDismiss = { showBuilderDialog = false },
             onSave = { name, isDark, bg, surf, ink, acc, acc2, radius, border, overlay ->
                 onSaveCustomTheme(name, isDark, bg, surf, ink, acc, acc2, radius, border, overlay)
@@ -1655,12 +1672,20 @@ private fun pinAndroidGlanceWidget(
     }
 }
 
+// =========================================================================
+// FULL-BLEED EDGE-TO-EDGE NEO-BRUTALIST CUSTOM THEME BUILDER
+// (Not floating, zero top/bottom crops, live preview, swatch pickers + hex)
+// =========================================================================
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CustomThemeBuilderDialog(
+private fun CustomThemeBuilderFullScreen(
     onDismiss: () -> Unit,
     onSave: (String, Boolean, String, String, String, String, String, Float, BorderStyle, DecorativeOverlay) -> Unit
 ) {
+    val tokens = LocalOrngTokens.current
+    val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     var name by remember { mutableStateOf("Acid Studio Mix") }
     var isDark by remember { mutableStateOf(false) }
     var bgHex by remember { mutableStateOf("#FFF6E5") }
@@ -1672,97 +1697,453 @@ private fun CustomThemeBuilderDialog(
     var borderStyle by remember { mutableStateOf(BorderStyle.CRISP_INK) }
     var overlay by remember { mutableStateOf(DecorativeOverlay.NONE) }
 
+    data class BuilderPreset(
+        val label: String,
+        val dark: Boolean,
+        val bg: String,
+        val surface: String,
+        val ink: String,
+        val acc: String,
+        val acc2: String
+    )
+
     val presets = remember {
         listOf(
-            Triple("Acid Cream", "#FFF6E5" to "#FFFFFF", "#CCFF00" to "#C9B5FF"),
-            Triple("Bubblegum Zine", "#FFF0F6" to "#FFFFFF", "#FF4D9E" to "#7CD4FF"),
-            Triple("Cyber Mint", "#0D1318" to "#162028", "#4BE3B0" to "#CCFF00"),
-            Triple("Velvet Plum", "#140F1F" to "#201832", "#FF9DE2" to "#FFD84D")
+            BuilderPreset("Acid Cream", false, "#FFF6E5", "#FFFFFF", "#141218", "#CCFF00", "#C9B5FF"),
+            BuilderPreset("Bubblegum Zine", false, "#FFF0F6", "#FFFFFF", "#141218", "#FF4D9E", "#7CD4FF"),
+            BuilderPreset("Matcha Paper", false, "#EFF7EC", "#FFFFFF", "#141A15", "#7AE582", "#FFD84D"),
+            BuilderPreset("Swiss Cobalt", false, "#F4F6FC", "#FFFFFF", "#101426", "#3300FF", "#FF6B57"),
+            BuilderPreset("Cyber Mint", true, "#0D1318", "#162028", "#F6F7FB", "#4BE3B0", "#CCFF00"),
+            BuilderPreset("Velvet Plum", true, "#140F1F", "#201832", "#F4F2FA", "#FF9DE2", "#FFD84D"),
+            BuilderPreset("Obsidian Lime", true, "#0E0F12", "#171921", "#F5F6FA", "#CCFF00", "#7CD4FF"),
+            BuilderPreset("Sunset Arcade", true, "#1A1118", "#271924", "#FFF8F0", "#FF785A", "#FFD84D")
         )
     }
 
-    val bgColor = AlbumArtPastelExtractor.hexToColor(bgHex, OrngThemes.AcidLimeBrutal.bg)
-    val inkColor = AlbumArtPastelExtractor.hexToColor(inkHex, OrngThemes.AcidLimeBrutal.ink)
-    val contrast = AlbumArtPastelExtractor.contrastRatio(inkColor, bgColor)
+    val quickSwatches = remember {
+        listOf("#CCFF00", "#FF9DE2", "#7CD4FF", "#FFD84D", "#C7B8FF", "#FF6B57", "#4BE3B0", "#3300FF", "#FFF6E5", "#14151C")
+    }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Custom Theme Builder") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Theme Name") }, singleLine = true)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    presets.forEach { (pName, bgs, accs) ->
-                        FilterChip(
-                            selected = name == pName,
-                            onClick = {
-                                name = pName
-                                bgHex = bgs.first
-                                surfaceHex = bgs.second
-                                accentHex = accs.first
-                                accent2Hex = accs.second
-                                val darkBase = pName == "Cyber Mint" || pName == "Velvet Plum"
-                                isDark = darkBase
-                                inkHex = if (darkBase) "#F6F7FB" else "#141218"
-                            },
-                            label = { Text(pName) }
-                        )
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Dark Mode Base")
-                    Switch(checked = isDark, onCheckedChange = {
-                        isDark = it
-                        if (it) {
-                            bgHex = "#121116"; surfaceHex = "#1C1A24"; inkHex = "#F4F2FA"
-                        } else {
-                            bgHex = "#FFF6E5"; surfaceHex = "#FFFFFF"; inkHex = "#141218"
+    val bgColor = AlbumArtPastelExtractor.hexToColor(bgHex, OrngThemes.AcidLimeBrutal.bg)
+    val surfaceColor = AlbumArtPastelExtractor.hexToColor(surfaceHex, OrngThemes.AcidLimeBrutal.surface)
+    val inkColor = AlbumArtPastelExtractor.hexToColor(inkHex, OrngThemes.AcidLimeBrutal.ink)
+    val accentColor = AlbumArtPastelExtractor.hexToColor(accentHex, OrngThemes.AcidLimeBrutal.accent)
+    val accent2Color = AlbumArtPastelExtractor.hexToColor(accent2Hex, OrngThemes.AcidLimeBrutal.accent2)
+    val contrast = AlbumArtPastelExtractor.contrastRatio(inkColor, bgColor)
+    val previewShape = RoundedCornerShape(radius.dp)
+
+    BounzeFullBleedDialog(onDismissRequest = onDismiss) {
+        OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().imePadding()) {
+                // 1. SOLID FULL-BLEED NEO-BRUTALIST HEADER
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFCCFF00))
+                        .statusBarsPadding()
+                        .displayCutoutPadding()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        NeoBrutalCircleButton(
+                            onClick = onDismiss,
+                            bgColor = Color(0xFF111111),
+                            size = 42.dp
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
                         }
-                    })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = bgHex, onValueChange = { bgHex = it }, label = { Text("BG") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = surfaceHex, onValueChange = { surfaceHex = it }, label = { Text("Surface") }, singleLine = true, modifier = Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = accentHex, onValueChange = { accentHex = it }, label = { Text("Accent") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = accent2Hex, onValueChange = { accent2Hex = it }, label = { Text("Accent 2") }, singleLine = true, modifier = Modifier.weight(1f))
-                }
-                OutlinedTextField(value = inkHex, onValueChange = { inkHex = it }, label = { Text("Text Ink") }, singleLine = true)
-                Text(
-                    text = "WCAG Contrast: ${String.format(Locale.US, "%.1f", contrast)}:1 (${if (contrast >= 4.5f) "AA Pass" else "Auto-readable guard active"})",
-                    style = MaterialTheme.typography.labelSmall
-                )
-                Text("Corner Radius: ${radius.toInt()} dp", style = MaterialTheme.typography.labelSmall)
-                Slider(value = radius, onValueChange = { radius = it }, valueRange = 6f..28f)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    BorderStyle.entries.forEach { b ->
-                        FilterChip(selected = borderStyle == b, onClick = { borderStyle = b }, label = { Text(b.name.replace('_', ' ')) })
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "CUSTOM THEME STUDIO",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.5.sp
+                                ),
+                                color = Color(0xFF111111),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "WCAG CONTRAST ${String.format(Locale.US, "%.1f", contrast)}:1 · ${if (contrast >= 4.5f) "AA PASS" else "AUTO-GUARD"}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFF282433)
+                            )
+                        }
                     }
+                    Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
                 }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+
+                // 2. SCROLLABLE STUDIO WORKSPACE
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .brutalElasticOverscroll()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    DecorativeOverlay.entries.forEach { ov ->
-                        FilterChip(selected = overlay == ov, onClick = { overlay = ov }, label = { Text(ov.name.replace('_', ' ')) })
+                    // LIVE INTERACTIVE THEME PREVIEW CARD
+                    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .offset(x = 4.dp, y = 4.dp)
+                                .clip(previewShape)
+                                .background(inkColor)
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(previewShape)
+                                .background(bgColor)
+                                .border(2.6.dp, inkColor, previewShape)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = name.ifBlank { "UNTITLED THEME" }.uppercase(Locale.US),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = inkColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(accent2Color)
+                                        .border(1.6.dp, inkColor, RoundedCornerShape(99.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = if (isDark) "DARK" else "LIGHT",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.sp
+                                        ),
+                                        color = AlbumArtPastelExtractor.ensureReadableInk(inkColor, accent2Color)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(previewShape)
+                                    .background(surfaceColor)
+                                    .border(2.dp, inkColor, previewShape)
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor)
+                                        .border(2.dp, inkColor, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = AlbumArtPastelExtractor.ensureReadableInk(inkColor, accentColor)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "Midnight Velvet",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                                        color = inkColor
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(7.dp)
+                                            .clip(CircleShape)
+                                            .background(inkColor.copy(alpha = 0.16f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.64f)
+                                                .fillMaxHeight()
+                                                .background(accentColor)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // STARTER PRESETS
+                    OrngCard(containerColor = tokens.palette.surface) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "QUICK STARTER PALETTES",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.inkMuted
+                            )
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                presets.forEach { p ->
+                                    NeoBrutalOptionPill(
+                                        label = p.label,
+                                        selected = name == p.label,
+                                        selectedColor = AlbumArtPastelExtractor.hexToColor(p.acc, Color(0xFFCCFF00)),
+                                        onClick = {
+                                            name = p.label
+                                            isDark = p.dark
+                                            bgHex = p.bg
+                                            surfaceHex = p.surface
+                                            inkHex = p.ink
+                                            accentHex = p.acc
+                                            accent2Hex = p.acc2
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // NAME + DARK MODE BASE
+                    OrngCard(containerColor = tokens.palette.surface) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ThemeHexField(label = "THEME NAME", value = name, onValueChange = { name = it })
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Dark Mode Base", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                                    Text("Auto-adjusts backdrop & ink polarity", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                                }
+                                NeoBrutalSwitch(
+                                    checked = isDark,
+                                    onCheckedChange = {
+                                        isDark = it
+                                        if (it) {
+                                            bgHex = "#121116"; surfaceHex = "#1C1A24"; inkHex = "#F4F2FA"
+                                        } else {
+                                            bgHex = "#FFF6E5"; surfaceHex = "#FFFFFF"; inkHex = "#141218"
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // COLOR HEX CONTROLS + SWATCH PICKER
+                    OrngCard(containerColor = tokens.palette.surface) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "PALETTE COLORS (HEX)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.inkMuted
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ThemeHexField("BACKGROUND", bgHex, { bgHex = it }, Modifier.weight(1f))
+                                ThemeHexField("SURFACE", surfaceHex, { surfaceHex = it }, Modifier.weight(1f))
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ThemeHexField("ACCENT 1", accentHex, { accentHex = it }, Modifier.weight(1f))
+                                ThemeHexField("ACCENT 2", accent2Hex, { accent2Hex = it }, Modifier.weight(1f))
+                            }
+                            ThemeHexField("TEXT INK", inkHex, { inkHex = it })
+
+                            Text(
+                                text = "TAP SWATCH FOR ACCENT 1",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.inkMuted
+                            )
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                quickSwatches.forEach { hex ->
+                                    val c = AlbumArtPastelExtractor.hexToColor(hex, Color(0xFFCCFF00))
+                                    val active = accentHex.equals(hex, ignoreCase = true)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(c)
+                                            .border(if (active) 3.dp else 1.8.dp, tokens.palette.ink, CircleShape)
+                                            .bouncyClick { accentHex = hex },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (active) {
+                                            Icon(
+                                                Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), c),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // SHAPE, BORDERS & OVERLAY
+                    OrngCard(containerColor = tokens.palette.surface) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("CORNER RADIUS", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.inkMuted)
+                                OrngPillBadge(text = "${radius.toInt()} DP", bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111), useMono = true)
+                            }
+                            NeoBrutalSlider(value = radius, onValueChange = { radius = it }, valueRange = 6f..28f)
+
+                            Text("BORDER STYLE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.inkMuted)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                BorderStyle.entries.forEach { b ->
+                                    NeoBrutalOptionPill(
+                                        label = b.name.replace('_', ' '),
+                                        selected = borderStyle == b,
+                                        selectedColor = Color(0xFF7CD4FF),
+                                        onClick = { borderStyle = b }
+                                    )
+                                }
+                            }
+
+                            Text("DECORATIVE OVERLAY", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.inkMuted)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DecorativeOverlay.entries.forEach { ov ->
+                                    NeoBrutalOptionPill(
+                                        label = ov.name.replace('_', ' '),
+                                        selected = overlay == ov,
+                                        selectedColor = Color(0xFFFF9DE2),
+                                        onClick = { overlay = ov }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(navBottomInset + 12.dp))
+                }
+
+                // 3. SOLID BOTTOM ACTION BAR
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tokens.palette.surface)
+                        .navigationBarsPadding()
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(tokens.palette.ink))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        BrutalMechanicalButton(
+                            onClick = onDismiss,
+                            containerColor = tokens.palette.surface2,
+                            modifier = Modifier.weight(0.75f).height(52.dp)
+                        ) {
+                            Text(
+                                text = "CANCEL",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.ink
+                            )
+                        }
+                        BrutalMechanicalButton(
+                            onClick = {
+                                onSave(
+                                    name.trim().ifBlank { "Custom Studio" },
+                                    isDark,
+                                    bgHex.trim(),
+                                    surfaceHex.trim(),
+                                    inkHex.trim(),
+                                    accentHex.trim(),
+                                    accent2Hex.trim(),
+                                    radius,
+                                    borderStyle,
+                                    overlay
+                                )
+                            },
+                            containerColor = Color(0xFFCCFF00),
+                            modifier = Modifier.weight(1.4f).height(52.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.Save, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "SAVE & APPLY THEME",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                    color = Color(0xFF111111)
+                                )
+                            }
+                        }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = { onSave(name, isDark, bgHex, surfaceHex, inkHex, accentHex, accent2Hex, radius, borderStyle, overlay) }) {
-                Text("Save & Apply")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        }
+    }
+}
+
+@Composable
+private fun ThemeHexField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalOrngTokens.current
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = tokens.monoFont,
+                fontWeight = FontWeight.Black,
+                fontSize = 9.sp
+            ),
+            color = tokens.palette.inkMuted
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(tokens.palette.surface2)
+                .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 10.dp)
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = tokens.palette.ink,
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Bold
+                ),
+                cursorBrush = SolidColor(tokens.palette.accent),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
