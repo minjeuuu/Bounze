@@ -171,8 +171,8 @@ object WidgetSyncManager {
                 artUri.startsWith("http://") || artUri.startsWith("https://") -> {
                     runCatching {
                         val conn = (URL(artUri).openConnection() as? HttpURLConnection)
-                        conn?.connectTimeout = 4000
-                        conn?.readTimeout = 4000
+                        conn?.connectTimeout = 4500
+                        conn?.readTimeout = 4500
                         conn?.setRequestProperty("User-Agent", "BounzeAudioStudio/2.5")
                         conn?.inputStream?.use { inp ->
                             val baos = ByteArrayOutputStream()
@@ -207,32 +207,7 @@ object WidgetSyncManager {
             if (scaled !== decoded) scaled.recycle()
             decoded.recycle()
         } else {
-            val seedColors = intArrayOf(
-                android.graphics.Color.parseColor("#CCFF00"),
-                android.graphics.Color.parseColor("#FF9DE2"),
-                android.graphics.Color.parseColor("#7CD4FF"),
-                android.graphics.Color.parseColor("#FFD84D"),
-                android.graphics.Color.parseColor("#C7B8FF")
-            )
-            val hash = abs((title + artist).hashCode())
-            val bgCol = seedColors[hash % seedColors.size]
-            val accentCol = seedColors[(hash / 7 + 1) % seedColors.size]
-            canvas.drawColor(bgCol)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentCol }
-            canvas.drawRoundRect(RectF(26f, 26f, size - 26f, size - 26f), 32f, 32f, paint)
-            val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.parseColor("#111111")
-                style = Paint.Style.STROKE
-                strokeWidth = 11f
-            }
-            canvas.drawRoundRect(RectF(26f, 26f, size - 26f, size - 26f), 32f, 32f, inkPaint)
-            canvas.drawCircle(size / 2f, size / 2f, 64f, inkPaint)
-            canvas.drawCircle(
-                size / 2f,
-                size / 2f,
-                18f,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#111111") }
-            )
+            drawGenerativeSleeve(canvas, size, title, artist)
         }
         FileOutputStream(outFile).use { fos ->
             bmp.compress(Bitmap.CompressFormat.PNG, 94, fos)
@@ -452,6 +427,36 @@ private fun readWidgetColors(prefs: Preferences): WidgetPalette {
 
 private enum class WidgetTransportGlyph { PLAY, PAUSE, PREV, NEXT }
 
+private fun drawGenerativeSleeve(canvas: AndroidCanvas, size: Int, title: String, artist: String) {
+    val seedColors = intArrayOf(
+        android.graphics.Color.parseColor("#CCFF00"),
+        android.graphics.Color.parseColor("#FF9DE2"),
+        android.graphics.Color.parseColor("#7CD4FF"),
+        android.graphics.Color.parseColor("#FFD84D"),
+        android.graphics.Color.parseColor("#C7B8FF")
+    )
+    val hash = abs((title + artist).hashCode())
+    val bgCol = seedColors[hash % seedColors.size]
+    val accentCol = seedColors[(hash / 7 + 1) % seedColors.size]
+    canvas.drawColor(bgCol)
+    val pad = size * 0.10f
+    val rect = RectF(pad, pad, size - pad, size - pad)
+    canvas.drawRoundRect(rect, size * 0.12f, size * 0.12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentCol })
+    val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor("#111111")
+        style = Paint.Style.STROKE
+        strokeWidth = (size * 0.035f).coerceAtLeast(4f)
+    }
+    canvas.drawRoundRect(rect, size * 0.12f, size * 0.12f, inkPaint)
+    canvas.drawCircle(size / 2f, size / 2f, size * 0.22f, inkPaint)
+    canvas.drawCircle(
+        size / 2f,
+        size / 2f,
+        size * 0.06f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#111111") }
+    )
+}
+
 private fun renderStudioBoxBitmap(
     fillColor: Color,
     borderColor: Color,
@@ -513,31 +518,43 @@ private fun renderStudioBoxBitmap(
     return out
 }
 
+/**
+ * Always returns a crisp rounded cover bitmap (real track artwork if cached, or studio generative sleeve).
+ */
 private fun renderRoundedCoverBitmap(
     artPath: String?,
+    title: String,
+    artist: String,
     borderColor: Color = Color(0xFF141218)
-): Bitmap? {
-    if (artPath.isNullOrBlank()) return null
-    val f = File(artPath)
-    if (!f.exists()) return null
-    val src = runCatching { BitmapFactory.decodeFile(artPath) }.getOrNull() ?: return null
+): Bitmap {
     val size = 220
     val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(out)
-    val scaled = Bitmap.createScaledBitmap(src, size - 10, size - 10, true)
-    if (scaled !== src) src.recycle()
-
     val rect = RectF(5f, 5f, size - 5f, size - 5f)
-    val shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-    val m = Matrix().apply { setTranslate(5f, 5f) }
-    shader.setLocalMatrix(m)
+
+    val src = if (!artPath.isNullOrBlank() && File(artPath).exists()) {
+        runCatching { BitmapFactory.decodeFile(artPath) }.getOrNull()
+    } else null
+
+    val innerBmp = if (src != null) {
+        val scaled = Bitmap.createScaledBitmap(src, size - 10, size - 10, true)
+        if (scaled !== src) src.recycle()
+        scaled
+    } else {
+        Bitmap.createBitmap(size - 10, size - 10, Bitmap.Config.ARGB_8888).also { gen ->
+            drawGenerativeSleeve(AndroidCanvas(gen), size - 10, title, artist)
+        }
+    }
+
+    val shader = BitmapShader(innerBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    shader.setLocalMatrix(Matrix().apply { setTranslate(5f, 5f) })
     c.drawRoundRect(rect, 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader })
     c.drawRoundRect(rect, 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = borderColor.toArgb()
         style = Paint.Style.STROKE
         strokeWidth = 6f
     })
-    scaled.recycle()
+    innerBmp.recycle()
     return out
 }
 
@@ -769,10 +786,10 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
-            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze Studio"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE Studio"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
             val badge = prefs[WidgetKeys.TECH_BADGE] ?: "FLAC · 24-bit · 48 kHz"
-            val coverBmp = renderRoundedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH], Color(0xFF141218))
+            val coverBmp = renderRoundedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH], title, artist, Color(0xFF141218))
 
             val lilacBg = Color(0xFFCBB6FF)
             val creamCard = Color(0xFFF8F4E3)
@@ -810,15 +827,13 @@ class NowPlayingGlanceWidget : GlanceAppWidget() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            if (coverBmp != null) {
-                                Image(
-                                    provider = ImageProvider(coverBmp),
-                                    contentDescription = title,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = GlanceModifier.size(46.dp)
-                                )
-                                Spacer(GlanceModifier.width(10.dp))
-                            }
+                            Image(
+                                provider = ImageProvider(coverBmp),
+                                contentDescription = title,
+                                contentScale = ContentScale.Fit,
+                                modifier = GlanceModifier.size(46.dp)
+                            )
+                            Spacer(GlanceModifier.width(10.dp))
                             Column(modifier = GlanceModifier.defaultWeight()) {
                                 Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(ink), fontSize = 14.sp, fontWeight = FontWeight.Bold))
                                 Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(subInk), fontSize = 11.sp))
@@ -873,11 +888,11 @@ class StudioDeckProGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
-            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze Studio"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE Studio"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
             val badge = prefs[WidgetKeys.TECH_BADGE] ?: "FLAC · 24-bit · 48 kHz"
             val progressFrac = prefs[WidgetKeys.PROGRESS_FRAC] ?: 0.25f
-            val coverBmp = renderRoundedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH], Color(0xFFCCFF00))
+            val coverBmp = renderRoundedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH], title, artist, Color(0xFFCCFF00))
 
             val obsidian = Color(0xFF14151C)
             val acidLime = Color(0xFFCCFF00)
@@ -889,15 +904,13 @@ class StudioDeckProGlanceWidget : GlanceAppWidget() {
                 onClick = actionStartActivity<MainActivity>()
             ) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (coverBmp != null) {
-                        Image(
-                            provider = ImageProvider(coverBmp),
-                            contentDescription = title,
-                            contentScale = ContentScale.Fit,
-                            modifier = GlanceModifier.size(50.dp)
-                        )
-                        Spacer(GlanceModifier.width(10.dp))
-                    }
+                    Image(
+                        provider = ImageProvider(coverBmp),
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        modifier = GlanceModifier.size(50.dp)
+                    )
+                    Spacer(GlanceModifier.width(10.dp))
                     Column(modifier = GlanceModifier.defaultWeight()) {
                         Text(title, maxLines = 1, style = TextStyle(color = ColorProvider(Color.White), fontSize = 14.sp, fontWeight = FontWeight.Bold))
                         Text(artist, maxLines = 1, style = TextStyle(color = ColorProvider(Color(0xFFB4B8C8)), fontSize = 11.sp))
@@ -942,7 +955,7 @@ class IpodClassicGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
-            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze Studio"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE Studio"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
 
             val shell = Color(0xFFF3F4F8)
@@ -1047,9 +1060,9 @@ class IpodMediumGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
-            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze Studio"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE Studio"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
-            val coverBmp = renderRoundedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH], Color(0xFF181526))
+            val coverBmp = renderRoundedCoverBitmap(prefs[WidgetKeys.TRACK_ART_PATH], title, artist, Color(0xFF181526))
 
             val shell = Color(0xFFE7E2F7)
             val ink = Color(0xFF181526)
@@ -1066,15 +1079,13 @@ class IpodMediumGlanceWidget : GlanceAppWidget() {
                     modifier = GlanceModifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (coverBmp != null) {
-                        Image(
-                            provider = ImageProvider(coverBmp),
-                            contentDescription = title,
-                            contentScale = ContentScale.Fit,
-                            modifier = GlanceModifier.size(56.dp)
-                        )
-                        Spacer(GlanceModifier.width(8.dp))
-                    }
+                    Image(
+                        provider = ImageProvider(coverBmp),
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        modifier = GlanceModifier.size(56.dp)
+                    )
+                    Spacer(GlanceModifier.width(8.dp))
                     Column(
                         modifier = GlanceModifier
                             .defaultWeight()
@@ -1130,7 +1141,7 @@ class VinylRecordGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
-            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze Studio"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE Studio"
             val isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false
             val rev = prefs[WidgetKeys.REVISION] ?: 0
             val rotDeg = if (isPlaying) ((rev * 38f) % 360f) else 0f
@@ -1370,7 +1381,7 @@ class Y2kWindowGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
-            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze Studio"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE Studio"
             val progressFrac = prefs[WidgetKeys.PROGRESS_FRAC] ?: 0.35f
 
             val deepPlum = Color(0xFF422258)
@@ -1609,7 +1620,7 @@ class LyricPosterGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val title = prefs[WidgetKeys.TRACK_TITLE] ?: "Midnight Velvet"
-            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "Bounze Studio"
+            val artist = prefs[WidgetKeys.TRACK_ARTIST] ?: "BOUNZE Studio"
             val cur = prefs[WidgetKeys.LYRIC_CURRENT] ?: "Every beat hits different in hi-fi."
 
             val pinkBg = Color(0xFFFF9DE2)
