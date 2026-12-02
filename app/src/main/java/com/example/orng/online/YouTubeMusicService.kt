@@ -438,10 +438,6 @@ object YouTubeMusicService {
         }
     }
 
-    /**
-     * Fetches Up-Next / Related tracks for a given YouTube videoId using InnerTube /next,
-     * Piped relatedStreams, and Invidious recommendedVideos.
-     */
     suspend fun fetchRelatedTracks(videoId: String): List<YtMusicItem> = withContext(Dispatchers.IO) {
         if (videoId.isBlank() || videoId.startsWith("search_")) return@withContext emptyList()
         relatedCache[videoId]?.let { (ts, cached) ->
@@ -704,11 +700,6 @@ object YouTubeMusicService {
         }
     }
 
-    /**
-     * Multi-query personalized recommendation algorithm:
-     * Combines top library/recent artists, recent track seeds, and discovery queries in parallel,
-     * scores for artist diversity & official audio quality, and returns a curated 24-track mix.
-     */
     suspend fun fetchPersonalizedAlgorithmMix(
         mixType: String,
         seedArtists: List<String>,
@@ -1654,7 +1645,6 @@ fun AdFreeYouTubeVideoStage(
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showTelemetry by remember { mutableStateOf(false) }
 
-    // Optional A-B loop points inside the native video player
     var abLoopStartMs by remember(cleanInputId, directVideoUrl) { mutableStateOf<Long?>(null) }
     var abLoopEndMs by remember(cleanInputId, directVideoUrl) { mutableStateOf<Long?>(null) }
 
@@ -1982,8 +1972,8 @@ fun AdFreeYouTubeVideoStage(
                         onPress = {
                             if (isLocked) return@detectTapGestures
                             var boosted = false
-                            val holdJob = kotlinx.coroutines.coroutineScope {
-                                launch {
+                            coroutineScope {
+                                val holdJob = launch {
                                     delay(360L)
                                     boosted = true
                                     isTempBoost2x = true
@@ -1992,9 +1982,12 @@ fun AdFreeYouTubeVideoStage(
                                     gestureHudIcon = Icons.Rounded.Speed
                                     gestureHudNonce++
                                 }
-                                tryAwaitRelease()
+                                try {
+                                    tryAwaitRelease()
+                                } finally {
+                                    holdJob.cancel()
+                                }
                             }
-                            holdJob.cancel()
                             if (boosted) {
                                 isTempBoost2x = false
                                 exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
