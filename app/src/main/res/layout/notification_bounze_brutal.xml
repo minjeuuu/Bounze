@@ -3,6 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
+    <!-- Full-bleed Album Art Background with Dark Scrim & Crisp Frame -->
     <ImageView
         android:id="@+id/notif_bg_canvas"
         android:layout_width="match_parent"
@@ -14,10 +15,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingTop="10dp"
-        android:paddingBottom="10dp">
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -27,8 +28,8 @@
 
             <ImageView
                 android:id="@+id/notif_cover"
-                android:layout_width="56dp"
-                android:layout_height="56dp"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
                 android:scaleType="fitCenter"
                 android:src="@mipmap/ic_launcher" />
 
@@ -48,7 +49,7 @@
                     android:paddingEnd="6dp"
                     android:paddingTop="1dp"
                     android:paddingBottom="1dp"
-                    android:text="BOUNZE!"
+                    android:text="BOUNZE! ON AIR"
                     android:textColor="#111111"
                     android:textSize="8.5sp"
                     android:textStyle="bold"
@@ -58,12 +59,12 @@
                     android:id="@+id/notif_title"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="3dp"
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="No Track Loaded"
-                    android:textColor="#141218"
-                    android:textSize="14sp"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14.5sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -73,7 +74,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="BOUNZE Studio"
-                    android:textColor="#555060"
+                    android:textColor="#E2E4EE"
                     android:textSize="11.5sp" />
             </LinearLayout>
 
@@ -86,8 +87,8 @@
 
             <ImageView
                 android:id="@+id/notif_play_pause"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:layout_marginStart="6dp"
                 android:layout_marginEnd="6dp"
                 android:contentDescription="Play or Pause"
@@ -101,11 +102,12 @@
                 android:scaleType="fitCenter" />
         </LinearLayout>
 
+        <!-- Neo-Brutalist Seekbar with Live Progress -->
         <ImageView
             android:id="@+id/notif_progress"
             android:layout_width="match_parent"
-            android:layout_height="10dp"
-            android:layout_marginTop="9dp"
+            android:layout_height="12dp"
+            android:layout_marginTop="10dp"
             android:scaleType="fitXY"
             android:importantForAccessibility="no" />
     </LinearLayout>
