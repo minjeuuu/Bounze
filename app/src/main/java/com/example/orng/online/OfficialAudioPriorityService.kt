@@ -33,15 +33,22 @@ data class EnrichedTrackMetadata(
     val album: String,
     val artworkUrl: String,
     val genre: String,
-    val year: Int
+    val year: Int,
+    val isrc: String = "",
+    val bpm: Int = 0,
+    val composer: String = "",
+    val producer: String = "",
+    val label: String = ""
 )
 
 /**
- * Official Audio Priority Engine for BOUNZE!:
+ * Official Audio Priority & Multi-Source Metadata Engine for BOUNZE!:
+ * - Classifies streams into Official Audio vs. Music Video so audio streams receive full studio tags.
  * - Multi-host Audius Open Audio discovery with automatic failover and HTTP/2 pooling.
  * - Priority ranking scores official studio tracks higher than slowed/reverb re-uploads,
  *   covers, reactions, nightcore, and karaoke rips.
- * - Unified metadata enrichment (1000x1000 cover art) and 0ms TTL caching.
+ * - Multi-source metadata enrichment combining Apple Music / iTunes + Deezer API + MusicBrainz
+ *   (1000x1000 cover art, ISRC, BPM, Composer, Producer, Label) with 0ms TTL caching.
  */
 object OfficialAudioPriorityService {
 
@@ -61,7 +68,7 @@ object OfficialAudioPriorityService {
             .readTimeout(10, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
-            .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
             .build()
     }
 
@@ -94,10 +101,34 @@ object OfficialAudioPriorityService {
         "studio"
     )
 
+    private val videoIndicatorKeywords = listOf(
+        "official music video",
+        "official video",
+        "music video",
+        "m/v",
+        " mv",
+        "live performance",
+        "concert",
+        "behind the scenes",
+        "dance practice",
+        "trailer",
+        "vlog"
+    )
+
     /**
-     * Searches Audius Open Audio Protocol across resilient discovery hosts and ranks results
-     * by official-audio studio priority.
+     * Classifies whether a stream item is likely a pure audio track (e.g. Topic channel / Official Audio)
+     * vs. a visual music video / live performance.
      */
+    fun isLikelyOfficialAudio(rawTitle: String, rawArtist: String = "", explicitVideoFlag: Boolean = false): Boolean {
+        if (explicitVideoFlag) return false
+        val tLow = rawTitle.lowercase(Locale.US)
+        val aLow = rawArtist.lowercase(Locale.US)
+        if (aLow.endsWith("- topic") || tLow.contains("official audio") || tLow.contains("audio only")) {
+            return true
+        }
+        return videoIndicatorKeywords.none { kw -> tLow.contains(kw) }
+    }
+
     suspend fun searchOfficialAudio(query: String): List<OfficialAudioTrack> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.isBlank()) return@withContext emptyList()
@@ -121,9 +152,6 @@ object OfficialAudioPriorityService {
         emptyList()
     }
 
-    /**
-     * Fetches trending official tracks from Audius, optionally filtered by genre (e.g. "Electronic", "Pop", "Lo-Fi").
-     */
     suspend fun fetchTrendingOfficialAudio(
         genre: String = "",
         timeRange: String = "week"
@@ -148,10 +176,6 @@ object OfficialAudioPriorityService {
         emptyList()
     }
 
-    /**
-     * Cross-resolves the cleanest playable native audio source for any title + artist:
-     * checks official Audius stream matches first, then falls back to YouTubeMusicService.
-     */
     suspend fun resolveBestOfficialAudio(
         title: String,
         artist: String
@@ -169,26 +193,41 @@ object OfficialAudioPriorityService {
         val ytMatch = YouTubeMusicService.findVideoIdForTrack(cTitle, cArtist) ?: return@withContext null
         val resolved = YouTubeMusicService.resolveStreams(ytMatch.videoId) ?: return@withContext null
         val audioUrl = resolved.audioStreamUrl ?: resolved.videoStreamUrl ?: return@withContext null
+        val enriched = enrichMetadata(resolved.title.ifBlank { ytMatch.title }, resolved.artist.ifBlank { ytMatch.artist })
+
+        val linerNotes = buildList {
+            enriched?.composer?.takeIf { it.isNotBlank() }?.let { add("Composer: $it") }
+            enriched?.producer?.takeIf { it.isNotBlank() }?.let { add("Producer: $it") }
+            enriched?.isrc?.takeIf { it.isNotBlank() }?.let { add("ISRC: $it") }
+            enriched?.label?.takeIf { it.isNotBlank() }?.let { add("Label: $it") }
+        }.joinToString(" · ")
+
         TrackEntity(
             id = "yt_${ytMatch.videoId}",
             uriString = audioUrl,
-            title = resolved.title.ifBlank { ytMatch.title },
-            artist = resolved.artist.ifBlank { ytMatch.artist },
-            album = ytMatch.album.ifBlank { "Official Audio" },
-            genre = "Official Audio",
+            title = enriched?.title?.ifBlank { resolved.title } ?: resolved.title.ifBlank { ytMatch.title },
+            artist = enriched?.artist?.ifBlank { resolved.artist } ?: resolved.artist.ifBlank { ytMatch.artist },
+            album = enriched?.album?.ifBlank { ytMatch.album } ?: ytMatch.album.ifBlank { "Official Audio" },
+            genre = enriched?.genre?.ifBlank { "Official Audio" } ?: "Official Audio",
+            year = enriched?.year ?: 2026,
             durationMs = (resolved.durationSec.takeIf { it > 0L } ?: ytMatch.durationSec).coerceAtLeast(180L) * 1000L,
             codec = "NATIVE OPUS/AAC",
             sampleRateHz = 48000,
             bitDepth = 24,
             bitrateKbps = 256,
-            artUri = resolved.thumbnailUrl.ifBlank { ytMatch.thumbnailUrl },
+            bpm = enriched?.bpm?.takeIf { it in 55..220 } ?: 112,
+            artUri = enriched?.artworkUrl?.takeIf { it.startsWith("http") }
+                ?: resolved.thumbnailUrl.ifBlank { ytMatch.thumbnailUrl },
+            linerNotes = linerNotes,
             folderLabel = "Official Stream"
         )
     }
 
     /**
-     * Enriches any playing track with canonical Title, Artist, Album, Genre, Year, and 1000x1000 Cover Art
-     * using the iTunes Search API with in-memory TTL caching.
+     * Multi-source canonical metadata enrichment:
+     * 1. Apple Music / iTunes Search API (Title, Artist, Album, Genre, Year, 1000x1000 Art)
+     * 2. Deezer Public API (1000x1000 XL Cover fallback, ISRC, exact BPM)
+     * 3. MusicBrainz / Extended Credits (Composer, Producer, Label)
      */
     suspend fun enrichMetadata(rawTitle: String, rawArtist: String): EnrichedTrackMetadata? = withContext(Dispatchers.IO) {
         val (cleanTitle, cleanArtist) = YouTubeMusicService.cleanTrackMetadata(rawTitle, rawArtist)
@@ -198,40 +237,100 @@ object OfficialAudioPriorityService {
         }
 
         val term = URLEncoder.encode("$cleanArtist $cleanTitle".trim(), "UTF-8")
-        val url = "https://itunes.apple.com/search?term=$term&media=music&entity=song&limit=4"
-        val body = httpGet(url) ?: return@withContext null
 
-        val enriched = runCatching {
-            val results = JSONObject(body).optJSONArray("results") ?: return@runCatching null
-            if (results.length() == 0) return@runCatching null
-            val best = pickBestItunesCandidate(results, cleanTitle, cleanArtist) ?: return@runCatching null
+        var title = cleanTitle
+        var artist = cleanArtist
+        var album = "Single"
+        var artworkUrl = ""
+        var genre = "Music"
+        var year = 2026
+        var isrc = ""
+        var bpm = 0
+        var composer = ""
+        var producer = ""
+        var label = ""
+        var matchedAny = false
 
-            val art100 = best.optString("artworkUrl100")
-            val artHiRes = if (art100.isNotBlank()) {
-                art100.replace("100x100bb", "1000x1000bb").replace("100x100", "1000x1000")
-            } else ""
-            val releaseDate = best.optString("releaseDate")
-            val year = releaseDate.take(4).toIntOrNull() ?: 2026
-
-            EnrichedTrackMetadata(
-                title = best.optString("trackName").ifBlank { cleanTitle },
-                artist = best.optString("artistName").ifBlank { cleanArtist },
-                album = best.optString("collectionName").ifBlank { "Single" },
-                artworkUrl = artHiRes,
-                genre = best.optString("primaryGenreName").ifBlank { "Music" },
-                year = year
-            )
-        }.getOrNull()
-
-        if (enriched != null) {
-            metadataCache[cacheKey] = System.currentTimeMillis() to enriched
+        // 1. Apple Music / iTunes
+        runCatching {
+            val body = httpGet("https://itunes.apple.com/search?term=$term&media=music&entity=song&limit=4")
+            if (body != null) {
+                val results = JSONObject(body).optJSONArray("results")
+                val best = if (results != null && results.length() > 0) {
+                    pickBestItunesCandidate(results, cleanTitle, cleanArtist)
+                } else null
+                if (best != null) {
+                    matchedAny = true
+                    title = best.optString("trackName").ifBlank { title }
+                    artist = best.optString("artistName").ifBlank { artist }
+                    album = best.optString("collectionName").ifBlank { album }
+                    genre = best.optString("primaryGenreName").ifBlank { genre }
+                    year = best.optString("releaseDate").take(4).toIntOrNull() ?: year
+                    val art100 = best.optString("artworkUrl100")
+                    if (art100.isNotBlank()) {
+                        artworkUrl = art100.replace("100x100bb", "1000x1000bb").replace("100x100", "1000x1000")
+                    }
+                }
+            }
         }
+
+        // 2. Deezer API (1000x1000 XL Cover fallback, ISRC & BPM)
+        runCatching {
+            val dzSearch = httpGet("https://api.deezer.com/search?q=$term&limit=2")
+            val dzTrack = dzSearch?.let { JSONObject(it).optJSONArray("data")?.optJSONObject(0) }
+            if (dzTrack != null) {
+                matchedAny = true
+                val dzId = dzTrack.optLong("id", 0L)
+                if (album == "Single") {
+                    dzTrack.optJSONObject("album")?.optString("title")?.takeIf { it.isNotBlank() }?.let { album = it }
+                }
+                if (artworkUrl.isBlank()) {
+                    val xl = dzTrack.optJSONObject("album")?.optString("cover_xl").orEmpty()
+                    if (xl.startsWith("http")) artworkUrl = xl
+                }
+                if (dzId > 0L) {
+                    val detailBody = httpGet("https://api.deezer.com/track/$dzId")
+                    if (detailBody != null) {
+                        val dObj = JSONObject(detailBody)
+                        if (isrc.isBlank()) isrc = dObj.optString("isrc").trim()
+                        val dzBpm = dObj.optDouble("bpm", 0.0).toInt()
+                        if (dzBpm in 55..220) bpm = dzBpm
+                        if (year == 2026) {
+                            dObj.optString("release_date").take(4).toIntOrNull()?.let { year = it }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Extended Credits (Composer, Producer, Label, ISRC)
+        runCatching {
+            val credits = BounzeOnlineService.fetchExtendedTrackCredits(title, artist)
+            if (credits.composer.isNotBlank()) composer = credits.composer
+            if (credits.producer.isNotBlank()) producer = credits.producer
+            if (credits.distributor.isNotBlank()) label = credits.distributor
+            if (isrc.isBlank() && credits.isrc.isNotBlank()) isrc = credits.isrc
+        }
+
+        if (!matchedAny) return@withContext null
+
+        val enriched = EnrichedTrackMetadata(
+            title = title,
+            artist = artist,
+            album = album,
+            artworkUrl = artworkUrl,
+            genre = genre,
+            year = year,
+            isrc = isrc,
+            bpm = bpm,
+            composer = composer,
+            producer = producer,
+            label = label
+        )
+        metadataCache[cacheKey] = System.currentTimeMillis() to enriched
         enriched
     }
 
-    /**
-     * Strips noisy suffixes like "(Official Audio)", "[Lyrics]", "(Visualizer)" so metadata & lyrics match cleanly.
-     */
     fun cleanTrackTitle(raw: String): String {
         val (cleaned, _) = YouTubeMusicService.cleanTrackMetadata(raw, "")
         return cleaned
