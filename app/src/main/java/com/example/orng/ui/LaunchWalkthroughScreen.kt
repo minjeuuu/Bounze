@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,12 +46,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -72,6 +76,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -81,9 +86,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.SeekbarStyle
+import com.example.orng.lyrics.LyricsTranslator
 import com.example.ui.theme.LocalOrngTokens
 import com.example.ui.theme.OrngThemes
 import kotlinx.coroutines.delay
+import java.util.Calendar
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -99,10 +106,10 @@ fun LaunchWalkthroughScreen(
 ) {
     val tokens = LocalOrngTokens.current
     val view = LocalView.current
-    var step by remember { mutableIntStateOf(0) } // 0..4
+    var step by remember { mutableIntStateOf(0) } // 0..5
     var demoProgress by remember { mutableFloatStateOf(0.42f) }
     var demoPlaying by remember { mutableStateOf(true) }
-    val totalSteps = 5
+    val totalSteps = 6
 
     LaunchedEffect(step, demoPlaying) {
         if (step == 2 && demoPlaying) {
@@ -119,15 +126,17 @@ fun LaunchWalkthroughScreen(
             Color(0xFFFF9DE2),
             Color(0xFF7CD4FF),
             Color(0xFFFFD84D),
+            Color(0xFF8CFF9B),
             Color(0xFFC7B8FF)
         )
     }
     val stepTitles = remember {
         listOf(
             "WELCOME TO BOUNZE!",
-            "PICK YOUR WORLD",
+            "THEME, TIME & PALETTE",
             "CHOOSE YOUR SEEKBAR",
             "DIAL THE AUDIO ENGINE",
+            "LYRICS & KARAOKE",
             "READY TO SPIN"
         )
     }
@@ -162,6 +171,7 @@ fun LaunchWalkthroughScreen(
                     .fillMaxWidth()
                     .background(activeAccent)
                     .statusBarsPadding()
+                    .displayCutoutPadding()
             ) {
                 Row(
                     modifier = Modifier
@@ -194,13 +204,13 @@ fun LaunchWalkthroughScreen(
                     NeoBrutalGeometricWaveRow()
                 }
 
-                // Tappable Step Indicators + Progress Bar
+                // Tappable Step Indicators
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = horizPad)
                         .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     for (i in 0 until totalSteps) {
                         val isDone = i < step
@@ -304,6 +314,10 @@ fun LaunchWalkthroughScreen(
                             onUpdateSettings = onUpdateSettings
                         )
                         3 -> WalkthroughAudioEngineStep(
+                            settings = settings,
+                            onUpdateSettings = onUpdateSettings
+                        )
+                        4 -> WalkthroughLyricsStep(
                             settings = settings,
                             onUpdateSettings = onUpdateSettings
                         )
@@ -522,8 +536,8 @@ private fun WalkthroughWelcomeStep() {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
         val pillars = listOf(
-            Triple("Hi-Res Audio & Studio Karaoke", "10-band EQ, phase-coherent vocal remover, reverb & speed control", BrutalStickerKind.BOOMBOX to Color(0xFFCCFF00)),
-            Triple("Synced Bilingual Lyrics", "10 live lyric sources with side-by-side translation & pronunciation", BrutalStickerKind.STARBURST to Color(0xFF7CD4FF)),
+            Triple("Hi-Res Audio & Studio Karaoke", "10-band EQ, 24dB/oct phase-coherent vocal remover, reverb & speed control", BrutalStickerKind.BOOMBOX to Color(0xFFCCFF00)),
+            Triple("Synced Bilingual Lyrics", "10 live lyric sources with side-by-side original script, pronunciation & translation", BrutalStickerKind.STARBURST to Color(0xFF7CD4FF)),
             Triple("28 Stages & 15 Home Widgets", "Vinyl, Cassette, iPod Click-Wheel, Photocard & exact home widgets", BrutalStickerKind.VINYL_MINI to Color(0xFFFF9DE2))
         )
         pillars.forEach { (title, desc, badge) ->
@@ -568,6 +582,17 @@ private fun WalkthroughThemeAndBackdropStep(
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val context = LocalContext.current
+    var autoTimeEnabled by remember { mutableStateOf(BounzeAppIconManager.isAutoTimeThemeEnabled(context)) }
+    val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    val timeRecommendation = remember(currentHour) {
+        when (currentHour) {
+            in 6..16 -> Triple("DAYLIGHT (${currentHour}:00)", "acid_lime_brutal", "Acid Lime Studio")
+            in 17..19 -> Triple("EVENING (${currentHour}:00)", "brodish_cream_poster", "Brodish Cream")
+            else -> Triple("NIGHT (${currentHour}:00)", "poweramp_dark_pro", "Obsidian Hi-Fi")
+        }
+    }
+
     val featuredThemes = remember {
         listOf(
             "acid_lime_brutal",
@@ -581,7 +606,78 @@ private fun WalkthroughThemeAndBackdropStep(
         ).mapNotNull { id -> OrngThemes.allBuiltIn.firstOrNull { it.id == id } }
     }
 
-    // Live Mini-Deck Preview reflecting the chosen theme
+    // Smart Time-of-Day & Album-Art Palette Match Card
+    OrngCard(containerColor = tokens.palette.surface) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = tokens.palette.accent)
+                Text(
+                    text = "SMART ADAPTIVE VISUALS",
+                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                    color = tokens.palette.ink
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Schedule, contentDescription = null, tint = tokens.palette.accent, modifier = Modifier.size(18.dp))
+                    Column {
+                        Text(
+                            text = "Time-of-Day Detect · ${timeRecommendation.first}",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                            color = tokens.palette.ink
+                        )
+                        Text(
+                            text = "Auto-matches ${timeRecommendation.third}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.palette.inkMuted
+                        )
+                    }
+                }
+                NeoBrutalSwitch(
+                    checked = autoTimeEnabled,
+                    onCheckedChange = { on ->
+                        autoTimeEnabled = on
+                        BounzeAppIconManager.setAutoTimeThemeEnabled(context, on)
+                        if (on) onSelectTheme(timeRecommendation.second)
+                    }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = "Album-Art Palette Match",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = tokens.palette.ink
+                    )
+                    Text(
+                        text = "Dynamically tint accents from the active track cover",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.palette.inkMuted
+                    )
+                }
+                NeoBrutalSwitch(
+                    checked = settings.albumArtTintEnabled,
+                    onCheckedChange = { on -> onUpdateSettings { it.copy(albumArtTintEnabled = on) } }
+                )
+            }
+        }
+    }
+
+    // Live Mini-Deck Preview
     OrngCard(containerColor = tokens.palette.surface) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -875,6 +971,47 @@ private fun WalkthroughAudioEngineStep(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Text("Direct Volume Control (DVC)", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                    Text("Extra bass & EQ headroom without clipping", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                }
+                NeoBrutalSwitch(checked = settings.directVolumeControl, onCheckedChange = { on -> onUpdateSettings { it.copy(directVolumeControl = on) } })
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Skip Silence", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                    Text("Automatically trim quiet intros & outros", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                }
+                NeoBrutalSwitch(checked = settings.skipSilence, onCheckedChange = { on -> onUpdateSettings { it.copy(skipSilence = on) } })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WalkthroughLyricsStep(
+    settings: OrngSettingsState,
+    onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val quickLangs = remember {
+        listOf("en" to "English", "es" to "Spanish", "tl" to "Tagalog", "ko" to "Korean", "ja" to "Japanese", "fr" to "French", "pt" to "Portuguese")
+    }
+
+    OrngCard(containerColor = tokens.palette.surface) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Lyrics, contentDescription = null, tint = tokens.palette.accent)
+                Text(
+                    text = "LYRICS, TRANSLATION & KARAOKE",
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                    color = tokens.palette.ink
+                )
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("Auto-Fetch Synced Lyrics", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
                     Text("Search 10 online providers automatically", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
                 }
@@ -883,10 +1020,34 @@ private fun WalkthroughAudioEngineStep(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Direct Volume Control (DVC)", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
-                    Text("Extra bass & EQ headroom without clipping", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                    Text("Show Bilingual Translation", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                    Text("Stack original script & translation on separate lines", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
                 }
-                NeoBrutalSwitch(checked = settings.directVolumeControl, onCheckedChange = { on -> onUpdateSettings { it.copy(directVolumeControl = on) } })
+                NeoBrutalSwitch(checked = settings.lyricsShowTranslation, onCheckedChange = { on -> onUpdateSettings { it.copy(lyricsShowTranslation = on) } })
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Show Pronunciation Guide", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                    Text("Romanize Korean, Japanese, Kazakh, Armenian & more", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                }
+                NeoBrutalSwitch(checked = settings.lyricsShowPronunciation, onCheckedChange = { on -> onUpdateSettings { it.copy(lyricsShowPronunciation = on) } })
+            }
+
+            Text(
+                text = "TRANSLATION LANGUAGE (${LyricsTranslator.languageLabelForCode(settings.lyricsTranslationTargetLang).uppercase(Locale.US)})",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                color = tokens.palette.inkMuted
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                quickLangs.forEach { (code, lbl) ->
+                    NeoBrutalOptionPill(
+                        label = lbl,
+                        selected = settings.lyricsTranslationTargetLang.equals(code, ignoreCase = true),
+                        selectedColor = Color(0xFF8CFF9B),
+                        onClick = { onUpdateSettings { it.copy(lyricsTranslationTargetLang = code) } }
+                    )
+                }
             }
         }
     }
@@ -950,10 +1111,11 @@ private fun WalkthroughReadyStep(
             )
             listOf(
                 "THEME" to paletteName,
+                "PALETTE MATCH" to if (settings.albumArtTintEnabled) "ALBUM-ART AUTO" else "FIXED",
                 "BACKDROP" to settings.paperBackdropStyle.replace('_', ' '),
                 "SEEKBAR" to seekbarLabel,
                 "AUDIO ENGINE" to "${settings.audioOutputPlugin} · ${settings.bitDepth}-BIT",
-                "LYRICS" to if (settings.autoFetchOnlineLyrics) "AUTO (10 SOURCES)" else "MANUAL"
+                "LYRICS" to "${if (settings.autoFetchOnlineLyrics) "AUTO" else "MANUAL"} · ${settings.lyricsTranslationTargetLang.uppercase(Locale.US)}"
             ).forEach { (k, v) ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
