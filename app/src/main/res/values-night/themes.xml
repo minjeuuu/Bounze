@@ -1,16 +1,84 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
 
-    <style name="Theme.Orng" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#101116</item>
-        <item name="android:colorBackground">#101116</item>
+    <!-- =============================================================== -->
+    <!-- PRIMARY BOUNZE! NIGHT THEME (OBSIDIAN NEO-BRUTAL STUDIO)        -->
+    <!-- Referenced by AndroidManifest.xml (@style/Theme.BOUNZE)         -->
+    <!-- =============================================================== -->
+    <style name="Theme.BOUNZE" parent="android:Theme.Material.NoActionBar">
+        <!-- Core Obsidian Dark Surfaces & High-Contrast Acid Accents -->
+        <item name="android:windowBackground">@color/bounze_obsidian_bg</item>
+        <item name="android:colorBackground">@color/bounze_obsidian_bg</item>
+        <item name="android:colorPrimary">@color/bounze_acid_lime</item>
+        <item name="android:colorPrimaryDark">@color/bounze_obsidian_bg</item>
+        <item name="android:colorAccent">@color/bounze_acid_lime</item>
+        <item name="android:colorControlActivated">@color/bounze_acid_lime</item>
+        <item name="android:colorControlHighlight">#33CCFF00</item>
+        <item name="android:textColorPrimary">@color/bounze_ink_dark</item>
+        <item name="android:textColorSecondary">@color/bounze_muted_dark</item>
+
+        <!-- Clean Edge-to-Edge Chrome (Zero Action Bar / Zero Drop Shadow) -->
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="23">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+
+        <!-- Display Cutout & System Contrast Overrides (Android 9–16) -->
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="28">shortEdges</item>
+        <item name="android:enforceStatusBarContrast" tools:targetApi="29">false</item>
+        <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
+
+        <!-- Android 12+ Native Launch Splash Screen (Obsidian + Acid Mascot) -->
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/ic_bg_obsidian</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/ic_bounze_fg_mascot_lime</item>
+        <item name="android:windowSplashScreenIconBackgroundColor" tools:targetApi="31">@color/ic_bg_obsidian</item>
+    </style>
+
+    <!-- =============================================================== -->
+    <!-- LEGACY COMPATIBILITY ALIAS (@style/Theme.Orng)                  -->
+    <!-- =============================================================== -->
+    <style name="Theme.Orng" parent="Theme.BOUNZE" />
+
+    <!-- =============================================================== -->
+    <!-- IMMERSIVE FULLSCREEN VIDEO / STAGE THEME                        -->
+    <!-- =============================================================== -->
+    <style name="Theme.BOUNZE.Fullscreen" parent="Theme.BOUNZE">
+        <item name="android:windowBackground">@color/bounze_obsidian_bg</item>
+        <item name="android:colorBackground">@color/bounze_obsidian_bg</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="23">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="28">shortEdges</item>
+    </style>
+
+    <!-- =============================================================== -->
+    <!-- ZERO-CROP FULL-BLEED MODAL DIALOG THEME (DARK)                  -->
+    <!-- =============================================================== -->
+    <style name="Theme.BOUNZE.Dialog.FullBleed" parent="android:Theme.Material.Dialog">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="23">false</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="28">shortEdges</item>
         <item name="android:enforceStatusBarContrast" tools:targetApi="29">false</item>
         <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
+        <item name="android:windowAnimationStyle">@style/BounzeDialogAnimation</item>
+    </style>
+
+    <style name="BounzeDialogAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:windowEnterAnimation">@android:anim/fade_in</item>
+        <item name="android:windowExitAnimation">@android:anim/fade_out</item>
     </style>
 
 </resources>
