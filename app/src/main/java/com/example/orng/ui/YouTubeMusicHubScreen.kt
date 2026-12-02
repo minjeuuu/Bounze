@@ -31,7 +31,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
@@ -55,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -112,7 +112,7 @@ fun YouTubeMusicHubScreen(
     val scope = rememberCoroutineScope()
 
     var section by remember { mutableStateOf("FOR_YOU") }
-    var selectedForYouMode by remember { mutableStateOf("FOR_YOU") } // FOR_YOU, QUICK_PICKS, DEEP_CUTS, COMMUNITY
+    var selectedForYouMode by remember { mutableStateOf("FOR_YOU") }
     var selectedMood by remember { mutableStateOf("Energize") }
     var selectedChart by remember { mutableStateOf("Global Top 50") }
     var selectedCurated by remember { mutableStateOf("Midnight Drive") }
@@ -120,6 +120,7 @@ fun YouTubeMusicHubScreen(
     var searchQuery by remember { mutableStateOf("") }
     var searchVideosMode by remember { mutableStateOf(false) }
     var quickFilter by remember { mutableStateOf("") }
+    var algorithmRemixSeed by remember { mutableIntStateOf(0) }
     var items by remember { mutableStateOf<List<YtMusicItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
 
@@ -130,17 +131,19 @@ fun YouTubeMusicHubScreen(
         offlineDownloads.filter { it.isVideo }.map { it.videoId }.toSet()
     }
 
-    val seedArtists = remember(cloudSaved, offlineDownloads) {
-        (cloudSaved.map { it.artist } + offlineDownloads.map { it.artist })
+    val seedArtists = remember(cloudSaved, offlineDownloads, algorithmRemixSeed) {
+        val base = (cloudSaved.map { it.artist } + offlineDownloads.map { it.artist })
             .map { it.trim() }
             .filter { it.length >= 2 }
             .distinct()
+        if (algorithmRemixSeed > 0 && base.size > 1) base.shuffled() else base
     }
-    val seedTitles = remember(cloudSaved, offlineDownloads) {
-        (cloudSaved.map { it.title } + offlineDownloads.map { it.title })
+    val seedTitles = remember(cloudSaved, offlineDownloads, algorithmRemixSeed) {
+        val base = (cloudSaved.map { it.title } + offlineDownloads.map { it.title })
             .map { it.trim() }
             .filter { it.length >= 2 }
             .distinct()
+        if (algorithmRemixSeed > 0 && base.size > 1) base.shuffled() else base
     }
 
     val moodCards = remember {
@@ -255,7 +258,16 @@ fun YouTubeMusicHubScreen(
         }
     }
 
-    LaunchedEffect(section, selectedForYouMode, selectedMood, selectedChart, selectedCurated, selectedRadioGenre, googleAccount.isSignedIn) {
+    LaunchedEffect(
+        section,
+        selectedForYouMode,
+        selectedMood,
+        selectedChart,
+        selectedCurated,
+        selectedRadioGenre,
+        algorithmRemixSeed,
+        googleAccount.isSignedIn
+    ) {
         if (section != "SEARCH" && section != "VAULT") {
             loadFeed()
         } else if (section == "SEARCH" && searchQuery.isBlank()) {
@@ -317,7 +329,7 @@ fun YouTubeMusicHubScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 OrngPillBadge(
-                                    text = if (googleAccount.isSignedIn) "ACCOUNT SYNCED" else "HD STREAM",
+                                    text = if (googleAccount.isSignedIn) "ALGORITHM SYNCED" else "HD STREAM",
                                     bgColor = Color(0xFFCCFF00),
                                     contentColor = Color(0xFF111111),
                                     useMono = true
@@ -374,7 +386,10 @@ fun YouTubeMusicHubScreen(
                             }
 
                             NeoBrutalCircleButton(
-                                onClick = { loadFeed() },
+                                onClick = {
+                                    if (section == "FOR_YOU") algorithmRemixSeed++
+                                    else loadFeed()
+                                },
                                 bgColor = Color(0xFFFFD84D),
                                 size = 44.dp
                             ) {
@@ -457,33 +472,46 @@ fun YouTubeMusicHubScreen(
                 when (curSec) {
                     "FOR_YOU" -> {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!googleAccount.isSignedIn) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF141620))
-                                        .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(12.dp))
-                                        .bouncyClick { onSignInGoogle() }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(22.dp))
-                                        Text(
-                                            text = "Sign in to sync your Google YouTube Music algorithm",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = Color.White,
-                                            maxLines = 2
-                                        )
-                                    }
-                                    OrngPillBadge(text = "SIGN IN", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
+                            // Live Algorithm Seed Strip (No duplicate Sign-In button!)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF141620))
+                                    .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "ALGORITHM ENGINE · ${selectedForYouMode.replace('_', ' ')}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.sp
+                                        ),
+                                        color = Color(0xFFCCFF00)
+                                    )
+                                    Text(
+                                        text = if (seedArtists.isNotEmpty()) {
+                                            "Tuned to: ${seedArtists.take(3).joinToString(" · ")}"
+                                        } else {
+                                            "Tuned to trending Hi-Fi & global discovery"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
+                                OrngPillBadge(
+                                    text = "REMIX",
+                                    bgColor = Color(0xFFCCFF00),
+                                    contentColor = Color(0xFF111111),
+                                    useMono = true,
+                                    modifier = Modifier.bouncyClick { algorithmRemixSeed++ }
+                                )
                             }
 
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -870,7 +898,9 @@ fun YouTubeMusicHubScreen(
                 item(key = "hero_${heroSpotlight.videoId}") {
                     FeaturedStreamHeroCard(
                         item = heroSpotlight,
-                        isDownloading = activeDownloads.containsKey(heroSpotlight.videoId),
+                        isDownloading = activeDownloads.containsKey(heroSpotlight.videoId) ||
+                            activeDownloads.containsKey("a_${heroSpotlight.videoId}") ||
+                            activeDownloads.containsKey("v_${heroSpotlight.videoId}"),
                         onPlayAudio = { onPlayAudio(heroSpotlight) },
                         onWatchVideo = { onWatchVideo(heroSpotlight) },
                         onDownloadVideo = {
@@ -1045,7 +1075,8 @@ fun YouTubeMusicHubScreen(
                             onSaveToLibrary(ytItem)
                             onShowToast("Saved \"${ytItem.title}\" to Library")
                         },
-                        activeAudioTask = activeDownloads[ytItem.videoId],
+                        activeAudioTask = activeDownloads["a_${ytItem.videoId}"] ?: activeDownloads[ytItem.videoId],
+                        activeVideoTask = activeDownloads["v_${ytItem.videoId}"],
                         isAudioDownloaded = downloadedAudioIds.contains(ytItem.videoId),
                         isVideoDownloaded = downloadedVideoIds.contains(ytItem.videoId),
                         onDownloadAudio = { onDownloadMedia(ytItem, false) },
@@ -1067,6 +1098,9 @@ private fun FeaturedStreamHeroCard(
     onSave: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val isAudioFirst = remember(item.title, item.artist, item.isVideo) {
+        YouTubeMusicService.isLikelyAudioStream(item.title, item.artist, item.isVideo)
+    }
     Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
         Box(
             modifier = Modifier
@@ -1086,7 +1120,7 @@ private fun FeaturedStreamHeroCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(166.dp)
-                    .clickable { onWatchVideo() }
+                    .clickable { if (isAudioFirst) onPlayAudio() else onWatchVideo() }
             ) {
                 if (item.thumbnailUrl.isNotBlank()) {
                     AsyncImage(
@@ -1117,6 +1151,12 @@ private fun FeaturedStreamHeroCard(
                     OrngPillBadge(
                         text = "#01 SPOTLIGHT",
                         bgColor = Color(0xFFCCFF00),
+                        contentColor = Color(0xFF111111),
+                        useMono = true
+                    )
+                    OrngPillBadge(
+                        text = if (isAudioFirst) "AUDIO" else "VIDEO",
+                        bgColor = if (isAudioFirst) Color(0xFFFFD84D) else Color(0xFF7CD4FF),
                         contentColor = Color(0xFF111111),
                         useMono = true
                     )
@@ -1308,7 +1348,7 @@ private fun OfflineVaultStreamCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${item.artist} · ${if (item.isVideo) "OFFLINE MP4" else "OFFLINE M4A"}",
+                    text = "${item.artist} · ${item.qualityLabel}",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                     color = tokens.palette.inkMuted,
                     maxLines = 1,
@@ -1359,6 +1399,10 @@ fun YouTubeMusicTrackCard(
     onDownloadVideo: (() -> Unit)? = null
 ) {
     val tokens = LocalOrngTokens.current
+    val isAudioFirst = remember(item.title, item.artist, item.isVideo) {
+        YouTubeMusicService.isLikelyAudioStream(item.title, item.artist, item.isVideo)
+    }
+
     Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
         Box(
             modifier = Modifier
@@ -1373,7 +1417,7 @@ fun YouTubeMusicTrackCard(
                 .clip(RoundedCornerShape(14.dp))
                 .background(tokens.palette.surface)
                 .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
-                .bouncyClick { onPlayAudio() }
+                .bouncyClick { if (isAudioFirst) onPlayAudio() else onWatchVideo() }
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1441,6 +1485,7 @@ fun YouTubeMusicTrackCard(
                 )
                 Text(
                     text = buildString {
+                        append(if (isAudioFirst) "AUDIO · " else "VIDEO · ")
                         append(item.artist)
                         if (item.durationSec > 0L) {
                             append(" · ${formatDurationMs(item.durationSec * 1000L)}")
@@ -1451,6 +1496,20 @@ fun YouTubeMusicTrackCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val activeTask = activeVideoTask ?: activeAudioTask
+                if (activeTask != null) {
+                    Text(
+                        text = activeTask.status,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 8.5.sp
+                        ),
+                        color = tokens.palette.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             Box(
@@ -1491,7 +1550,8 @@ fun YouTubeMusicTrackCard(
                     .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
                     .bouncyClick {
                         if (saveIconIsDelete) onSave()
-                        else if (onDownloadVideo != null && !isVideoDownloaded && item.isVideo) onDownloadVideo()
+                        else if (onDownloadVideo != null && !isVideoDownloaded && !isAudioFirst) onDownloadVideo()
+                        else if (onDownloadAudio != null && !isAudioDownloaded && isAudioFirst) onDownloadAudio()
                         else onSave()
                     },
                 contentAlignment = Alignment.Center
