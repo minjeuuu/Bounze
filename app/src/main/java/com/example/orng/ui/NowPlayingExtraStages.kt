@@ -194,7 +194,9 @@ fun NeoBrutalArtStudioStage(
             "Radial Disc", "Modular Matrix", "Brutal Wedge", "Spiral Torsion",
             "Target Study", "Split Monolith", "Dual Spools", "Phase Split",
             "Stepped Arch", "Chrono Dial", "Mirrored Fold", "Zigzag Relief",
-            "Optical Tunnel", "Triad Stack", "Horizon Bands", "Quadrat Study"
+            "Optical Tunnel", "Triad Stack", "Horizon Bands", "Quadrat Study",
+            "Cassette Bot", "Vinyl Sun", "Cyber Eye", "Boombox Face",
+            "Lightning Totem", "Pixel Heart"
         )
     }
     var showGridPicker by remember { mutableStateOf(false) }
@@ -247,7 +249,7 @@ fun NeoBrutalArtStudioStage(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${String.format(Locale.US, "%02d", safeIdx + 1)}/24 · ${boards[safeIdx].uppercase(Locale.US)}",
+                    text = "${String.format(Locale.US, "%02d", safeIdx + 1)}/${boards.size} · ${boards[safeIdx].uppercase(Locale.US)}",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                     color = Color(0xFF111111),
                     maxLines = 1,
@@ -277,7 +279,7 @@ fun NeoBrutalArtStudioStage(
                     ) {
                         Icon(Icons.Rounded.GridView, null, tint = Color(0xFFCCFF00), modifier = Modifier.size(11.dp))
                         Text(
-                            "ALL 24",
+                            "ALL ${boards.size}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
                             color = Color(0xFFCCFF00)
                         )
@@ -315,11 +317,12 @@ fun NeoBrutalArtStudioStage(
                     val ochre = Color(0xFFFFD84D)
                     val cyan = Color(0xFF7CD4FF)
                     val pink = Color(0xFFFF9DE2)
+                    val lilac = Color(0xFFC7B8FF)
 
                     when (safeIdx) {
                         0 -> {
                             val orbitR = r * 1.48f
-                            val orbitColors = listOf(pink, cyan, ochre, swissRed, Color(0xFFC7B8FF), acidLime)
+                            val orbitColors = listOf(pink, cyan, ochre, swissRed, lilac, acidLime)
                             for (i in 0 until 6) {
                                 val ang = (spinDeg + i * 60f) * (PI / 180f).toFloat()
                                 val ox = cx + cos(ang) * orbitR
@@ -637,7 +640,7 @@ fun NeoBrutalArtStudioStage(
                                 drawRect(if (s % 2 == 0) ink else swissRed, Offset(size.width * 0.12f, y), Size(size.width * 0.76f, h))
                             }
                         }
-                        else -> {
+                        23 -> {
                             val hw = size.width * 0.5f; val hh = size.height * 0.5f
                             drawRect(acidLime, Offset(0f, 0f), Size(hw, hh))
                             drawRect(cobalt, Offset(hw, 0f), Size(hw, hh))
@@ -648,12 +651,124 @@ fun NeoBrutalArtStudioStage(
                             drawCircle(Color.White, r * 0.38f * (1f + mid * 0.25f), Offset(hw * 0.5f, hh * 1.5f))
                             drawCircle(ink, r * 0.38f, Offset(hw * 1.5f, hh * 1.5f), style = Stroke(7f))
                         }
+                        // 25. Cassette Bot (Cartoon tape character with spinning reel eyes)
+                        24 -> {
+                            val bw = r * 2.1f; val bh = r * 1.45f
+                            val tl = Offset(cx - bw * 0.5f, cy - bh * 0.5f)
+                            drawRoundRect(ink, tl + Offset(8f, 8f), Size(bw, bh), CornerRadius(20f, 20f))
+                            drawRoundRect(cyan, tl, Size(bw, bh), CornerRadius(20f, 20f))
+                            drawRoundRect(ink, tl, Size(bw, bh), CornerRadius(20f, 20f), style = Stroke(6f))
+                            drawRoundRect(Color.White, Offset(cx - bw * 0.40f, cy - bh * 0.34f), Size(bw * 0.80f, bh * 0.46f), CornerRadius(10f, 10f))
+                            drawRoundRect(ink, Offset(cx - bw * 0.40f, cy - bh * 0.34f), Size(bw * 0.80f, bh * 0.46f), CornerRadius(10f, 10f), style = Stroke(4.5f))
+                            listOf(cx - bw * 0.20f, cx + bw * 0.20f).forEach { ex ->
+                                val eyeC = Offset(ex, cy - bh * 0.11f)
+                                rotate(spinDeg, eyeC) {
+                                    drawCircle(ink, r * 0.20f, eyeC)
+                                    drawCircle(acidLime, r * 0.11f, eyeC)
+                                    drawLine(ink, Offset(ex - r * 0.14f, eyeC.y), Offset(ex + r * 0.14f, eyeC.y), strokeWidth = 3.5f)
+                                }
+                            }
+                            drawArc(ink, 15f, 150f, false, Offset(cx - r * 0.42f, cy + bh * 0.14f), Size(r * 0.84f, r * 0.38f), style = Stroke(6f, cap = StrokeCap.Round))
+                        }
+                        // 26. Vinyl Sun (Spinning LP with radiating brutalist rays)
+                        25 -> {
+                            rotate(spinDeg * 0.5f, Offset(cx, cy)) {
+                                for (i in 0 until 12) {
+                                    val a = (i * 30f) * (PI / 180f).toFloat()
+                                    val inner = r * 1.05f
+                                    val outer = r * (1.38f + (if (i % 2 == 0) bass else treble) * 0.25f)
+                                    drawLine(if (i % 2 == 0) acidLime else ochre, Offset(cx + cos(a) * inner, cy + sin(a) * inner), Offset(cx + cos(a) * outer, cy + sin(a) * outer), strokeWidth = 8f, cap = StrokeCap.Round)
+                                }
+                            }
+                            drawCircle(Color(0xFF1F212B), r * 0.96f, Offset(cx, cy))
+                            drawCircle(Color.White, r * 0.96f, Offset(cx, cy), style = Stroke(4.5f))
+                            drawCircle(Color.White.copy(alpha = 0.22f), r * 0.70f, Offset(cx, cy), style = Stroke(2.5f))
+                            drawCircle(pink, r * 0.42f, Offset(cx, cy))
+                            drawCircle(ink, r * 0.12f, Offset(cx, cy))
+                        }
+                        // 27. Cyber Eye (Wide-open geometric eye tracking stereo balance)
+                        26 -> {
+                            val eyePath = Path().apply {
+                                moveTo(cx - r * 1.45f, cy)
+                                quadraticTo(cx, cy - r * 1.1f, cx + r * 1.45f, cy)
+                                quadraticTo(cx, cy + r * 1.1f, cx - r * 1.45f, cy)
+                                close()
+                            }
+                            drawPath(eyePath, Color.White)
+                            drawPath(eyePath, ink, style = Stroke(6.5f))
+                            val pupilC = Offset(cx + balanceShift * 1.4f, cy)
+                            drawCircle(cobalt, r * 0.54f, pupilC)
+                            drawCircle(ink, r * 0.54f, pupilC, style = Stroke(5f))
+                            drawCircle(ink, r * (0.24f + bass * 0.10f), pupilC)
+                            drawCircle(acidLime, r * 0.09f, pupilC + Offset(-r * 0.14f, -r * 0.14f))
+                        }
+                        // 28. Boombox Face (Cartoon woofer eyes + EQ mouth)
+                        27 -> {
+                            val bw = r * 2.25f; val bh = r * 1.45f
+                            val tl = Offset(cx - bw * 0.5f, cy - bh * 0.5f)
+                            drawRoundRect(lilac, tl, Size(bw, bh), CornerRadius(18f, 18f))
+                            drawRoundRect(Color.White, tl, Size(bw, bh), CornerRadius(18f, 18f), style = Stroke(5f))
+                            listOf(cx - bw * 0.28f, cx + bw * 0.28f).forEach { wx ->
+                                val wR = r * (0.38f + bass * 0.09f)
+                                drawCircle(ink, wR, Offset(wx, cy - bh * 0.06f))
+                                drawCircle(acidLime, wR * 0.56f, Offset(wx, cy - bh * 0.06f), style = Stroke(5f))
+                                drawCircle(pink, wR * 0.24f, Offset(wx, cy - bh * 0.06f))
+                            }
+                            for (b in -2..2) {
+                                val mh = r * (0.14f + (if (b % 2 == 0) mid else treble) * 0.22f)
+                                drawRect(acidLime, Offset(cx + b * 14f - 5f, cy + bh * 0.24f - mh * 0.5f), Size(10f, mh))
+                            }
+                        }
+                        // 29. Lightning Totem (Triple stacked Neo-Brutalist bolts)
+                        28 -> {
+                            listOf(-r * 0.9f to cyan, 0f to acidLime, r * 0.9f to pink).forEachIndexed { i, (dx, col) ->
+                                val sc = if (i == 1) 1.15f else 0.85f
+                                val bx = cx + dx
+                                val bolt = Path().apply {
+                                    moveTo(bx + r * 0.18f * sc, cy - r * 1.0f * sc)
+                                    lineTo(bx - r * 0.45f * sc, cy + r * 0.06f * sc)
+                                    lineTo(bx + r * 0.06f * sc, cy + r * 0.06f * sc)
+                                    lineTo(bx - r * 0.18f * sc, cy + r * 1.0f * sc)
+                                    lineTo(bx + r * 0.45f * sc, cy - r * 0.06f * sc)
+                                    lineTo(bx - r * 0.06f * sc, cy - r * 0.06f * sc)
+                                    close()
+                                }
+                                drawPath(bolt, col)
+                                drawPath(bolt, ink, style = Stroke(5f))
+                            }
+                        }
+                        // 30. Pixel Heart (8-bit stepped heart pulsing with beat)
+                        else -> {
+                            val grid = listOf(
+                                "01100110",
+                                "11111111",
+                                "11111111",
+                                "11111111",
+                                "01111110",
+                                "00111100",
+                                "00011000"
+                            )
+                            val cell = (r * 0.30f) * (0.92f + beat * 0.18f)
+                            val startX = cx - (8 * cell) * 0.5f
+                            val startY = cy - (7 * cell) * 0.5f
+                            grid.forEachIndexed { rowIdx, rowStr ->
+                                rowStr.forEachIndexed { colIdx, ch ->
+                                    if (ch == '1') {
+                                        val px = startX + colIdx * cell
+                                        val py = startY + rowIdx * cell
+                                        val col = if (rowIdx <= 1) pink else swissRed
+                                        drawRect(col, Offset(px, py), Size(cell - 2f, cell - 2f))
+                                        drawRect(Color.White, Offset(px, py), Size(cell - 2f, cell - 2f), style = Stroke(2f))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
                 InStageBrutalGridPicker(
                     visible = showGridPicker,
-                    title = "NEO-BRUTAL ART (24)",
+                    title = "NEO-BRUTAL ART (${boards.size})",
                     items = boards,
                     selectedIdx = safeIdx,
                     accentColor = Color(0xFFFFD84D),
