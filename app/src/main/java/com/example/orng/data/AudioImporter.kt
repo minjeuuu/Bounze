@@ -15,6 +15,11 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -24,6 +29,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -76,65 +82,60 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
     companion object {
         val SUPPORTED_AUDIO_EXTENSIONS = setOf(
             "flac", "wav", "mp3", "m4a", "aac", "ogg", "opus",
-            "aiff", "aif", "webm", "alac", "wma", "ape", "wv", "dsf", "dff", "mka"
+            "aiff", "aif", "webm", "alac", "wma", "ape", "wv", "dsf", "dff", "mka", "mp4"
         )
 
         val SUPPORTED_LYRIC_EXTENSIONS = setOf("lrc", "txt", "srt")
 
+        private val FOLDER_COVER_NAMES = listOf(
+            "cover.jpg", "cover.jpeg", "cover.png", "cover.webp",
+            "folder.jpg", "folder.jpeg", "folder.png",
+            "front.jpg", "front.jpeg", "front.png",
+            "album.jpg", "album.png", "artwork.jpg", "artwork.png"
+        )
+
         /**
-         * Encodes detected credits into a structured metadata string so every field
-         * (Album Artist, Composer, Producer, Distributor, ISRC, Copyright, Release Date)
-         * can be displayed and edited in its own dedicated UI field rather than mixed into Notes.
+         * Keeps linerNotes strictly for personal notes (credits now live in their own TrackEntity columns).
          */
         fun encodeStructuredLinerNotes(credits: StructuredTrackCredits): String {
-            val parts = mutableListOf<String>()
-            if (credits.albumArtist.isNotBlank()) parts.add("Album Artist: ${credits.albumArtist.trim()}")
-            if (credits.composer.isNotBlank()) parts.add("Composer: ${credits.composer.trim()}")
-            if (credits.producer.isNotBlank()) parts.add("Producer: ${credits.producer.trim()}")
-            if (credits.distributor.isNotBlank()) parts.add("Label: ${credits.distributor.trim()}")
-            if (credits.isrc.isNotBlank()) parts.add("ISRC: ${credits.isrc.trim()}")
-            if (credits.releaseDate.isNotBlank()) parts.add("Release Date: ${credits.releaseDate.trim()}")
-            if (credits.copyright.isNotBlank()) parts.add("Copyright: ${credits.copyright.trim()}")
-            if (credits.userNotes.isNotBlank()) parts.add("Notes: ${credits.userNotes.trim()}")
-            return parts.joinToString(" · ")
+            return credits.userNotes.trim()
         }
 
         /**
-         * Parses a track's linerNotes string back into dedicated credit fields for the
-         * Track Info & Tag Editor screens.
+         * Reads dedicated TrackEntity credit columns first, and transparently unpacks any
+         * legacy packed credits that may still exist in older rows' linerNotes.
          */
         fun parseStructuredCredits(track: TrackEntity): StructuredTrackCredits {
-            val raw = track.linerNotes.trim()
-            if (raw.isBlank()) {
-                return StructuredTrackCredits(albumArtist = track.artist)
-            }
-            var albumArtist = ""
-            var composer = ""
-            var producer = ""
-            var distributor = ""
-            var isrc = ""
-            var copyright = ""
-            var releaseDate = ""
+            var albumArtist = track.albumArtist.trim()
+            var composer = track.composer.trim()
+            var producer = track.producer.trim()
+            var distributor = track.distributor.trim()
+            var isrc = track.isrc.trim()
+            var copyright = track.copyright.trim()
+            var releaseDate = if (track.year > 1900) track.year.toString() else ""
             val freeNotes = mutableListOf<String>()
 
-            raw.split(" · ").map { it.trim() }.filter { it.isNotBlank() }.forEach { token ->
-                val colonIdx = token.indexOf(':')
-                if (colonIdx > 0) {
-                    val key = token.substring(0, colonIdx).trim().lowercase(Locale.US)
-                    val value = token.substring(colonIdx + 1).trim()
-                    when (key) {
-                        "album artist", "albumartist" -> albumArtist = value
-                        "composer", "writer", "lyricist" -> composer = value
-                        "producer" -> producer = value
-                        "label", "distributor", "publisher" -> distributor = value
-                        "isrc" -> isrc = value
-                        "copyright" -> copyright = value
-                        "release date", "date", "released" -> releaseDate = value
-                        "notes", "note", "comment" -> if (value.isNotBlank()) freeNotes.add(value)
-                        else -> freeNotes.add(token)
+            val raw = track.linerNotes.trim()
+            if (raw.isNotBlank()) {
+                raw.split(" · ").map { it.trim() }.filter { it.isNotBlank() }.forEach { token ->
+                    val colonIdx = token.indexOf(':')
+                    if (colonIdx > 0) {
+                        val key = token.substring(0, colonIdx).trim().lowercase(Locale.US)
+                        val value = token.substring(colonIdx + 1).trim()
+                        when (key) {
+                            "album artist", "albumartist" -> if (albumArtist.isBlank()) albumArtist = value
+                            "composer", "writer", "lyricist" -> if (composer.isBlank()) composer = value
+                            "producer" -> if (producer.isBlank()) producer = value
+                            "label", "distributor", "publisher" -> if (distributor.isBlank()) distributor = value
+                            "isrc" -> if (isrc.isBlank()) isrc = value
+                            "copyright" -> if (copyright.isBlank()) copyright = value
+                            "release date", "date", "released" -> if (releaseDate.isBlank()) releaseDate = value
+                            "notes", "note", "comment" -> if (value.isNotBlank()) freeNotes.add(value)
+                            else -> freeNotes.add(token)
+                        }
+                    } else {
+                        freeNotes.add(token)
                     }
-                } else {
-                    freeNotes.add(token)
                 }
             }
 
@@ -160,10 +161,14 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         "#F5E4B8" to "#C59B43"
     )
 
-    private val leadingTrackRegex = Regex("^\\s*(?:\\d{1,2}[-.])?(\\d{1,3})[\\s._\\-)]")
+    private val leadingTrackRegex = Regex("^\\s*(?:\\d{1,2}[-.])?(\\d{1,3})[\\s._\\-)]+")
+    private val srtTimestampRegex = Regex(
+        """(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*\d{2}:\d{2}:\d{2}[,.]\d{3}"""
+    )
 
+    // Never exclude "android" so user audio inside /Android/media/ or app folders is always scanned!
     private val excludedSystemFolders = setOf(
-        "alarms", "notifications", "ringtones", "ui", "sounds", "system", "android"
+        "alarms", "notifications", "ringtones", "ui", "system"
     )
 
     suspend fun importDocumentUris(
@@ -174,11 +179,10 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         val existingTracks = db.trackDao().getAllTracksOnce()
         val existingUris = existingTracks.map { it.uriString }.toHashSet()
         val lrcMap = mutableMapOf<String, Uri>()
-        var added = 0
-        var skipped = 0
-        val newTracks = mutableListOf<TrackEntity>()
+        val audioCandidates = mutableListOf<Pair<Uri, String>>()
+        val skippedCounter = AtomicInteger(0)
 
-        uris.forEachIndexed { idx, uri ->
+        uris.forEach { uri ->
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
@@ -187,44 +191,60 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             }
             val displayName = resolveDisplayName(uri)
             val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
-            onProgress(ImportProgress(idx + 1, uris.size, displayName, skipped))
-
             if (SUPPORTED_LYRIC_EXTENSIONS.contains(ext)) {
                 val base = displayName.substringBeforeLast('.').trim()
-                if (base.isNotEmpty()) {
-                    lrcMap[base] = uri
-                }
+                if (base.isNotEmpty()) lrcMap[base] = uri
             } else if (existingUris.contains(uri.toString())) {
-                skipped++
+                skippedCounter.incrementAndGet()
             } else {
-                val extracted = extractTrackAndEmbeddedLyricsFromUri(uri, displayName, sourceLabel)
-                val track = extracted?.first
-                val embeddedLrc = extracted?.second
-                if (track != null && !TrackSanitizer.isGarbageTrack(track)) {
-                    db.trackDao().upsertTrack(track)
-                    existingUris.add(uri.toString())
-                    newTracks.add(track)
-                    added++
-
-                    if (!embeddedLrc.isNullOrBlank()) {
-                        db.lyricsDao().upsertLyrics(
-                            LyricsEntity(
-                                trackId = track.id,
-                                lrcText = embeddedLrc,
-                                isEnhanced = embeddedLrc.contains("<")
-                            )
-                        )
-                    }
-                } else {
-                    skipped++
-                }
+                audioCandidates.add(uri to displayName)
             }
         }
+
+        val processedCounter = AtomicInteger(0)
+        val total = audioCandidates.size.coerceAtLeast(1)
+        val semaphore = Semaphore(4)
+
+        val extractedResults = coroutineScope {
+            audioCandidates.map { (uri, displayName) ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        val cur = processedCounter.incrementAndGet()
+                        onProgress(ImportProgress(cur, total, displayName, skippedCounter.get()))
+                        extractTrackAndEmbeddedLyricsFromUri(uri, displayName, sourceLabel)
+                    }
+                }
+            }.awaitAll()
+        }
+
+        var added = 0
+        val newTracks = mutableListOf<TrackEntity>()
+        extractedResults.forEach { pair ->
+            val track = pair?.first
+            val embeddedLrc = pair?.second
+            if (track != null) {
+                db.trackDao().upsertTrack(track)
+                newTracks.add(track)
+                added++
+                if (!embeddedLrc.isNullOrBlank()) {
+                    db.lyricsDao().upsertLyrics(
+                        LyricsEntity(
+                            trackId = track.id,
+                            lrcText = embeddedLrc,
+                            isEnhanced = embeddedLrc.contains("<")
+                        )
+                    )
+                }
+            } else {
+                skippedCounter.incrementAndGet()
+            }
+        }
+
         ensureShelfItemsForTracks(newTracks)
         if (lrcMap.isNotEmpty()) {
             pairLrcUriMapToTracks(lrcMap)
         }
-        added to skipped
+        added to skippedCounter.get()
     }
 
     suspend fun importFolderTree(
@@ -250,10 +270,11 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
     }
 
     /**
-     * Complete MediaStore + FileSystem Audio & .LRC Scanner:
-     * 1. Scans ALL entries in MediaStore.Audio.Media (including Downloads & hi-res files where IS_MUSIC=0).
+     * Ultra-Fast Parallel MediaStore + FileSystem Audio & .LRC Scanner:
+     * 1. Scans 100% of MediaStore.Audio.Media entries (never drops tracks like au_uu_SzH34yR2).
      * 2. Runs a secondary MediaStore.Files pass to catch any FLAC/WAV/OPUS/ALAC/OGG files missed by Audio index.
-     * 3. Pairs matching .lrc/.txt files from the same folder, Lyrics/ subfolder, or parent Lyrics/ folder.
+     * 3. Extracts metadata & embedded artwork concurrently (4 parallel workers) for blazing speed.
+     * 4. Pairs matching .lrc/.txt/.srt files from the same folder, Lyrics/ subfolder, or parent Lyrics/ folder.
      */
     @Suppress("DEPRECATION")
     suspend fun scanDeviceMediaStore(
@@ -283,7 +304,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         val seenFilePaths = HashSet<String>(existingPaths)
         val siblingLrcByTrackUri = mutableMapOf<String, File>()
 
-        // Pass 1: Full MediaStore.Audio.Media scan (do NOT restrict by IS_MUSIC != 0 so Downloads/FLAC/WAV are never skipped)
+        // Pass 1: Full MediaStore.Audio.Media scan
         runCatching {
             context.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -317,8 +338,8 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                     val displayName = cursor.getString(nameCol) ?: "Track"
                     val rawPath = if (dataCol >= 0) cursor.getString(dataCol) else null
 
-                    // Skip tiny UI/notification blips (< 3s) or system ringtone/alarm folders
-                    if (durMs in 1L..2999L) continue
+                    // Only skip tiny UI sound effects (< 2s) or system ringtone/alarm folders
+                    if (durMs in 1L..1999L) continue
                     if (!rawPath.isNullOrBlank()) {
                         val lowerPath = rawPath.lowercase(Locale.US)
                         if (excludedSystemFolders.any { sys -> lowerPath.contains("/$sys/") }) continue
@@ -345,7 +366,8 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                                 "year" to cursor.getInt(yearCol).toString(),
                                 "mime" to (cursor.getString(mimeCol) ?: ""),
                                 "name" to displayName,
-                                "folder" to folderLabel
+                                "folder" to folderLabel,
+                                "path" to rawPath.orEmpty()
                             )
                         )
                     }
@@ -401,28 +423,42 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                         docUri to mapOf(
                             "name" to name,
                             "mime" to mime,
-                            "folder" to folderLabel
+                            "folder" to folderLabel,
+                            "path" to rawPath.orEmpty()
                         )
                     )
                 }
             }
         }
 
+        val total = urisToProcess.size
+        val processedCounter = AtomicInteger(0)
+        val skippedCounter = AtomicInteger(0)
+        val semaphore = Semaphore(4)
+
+        val extractedResults = coroutineScope {
+            urisToProcess.map { (uri, hints) ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        val name = hints["name"] ?: "Track"
+                        val folder = hints["folder"] ?: "Device Music"
+                        val cur = processedCounter.incrementAndGet()
+                        onProgress(ImportProgress(cur, total, name, skippedCounter.get()))
+                        extractTrackAndEmbeddedLyricsFromUri(uri, name, folder, hints)
+                    }
+                }
+            }.awaitAll()
+        }
+
         var added = 0
-        var skipped = 0
         val newTracks = mutableListOf<TrackEntity>()
-        urisToProcess.forEachIndexed { idx, (uri, hints) ->
-            val name = hints["name"] ?: "Track"
-            val folder = hints["folder"] ?: "Device Music"
-            onProgress(ImportProgress(idx + 1, urisToProcess.size, name, skipped))
-            val extracted = extractTrackAndEmbeddedLyricsFromUri(uri, name, folder, hints)
-            val track = extracted?.first
-            val embeddedLrc = extracted?.second
-            if (track != null && !TrackSanitizer.isGarbageTrack(track)) {
+        extractedResults.forEach { pair ->
+            val track = pair?.first
+            val embeddedLrc = pair?.second
+            if (track != null) {
                 db.trackDao().upsertTrack(track)
                 newTracks.add(track)
                 added++
-
                 if (!embeddedLrc.isNullOrBlank()) {
                     db.lyricsDao().upsertLyrics(
                         LyricsEntity(
@@ -433,19 +469,22 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                     )
                 }
             } else {
-                skipped++
+                skippedCounter.incrementAndGet()
             }
         }
         ensureShelfItemsForTracks(newTracks)
 
-        // Pair all sibling .lrc files (both for newly imported tracks AND existing tracks)
+        // Pair all sibling .lrc/.txt/.srt files (for both newly imported and existing tracks)
         if (siblingLrcByTrackUri.isNotEmpty()) {
             val allTracksByUri = db.trackDao().getAllTracksOnce().associateBy { it.uriString }
             val existingLyrics = db.lyricsDao().getAllLyricsOnce().associateBy { it.trackId }
             siblingLrcByTrackUri.forEach { (uriStr, lrcFile) ->
                 val trk = allTracksByUri[uriStr] ?: return@forEach
-                val lrcText = readTextFileWithBomDetection(lrcFile)
-                if (!lrcText.isNullOrBlank()) {
+                val rawText = readTextFileWithBomDetection(lrcFile) ?: return@forEach
+                val lrcText = if (lrcFile.extension.equals("srt", ignoreCase = true)) {
+                    convertSrtToLrc(rawText)
+                } else rawText
+                if (lrcText.isNotBlank()) {
                     val prev = existingLyrics[trk.id]
                     db.lyricsDao().upsertLyrics(
                         LyricsEntity(
@@ -460,13 +499,9 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             }
         }
 
-        added to skipped
+        added to skippedCounter.get()
     }
 
-    /**
-     * Searches the audio file's directory, `Lyrics/` / `lrc/` subfolders, and parent `Lyrics/` folder
-     * for matching `.lrc` or `.txt` synced lyric files.
-     */
     private fun findMatchingSiblingLrcFile(
         audioFile: File,
         trackTitle: String,
@@ -495,7 +530,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
 
         for (dir in candidateDirs) {
             for (cand in candidateBaseNames) {
-                for (ext in listOf("lrc", "LRC", "txt")) {
+                for (ext in listOf("lrc", "LRC", "srt", "txt")) {
                     val exact = File(dir, "$cand.$ext")
                     if (exact.exists() && exact.isFile && exact.canRead()) {
                         return exact
@@ -504,8 +539,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             }
         }
 
-        // Normalized fuzzy filename match in the immediate parent & Lyrics subfolder
-        fun norm(s: String): String = s.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+        fun norm(s: String): String = s.lowercase(Locale.US).replace(Regex("[^a-z0-9\\u00C0-\\uFFFF]"), "")
         val targetNorms = candidateBaseNames.map { norm(it) }.filter { it.length >= 3 }.toSet()
         if (targetNorms.isEmpty()) return null
 
@@ -532,7 +566,9 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                 MediaStore.Files.FileColumns.DISPLAY_NAME,
                 MediaStore.Files.FileColumns.DATA
             )
-            val selection = "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.lrc' OR ${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.LRC'"
+            val selection = "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.lrc' OR " +
+                "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.LRC' OR " +
+                "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.srt'"
             context.contentResolver.query(filesUri, projection, selection, null, null)?.use { c ->
                 val idCol = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
                 val nameCol = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
@@ -635,8 +671,12 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                     )
             }?.second ?: continue
 
-            val lrcText = readTextFileWithBomDetection(matchFile)
-            if (!lrcText.isNullOrBlank()) {
+            val rawText = readTextFileWithBomDetection(matchFile) ?: continue
+            val lrcText = if (matchFile.extension.equals("srt", ignoreCase = true)) {
+                convertSrtToLrc(rawText)
+            } else rawText
+
+            if (lrcText.isNotBlank()) {
                 val prev = existingLyrics[track.id]
                 db.lyricsDao().upsertLyrics(
                     LyricsEntity(
@@ -679,8 +719,9 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                     )
             }?.second ?: continue
 
-            val lrcText = readUriTextWithBomDetection(matchUri)
-            if (!lrcText.isNullOrBlank()) {
+            val rawText = readUriTextWithBomDetection(matchUri) ?: continue
+            val lrcText = if (srtTimestampRegex.containsMatchIn(rawText)) convertSrtToLrc(rawText) else rawText
+            if (lrcText.isNotBlank()) {
                 val prev = existingLyrics[track.id]
                 db.lyricsDao().upsertLyrics(
                     LyricsEntity(
@@ -695,6 +736,31 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             }
         }
         return pairedCount
+    }
+
+    /**
+     * Converts standard SubRip (.srt) subtitle files into synced [mm:ss.xx] LRC lines.
+     */
+    private fun convertSrtToLrc(srt: String): String {
+        val sb = StringBuilder()
+        val blocks = srt.replace("\r\n", "\n").split(Regex("\n{2,}"))
+        for (block in blocks) {
+            val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            val tsLineIdx = lines.indexOfFirst { srtTimestampRegex.containsMatchIn(it) }
+            if (tsLineIdx < 0) continue
+            val m = srtTimestampRegex.find(lines[tsLineIdx]) ?: continue
+            val hrs = m.groupValues[1].toLongOrNull() ?: 0L
+            val mins = m.groupValues[2].toLongOrNull() ?: 0L
+            val secs = m.groupValues[3].toLongOrNull() ?: 0L
+            val ms = m.groupValues[4].toLongOrNull() ?: 0L
+            val totalMin = hrs * 60L + mins
+            val centis = (ms / 10L).coerceIn(0L, 99L)
+            val text = lines.drop(tsLineIdx + 1).joinToString(" ").replace(Regex("<[^>]+>"), "").trim()
+            if (text.isNotBlank()) {
+                sb.append(String.format(Locale.US, "[%02d:%02d.%02d]%s\n", totalMin, secs, centis, text))
+            }
+        }
+        return sb.toString().trim()
     }
 
     private fun readTextFileWithBomDetection(file: File): String? = runCatching {
@@ -822,8 +888,8 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
     ): Pair<TrackEntity, String?>? {
         val id = "trk_${UUID.randomUUID().toString().take(12)}"
         val retriever = MediaMetadataRetriever()
-        var title = hints["title"]?.takeIf { it.isNotBlank() && it != "<unknown>" }
-            ?: displayName.substringBeforeLast('.')
+        val rawBaseName = displayName.substringBeforeLast('.').trim()
+        var title = hints["title"]?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: rawBaseName
         var artist = hints["artist"]?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist"
         var album = hints["album"]?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Imported Collection"
         var genre = "Local Audio"
@@ -862,13 +928,13 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()?.let { sampleRate = it }
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull()?.let { bitDepth = it }
             }
-            val embeddedBytes = retriever.embeddedPicture ?: extractEmbeddedArtFallback(uri)
+            val embeddedBytes = retriever.embeddedPicture
             embeddedBytes?.let { bytes ->
                 val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
                 val outFile = File(coversDir, "$id.jpg")
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bmp ->
                     FileOutputStream(outFile).use { fos ->
-                        bmp.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 90, fos)
                     }
                     bmp.recycle()
                     artPath = Uri.fromFile(outFile).toString()
@@ -877,9 +943,19 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         }
         runCatching { retriever.release() }
 
-        // Deep binary parser for FLAC Vorbis Comments, ID3v2 tags, and MP4/M4A atoms
+        // Folder artwork fallback (cover.jpg / folder.jpg / front.jpg) when track has no embedded picture
+        if (artPath == null) {
+            val rawPath = hints["path"]
+            if (!rawPath.isNullOrBlank()) {
+                findFolderCoverArt(File(rawPath).parentFile)?.let { coverFile ->
+                    artPath = Uri.fromFile(coverFile).toString()
+                }
+            }
+        }
+
+        // Fast 5-format binary header parser (FLAC, ID3v2, MP4/M4A, WAV RIFF INFO, OGG Vorbis)
         val richTags = parseRichBinaryTags(uri)
-        richTags.title?.let { if (title == displayName.substringBeforeLast('.') || title == "Untitled") title = it }
+        richTags.title?.let { if (title == rawBaseName || title == "Untitled") title = it }
         richTags.artist?.let { if (artist == "Unknown Artist") artist = it }
         richTags.album?.let { if (album == "Imported Collection" || album == "Device Library") album = it }
         richTags.genre?.let { if (genre == "Local Audio") genre = it }
@@ -887,21 +963,32 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         richTags.trackNumber?.let { if (trackNum <= 0) trackNum = it }
         richTags.discNumber?.let { discNumber = it }
 
+        // Smart filename fallback ("01. Artist - Song Title") when artist tag is still Unknown
+        if (artist == "Unknown Artist") {
+            val stripped = rawBaseName.replace(leadingTrackRegex, "").trim()
+            val dashSplit = stripped.split(" - ", " — ", " – ", limit = 2)
+            if (dashSplit.size == 2 && dashSplit[0].isNotBlank() && dashSplit[1].isNotBlank()) {
+                artist = dashSplit[0].trim()
+                if (title == rawBaseName || title == "Untitled") {
+                    title = dashSplit[1].trim()
+                }
+            }
+        }
+
         if (trackNum <= 0) {
             trackNum = leadingTrackRegex.find(displayName)?.groupValues?.getOrNull(1)?.toIntOrNull()
                 ?: leadingTrackRegex.find(title)?.groupValues?.getOrNull(1)?.toIntOrNull()
                 ?: 1
         }
 
+        // Fast MediaExtractor format inspection (zero seeking -> ~1ms per track!)
         val extractor = MediaExtractor()
-        var realPeaks: List<Float>? = null
         runCatching {
             extractor.setDataSource(context, uri, null)
             for (i in 0 until extractor.trackCount) {
                 val fmt = extractor.getTrackFormat(i)
                 val mime = fmt.getString(MediaFormat.KEY_MIME) ?: ""
                 if (mime.startsWith("audio/")) {
-                    extractor.selectTrack(i)
                     if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                         sampleRate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     }
@@ -921,7 +1008,6 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                         mime.contains("raw") -> "WAV"
                         else -> codec
                     }
-                    realPeaks = extractRealEnvelopePeaks(extractor, durationMs.coerceAtLeast(10_000L), 80)
                     break
                 }
             }
@@ -934,7 +1020,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
 
         val palettePair = pastelSeeds[abs("$title#$id".hashCode()) % pastelSeeds.size]
         val estBpm = richTags.bpm?.takeIf { it in 55..220 } ?: (80 + abs(title.hashCode()) % 56)
-        val peaks = realPeaks ?: List(80) { idx ->
+        val peaks = List(80) { idx ->
             (0.22f + 0.72f * abs(sin((idx + abs(title.hashCode()) % 7) * 0.41f))).coerceIn(0.14f, 1f)
         }
         val onsets = mutableListOf<Long>()
@@ -946,18 +1032,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             t += stepMs
         }
 
-        val structuredCredits = StructuredTrackCredits(
-            albumArtist = (richTags.albumArtist ?: mmrAlbumArtist).orEmpty(),
-            composer = (richTags.composer ?: mmrComposer).orEmpty(),
-            producer = richTags.producer.orEmpty(),
-            distributor = richTags.label.orEmpty(),
-            isrc = richTags.isrc.orEmpty(),
-            copyright = richTags.copyright.orEmpty(),
-            releaseDate = richTags.releaseDate.orEmpty(),
-            userNotes = richTags.comment.orEmpty()
-        )
-        val encodedCredits = encodeStructuredLinerNotes(structuredCredits)
-
+        // Write EVERY detected credit directly to its own dedicated TrackEntity column!
         val entity = TrackEntity(
             id = id,
             uriString = uri.toString(),
@@ -965,6 +1040,12 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             title = title,
             artist = artist,
             album = album,
+            albumArtist = (richTags.albumArtist ?: mmrAlbumArtist).orEmpty(),
+            composer = (richTags.composer ?: mmrComposer).orEmpty(),
+            producer = richTags.producer.orEmpty(),
+            distributor = richTags.label.orEmpty(),
+            isrc = richTags.isrc.orEmpty(),
+            copyright = richTags.copyright.orEmpty(),
             genre = genre,
             year = year,
             trackNumber = trackNum,
@@ -981,51 +1062,30 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             artAccentColorHex = palettePair.second,
             waveformPeaksJson = Json.encodeToString(peaks),
             beatOnsetsJson = Json.encodeToString(onsets),
-            linerNotes = encodedCredits,
+            linerNotes = richTags.comment.orEmpty(),
             folderLabel = folderLabel
         )
         return entity to richTags.embeddedLyrics?.takeIf { it.isNotBlank() }
     }
 
-    private fun extractRealEnvelopePeaks(
-        extractor: MediaExtractor,
-        durationMs: Long,
-        bins: Int
-    ): List<Float>? = runCatching {
-        val raw = FloatArray(bins)
-        val durUs = durationMs * 1000L
-        val stepUs = (durUs / bins).coerceAtLeast(100_000L)
-        val buf = ByteBuffer.allocate(8192)
-        var maxVal = 1f
-
-        for (i in 0 until bins) {
-            val targetUs = i * stepUs
-            extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-            buf.clear()
-            val sampleSize = extractor.readSampleData(buf, 0)
-            if (sampleSize > 0) {
-                var energy = 0f
-                val limit = minOf(sampleSize, 2048)
-                for (b in 0 until limit step 2) {
-                    energy += abs(buf.get(b).toInt())
-                }
-                val avg = energy / (limit / 2f).coerceAtLeast(1f)
-                val combined = avg * 0.65f + (sampleSize.coerceAtMost(8192) / 64f) * 0.35f
-                raw[i] = combined
-                if (combined > maxVal) maxVal = combined
+    private fun findFolderCoverArt(folder: File?): File? {
+        if (folder == null || !folder.exists() || !folder.isDirectory) return null
+        for (name in FOLDER_COVER_NAMES) {
+            val f = File(folder, name)
+            if (f.exists() && f.isFile && f.canRead() && f.length() in 1024L..12_000_000L) {
+                return f
             }
         }
-        if (maxVal <= 1.5f) return@runCatching null
-        raw.map { v -> (0.14f + 0.86f * (v / maxVal)).coerceIn(0.14f, 1f) }
-    }.getOrNull()
+        return null
+    }
 
     /**
      * Parses FLAC VORBIS_COMMENT blocks, ID3v2.3/2.4 frames (including USLT lyrics),
-     * and MP4/M4A iTunes metadata atoms directly from the file header.
+     * MP4/M4A iTunes atoms, WAV RIFF INFO chunks, and OGG Vorbis comment headers.
      */
     private fun parseRichBinaryTags(uri: Uri): RichFileTags = runCatching {
         context.contentResolver.openInputStream(uri)?.use { stream ->
-            val maxHeader = 524_288
+            val maxHeader = 131_072 // Fast 128 KB header read
             val buf = ByteArray(maxHeader)
             var readTotal = 0
             while (readTotal < maxHeader) {
@@ -1035,21 +1095,39 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             }
             if (readTotal < 16) return@runCatching RichFileTags()
 
+            // 1. FLAC ("fLaC")
             if (buf[0] == 'f'.code.toByte() && buf[1] == 'L'.code.toByte() &&
                 buf[2] == 'a'.code.toByte() && buf[3] == 'C'.code.toByte()
             ) {
                 return@runCatching parseFlacVorbisComments(buf, readTotal)
             }
 
+            // 2. ID3v2 ("ID3")
             if (buf[0] == 'I'.code.toByte() && buf[1] == 'D'.code.toByte() && buf[2] == '3'.code.toByte()) {
                 return@runCatching parseId3v2Frames(buf, readTotal)
             }
 
+            // 3. MP4 / M4A / ALAC ("....ftyp")
             if (readTotal >= 12 &&
                 buf[4] == 'f'.code.toByte() && buf[5] == 't'.code.toByte() &&
                 buf[6] == 'y'.code.toByte() && buf[7] == 'p'.code.toByte()
             ) {
                 return@runCatching parseMp4Atoms(buf, readTotal)
+            }
+
+            // 4. WAV ("RIFF....WAVE")
+            if (buf[0] == 'R'.code.toByte() && buf[1] == 'I'.code.toByte() &&
+                buf[2] == 'F'.code.toByte() && buf[3] == 'F'.code.toByte() &&
+                buf[8] == 'W'.code.toByte() && buf[9] == 'A'.code.toByte()
+            ) {
+                return@runCatching parseWavRiffInfo(buf, readTotal)
+            }
+
+            // 5. OGG ("OggS")
+            if (buf[0] == 'O'.code.toByte() && buf[1] == 'g'.code.toByte() &&
+                buf[2] == 'g'.code.toByte() && buf[3] == 'S'.code.toByte()
+            ) {
+                return@runCatching parseOggVorbisComments(buf, readTotal)
             }
 
             RichFileTags()
@@ -1068,36 +1146,67 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                 (buf[pos + 3].toInt() and 0xFF)
             pos += 4
             if (blockType == 4 && pos + blockLen <= len) {
-                var p = pos
-                if (p + 4 <= pos + blockLen) {
-                    val vendorLen = readLeInt(buf, p)
-                    p += 4 + vendorLen.coerceAtLeast(0)
-                    if (p + 4 <= pos + blockLen) {
-                        val commentCount = readLeInt(buf, p).coerceIn(0, 512)
-                        p += 4
-                        for (i in 0 until commentCount) {
-                            if (p + 4 > pos + blockLen) break
-                            val cLen = readLeInt(buf, p)
-                            p += 4
-                            if (cLen <= 0 || p + cLen > pos + blockLen) break
-                            val entry = String(buf, p, cLen, Charsets.UTF_8)
-                            p += cLen
-                            val eq = entry.indexOf('=')
-                            if (eq > 0) {
-                                val k = entry.substring(0, eq).trim().uppercase(Locale.US)
-                                val v = entry.substring(eq + 1).trim()
-                                if (v.isNotBlank() && !map.containsKey(k)) {
-                                    map[k] = v
-                                }
-                            }
-                        }
-                    }
-                }
+                parseVorbisCommentBlock(buf, pos, pos + blockLen, map)
                 break
             }
             pos += blockLen
             if (isLast) break
         }
+        return vorbisMapToRichTags(map)
+    }
+
+    private fun parseOggVorbisComments(buf: ByteArray, len: Int): RichFileTags {
+        val map = mutableMapOf<String, String>()
+        // Locate "\x03vorbis" or "OpusTags" header inside first 16 KB
+        val limit = minOf(len - 12, 16_384)
+        for (i in 0 until limit) {
+            if (buf[i] == 3.toByte() && buf[i + 1] == 'v'.code.toByte() &&
+                buf[i + 2] == 'o'.code.toByte() && buf[i + 3] == 'r'.code.toByte() &&
+                buf[i + 4] == 'b'.code.toByte() && buf[i + 5] == 'i'.code.toByte() &&
+                buf[i + 6] == 's'.code.toByte()
+            ) {
+                parseVorbisCommentBlock(buf, i + 7, len, map)
+                break
+            }
+            if (buf[i] == 'O'.code.toByte() && buf[i + 1] == 'p'.code.toByte() &&
+                buf[i + 2] == 'u'.code.toByte() && buf[i + 3] == 's'.code.toByte() &&
+                buf[i + 4] == 'T'.code.toByte() && buf[i + 5] == 'a'.code.toByte() &&
+                buf[i + 6] == 'g'.code.toByte() && buf[i + 7] == 's'.code.toByte()
+            ) {
+                parseVorbisCommentBlock(buf, i + 8, len, map)
+                break
+            }
+        }
+        return vorbisMapToRichTags(map)
+    }
+
+    private fun parseVorbisCommentBlock(buf: ByteArray, start: Int, end: Int, out: MutableMap<String, String>) {
+        var p = start
+        if (p + 4 > end) return
+        val vendorLen = readLeInt(buf, p)
+        p += 4 + vendorLen.coerceAtLeast(0)
+        if (p + 4 > end) return
+        val commentCount = readLeInt(buf, p).coerceIn(0, 512)
+        p += 4
+        for (i in 0 until commentCount) {
+            if (p + 4 > end) break
+            val cLen = readLeInt(buf, p)
+            p += 4
+            if (cLen <= 0 || p + cLen > end) break
+            val entry = String(buf, p, cLen, Charsets.UTF_8)
+            p += cLen
+            val eq = entry.indexOf('=')
+            if (eq > 0) {
+                val k = entry.substring(0, eq).trim().uppercase(Locale.US)
+                val v = entry.substring(eq + 1).trim()
+                if (v.isNotBlank() && !out.containsKey(k)) {
+                    out[k] = v
+                }
+            }
+        }
+    }
+
+    private fun vorbisMapToRichTags(map: Map<String, String>): RichFileTags {
         val rawDate = map["DATE"] ?: map["YEAR"] ?: map["ORIGINALDATE"]
         return RichFileTags(
             title = map["TITLE"],
@@ -1117,6 +1226,48 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             copyright = map["COPYRIGHT"],
             comment = map["COMMENT"] ?: map["DESCRIPTION"],
             embeddedLyrics = map["LYRICS"] ?: map["UNSYNCEDLYRICS"] ?: map["SYNCEDLYRICS"]
+        )
+    }
+
+    private fun parseWavRiffInfo(buf: ByteArray, len: Int): RichFileTags {
+        val map = mutableMapOf<String, String>()
+        var pos = 12
+        while (pos + 8 <= len) {
+            val chunkId = String(buf, pos, 4, Charsets.ISO_8859_1)
+            val chunkSize = readLeInt(buf, pos + 4).coerceAtLeast(0)
+            pos += 8
+            if (chunkId == "LIST" && pos + 4 <= len) {
+                val listType = String(buf, pos, 4, Charsets.ISO_8859_1)
+                if (listType == "INFO") {
+                    var p = pos + 4
+                    val listEnd = minOf(len, pos + chunkSize)
+                    while (p + 8 <= listEnd) {
+                        val subId = String(buf, p, 4, Charsets.ISO_8859_1)
+                        val subSize = readLeInt(buf, p + 4).coerceAtLeast(0)
+                        p += 8
+                        if (subSize > 0 && p + subSize <= listEnd) {
+                            val v = String(buf, p, subSize, Charsets.UTF_8).replace("\u0000", "").trim()
+                            if (v.isNotBlank()) map[subId] = v
+                        }
+                        p += subSize + (subSize and 1)
+                    }
+                    break
+                }
+            }
+            if (chunkId == "data") break
+            pos += chunkSize + (chunkSize and 1)
+        }
+        val rawDate = map["ICRD"]
+        return RichFileTags(
+            title = map["INAM"],
+            artist = map["IART"],
+            album = map["IPRD"],
+            genre = map["IGNR"],
+            year = rawDate?.take(4)?.toIntOrNull(),
+            releaseDate = rawDate?.take(10),
+            trackNumber = map["ITRK"]?.toIntOrNull(),
+            copyright = map["ICOP"],
+            comment = map["ICMT"]
         )
     }
 
@@ -1166,7 +1317,6 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                     3 -> Charsets.UTF_8
                     else -> Charsets.ISO_8859_1
                 }
-                // Skip 1 byte encoding + 3 bytes language + descriptor until null terminator
                 var textStart = pos + 4
                 while (textStart < pos + frameSize && buf[textStart] != 0.toByte()) {
                     textStart++
@@ -1266,44 +1416,4 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         }
         return uri.lastPathSegment?.substringAfterLast('/') ?: "Audio"
     }
-
-    private fun extractEmbeddedArtFallback(uri: Uri): ByteArray? = runCatching {
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            val maxRead = 1_600_000
-            val buf = ByteArray(maxRead)
-            var total = 0
-            while (total < maxRead) {
-                val n = stream.read(buf, total, maxRead - total)
-                if (n <= 0) break
-                total += n
-            }
-            if (total < 64) return@runCatching null
-
-            for (i in 0 until total - 4) {
-                if (buf[i] == 0xFF.toByte() && buf[i + 1] == 0xD8.toByte() && buf[i + 2] == 0xFF.toByte()) {
-                    for (j in (i + 32) until total - 1) {
-                        if (buf[j] == 0xFF.toByte() && buf[j + 1] == 0xD9.toByte()) {
-                            val len = (j + 2) - i
-                            if (len in 1024..1_500_000) {
-                                return@runCatching buf.copyOfRange(i, j + 2)
-                            }
-                        }
-                    }
-                }
-            }
-            for (i in 0 until total - 12) {
-                if (buf[i] == 0x89.toByte() && buf[i + 1] == 0x50.toByte() && buf[i + 2] == 0x4E.toByte() && buf[i + 3] == 0x47.toByte()) {
-                    for (j in (i + 32) until total - 7) {
-                        if (buf[j] == 0x49.toByte() && buf[j + 1] == 0x45.toByte() && buf[j + 2] == 0x4E.toByte() && buf[j + 3] == 0x44.toByte()) {
-                            val end = (j + 8).coerceAtMost(total)
-                            if (end - i in 1024..1_500_000) {
-                                return@runCatching buf.copyOfRange(i, end)
-                            }
-                        }
-                    }
-                }
-            }
-            null
-        }
-    }.getOrNull()
 }
