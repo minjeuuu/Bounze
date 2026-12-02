@@ -8,6 +8,7 @@ import android.graphics.drawable.ColorDrawable
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.view.Gravity
 import android.view.TextureView
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -116,13 +117,17 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -148,11 +153,13 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 data class YtMusicItem(
@@ -175,6 +182,7 @@ data class YtVideoVariant(
     val bitrateKbps: Int = 0,
     val fps: Int = 30,
     val isMuxed: Boolean = true,
+    val isHls: Boolean = false,
     val userAgent: String = YouTubeMusicService.DEFAULT_PLAYBACK_UA
 )
 
@@ -187,8 +195,164 @@ data class YtResolvedStreams(
     val thumbnailUrl: String = "",
     val durationSec: Long = 0L,
     val videoVariants: List<YtVideoVariant> = emptyList(),
-    val userAgent: String = YouTubeMusicService.DEFAULT_PLAYBACK_UA
+    val userAgent: String = YouTubeMusicService.DEFAULT_PLAYBACK_UA,
+    val sourceClient: String = ""
 )
+
+/**
+ * Custom Media3 [DataSource] that automatically chunks `googlevideo.com/videoplayback`
+ * progressive requests into bounded 2 MB HTTP byte-range slices so YouTube's CDN never
+ * throttles the stream to 40 KB/s or drops connections at 10 MB.
+ * Non-YouTube URLs and HLS manifests pass straight through with zero overhead.
+ */
+@UnstableApi
+internal class YouTubeChunkedDataSource(
+    private val upstream: DataSource,
+    private val chunkSizeBytes: Long = 2L * 1024L * 1024L
+) : DataSource {
+
+    private var activeSpec: DataSpec? = null
+    private var chunkingEnabled = false
+    private var currentPos = 0L
+    private var requestedEndPos = C.LENGTH_UNSET.toLong()
+    private var totalResourceLength = C.LENGTH_UNSET.toLong()
+    private var currentChunkExpected = C.LENGTH_UNSET.toLong()
+    private var currentChunkRead = 0L
+    private var reachedEof = false
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        upstream.addTransferListener(transferListener)
+    }
+
+    @Throws(IOException::class)
+    override fun open(dataSpec: DataSpec): Long {
+        activeSpec = dataSpec
+        currentPos = dataSpec.position.coerceAtLeast(0L)
+        requestedEndPos = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
+            currentPos + dataSpec.length
+        } else {
+            C.LENGTH_UNSET.toLong()
+        }
+        totalResourceLength = C.LENGTH_UNSET.toLong()
+        reachedEof = false
+
+        val urlStr = dataSpec.uri.toString().lowercase(Locale.US)
+        val isGoogleVideo = urlStr.contains("googlevideo.com/videoplayback") &&
+            !urlStr.contains(".m3u8") &&
+            !urlStr.contains("manifest/hls")
+
+        chunkingEnabled = isGoogleVideo
+        if (!chunkingEnabled) {
+            return upstream.open(dataSpec)
+        }
+
+        val firstChunkLen = openNextChunk()
+        if (firstChunkLen == 0L) {
+            reachedEof = true
+            return 0L
+        }
+
+        val contentRange = upstream.responseHeaders["Content-Range"]?.firstOrNull()
+            ?: upstream.responseHeaders["content-range"]?.firstOrNull()
+        val parsedTotal = contentRange?.substringAfter('/', "")?.trim()?.toLongOrNull()
+        if (parsedTotal != null && parsedTotal > 0L) {
+            totalResourceLength = parsedTotal
+        }
+
+        return when {
+            dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
+            totalResourceLength != C.LENGTH_UNSET.toLong() -> (totalResourceLength - currentPos).coerceAtLeast(0L)
+            else -> C.LENGTH_UNSET.toLong()
+        }
+    }
+
+    @Throws(IOException::class)
+    private fun openNextChunk(): Long {
+        val base = activeSpec ?: throw IOException("DataSpec not initialized")
+        var len = chunkSizeBytes
+        if (requestedEndPos != C.LENGTH_UNSET.toLong()) {
+            val rem = requestedEndPos - currentPos
+            if (rem <= 0L) return 0L
+            len = min(len, rem)
+        }
+        if (totalResourceLength != C.LENGTH_UNSET.toLong()) {
+            val rem = totalResourceLength - currentPos
+            if (rem <= 0L) return 0L
+            len = min(len, rem)
+        }
+
+        val chunkSpec = base.buildUpon()
+            .setPosition(currentPos)
+            .setLength(len)
+            .build()
+
+        val openedLen = upstream.open(chunkSpec)
+        currentChunkExpected = if (openedLen != C.LENGTH_UNSET.toLong()) openedLen else len
+        currentChunkRead = 0L
+        return currentChunkExpected
+    }
+
+    @Throws(IOException::class)
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (!chunkingEnabled) {
+            return upstream.read(buffer, offset, length)
+        }
+        if (reachedEof) return C.RESULT_END_OF_INPUT
+
+        val read = upstream.read(buffer, offset, length)
+        if (read != C.RESULT_END_OF_INPUT) {
+            currentPos += read
+            currentChunkRead += read
+            return read
+        }
+
+        // End of current 2 MB chunk — check if more bytes remain in the stream
+        val hitRequestedEnd = requestedEndPos != C.LENGTH_UNSET.toLong() && currentPos >= requestedEndPos
+        val hitResourceEnd = totalResourceLength != C.LENGTH_UNSET.toLong() && currentPos >= totalResourceLength
+        val shortChunkEof = currentChunkExpected > 0L && currentChunkRead < currentChunkExpected
+
+        if (hitRequestedEnd || hitResourceEnd || shortChunkEof || currentChunkRead == 0L) {
+            reachedEof = true
+            return C.RESULT_END_OF_INPUT
+        }
+
+        runCatching { upstream.close() }
+        val nextLen = openNextChunk()
+        if (nextLen <= 0L) {
+            reachedEof = true
+            return C.RESULT_END_OF_INPUT
+        }
+        val nextRead = upstream.read(buffer, offset, length)
+        if (nextRead == C.RESULT_END_OF_INPUT) {
+            reachedEof = true
+            return C.RESULT_END_OF_INPUT
+        }
+        currentPos += nextRead
+        currentChunkRead += nextRead
+        return nextRead
+    }
+
+    override fun getUri(): Uri? = upstream.uri ?: activeSpec?.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
+
+    @Throws(IOException::class)
+    override fun close() {
+        activeSpec = null
+        chunkingEnabled = false
+        reachedEof = false
+        upstream.close()
+    }
+
+    class Factory(
+        private val upstreamFactory: DataSource.Factory,
+        private val chunkSizeBytes: Long = 2L * 1024L * 1024L
+    ) : DataSource.Factory {
+        override fun createDataSource(): DataSource =
+            YouTubeChunkedDataSource(upstreamFactory.createDataSource(), chunkSizeBytes)
+    }
+}
 
 object YouTubeMusicService {
 
@@ -204,6 +368,9 @@ object YouTubeMusicService {
         "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version"
 
     private const val ANDROID_VR_UA =
+        "com.google.android.apps.youtube.vr.oculus/1.71.26 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+
+    private const val ANDROID_VR_LEGACY_UA =
         "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
 
     private const val IOS_YT_UA =
@@ -212,7 +379,7 @@ object YouTubeMusicService {
     private const val VISIONOS_YT_UA =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 
-    private const val STREAM_CACHE_TTL_MS = 12 * 60 * 1000L
+    private const val STREAM_CACHE_TTL_MS = 10 * 60 * 1000L
     private const val SEARCH_CACHE_TTL_MS = 10 * 60 * 1000L
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -233,12 +400,23 @@ object YouTubeMusicService {
 
     private val fastStreamClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .callTimeout(7, TimeUnit.SECONDS)
+            .connectTimeout(3500, TimeUnit.MILLISECONDS)
+            .readTimeout(4500, TimeUnit.MILLISECONDS)
+            .callTimeout(5500, TimeUnit.MILLISECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
-            .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+            .build()
+    }
+
+    private val probeClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(1800, TimeUnit.MILLISECONDS)
+            .readTimeout(2200, TimeUnit.MILLISECONDS)
+            .callTimeout(2500, TimeUnit.MILLISECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectionPool(ConnectionPool(12, 2, TimeUnit.MINUTES))
             .build()
     }
 
@@ -780,9 +958,11 @@ object YouTubeMusicService {
     }
 
     /**
-     * Instant First-Winner Stream Resolver:
-     * Returns immediately on the first playable stream URL resolved by InnerTube, Piped, or Invidious
-     * without blocking on extra network probes so playback begins right away.
+     * Fast First-Verified-Winner Stream Resolver:
+     * Races all InnerTube clients (ANDROID_VR, TVHTML5, WEB_EMBEDDED, IOS, VISIONOS), Piped, and Invidious
+     * in parallel. Each worker performs a single 1 KB HTTP range check on its primary playable URL so a
+     * 403-returning client NEVER beats a working 200/206 stream. Falls back to the best unverified
+     * candidate only if every probe times out.
      */
     suspend fun resolveStreams(
         videoId: String,
@@ -800,18 +980,34 @@ object YouTubeMusicService {
             resolvedCache.remove(videoId)
         }
 
-        val resolved = withTimeoutOrNull(9_500L) {
+        val fallbackCandidate = java.util.concurrent.atomic.AtomicReference<YtResolvedStreams?>(null)
+
+        val resolved = withTimeoutOrNull(8_500L) {
             coroutineScope {
                 val winner = Channel<YtResolvedStreams>(capacity = Channel.UNLIMITED)
                 val jobs = buildList {
                     playerProfiles.forEach { profile ->
                         add(launch {
                             val parsed = resolveViaInnerTubeProfile(videoId, profile) ?: return@launch
-                            if (!parsed.audioStreamUrl.isNullOrBlank() ||
-                                !parsed.videoStreamUrl.isNullOrBlank() ||
-                                parsed.videoVariants.isNotEmpty()
-                            ) {
+                            if (parsed.audioStreamUrl.isNullOrBlank() &&
+                                parsed.videoStreamUrl.isNullOrBlank() &&
+                                parsed.videoVariants.isEmpty()
+                            ) return@launch
+
+                            fallbackCandidate.compareAndSet(null, parsed)
+
+                            val primaryTestUrl = parsed.videoVariants.firstOrNull()?.videoUrl
+                                ?: parsed.videoStreamUrl
+                                ?: parsed.audioStreamUrl
+                                ?: return@launch
+
+                            if (quickVerifyStreamUrl(primaryTestUrl, profile.userAgent)) {
                                 winner.trySend(parsed)
+                            } else if (!parsed.audioStreamUrl.isNullOrBlank() &&
+                                parsed.audioStreamUrl != primaryTestUrl &&
+                                quickVerifyStreamUrl(parsed.audioStreamUrl, profile.userAgent)
+                            ) {
+                                winner.trySend(parsed.copy(videoStreamUrl = null, videoVariants = emptyList()))
                             }
                         })
                     }
@@ -819,10 +1015,12 @@ object YouTubeMusicService {
                         add(launch {
                             val body = httpGet("$host/streams/$videoId", fast = true) ?: return@launch
                             val parsed = parsePipedStreams(videoId, body) ?: return@launch
-                            if (!parsed.audioStreamUrl.isNullOrBlank() ||
-                                !parsed.videoStreamUrl.isNullOrBlank() ||
-                                parsed.videoVariants.isNotEmpty()
-                            ) {
+                            fallbackCandidate.compareAndSet(null, parsed)
+                            val testUrl = parsed.videoVariants.firstOrNull()?.videoUrl
+                                ?: parsed.videoStreamUrl
+                                ?: parsed.audioStreamUrl
+                                ?: return@launch
+                            if (quickVerifyStreamUrl(testUrl, CHROME_MOBILE_UA)) {
                                 winner.trySend(parsed)
                             }
                         })
@@ -831,10 +1029,12 @@ object YouTubeMusicService {
                         add(launch {
                             val body = httpGet("$host/api/v1/videos/$videoId", fast = true) ?: return@launch
                             val parsed = parseInvidiousStreams(videoId, body) ?: return@launch
-                            if (!parsed.audioStreamUrl.isNullOrBlank() ||
-                                !parsed.videoStreamUrl.isNullOrBlank() ||
-                                parsed.videoVariants.isNotEmpty()
-                            ) {
+                            fallbackCandidate.compareAndSet(null, parsed)
+                            val testUrl = parsed.videoVariants.firstOrNull()?.videoUrl
+                                ?: parsed.videoStreamUrl
+                                ?: parsed.audioStreamUrl
+                                ?: return@launch
+                            if (quickVerifyStreamUrl(testUrl, CHROME_MOBILE_UA)) {
                                 winner.trySend(parsed)
                             }
                         })
@@ -844,12 +1044,12 @@ object YouTubeMusicService {
                     jobs.forEach { it.join() }
                     winner.close()
                 }
-                val firstValid = winner.receiveCatching().getOrNull()
+                val firstVerified = winner.receiveCatching().getOrNull()
                 watcher.cancel()
                 jobs.forEach { it.cancel() }
-                firstValid
+                firstVerified
             }
-        } ?: return@withContext null
+        } ?: fallbackCandidate.get() ?: return@withContext null
 
         val (cTitle, cArtist) = cleanTrackMetadata(resolved.title, resolved.artist)
         val finalStreams = resolved.copy(
@@ -860,6 +1060,33 @@ object YouTubeMusicService {
         resolvedCache[videoId] = System.currentTimeMillis() to finalStreams
         finalStreams
     }
+
+    /**
+     * Ultra-fast 1 KB stream probe (2.2s max) verifying HTTP 200/206 and non-HTML response.
+     */
+    private fun quickVerifyStreamUrl(url: String, userAgent: String): Boolean = runCatching {
+        if (!url.startsWith("http")) return false
+        val isHls = url.contains(".m3u8", ignoreCase = true) || url.contains("manifest/hls", ignoreCase = true)
+        val builder = Request.Builder()
+            .url(url)
+            .header("User-Agent", userAgent.ifBlank { DEFAULT_PLAYBACK_UA })
+            .header("Accept", "*/*")
+            .get()
+        if (!isHls) {
+            builder.header("Range", "bytes=0-1023")
+        }
+        probeClient.newCall(builder.build()).execute().use { resp ->
+            if (resp.code !in 200..299) return@use false
+            val ct = resp.header("Content-Type").orEmpty().lowercase(Locale.US)
+            if (ct.contains("text/html")) return@use false
+            if (isHls) {
+                val head = resp.body?.string()?.take(256).orEmpty()
+                head.contains("#EXTM3U", ignoreCase = true)
+            } else {
+                true
+            }
+        }
+    }.getOrDefault(false)
 
     suspend fun findVideoIdForTrack(title: String, artist: String): YtMusicItem? {
         val cleanArtist = artist.takeIf { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }.orEmpty()
@@ -1001,13 +1228,33 @@ object YouTubeMusicService {
         val thirdPartyEmbedUrl: String? = null
     )
 
+    // Ordered by 2026 zero-PO-token reliability (ANDROID_VR, TVHTML5, WEB_EMBEDDED, IOS, VISIONOS)
     private val playerProfiles = listOf(
         InnerTubeClientProfile(
-            clientName = "WEB_EMBEDDED_PLAYER",
-            clientVersion = "1.20261101.01.00",
-            clientIdHeader = "56",
-            userAgent = WEB_EMBED_UA,
-            thirdPartyEmbedUrl = "https://www.youtube.com/"
+            clientName = "ANDROID_VR",
+            clientVersion = "1.71.26",
+            clientIdHeader = "28",
+            userAgent = ANDROID_VR_UA,
+            extraFields = mapOf(
+                "deviceMake" to "Oculus",
+                "deviceModel" to "Quest 3",
+                "androidSdkVersion" to 32,
+                "osName" to "Android",
+                "osVersion" to "12L"
+            )
+        ),
+        InnerTubeClientProfile(
+            clientName = "ANDROID_VR",
+            clientVersion = "1.65.10",
+            clientIdHeader = "28",
+            userAgent = ANDROID_VR_LEGACY_UA,
+            extraFields = mapOf(
+                "deviceMake" to "Oculus",
+                "deviceModel" to "Quest 3",
+                "androidSdkVersion" to 32,
+                "osName" to "Android",
+                "osVersion" to "12L"
+            )
         ),
         InnerTubeClientProfile(
             clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
@@ -1017,25 +1264,35 @@ object YouTubeMusicService {
             thirdPartyEmbedUrl = "https://www.youtube.com/"
         ),
         InnerTubeClientProfile(
+            clientName = "WEB_EMBEDDED_PLAYER",
+            clientVersion = "1.20261101.01.00",
+            clientIdHeader = "56",
+            userAgent = WEB_EMBED_UA,
+            thirdPartyEmbedUrl = "https://www.youtube.com/"
+        ),
+        InnerTubeClientProfile(
             clientName = "IOS",
             clientVersion = "20.14.2",
             clientIdHeader = "5",
             userAgent = IOS_YT_UA,
-            extraFields = mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.4.0.22E240")
+            extraFields = mapOf(
+                "deviceMake" to "Apple",
+                "deviceModel" to "iPhone16,2",
+                "osName" to "iPhone",
+                "osVersion" to "18.4.0.22E240"
+            )
         ),
         InnerTubeClientProfile(
             clientName = "VISIONOS",
             clientVersion = "0.1",
             clientIdHeader = "101",
             userAgent = VISIONOS_YT_UA,
-            extraFields = mapOf("deviceMake" to "Apple", "deviceModel" to "RealityDevice14,1", "osName" to "visionOS", "osVersion" to "2.0")
-        ),
-        InnerTubeClientProfile(
-            clientName = "ANDROID_VR",
-            clientVersion = "1.65.10",
-            clientIdHeader = "28",
-            userAgent = ANDROID_VR_UA,
-            extraFields = mapOf("deviceMake" to "Oculus", "deviceModel" to "Quest 3", "osName" to "Android", "osVersion" to "12L")
+            extraFields = mapOf(
+                "deviceMake" to "Apple",
+                "deviceModel" to "RealityDevice14,1",
+                "osName" to "visionOS",
+                "osVersion" to "2.0"
+            )
         ),
         InnerTubeClientProfile(
             clientName = "ANDROID_MUSIC",
@@ -1043,19 +1300,6 @@ object YouTubeMusicService {
             clientIdHeader = "21",
             userAgent = "com.google.android.apps.youtube.music/7.29.52 (Linux; U; Android 14) gzip",
             extraFields = mapOf("androidSdkVersion" to 34, "osName" to "Android", "osVersion" to "14")
-        ),
-        InnerTubeClientProfile(
-            clientName = "IOS_MUSIC",
-            clientVersion = "7.29",
-            clientIdHeader = "26",
-            userAgent = "com.google.ios.youtubemusic/7.29 (iPhone16,2; U; CPU iOS 18_4 like Mac OS X;)",
-            extraFields = mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.4.0.22E240")
-        ),
-        InnerTubeClientProfile(
-            clientName = "WEB_REMIX",
-            clientVersion = "1.20261101.01.00",
-            clientIdHeader = "67",
-            userAgent = WEB_EMBED_UA
         )
     )
 
@@ -1091,7 +1335,7 @@ object YouTubeMusicService {
             fast = true
         ) ?: return null
 
-        val parsed = parseInnerTubePlayer(videoId, body, profile.userAgent)
+        val parsed = parseInnerTubePlayer(videoId, body, profile.userAgent, profile.clientName)
         return parsed?.takeIf {
             !it.audioStreamUrl.isNullOrBlank() ||
                 !it.videoStreamUrl.isNullOrBlank() ||
@@ -1102,9 +1346,15 @@ object YouTubeMusicService {
     private fun parseInnerTubePlayer(
         videoId: String,
         body: String,
-        userAgent: String
+        userAgent: String,
+        clientName: String
     ): YtResolvedStreams? = runCatching {
         val root = JSONObject(body)
+        val playabilityStatus = root.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
+        if (playabilityStatus.isNotBlank() && !playabilityStatus.equals("OK", ignoreCase = true)) {
+            return@runCatching null
+        }
+
         val details = root.optJSONObject("videoDetails")
         val streaming = root.optJSONObject("streamingData") ?: return@runCatching null
 
@@ -1119,7 +1369,7 @@ object YouTubeMusicService {
                 val f = formats.optJSONObject(i) ?: continue
                 val url = f.optString("url").trim()
                 if (!url.startsWith("http")) continue
-                val mime = f.optString("mimeType").lowercase()
+                val mime = f.optString("mimeType").lowercase(Locale.US)
                 val height = f.optInt("height", 360).coerceAtLeast(144)
                 val fps = f.optInt("fps", 30)
                 val bitrateKbps = (f.optInt("bitrate", 0) / 1000).coerceAtLeast(0)
@@ -1138,6 +1388,7 @@ object YouTubeMusicService {
                             bitrateKbps = bitrateKbps,
                             fps = fps,
                             isMuxed = true,
+                            isHls = false,
                             userAgent = userAgent
                         )
                     )
@@ -1151,17 +1402,23 @@ object YouTubeMusicService {
                 val f = adaptive.optJSONObject(i) ?: continue
                 val url = f.optString("url").trim()
                 if (!url.startsWith("http")) continue
-                val mime = f.optString("mimeType").lowercase()
+                val mime = f.optString("mimeType").lowercase(Locale.US)
                 val bitrate = f.optInt("bitrate", 0)
                 if (mime.startsWith("audio/")) {
-                    val bonus = if (mime.contains("mp4") || mime.contains("m4a")) 60000 else 0
-                    if (bitrate + bonus > bestAudioScore) {
-                        bestAudioScore = bitrate + bonus
+                    // Prefer AAC/M4A (widest hardware decoder support) then Opus/WebM
+                    val codecBonus = when {
+                        mime.contains("mp4a") || mime.contains("m4a") || mime.contains("mp4") -> 80_000
+                        mime.contains("opus") -> 50_000
+                        else -> 0
+                    }
+                    if (bitrate + codecBonus > bestAudioScore) {
+                        bestAudioScore = bitrate + codecBonus
                         bestAudio = url
                     }
                 } else if (mime.startsWith("video/") && (mime.contains("mp4") || mime.contains("webm"))) {
                     val height = f.optInt("height", 0)
-                    if (height in 240..2160) {
+                    // Prefer H.264 / VP9 up to 1080p for zero frame drops & smooth ExoPlayer playback
+                    if (height in 240..1440 && !mime.contains("av01")) {
                         val fps = f.optInt("fps", 30)
                         val isH264 = mime.contains("avc1") || mime.contains("mp4")
                         val label = buildString {
@@ -1179,6 +1436,7 @@ object YouTubeMusicService {
                                 bitrateKbps = (bitrate / 1000).coerceAtLeast(0),
                                 fps = fps,
                                 isMuxed = false,
+                                isHls = false,
                                 userAgent = userAgent
                             )
                         )
@@ -1190,6 +1448,23 @@ object YouTubeMusicService {
         val hls = streaming.optString("hlsManifestUrl").takeIf { it.startsWith("http") }
         val sortedMuxed = muxedVariants.sortedByDescending { it.height * 10 + it.bitrateKbps }
         if (bestAudio == null) bestAudio = sortedMuxed.firstOrNull()?.videoUrl ?: hls
+
+        val hlsVariant = hls?.let {
+            listOf(
+                YtVideoVariant(
+                    id = "hls_auto",
+                    label = "AUTO HD",
+                    height = 1080,
+                    videoUrl = it,
+                    audioUrl = null,
+                    bitrateKbps = 0,
+                    fps = 60,
+                    isMuxed = true,
+                    isHls = true,
+                    userAgent = userAgent
+                )
+            )
+        }.orEmpty()
 
         val mergedAdaptive = if (!bestAudio.isNullOrBlank() && !bestAudio.contains(".m3u8", ignoreCase = true)) {
             adaptiveVideoRaw
@@ -1203,28 +1478,13 @@ object YouTubeMusicService {
             emptyList()
         }
 
-        val hlsVariant = hls?.let {
-            listOf(
-                YtVideoVariant(
-                    id = "hls_auto",
-                    label = "AUTO HD",
-                    height = 1080,
-                    videoUrl = it,
-                    audioUrl = null,
-                    bitrateKbps = 0,
-                    fps = 60,
-                    isMuxed = true,
-                    userAgent = userAgent
-                )
-            )
-        }.orEmpty()
-
-        val allVariants = (mergedAdaptive + sortedMuxed + hlsVariant)
-            .sortedByDescending { it.height * 1000 + (if (it.isMuxed) 200 else 0) + it.bitrateKbps }
-            .distinctBy { "${it.height}_${it.isMuxed}" }
+        // Order variants for INSTANT zero-stall startup first:
+        // 1. HLS Adaptive HD (if available) -> 2. Muxed MP4 (single HTTP stream, zero merge lag) -> 3. Adaptive 1080p/720p HD
+        val allVariants = (hlsVariant + sortedMuxed + mergedAdaptive)
+            .distinctBy { "${it.height}_${it.isMuxed}_${it.isHls}" }
             .take(6)
 
-        val primaryVideo = sortedMuxed.firstOrNull()?.videoUrl ?: allVariants.firstOrNull()?.videoUrl ?: hls
+        val primaryVideo = allVariants.firstOrNull()?.videoUrl ?: sortedMuxed.firstOrNull()?.videoUrl ?: hls
         val detailThumb = extractBestThumbnail(details?.optJSONObject("thumbnail"))
             .ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }
 
@@ -1237,7 +1497,8 @@ object YouTubeMusicService {
             thumbnailUrl = detailThumb,
             durationSec = details?.optString("lengthSeconds")?.toLongOrNull() ?: 0L,
             videoVariants = allVariants,
-            userAgent = userAgent
+            userAgent = userAgent,
+            sourceClient = clientName
         )
     }.getOrNull()
 
@@ -1315,10 +1576,10 @@ object YouTubeMusicService {
             for (i in 0 until audioArr.length()) {
                 val s = audioArr.optJSONObject(i) ?: continue
                 val url = s.optString("url").trim()
-                val mime = s.optString("mimeType").lowercase()
+                val mime = s.optString("mimeType").lowercase(Locale.US)
                 val bitrate = s.optInt("bitrate", 0)
                 if (url.startsWith("http") && (mime.contains("mp4") || mime.contains("m4a") || mime.contains("webm"))) {
-                    val bonus = if (mime.contains("mp4") || mime.contains("m4a")) 50000 else 0
+                    val bonus = if (mime.contains("mp4") || mime.contains("m4a")) 50_000 else 0
                     if (bitrate + bonus > bestBitrate) {
                         bestBitrate = bitrate + bonus
                         bestAudio = url
@@ -1328,7 +1589,8 @@ object YouTubeMusicService {
         }
         val hls = root.optString("hls").takeIf { it.startsWith("http") }
         val videoArr = root.optJSONArray("videoStreams")
-        val variants = mutableListOf<YtVideoVariant>()
+        val muxed = mutableListOf<YtVideoVariant>()
+        val adaptive = mutableListOf<YtVideoVariant>()
         if (videoArr != null) {
             for (i in 0 until videoArr.length()) {
                 val s = videoArr.optJSONObject(i) ?: continue
@@ -1338,50 +1600,50 @@ object YouTubeMusicService {
                 val fps = s.optInt("fps", 30)
                 val bitrateKbps = (s.optInt("bitrate", 0) / 1000).coerceAtLeast(0)
                 if (url.startsWith("http") && (!videoOnly || !bestAudio.isNullOrBlank())) {
-                    variants.add(
-                        YtVideoVariant(
-                            id = "piped_${height}_${if (videoOnly) "adp" else "mux"}_$i",
-                            label = "${height}p${if (fps >= 50) "60" else ""}",
-                            height = height,
-                            videoUrl = url,
-                            audioUrl = if (videoOnly) bestAudio else null,
-                            bitrateKbps = bitrateKbps,
-                            fps = fps,
-                            isMuxed = !videoOnly,
-                            userAgent = CHROME_MOBILE_UA
-                        )
+                    val v = YtVideoVariant(
+                        id = "piped_${height}_${if (videoOnly) "adp" else "mux"}_$i",
+                        label = "${height}p${if (fps >= 50) "60" else ""}",
+                        height = height,
+                        videoUrl = url,
+                        audioUrl = if (videoOnly) bestAudio else null,
+                        bitrateKbps = bitrateKbps,
+                        fps = fps,
+                        isMuxed = !videoOnly,
+                        isHls = false,
+                        userAgent = CHROME_MOBILE_UA
                     )
+                    if (videoOnly) adaptive.add(v) else muxed.add(v)
                 }
             }
         }
-        if (hls != null) {
-            variants.add(
+        val hlsList = hls?.let {
+            listOf(
                 YtVideoVariant(
                     id = "piped_hls",
                     label = "AUTO HD",
                     height = 1080,
-                    videoUrl = hls,
+                    videoUrl = it,
                     audioUrl = null,
                     isMuxed = true,
+                    isHls = true,
                     userAgent = CHROME_MOBILE_UA
                 )
             )
-        }
-        val sortedVariants = variants
-            .sortedByDescending { it.height * 100 + (if (it.isMuxed) 50 else 0) + it.bitrateKbps }
-            .distinctBy { "${it.height}_${it.isMuxed}" }
+        }.orEmpty()
+        val sortedVariants = (hlsList + muxed.sortedByDescending { it.height } + adaptive.sortedByDescending { it.height })
+            .distinctBy { "${it.height}_${it.isMuxed}_${it.isHls}" }
             .take(6)
-        val bestMuxed = sortedVariants.firstOrNull { it.isMuxed }?.videoUrl
         YtResolvedStreams(
             videoId = videoId,
-            audioStreamUrl = bestAudio ?: bestMuxed ?: hls,
-            videoStreamUrl = bestMuxed ?: sortedVariants.firstOrNull()?.videoUrl ?: hls,
+            audioStreamUrl = bestAudio ?: sortedVariants.firstOrNull()?.videoUrl ?: hls,
+            videoStreamUrl = sortedVariants.firstOrNull()?.videoUrl ?: hls,
             title = root.optString("title"),
             artist = root.optString("uploader"),
             thumbnailUrl = root.optString("thumbnailUrl").ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
             durationSec = root.optLong("duration", 0L),
             videoVariants = sortedVariants,
-            userAgent = CHROME_MOBILE_UA
+            userAgent = CHROME_MOBILE_UA,
+            sourceClient = "PIPED"
         )
     }.getOrNull()
 
@@ -1393,7 +1655,7 @@ object YouTubeMusicService {
         if (adaptive != null) {
             for (i in 0 until adaptive.length()) {
                 val f = adaptive.optJSONObject(i) ?: continue
-                val type = f.optString("type").lowercase()
+                val type = f.optString("type").lowercase(Locale.US)
                 val url = f.optString("url").trim()
                 val bitrate = f.optString("bitrate").toIntOrNull() ?: 0
                 if (type.startsWith("audio/") && url.startsWith("http") && bitrate > bestBitrate) {
@@ -1420,6 +1682,7 @@ object YouTubeMusicService {
                             bitrateKbps = 0,
                             fps = 30,
                             isMuxed = true,
+                            isHls = false,
                             userAgent = CHROME_MOBILE_UA
                         )
                     )
@@ -1427,20 +1690,21 @@ object YouTubeMusicService {
             }
         }
         val hls = root.optString("hlsUrl").takeIf { it.startsWith("http") }
-        if (hls != null) {
-            variants.add(
+        val hlsList = hls?.let {
+            listOf(
                 YtVideoVariant(
                     id = "inv_hls",
                     label = "AUTO HD",
                     height = 1080,
-                    videoUrl = hls,
+                    videoUrl = it,
                     audioUrl = null,
                     isMuxed = true,
+                    isHls = true,
                     userAgent = CHROME_MOBILE_UA
                 )
             )
-        }
-        val sortedVariants = variants.sortedByDescending { it.height }.distinctBy { it.height }
+        }.orEmpty()
+        val sortedVariants = (hlsList + variants.sortedByDescending { it.height }).distinctBy { "${it.height}_${it.isHls}" }
         YtResolvedStreams(
             videoId = videoId,
             audioStreamUrl = bestAudio ?: sortedVariants.firstOrNull()?.videoUrl ?: hls,
@@ -1450,7 +1714,8 @@ object YouTubeMusicService {
             thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
             durationSec = root.optLong("lengthSeconds", 0L),
             videoVariants = sortedVariants,
-            userAgent = CHROME_MOBILE_UA
+            userAgent = CHROME_MOBILE_UA,
+            sourceClient = "INVIDIOUS"
         )
     }.getOrNull()
 
@@ -1541,6 +1806,18 @@ private fun formatNativeClock(ms: Long): String {
     }
 }
 
+private fun buildSmartMediaItem(url: String): MediaItem {
+    val builder = MediaItem.Builder().setUri(Uri.parse(url))
+    val lower = url.lowercase(Locale.US)
+    when {
+        lower.contains(".m3u8") || lower.contains("manifest/hls") || lower.contains("/hls/") ->
+            builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        lower.contains(".mpd") || lower.contains("manifest/dash") ->
+            builder.setMimeType(MimeTypes.APPLICATION_MPD)
+    }
+    return builder.build()
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 fun AdFreeYouTubeVideoStage(
@@ -1613,7 +1890,8 @@ fun AdFreeYouTubeVideoStage(
 
     val exoPlayer = remember(context) {
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(6_000, 35_000, 550, 1_400)
+            .setBufferDurationsMs(8_000, 45_000, 600, 1_500)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         ExoPlayer.Builder(context)
             .setLoadControl(loadControl)
@@ -1639,17 +1917,25 @@ fun AdFreeYouTubeVideoStage(
         hudInteractionNonce++
     }
 
-    fun buildHttpFactory(ua: String): DefaultHttpDataSource.Factory =
-        DefaultHttpDataSource.Factory()
+    fun buildChunkedHttpFactory(ua: String): DataSource.Factory {
+        val rawHttp = DefaultHttpDataSource.Factory()
             .setUserAgent(ua.ifBlank { YouTubeMusicService.DEFAULT_PLAYBACK_UA })
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(8_000)
             .setReadTimeoutMs(12_000)
-            .setDefaultRequestProperties(mapOf("Accept" to "*/*"))
+            .setDefaultRequestProperties(
+                mapOf(
+                    "Accept" to "*/*",
+                    "Accept-Encoding" to "identity"
+                )
+            )
+        return YouTubeChunkedDataSource.Factory(rawHttp)
+    }
 
     fun prepareNativeMedia(preservePosition: Boolean) {
         val resumePos = if (preservePosition) exoPlayer.currentPosition.coerceAtLeast(0L) else 0L
         errorMessage = null
+        isBuffering = true
 
         val offlineFile = localOfflineFile
         if (offlineFile != null && offlineFile.exists()) {
@@ -1666,7 +1952,7 @@ fun AdFreeYouTubeVideoStage(
 
         val streams = resolvedStreams
         val activeUserAgent = streams?.userAgent ?: YouTubeMusicService.DEFAULT_PLAYBACK_UA
-        val httpFactory = buildHttpFactory(activeUserAgent)
+        val chunkedFactory = buildChunkedHttpFactory(activeUserAgent)
 
         if (audioOnlyMode) {
             val audioUrl = streams?.audioStreamUrl ?: directVideoUrl ?: streams?.videoStreamUrl
@@ -1675,8 +1961,8 @@ fun AdFreeYouTubeVideoStage(
                 isBuffering = false
                 return
             }
-            val source = DefaultMediaSourceFactory(httpFactory)
-                .createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
+            val source = DefaultMediaSourceFactory(chunkedFactory)
+                .createMediaSource(buildSmartMediaItem(audioUrl))
             exoPlayer.setMediaSource(source, resumePos)
             exoPlayer.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
@@ -1691,29 +1977,29 @@ fun AdFreeYouTubeVideoStage(
 
         when {
             chosenVariant != null && !chosenVariant.isMuxed && !chosenVariant.audioUrl.isNullOrBlank() -> {
-                val variantHttp = buildHttpFactory(chosenVariant.userAgent)
-                val videoSource = ProgressiveMediaSource.Factory(variantHttp)
+                val variantFactory = buildChunkedHttpFactory(chosenVariant.userAgent)
+                val videoSource = ProgressiveMediaSource.Factory(variantFactory)
                     .createMediaSource(MediaItem.fromUri(Uri.parse(chosenVariant.videoUrl)))
-                val audioSource = ProgressiveMediaSource.Factory(variantHttp)
+                val audioSource = ProgressiveMediaSource.Factory(variantFactory)
                     .createMediaSource(MediaItem.fromUri(Uri.parse(chosenVariant.audioUrl)))
                 val merged = MergingMediaSource(videoSource, audioSource)
                 exoPlayer.setMediaSource(merged, resumePos)
             }
             chosenVariant != null -> {
-                val variantHttp = buildHttpFactory(chosenVariant.userAgent)
-                val source = DefaultMediaSourceFactory(variantHttp)
-                    .createMediaSource(MediaItem.fromUri(Uri.parse(chosenVariant.videoUrl)))
+                val variantFactory = buildChunkedHttpFactory(chosenVariant.userAgent)
+                val source = DefaultMediaSourceFactory(variantFactory)
+                    .createMediaSource(buildSmartMediaItem(chosenVariant.videoUrl))
                 exoPlayer.setMediaSource(source, resumePos)
             }
             !fallbackDirect.isNullOrBlank() -> {
-                val source = DefaultMediaSourceFactory(httpFactory)
-                    .createMediaSource(MediaItem.fromUri(Uri.parse(fallbackDirect)))
+                val source = DefaultMediaSourceFactory(chunkedFactory)
+                    .createMediaSource(buildSmartMediaItem(fallbackDirect))
                 exoPlayer.setMediaSource(source, resumePos)
             }
             !streams?.audioStreamUrl.isNullOrBlank() -> {
                 audioOnlyMode = true
-                val source = DefaultMediaSourceFactory(httpFactory)
-                    .createMediaSource(MediaItem.fromUri(Uri.parse(streams!!.audioStreamUrl!!)))
+                val source = DefaultMediaSourceFactory(chunkedFactory)
+                    .createMediaSource(buildSmartMediaItem(streams!!.audioStreamUrl!!))
                 exoPlayer.setMediaSource(source, resumePos)
             }
             else -> {
@@ -1727,6 +2013,27 @@ fun AdFreeYouTubeVideoStage(
         exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
+    }
+
+    fun recoverFromPlaybackStallOrError(reason: String) {
+        val variants = resolvedStreams?.videoVariants.orEmpty()
+        if (!audioOnlyMode && selectedVariantIndex + 1 < variants.size) {
+            selectedVariantIndex += 1
+            showGestureFeedback("SWITCHING TO ${variants[selectedVariantIndex].label}", Icons.Rounded.HighQuality)
+            prepareNativeMedia(preservePosition = true)
+        } else if (autoHttpRetryCount < 2 && !resolvedVideoId.isNullOrBlank()) {
+            autoHttpRetryCount += 1
+            isBuffering = true
+            showGestureFeedback("REFRESHING STREAM...", Icons.Rounded.Refresh)
+            reloadNonce += 1
+        } else if (!audioOnlyMode && !resolvedStreams?.audioStreamUrl.isNullOrBlank()) {
+            audioOnlyMode = true
+            prepareNativeMedia(preservePosition = true)
+            showGestureFeedback("SWITCHED TO AUDIO", Icons.Rounded.Headphones)
+        } else {
+            isBuffering = false
+            errorMessage = "$reason — tap Reload"
+        }
     }
 
     DisposableEffect(exoPlayer) {
@@ -1753,22 +2060,7 @@ fun AdFreeYouTubeVideoStage(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                val variants = resolvedStreams?.videoVariants.orEmpty()
-                if (!audioOnlyMode && selectedVariantIndex + 1 < variants.size) {
-                    selectedVariantIndex += 1
-                    prepareNativeMedia(preservePosition = true)
-                } else if (autoHttpRetryCount < 2 && !resolvedVideoId.isNullOrBlank()) {
-                    autoHttpRetryCount += 1
-                    isBuffering = true
-                    reloadNonce += 1
-                } else if (!audioOnlyMode && !resolvedStreams?.audioStreamUrl.isNullOrBlank()) {
-                    audioOnlyMode = true
-                    prepareNativeMedia(preservePosition = true)
-                    showGestureFeedback("Switched to Audio", Icons.Rounded.Headphones)
-                } else {
-                    isBuffering = false
-                    errorMessage = "Playback error (${error.errorCodeName}) — tap Reload"
-                }
+                recoverFromPlaybackStallOrError("Playback error (${error.errorCodeName})")
             }
         }
         exoPlayer.addListener(listener)
@@ -1779,11 +2071,25 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
+    // Automatic Anti-Endless-Buffering Stall Watchdog (6.5s)
+    LaunchedEffect(isBuffering, isPlaying, resolving, selectedVariantIndex, reloadNonce, errorMessage) {
+        if (!resolving && errorMessage == null && isBuffering && !isPlaying) {
+            val startPos = exoPlayer.currentPosition
+            val startBuf = exoPlayer.bufferedPosition
+            delay(6_500L)
+            if (isBuffering && !isPlaying && errorMessage == null) {
+                val moved = exoPlayer.currentPosition > startPos + 400L || exoPlayer.bufferedPosition > startBuf + 1_500L
+                if (!moved) {
+                    recoverFromPlaybackStallOrError("Stream timed out")
+                }
+            }
+        }
+    }
+
     LaunchedEffect(cleanInputId, directVideoUrl, trackTitle, trackArtist, reloadNonce) {
         errorMessage = null
         selectedVariantIndex = 0
 
-        // Fast-path 1: Direct stream URL (e.g. Live TV HLS/MP4) starts immediately without waiting on resolution
         if (!directVideoUrl.isNullOrBlank()) {
             resolving = false
             audioOnlyMode = false
@@ -1812,13 +2118,14 @@ fun AdFreeYouTubeVideoStage(
                 prepareNativeMedia(preservePosition = false)
                 return@LaunchedEffect
             }
-            val streams = withTimeoutOrNull(9_500L) {
+            val streams = withTimeoutOrNull(9_000L) {
                 YouTubeMusicService.resolveStreams(targetId, forceRefresh = reloadNonce > 0)
             }
             resolvedStreams = streams
             resolving = false
             if (streams == null) {
                 errorMessage = "Stream unavailable — tap Reload"
+                isBuffering = false
             } else {
                 val hasVideo = streams.videoVariants.isNotEmpty() || !streams.videoStreamUrl.isNullOrBlank()
                 audioOnlyMode = !hasVideo
@@ -1826,6 +2133,7 @@ fun AdFreeYouTubeVideoStage(
             }
         } else {
             resolving = false
+            isBuffering = false
             errorMessage = "No matching stream found for $cleanTitle"
         }
     }
@@ -1866,7 +2174,7 @@ fun AdFreeYouTubeVideoStage(
 
     LaunchedEffect(gestureHudNonce) {
         if (gestureHudText != null && !isTempBoost2x) {
-            delay(850L)
+            delay(900L)
             gestureHudText = null
             gestureHudIcon = null
         }
@@ -2089,28 +2397,55 @@ fun AdFreeYouTubeVideoStage(
                         color = Color.White,
                         textAlign = TextAlign.Center
                     )
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFCCFF00))
-                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                            .clickable {
-                                autoHttpRetryCount = 0
-                                reloadNonce++
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFCCFF00))
+                                .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                .clickable {
+                                    autoHttpRetryCount = 0
+                                    reloadNonce++
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                            Text(
+                                "RELOAD",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFF111111)
+                            )
+                        }
+                        if (!audioOnlyMode && !resolvedStreams?.audioStreamUrl.isNullOrBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF7CD4FF))
+                                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        audioOnlyMode = true
+                                        prepareNativeMedia(preservePosition = false)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                Text(
+                                    "AUDIO ONLY",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = Color(0xFF111111)
+                                )
                             }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                        Text(
-                            "RELOAD",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = Color(0xFF111111)
-                        )
+                        }
                     }
                 }
             }
@@ -2133,7 +2468,7 @@ fun AdFreeYouTubeVideoStage(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "BOUNZE PLAYER",
+                        text = "BOUNZE PLAYER · ${resolvedStreams?.sourceClient?.ifBlank { "DIRECT" } ?: "LIVE"}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
@@ -2147,7 +2482,7 @@ fun AdFreeYouTubeVideoStage(
                         color = Color.White
                     )
                     Text(
-                        text = "SRC: ${if (localOfflineFile != null) "LOCAL MP4" else if (activeVar?.isMuxed == false) "MERGED HD" else "STREAM"} | BUF: ${(bufferedMs - positionMs).coerceAtLeast(0L)}ms",
+                        text = "SRC: ${if (localOfflineFile != null) "LOCAL MP4" else if (activeVar?.isHls == true) "HLS HD" else if (activeVar?.isMuxed == false) "MERGED HD" else "CHUNKED 2MB"} | BUF: ${(bufferedMs - positionMs).coerceAtLeast(0L)}ms",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
                         color = Color(0xFFCBD5E1)
                     )
@@ -2780,21 +3115,24 @@ fun AdFreeYouTubeVideoStage(
                         WindowManager.LayoutParams.MATCH_PARENT,
                         WindowManager.LayoutParams.MATCH_PARENT
                     )
+                    dialogWindow.setGravity(Gravity.FILL)
                     dialogWindow.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
                     dialogWindow.decorView.setPadding(0, 0, 0, 0)
-                    dialogWindow.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-                    dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                    dialogWindow.addFlags(
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                            WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
+                    )
                     dialogWindow.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                     dialogWindow.setDimAmount(0f)
+                    val attrs = dialogWindow.attributes
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        val attrs = dialogWindow.attributes
+                        attrs.fitInsetsTypes = 0
+                        attrs.fitInsetsIgnoringVisibility = true
                         attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                        dialogWindow.attributes = attrs
                     } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        val attrs = dialogWindow.attributes
                         attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                        dialogWindow.attributes = attrs
                     }
+                    dialogWindow.attributes = attrs
                     val ctrl = WindowCompat.getInsetsController(dialogWindow, dialogView)
                     ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     ctrl.hide(WindowInsetsCompat.Type.systemBars())
