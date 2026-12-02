@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -256,13 +257,13 @@ private fun Modifier.powerampPinchZoom(
                         zoomAccum *= zoom
                         val now = System.currentTimeMillis()
                         val curIdx = libraryZoomOrder.indexOf(latestMode).coerceAtLeast(0)
-                        if (now - lastStepMs > 220L) {
-                            if (zoomAccum < 0.84f && curIdx < libraryZoomOrder.lastIndex) {
+                        if (now - lastStepMs > 180L) {
+                            if (zoomAccum < 0.86f && curIdx < libraryZoomOrder.lastIndex) {
                                 latestOnChange(libraryZoomOrder[curIdx + 1])
                                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                 zoomAccum = 1f
                                 lastStepMs = now
-                            } else if (zoomAccum > 1.19f && curIdx > 0) {
+                            } else if (zoomAccum > 1.16f && curIdx > 0) {
                                 latestOnChange(libraryZoomOrder[curIdx - 1])
                                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                 zoomAccum = 1f
@@ -324,6 +325,7 @@ private fun LibraryModalHeader(
             .fillMaxWidth()
             .background(headerBg)
             .statusBarsPadding()
+            .displayCutoutPadding()
     ) {
         Row(
             modifier = Modifier
@@ -438,6 +440,9 @@ fun LibraryAndShelvesScreen(
 
     // Automatically hide system/cache/random-ID tracks like au_uu_SzH34yR2
     val cleanTracks = remember(tracks) { TrackSanitizer.filterCleanTracks(tracks) }
+    val hiResCount = remember(cleanTracks) { cleanTracks.count { it.isHiRes } }
+    val albumCount = remember(cleanTracks) { cleanTracks.map { it.album }.distinct().size }
+    val artistCount = remember(cleanTracks) { cleanTracks.map { it.artist }.distinct().size }
 
     var activeCategory by remember { mutableStateOf<LibraryFilterTab?>(null) }
     var rootShowcaseMode by remember { mutableStateOf("CATEGORIES") }
@@ -687,8 +692,7 @@ fun LibraryAndShelvesScreen(
                                     Triple("03", "ARTISTS", Color(0xFFC7B8FF)),
                                     Triple("04", "FOLDERS", Color(0xFF4BE3B0)),
                                     Triple("05", "SONGS", Color(0xFF7CD4FF)),
-                                    Triple("06", "STREAM", Color(0xFFFF9DE2)),
-                                    Triple("07", "SHELVES", Color(0xFFFFB58A))
+                                    Triple("06", "SHELVES", Color(0xFFFFB58A))
                                 )
                                 indexTabs.forEach { (num, label, tabColor) ->
                                     val active = activeIndexTab == num
@@ -711,8 +715,7 @@ fun LibraryAndShelvesScreen(
                                                     "03" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ARTISTS }
                                                     "04" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.FOLDERS }
                                                     "05" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALL_SONGS }
-                                                    "06" -> onOpenYouTubeMusic()
-                                                    "07" -> { rootShowcaseMode = "SHELVES"; activeCategory = null }
+                                                    "06" -> { rootShowcaseMode = "SHELVES"; activeCategory = null }
                                                 }
                                             }
                                             .padding(horizontal = 9.dp, vertical = 6.dp)
@@ -816,7 +819,7 @@ fun LibraryAndShelvesScreen(
                                     OrngCard(
                                         containerColor = Color(0xFFFF9DE2),
                                         onClick = onOpenAnalytics,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().testTag("bento_streak_tile")
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
@@ -825,7 +828,7 @@ fun LibraryAndShelvesScreen(
                                         ) {
                                             Column {
                                                 Text("${activeDaysCount}D STREAK", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
-                                                Text("${cleanTracks.size} in vault", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFF2B2834))
+                                                Text("Listening stats", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFF2B2834))
                                             }
                                             NeoBrutalMiniEqBars(
                                                 isPlaying = isPlaying,
@@ -836,6 +839,19 @@ fun LibraryAndShelvesScreen(
                                     }
                                 }
                             }
+                        }
+
+                        item {
+                            NeoBrutalTickerBar(
+                                items = listOf(
+                                    "${cleanTracks.size} TRACKS",
+                                    "$hiResCount HI-RES",
+                                    "$albumCount ALBUMS",
+                                    "$artistCount ARTISTS",
+                                    "VIEW: ${viewModeLabel(libraryViewMode)}",
+                                    "PINCH TO ZOOM"
+                                )
+                            )
                         }
                     }
 
@@ -2246,7 +2262,7 @@ fun LibraryAndShelvesScreen(
                                                             selectedColor = Color(0xFFCCFF00),
                                                             onClick = {
                                                                 rootShowcaseMode = id
-                                                                if (id == "SHELVES") activeIndexTab = "07"
+                                                                if (id == "SHELVES") activeIndexTab = "06"
                                                                 else if (id == "CATEGORIES") activeIndexTab = "01"
                                                             },
                                                             modifier = Modifier.testTag("lib_mode_$id")
@@ -3339,7 +3355,6 @@ private fun ShelfDisplayCard(
                                     }
                                     repeat(sleevesPerRow - rowItems.size) { Spacer(Modifier.weight(1f)) }
                                 }
-                                // Real physical shelf plank under every row of albums
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
