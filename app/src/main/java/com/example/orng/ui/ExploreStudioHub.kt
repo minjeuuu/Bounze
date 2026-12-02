@@ -2,6 +2,7 @@ package com.example.orng.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -11,8 +12,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -34,9 +37,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -44,12 +49,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -58,8 +66,12 @@ import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
@@ -79,6 +91,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -103,6 +116,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.orng.PlaybackUiState
 import com.example.orng.audio.AudioTelemetry
+import com.example.orng.audio.DetectedSongResult
 import com.example.orng.auth.GoogleAccountSnapshot
 import com.example.orng.companion.CompanionUiSnapshot
 import com.example.orng.data.ArcadeScoreEntity
@@ -114,6 +128,9 @@ import com.example.orng.data.LyricsEntity
 import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.TrackEntity
 import com.example.orng.data.WidgetLayoutEntity
+import com.example.orng.lyrics.LrcParser
+import com.example.orng.lyrics.OnlineLyricsRepository
+import com.example.orng.lyrics.OnlineLyricsResult
 import com.example.orng.online.AdFreeYouTubeVideoStage
 import com.example.orng.online.BounzeOnlineService
 import com.example.orng.online.DownloadTaskProgress
@@ -212,11 +229,20 @@ fun ExploreStudioHub(
     onClaimDailyQuest: () -> Unit = {},
     isDarkTheme: Boolean = false,
     onToggleDarkMode: () -> Unit = {},
-    onOpenCreativeStudio: (String) -> Unit = {}
+    onOpenCreativeStudio: (String) -> Unit = {},
+    requestedDestination: ExploreDestination? = null,
+    onConsumeRequestedDestination: () -> Unit = {}
 ) {
     val tokens = LocalOrngTokens.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    var activeDestination by remember { mutableStateOf<ExploreDestination?>(null) }
+    var activeDestination by remember { mutableStateOf<ExploreDestination?>(requestedDestination) }
+
+    LaunchedEffect(requestedDestination) {
+        if (requestedDestination != null) {
+            activeDestination = requestedDestination
+            onConsumeRequestedDestination()
+        }
+    }
 
     BackHandler(enabled = activeDestination != null) {
         activeDestination = null
@@ -244,6 +270,7 @@ fun ExploreStudioHub(
                         .fillMaxWidth()
                         .background(tokens.palette.surface)
                         .statusBarsPadding()
+                        .displayCutoutPadding()
                 ) {
                     Row(
                         modifier = Modifier
@@ -313,13 +340,17 @@ fun ExploreStudioHub(
                         currentStreamUrl = playback.currentTrack?.uriString.orEmpty(),
                         isPlaying = playback.isPlaying,
                         telemetry = telemetry,
+                        localTracks = tracks,
                         onTogglePlay = onTogglePlay,
                         onPlayRadioStream = onPlayRadioStream,
+                        onPlayDetectedYouTube = onPlayYouTubeAudio,
                         onShowToast = onShowToast
                     )
 
                     ExploreDestination.LIVE_TV -> AestheticLiveTvScreen(
+                        localTracks = tracks,
                         onPauseAudio = onPauseAudio,
+                        onPlayDetectedYouTube = onPlayYouTubeAudio,
                         onShowToast = onShowToast
                     )
 
@@ -402,8 +433,8 @@ fun ExploreStudioHub(
         } else {
             val tiles = listOf(
                 StudioTile(ExploreDestination.YOUTUBE_MUSIC, "Video & Stream", "Fullscreen & PiP Playback", "HD", Icons.Rounded.OndemandVideo, "tile_ytmusic", Color(0xFF7CD4FF)),
-                StudioTile(ExploreDestination.LIVE_TV, "Live TV", "Worldwide · Country & Genre", "LIVE TV", Icons.Rounded.LiveTv, "tile_livetv", Color(0xFFFF6B9D)),
-                StudioTile(ExploreDestination.RADIO, "World Radio", "Global FM · All Countries", "LIVE FM", Icons.Rounded.Radio, "tile_radio", Color(0xFFFF9F68)),
+                StudioTile(ExploreDestination.LIVE_TV, "Live TV", "All Worldwide Channels", "LIVE TV", Icons.Rounded.LiveTv, "tile_livetv", Color(0xFFFF6B9D)),
+                StudioTile(ExploreDestination.RADIO, "World Radio", "Global FM & Song Detector", "LIVE FM", Icons.Rounded.Radio, "tile_radio", Color(0xFFFF9F68)),
                 StudioTile(ExploreDestination.ANALYTICS, "Listening Stats", "Trends & top rotation", "STATS", Icons.Rounded.AutoGraph, "tile_analytics", Color(0xFFFF9DE2)),
                 StudioTile(ExploreDestination.THEMES, "Themes & Grid", paletteName, "${OrngThemes.allBuiltIn.size} THEMES", Icons.Rounded.Palette, "tile_themes", Color(0xFFCCFF00)),
                 StudioTile(ExploreDestination.WIDGETS, "Home Widgets", "15 pin-ready decks", "15 DECKS", Icons.Rounded.Widgets, "tile_widgets", Color(0xFFC7B8FF)),
@@ -760,11 +791,13 @@ private fun WorldwideCountryPickerModal(
     BounzeFullBleedDialog(onDismissRequest = onDismiss) {
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
+                // Edge-to-edge top banner extending cleanly under status bar & display cutout
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color(0xFFCCFF00))
                         .statusBarsPadding()
+                        .displayCutoutPadding()
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
@@ -785,7 +818,7 @@ private fun WorldwideCountryPickerModal(
                                 color = Color(0xFF111111)
                             )
                             Text(
-                                text = "${allCountries.size - 1} COUNTRIES & DEPENDENCIES",
+                                text = "WORLDWIDE BROADCAST DIRECTORY",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                 color = Color(0xFF282433)
                             )
@@ -873,8 +906,10 @@ private fun LiveWebRadioScreen(
     currentStreamUrl: String,
     isPlaying: Boolean,
     telemetry: AudioTelemetry,
+    localTracks: List<TrackEntity>,
     onTogglePlay: () -> Unit,
     onPlayRadioStream: (title: String, streamUrl: String, genre: String) -> Unit,
+    onPlayDetectedYouTube: (YtMusicItem) -> Unit,
     onShowToast: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
@@ -888,9 +923,21 @@ private fun LiveWebRadioScreen(
     var customStreamUrl by remember { mutableStateOf("") }
     var stations by remember { mutableStateOf<List<OnlineRadioStation>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
+    var isLoadingMore by remember { mutableStateOf(false) }
+    var apiOffset by remember { mutableIntStateOf(0) }
+    var visibleCount by remember { mutableIntStateOf(160) }
 
+    var favoriteStationIds by remember { mutableStateOf(setOf<String>()) }
+    var showFavoritesOnly by remember { mutableStateOf(false) }
+
+    // Live ICY + Shazam Acoustic Song Detector + Exact Song-Only Lyrics State
     var liveIcyInfo by remember(currentStreamUrl) { mutableStateOf<IcyNowPlayingInfo?>(null) }
     var streamHealth by remember(currentStreamUrl) { mutableStateOf<StreamHealthProbeResult?>(null) }
+    var exactRadioLyrics by remember(currentStreamUrl) { mutableStateOf<OnlineLyricsResult?>(null) }
+    var exactSongLabel by remember(currentStreamUrl) { mutableStateOf<String?>(null) }
+    var showRadioLyricsPanel by remember { mutableStateOf(false) }
+    var isFetchingRadioLyrics by remember { mutableStateOf(false) }
+    var showSongDetectorModal by remember { mutableStateOf(false) }
 
     val inf = rememberInfiniteTransition(label = "radio_tuner_anim")
     val eqPhase by inf.animateFloat(
@@ -915,13 +962,37 @@ private fun LiveWebRadioScreen(
     fun loadStations(tag: String, query: String = "", countryCode: String = selectedCountry.code) {
         scope.launch {
             isLoading = true
+            apiOffset = 0
+            visibleCount = 160
             stations = BounzeOnlineService.fetchLiveRadioStations(
                 tag = tag,
                 query = query,
                 countryCode = countryCode,
-                limit = 80
+                limit = 1500,
+                offset = 0
             )
             isLoading = false
+        }
+    }
+
+    fun loadMoreRemoteStations() {
+        if (isLoadingMore) return
+        scope.launch {
+            isLoadingMore = true
+            val nextOffset = apiOffset + 1500
+            val extra = BounzeOnlineService.fetchLiveRadioStations(
+                tag = selectedGenre,
+                query = searchQuery,
+                countryCode = selectedCountry.code,
+                limit = 1500,
+                offset = nextOffset
+            )
+            if (extra.isNotEmpty()) {
+                apiOffset = nextOffset
+                stations = (stations + extra).distinctBy { it.streamUrl }
+                visibleCount += 160
+            }
+            isLoadingMore = false
         }
     }
 
@@ -929,19 +1000,63 @@ private fun LiveWebRadioScreen(
         loadStations(selectedGenre, searchQuery, selectedCountry.code)
     }
 
+    // Poll live ICY metadata & strictly fetch lyrics ONLY when an exact song (not station name) is detected
     LaunchedEffect(currentStreamUrl, isPlaying) {
         val isHttpStream = currentStreamUrl.startsWith("http://") || currentStreamUrl.startsWith("https://")
         if (!isHttpStream) {
             liveIcyInfo = null
             streamHealth = null
+            exactRadioLyrics = null
+            exactSongLabel = null
             return@LaunchedEffect
         }
         streamHealth = BounzeOnlineService.probeStreamHealth(currentStreamUrl)
+        var lastFetchedSongKey = ""
         while (isActive) {
             val icy = BounzeOnlineService.fetchIcyNowPlaying(currentStreamUrl)
-            if (icy != null) liveIcyInfo = icy
-            delay(15_000L)
+            if (icy != null) {
+                liveIcyInfo = icy
+                val exactSong = OnlineLyricsRepository.extractExactRadioSong(
+                    icyRawTitle = icy.rawStreamTitle,
+                    icyArtist = icy.artist,
+                    stationName = currentStreamTitle.ifBlank { icy.stationName }
+                )
+                if (exactSong != null) {
+                    val key = "${exactSong.artist.lowercase(Locale.US)}|${exactSong.title.lowercase(Locale.US)}"
+                    exactSongLabel = "${exactSong.artist} — ${exactSong.title}"
+                    if (key != lastFetchedSongKey) {
+                        lastFetchedSongKey = key
+                        isFetchingRadioLyrics = true
+                        exactRadioLyrics = OnlineLyricsRepository.fetchLyricsForRadioStream(
+                            icyRawTitle = icy.rawStreamTitle,
+                            icyArtist = icy.artist,
+                            stationName = currentStreamTitle.ifBlank { icy.stationName }
+                        )
+                        isFetchingRadioLyrics = false
+                    }
+                } else {
+                    // Station is airing a jingle/ID — never guess lyrics from station title
+                    exactSongLabel = null
+                    exactRadioLyrics = null
+                }
+            }
+            delay(14_000L)
         }
+    }
+
+    val filteredStations = remember(stations, searchQuery, showFavoritesOnly, favoriteStationIds) {
+        val q = searchQuery.trim().lowercase(Locale.US)
+        stations.filter { st ->
+            val favOk = !showFavoritesOnly || favoriteStationIds.contains(st.id)
+            val qOk = q.isEmpty() ||
+                st.name.lowercase(Locale.US).contains(q) ||
+                st.genre.lowercase(Locale.US).contains(q) ||
+                st.country.lowercase(Locale.US).contains(q)
+            favOk && qOk
+        }
+    }
+    val displayedStations = remember(filteredStations, visibleCount) {
+        filteredStations.take(visibleCount)
     }
 
     LazyColumn(
@@ -953,6 +1068,7 @@ private fun LiveWebRadioScreen(
     ) {
         item {
             val isStreamActive = currentStreamUrl.startsWith("http://") || currentStreamUrl.startsWith("https://")
+            val activeStationObj = stations.firstOrNull { it.streamUrl == currentStreamUrl || it.name == currentStreamTitle }
             Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
                 Box(
                     modifier = Modifier
@@ -1006,7 +1122,7 @@ private fun LiveWebRadioScreen(
                                 )
                             }
                             OrngPillBadge(
-                                text = if (isPlaying && isStreamActive) "ON AIR" else "STANDBY",
+                                text = if (isPlaying && isStreamActive) "ON AIR" else "GLOBAL FM",
                                 bgColor = if (isPlaying && isStreamActive) Color(0xFFFF4D6D) else Color(0xFF282B36),
                                 contentColor = Color.White,
                                 useMono = true
@@ -1016,10 +1132,32 @@ private fun LiveWebRadioScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        // Active Station Logo Preview
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF1E202C))
+                                .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val activeLogo = activeStationObj?.faviconUrl
+                            if (!activeLogo.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = activeLogo,
+                                    contentDescription = currentStreamTitle,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(Icons.Rounded.Radio, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(22.dp))
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = if (isStreamActive && currentStreamTitle.isNotBlank()) currentStreamTitle else "GLOBAL RADIO DIRECTORY",
                                 style = MaterialTheme.typography.titleMedium.copy(
@@ -1031,9 +1169,9 @@ private fun LiveWebRadioScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = liveIcyInfo?.let { "NOW AIRING: ${it.artist} — ${it.title}" }
-                                    ?: if (isStreamActive) "CONNECTED · 10-BAND DSP ACTIVE"
-                                    else "${selectedCountry.name.uppercase(Locale.US)} · ${stations.size} STATIONS",
+                                text = exactSongLabel?.let { "NOW AIRING: $it" }
+                                    ?: if (isStreamActive) "CONNECTED · TAP DETECT SONG FOR EXACT ID"
+                                    else "${selectedCountry.name.uppercase(Locale.US)} · LIVE BROADCASTS",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Bold
@@ -1056,7 +1194,7 @@ private fun LiveWebRadioScreen(
                         if (isStreamActive) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(42.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color(0xFFCCFF00))
                                     .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
@@ -1073,6 +1211,121 @@ private fun LiveWebRadioScreen(
                         }
                     }
 
+                    // Shazam-Style Song Detector + Exact Song Lyrics Action Bar
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BrutalMechanicalButton(
+                            onClick = { showSongDetectorModal = true },
+                            containerColor = Color(0xFFCCFF00),
+                            shadowOffset = 2.dp,
+                            cornerRadius = 10.dp,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "DETECT SONG",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                                    color = Color(0xFF111111),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        BrutalMechanicalButton(
+                            onClick = { showRadioLyricsPanel = !showRadioLyricsPanel },
+                            containerColor = if (exactRadioLyrics != null) Color(0xFF7CD4FF) else Color(0xFF282B38),
+                            shadowOffset = 2.dp,
+                            cornerRadius = 10.dp,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(
+                                    Icons.Rounded.Lyrics,
+                                    contentDescription = null,
+                                    tint = if (exactRadioLyrics != null) Color(0xFF111111) else Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (isFetchingRadioLyrics) "MATCHING..." else if (exactRadioLyrics != null) "SONG LYRICS" else "LYRICS",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                                    color = if (exactRadioLyrics != null) Color(0xFF111111) else Color.White,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    // Expandable Exact Song Lyrics Box (strictly displays matched song lyrics — never station name guesses)
+                    AnimatedVisibility(
+                        visible = showRadioLyricsPanel,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF0D0E14))
+                                .border(2.dp, Color(0xFF7CD4FF), RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = exactSongLabel?.uppercase(Locale.US) ?: "WAITING FOR EXACT SONG ID",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = Color(0xFF7CD4FF),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Hide lyrics",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp).clickable { showRadioLyricsPanel = false }
+                                )
+                            }
+
+                            val lrc = exactRadioLyrics
+                            if (lrc != null) {
+                                val parsedLines = remember(lrc.lrcText) { LrcParser.parse(lrc.lrcText).lines }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 190.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    parsedLines.forEach { line ->
+                                        Text(
+                                            text = line.text,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = "No song metadata broadcast right now. Tap DETECT SONG to identify the exact track via audio fingerprinting and load its lyrics.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFB4B9C9)
+                                )
+                            }
+                        }
+                    }
+
+                    // Live Analog + Spectrum Radio Dial
+                    val liveLevel = ((telemetry.leftVu + telemetry.rightVu) * 0.5f).coerceIn(0f, 1f)
                     Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1099,8 +1352,8 @@ private fun LiveWebRadioScreen(
                             val bars = 24
                             val step = size.width / bars
                             for (b in 0 until bars) {
-                                val energy = ((sin(wavePhase + b * 0.55f) + 1f) * 0.5f) * (0.25f + telemetry.rms * 0.65f)
-                                val bh = (size.height * 0.42f * energy).coerceAtLeast(3f)
+                                val energy = ((sin(wavePhase + b * 0.55f) + 1f) * 0.5f) * (0.25f + liveLevel * 0.72f)
+                                val bh = (size.height * 0.44f * energy).coerceAtLeast(3f)
                                 drawRoundRect(
                                     color = Color(0x44CCFF00),
                                     topLeft = Offset(b * step + 2f, 4f),
@@ -1121,9 +1374,10 @@ private fun LiveWebRadioScreen(
                         drawCircle(Color(0xFFCCFF00), radius = 5.dp.toPx(), center = Offset(nx, 10.dp.toPx()))
                     }
 
+                    // Country + Search + Go + Random + Favorites Bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         BrutalMechanicalButton(
@@ -1132,9 +1386,9 @@ private fun LiveWebRadioScreen(
                             shadowOffset = 2.dp,
                             cornerRadius = 11.dp,
                             modifier = Modifier.height(44.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp)
+                            contentPadding = PaddingValues(horizontal = 9.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Rounded.Public, contentDescription = "Country", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                                 Text(
                                     text = selectedCountry.code,
@@ -1184,7 +1438,10 @@ private fun LiveWebRadioScreen(
                                     Icons.Rounded.Close,
                                     contentDescription = "Clear",
                                     tint = Color(0xFF111111),
-                                    modifier = Modifier.size(16.dp).clickable { searchQuery = "" }
+                                    modifier = Modifier.size(16.dp).clickable {
+                                        searchQuery = ""
+                                        loadStations(selectedGenre, "", selectedCountry.code)
+                                    }
                                 )
                             }
                         }
@@ -1208,8 +1465,24 @@ private fun LiveWebRadioScreen(
                         }
 
                         BrutalMechanicalButton(
+                            onClick = { showFavoritesOnly = !showFavoritesOnly },
+                            containerColor = if (showFavoritesOnly) Color(0xFFFF4D6D) else Color(0xFF282B38),
+                            shadowOffset = 2.dp,
+                            cornerRadius = 11.dp,
+                            modifier = Modifier.size(44.dp),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (showFavoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "Favorite Stations",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        BrutalMechanicalButton(
                             onClick = {
-                                val pick = stations.randomOrNull()
+                                val pick = filteredStations.randomOrNull()
                                 if (pick != null) {
                                     onPlayRadioStream(pick.name, pick.streamUrl, pick.genre.ifBlank { selectedGenre })
                                 } else {
@@ -1226,12 +1499,12 @@ private fun LiveWebRadioScreen(
                         }
                     }
 
-                    FlowRow(
+                    // Horizontal Scrollable Genre Packs Ribbon
+                    LazyRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        genrePacks.forEach { pack ->
+                        items(genrePacks, key = { it.tag }) { pack ->
                             val active = selectedGenre == pack.tag && searchQuery.isBlank()
                             val packCol = Color(pack.accentHex)
                             Box(
@@ -1245,16 +1518,17 @@ private fun LiveWebRadioScreen(
                                     )
                                     .bouncyClick {
                                         searchQuery = ""
+                                        showFavoritesOnly = false
                                         selectedGenre = pack.tag
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 11.dp, vertical = 6.dp)
                             ) {
                                 Text(
                                     text = pack.label.uppercase(Locale.US),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black,
-                                        fontSize = 9.sp
+                                        fontSize = 9.5.sp
                                     ),
                                     color = if (active) Color(0xFF111111) else Color.White,
                                     maxLines = 1,
@@ -1267,6 +1541,7 @@ private fun LiveWebRadioScreen(
             }
         }
 
+        // Direct Custom Audio Stream URL Tuner
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                 Box(
@@ -1353,7 +1628,7 @@ private fun LiveWebRadioScreen(
                     CircularProgressIndicator(color = tokens.palette.accent, strokeWidth = 3.dp)
                 }
             }
-        } else if (stations.isEmpty()) {
+        } else if (displayedStations.isEmpty()) {
             item {
                 OrngCard(containerColor = tokens.palette.surface) {
                     Column(
@@ -1361,7 +1636,7 @@ private fun LiveWebRadioScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "NO STATIONS FOUND",
+                            text = if (showFavoritesOnly) "NO FAVORITE STATIONS YET" else "NO STATIONS FOUND",
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontFamily = tokens.displayFont,
                                 fontWeight = FontWeight.Black
@@ -1369,12 +1644,16 @@ private fun LiveWebRadioScreen(
                             color = tokens.palette.ink
                         )
                         Text(
-                            text = "Try another country, genre, or paste a direct stream URL above.",
+                            text = if (showFavoritesOnly) "Tap the heart on any station to save it here."
+                            else "Try another country, genre, or paste a direct stream URL above.",
                             style = MaterialTheme.typography.labelSmall,
                             color = tokens.palette.inkMuted
                         )
                         BrutalMechanicalButton(
-                            onClick = { loadStations(selectedGenre, searchQuery, selectedCountry.code) },
+                            onClick = {
+                                showFavoritesOnly = false
+                                loadStations(selectedGenre, searchQuery, selectedCountry.code)
+                            },
                             containerColor = Color(0xFFCCFF00),
                             shadowOffset = 2.dp,
                             cornerRadius = 8.dp,
@@ -1383,7 +1662,7 @@ private fun LiveWebRadioScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(14.dp))
                                 Text(
-                                    "RETRY",
+                                    "RELOAD",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                     color = Color(0xFF111111)
                                 )
@@ -1393,8 +1672,9 @@ private fun LiveWebRadioScreen(
                 }
             }
         } else {
-            items(stations, key = { it.id }) { station ->
+            items(displayedStations, key = { "${it.id}_${it.streamUrl.hashCode()}" }) { station ->
                 val isActive = currentStreamUrl == station.streamUrl || currentStreamTitle == station.name
+                val isFav = favoriteStationIds.contains(station.id)
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                     Box(
                         modifier = Modifier
@@ -1412,38 +1692,56 @@ private fun LiveWebRadioScreen(
                             .bouncyClick {
                                 onPlayRadioStream(station.name, station.streamUrl, station.genre.ifBlank { selectedGenre })
                             }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 11.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // Station Logo / Favicon Badge (matching Live TV visual polish)
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isActive) Color(0xFF111111) else tokens.palette.surface2)
-                                .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp)),
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(Color(0xFF14151C))
+                                .border(2.dp, Color(0xFF111111), RoundedCornerShape(11.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (isActive && isPlaying) {
-                                Canvas(modifier = Modifier.size(22.dp)) {
-                                    val barW = size.width / 5f
-                                    for (b in 0 until 4) {
-                                        val hFrac = (0.3f + 0.7f * abs(sin(eqPhase * PI + b * 0.9))).toFloat()
-                                        val h = size.height * hFrac
-                                        drawRoundRect(
-                                            color = Color(0xFFCCFF00),
-                                            topLeft = Offset(b * (barW * 1.25f), size.height - h),
-                                            size = Size(barW, h),
-                                            cornerRadius = CornerRadius(2f, 2f)
-                                        )
-                                    }
-                                }
+                            if (!station.faviconUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = station.faviconUrl,
+                                    contentDescription = station.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             } else {
                                 Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "Tune ${station.name}",
-                                    tint = if (isActive) Color(0xFFCCFF00) else tokens.palette.ink
+                                    imageVector = Icons.Rounded.Radio,
+                                    contentDescription = null,
+                                    tint = Color(0xFFCCFF00),
+                                    modifier = Modifier.size(22.dp)
                                 )
+                            }
+
+                            if (isActive && isPlaying) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color(0xAA111111)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Canvas(modifier = Modifier.size(22.dp)) {
+                                        val barW = size.width / 5f
+                                        for (b in 0 until 4) {
+                                            val hFrac = (0.3f + 0.7f * abs(sin(eqPhase * PI + b * 0.9))).toFloat()
+                                            val h = size.height * hFrac
+                                            drawRoundRect(
+                                                color = Color(0xFFCCFF00),
+                                                topLeft = Offset(b * (barW * 1.25f), size.height - h),
+                                                size = Size(barW, h),
+                                                cornerRadius = CornerRadius(2f, 2f)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -1459,13 +1757,24 @@ private fun LiveWebRadioScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${station.country} · ${station.genre.uppercase(Locale.US)} · ${station.bitrateKbps} KBPS",
+                                text = "${station.country} · ${station.genre.uppercase(Locale.US)} · ${station.codec} ${station.bitrateKbps}K",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                 color = if (isActive) Color(0xFF282433) else tokens.palette.inkMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+
+                        Icon(
+                            imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = "Favorite",
+                            tint = if (isFav) Color(0xFFFF4D6D) else if (isActive) Color(0xFF111111) else tokens.palette.inkMuted,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable {
+                                    favoriteStationIds = if (isFav) favoriteStationIds - station.id else favoriteStationIds + station.id
+                                }
+                        )
 
                         Box(
                             modifier = Modifier
@@ -1489,6 +1798,33 @@ private fun LiveWebRadioScreen(
                     }
                 }
             }
+
+            // Progressive Load More Button (unlocks all thousands of worldwide stations seamlessly)
+            if (visibleCount < filteredStations.size || !showFavoritesOnly) {
+                item {
+                    BrutalMechanicalButton(
+                        onClick = {
+                            if (visibleCount < filteredStations.size) {
+                                visibleCount += 180
+                            } else {
+                                loadMoreRemoteStations()
+                            }
+                        },
+                        containerColor = Color(0xFFCCFF00),
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = if (isLoadingMore) "LOADING MORE STATIONS..." else "LOAD MORE STATIONS",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFF111111)
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -1499,49 +1835,88 @@ private fun LiveWebRadioScreen(
             onDismiss = { showCountryPicker = false }
         )
     }
+
+    BounzeSongDetectorModal(
+        isOpen = showSongDetectorModal,
+        activeStreamUrl = currentStreamUrl.takeIf { it.startsWith("http") },
+        activeRadioStationName = currentStreamTitle,
+        localTracks = localTracks,
+        onPlayDetectedSong = { detected: DetectedSongResult ->
+            showSongDetectorModal = false
+            onPlayDetectedYouTube(
+                YtMusicItem(
+                    videoId = "search_det_${detected.title.hashCode()}",
+                    title = detected.title,
+                    artist = detected.artist,
+                    album = detected.album,
+                    thumbnailUrl = detected.artworkUrl
+                )
+            )
+            onShowToast("Playing ${detected.title} — ${detected.artist}")
+        },
+        onOpenDetectedLyrics = { detected: DetectedSongResult ->
+            showSongDetectorModal = false
+            exactSongLabel = "${detected.artist} — ${detected.title}"
+            exactRadioLyrics = detected.syncedLyrics
+            showRadioLyricsPanel = true
+        },
+        onDismiss = { showSongDetectorModal = false }
+    )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AestheticLiveTvScreen(
+    localTracks: List<TrackEntity>,
     onPauseAudio: () -> Unit,
+    onPlayDetectedYouTube: (YtMusicItem) -> Unit,
     onShowToast: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
     val scope = rememberCoroutineScope()
     val categories = remember { BounzeOnlineService.iptvCategories }
 
-    var browseMode by remember { mutableStateOf("CATEGORY") }
-    var selectedCategory by remember { mutableStateOf("music") }
-    var selectedCountry by remember { mutableStateOf(RadioCountryOption("PH", "Philippines")) }
+    var selectedCategory by remember { mutableStateOf("all") }
+    var selectedCountry by remember { mutableStateOf(RadioCountryOption("ALL", "Worldwide")) }
     var showCountryPicker by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var channels by remember { mutableStateOf<List<IptvChannel>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var activeChannel by remember { mutableStateOf<IptvChannel?>(null) }
+    var visibleCount by remember { mutableIntStateOf(160) }
+
+    var favoriteChannelIds by remember { mutableStateOf(setOf<String>()) }
+    var showFavoritesOnly by remember { mutableStateOf(false) }
+    var showSongDetectorModal by remember { mutableStateOf(false) }
 
     fun loadChannels() {
         scope.launch {
             isLoading = true
-            channels = if (browseMode == "COUNTRY") {
-                BounzeOnlineService.fetchIptvChannelsByCountry(selectedCountry.code)
-            } else {
-                BounzeOnlineService.fetchIptvChannelsByCategory(selectedCategory)
-            }
+            visibleCount = 160
+            channels = BounzeOnlineService.fetchIptvChannels(
+                category = selectedCategory,
+                countryCode = selectedCountry.code
+            )
             isLoading = false
         }
     }
 
-    LaunchedEffect(browseMode, selectedCategory, selectedCountry.code) {
+    LaunchedEffect(selectedCategory, selectedCountry.code) {
         loadChannels()
     }
 
-    val visibleChannels = remember(channels, searchQuery) {
+    val filteredChannels = remember(channels, searchQuery, showFavoritesOnly, favoriteChannelIds) {
         val q = searchQuery.trim().lowercase(Locale.US)
-        if (q.isEmpty()) channels
-        else channels.filter {
-            it.name.lowercase(Locale.US).contains(q) || it.category.lowercase(Locale.US).contains(q)
+        channels.filter { ch ->
+            val favOk = !showFavoritesOnly || favoriteChannelIds.contains(ch.id)
+            val qOk = q.isEmpty() ||
+                ch.name.lowercase(Locale.US).contains(q) ||
+                ch.category.lowercase(Locale.US).contains(q) ||
+                ch.countryCode.lowercase(Locale.US).contains(q)
+            favOk && qOk
         }
+    }
+    val displayedChannels = remember(filteredChannels, visibleCount) {
+        filteredChannels.take(visibleCount)
     }
 
     LazyColumn(
@@ -1597,7 +1972,21 @@ private fun AestheticLiveTvScreen(
                                     color = Color(0xFFCCFF00)
                                 )
                             }
-                            OrngPillBadge(text = "LIVE TV", bgColor = Color(0xFFFF4D6D), contentColor = Color.White, useMono = true)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFCCFF00))
+                                        .clickable { showSongDetectorModal = true }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Rounded.GraphicEq, contentDescription = "Detect Song", tint = Color(0xFF111111), modifier = Modifier.size(14.dp))
+                                        Text("ID SONG", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
+                                    }
+                                }
+                                OrngPillBadge(text = "LIVE TV", bgColor = Color(0xFFFF4D6D), contentColor = Color.White, useMono = true)
+                            }
                         }
                     }
                 }
@@ -1630,91 +2019,139 @@ private fun AestheticLiveTvScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.LiveTv, contentDescription = null, tint = Color(0xFFFF6B9D), modifier = Modifier.size(20.dp))
                             Text(
-                                text = "WORLDWIDE",
+                                text = "WORLDWIDE LIVE TV",
                                 style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                                 color = Color.White
                             )
                         }
                         OrngPillBadge(
-                            text = "${visibleChannels.size} CHANNELS",
+                            text = if (selectedCountry.code == "ALL") "GLOBAL HD" else selectedCountry.name.uppercase(Locale.US),
                             bgColor = Color(0xFFCCFF00),
                             contentColor = Color(0xFF111111),
                             useMono = true
                         )
                     }
 
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NeoBrutalOptionPill(
-                            label = "BY CATEGORY",
-                            selected = browseMode == "CATEGORY",
-                            selectedColor = Color(0xFFCCFF00),
-                            onClick = { browseMode = "CATEGORY" },
-                            modifier = Modifier.weight(1f)
-                        )
-                        NeoBrutalOptionPill(
-                            label = "COUNTRY: ${selectedCountry.code}",
-                            selected = browseMode == "COUNTRY",
-                            selectedColor = Color(0xFF7CD4FF),
-                            leadingIcon = Icons.Rounded.Public,
-                            onClick = {
-                                browseMode = "COUNTRY"
-                                showCountryPicker = true
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
+                    // Country Selector + Search + Favorites + Random Channel Bar
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFFFFBF0))
-                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
-                        Box(modifier = Modifier.weight(1f)) {
-                            if (searchQuery.isEmpty()) {
-                                Text("Filter channels...", style = MaterialTheme.typography.bodySmall, color = Color(0xFF666670))
+                        BrutalMechanicalButton(
+                            onClick = { showCountryPicker = true },
+                            containerColor = Color(0xFF7CD4FF),
+                            shadowOffset = 2.dp,
+                            cornerRadius = 10.dp,
+                            modifier = Modifier.height(42.dp),
+                            contentPadding = PaddingValues(horizontal = 9.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Rounded.Public, contentDescription = "Country", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = selectedCountry.code,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = Color(0xFF111111)
+                                )
                             }
-                            BasicTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFF111111), fontWeight = FontWeight.Black),
-                                cursorBrush = SolidColor(Color(0xFF111111)),
-                                modifier = Modifier.fillMaxWidth()
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFFFFBF0))
+                                .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (searchQuery.isEmpty()) {
+                                    Text("Search any TV channel...", style = MaterialTheme.typography.bodySmall, color = Color(0xFF666670), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFF111111), fontWeight = FontWeight.Black),
+                                    cursorBrush = SolidColor(Color(0xFF111111)),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (searchQuery.isNotEmpty()) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = Color(0xFF111111), modifier = Modifier.size(16.dp).clickable { searchQuery = "" })
+                            }
+                        }
+
+                        BrutalMechanicalButton(
+                            onClick = { showFavoritesOnly = !showFavoritesOnly },
+                            containerColor = if (showFavoritesOnly) Color(0xFFFF4D6D) else Color(0xFF282B38),
+                            shadowOffset = 2.dp,
+                            cornerRadius = 10.dp,
+                            modifier = Modifier.size(42.dp),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (showFavoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "Favorite Channels",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
-                        if (searchQuery.isNotEmpty()) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = Color(0xFF111111), modifier = Modifier.size(16.dp).clickable { searchQuery = "" })
+
+                        BrutalMechanicalButton(
+                            onClick = {
+                                val pick = filteredChannels.randomOrNull()
+                                if (pick != null) {
+                                    onPauseAudio()
+                                    activeChannel = pick
+                                }
+                            },
+                            containerColor = Color(0xFFFF9DE2),
+                            shadowOffset = 2.dp,
+                            cornerRadius = 10.dp,
+                            modifier = Modifier.size(42.dp),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Icon(Icons.Rounded.Shuffle, contentDescription = "Random Channel", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
                         }
                     }
 
-                    if (browseMode == "CATEGORY") {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            categories.forEach { (id, label) ->
-                                val active = selectedCategory == id
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (active) Color(0xFFFF6B9D) else Color(0xFF232531))
-                                        .border(if (active) 2.dp else 1.4.dp, if (active) Color(0xFF111111) else Color(0xFF3E4255), RoundedCornerShape(8.dp))
-                                        .bouncyClick { selectedCategory = id }
-                                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        text = label.uppercase(Locale.US),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
-                                        color = if (active) Color(0xFF111111) else Color.White
+                    // Always-Visible Smooth Horizontal Category Ribbon (never hides channels)
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(categories, key = { it.first }) { (id, label) ->
+                            val active = selectedCategory == id
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (active) Color(0xFFFF6B9D) else Color(0xFF232531))
+                                    .border(
+                                        width = if (active) 2.2.dp else 1.4.dp,
+                                        color = if (active) Color(0xFF111111) else Color(0xFF3E4255),
+                                        shape = RoundedCornerShape(9.dp)
                                     )
-                                }
+                                    .bouncyClick {
+                                        showFavoritesOnly = false
+                                        selectedCategory = id
+                                    }
+                                    .padding(horizontal = 11.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = label.uppercase(Locale.US),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.5.sp
+                                    ),
+                                    color = if (active) Color(0xFF111111) else Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
@@ -1728,18 +2165,41 @@ private fun AestheticLiveTvScreen(
                     CircularProgressIndicator(color = tokens.palette.accent, strokeWidth = 3.dp)
                 }
             }
-        } else if (visibleChannels.isEmpty()) {
+        } else if (displayedChannels.isEmpty()) {
             item {
                 OrngCard(containerColor = tokens.palette.surface) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("NO CHANNELS AVAILABLE", style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = tokens.palette.ink)
-                        Text("Try another country or category.", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (showFavoritesOnly) "NO FAVORITE CHANNELS YET" else "NO MATCHING CHANNELS",
+                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                            color = tokens.palette.ink
+                        )
+                        Text(
+                            text = "Tap reset below to browse all worldwide channels.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.palette.inkMuted
+                        )
+                        BrutalMechanicalButton(
+                            onClick = {
+                                showFavoritesOnly = false
+                                searchQuery = ""
+                                selectedCountry = RadioCountryOption("ALL", "Worldwide")
+                                selectedCategory = "all"
+                            },
+                            containerColor = Color(0xFFCCFF00),
+                            shadowOffset = 2.dp,
+                            cornerRadius = 8.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("SHOW ALL WORLDWIDE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                        }
                     }
                 }
             }
         } else {
-            items(visibleChannels, key = { it.id }) { ch ->
-                val isSelected = activeChannel?.id == ch.id
+            items(displayedChannels, key = { "${it.id}_${it.streamUrl.hashCode()}" }) { ch ->
+                val isSelected = activeChannel?.streamUrl == ch.streamUrl
+                val isFav = favoriteChannelIds.contains(ch.id)
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                     Box(
                         modifier = Modifier
@@ -1758,16 +2218,16 @@ private fun AestheticLiveTvScreen(
                                 onPauseAudio()
                                 activeChannel = ch
                             }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 11.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(11.dp))
                                 .background(Color(0xFF14151C))
-                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(10.dp)),
+                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(11.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             if (!ch.logoUrl.isNullOrBlank()) {
@@ -1778,7 +2238,7 @@ private fun AestheticLiveTvScreen(
                                     modifier = Modifier.fillMaxSize().padding(4.dp)
                                 )
                             } else {
-                                Icon(Icons.Rounded.LiveTv, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.LiveTv, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(22.dp))
                             }
                         }
 
@@ -1799,6 +2259,17 @@ private fun AestheticLiveTvScreen(
                             )
                         }
 
+                        Icon(
+                            imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = "Favorite Channel",
+                            tint = if (isFav) Color(0xFFFF4D6D) else if (isSelected) Color(0xFF111111) else tokens.palette.inkMuted,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable {
+                                    favoriteChannelIds = if (isFav) favoriteChannelIds - ch.id else favoriteChannelIds + ch.id
+                                }
+                        )
+
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
@@ -1817,17 +2288,60 @@ private fun AestheticLiveTvScreen(
                     }
                 }
             }
+
+            if (visibleCount < filteredChannels.size) {
+                item {
+                    BrutalMechanicalButton(
+                        onClick = { visibleCount += 200 },
+                        containerColor = Color(0xFFCCFF00),
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = "LOAD MORE CHANNELS",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFF111111)
+                        )
+                    }
+                }
+            }
         }
     }
 
     if (showCountryPicker) {
         WorldwideCountryPickerModal(
             selectedCountry = selectedCountry,
-            onSelect = {
-                selectedCountry = it
-                browseMode = "COUNTRY"
-            },
+            onSelect = { selectedCountry = it },
             onDismiss = { showCountryPicker = false }
         )
     }
+
+    BounzeSongDetectorModal(
+        isOpen = showSongDetectorModal,
+        activeStreamUrl = activeChannel?.streamUrl,
+        activeRadioStationName = activeChannel?.name.orEmpty(),
+        localTracks = localTracks,
+        onPlayDetectedSong = { detected ->
+            showSongDetectorModal = false
+            activeChannel = null
+            onPlayDetectedYouTube(
+                YtMusicItem(
+                    videoId = "search_tv_det_${detected.title.hashCode()}",
+                    title = detected.title,
+                    artist = detected.artist,
+                    album = detected.album,
+                    thumbnailUrl = detected.artworkUrl
+                )
+            )
+            onShowToast("Playing ${detected.title} — ${detected.artist}")
+        },
+        onOpenDetectedLyrics = { detected ->
+            showSongDetectorModal = false
+            onShowToast("Identified: ${detected.title} by ${detected.artist}")
+        },
+        onDismiss = { showSongDetectorModal = false }
+    )
 }
