@@ -573,7 +573,15 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         // Station is broadcasting a station ID or jingle — clear stale song lyrics
                         lastMatchedSongKey = ""
-                        db.lyricsDao().deleteLyricsForTrack(curTrack.id)
+                        db.lyricsDao().upsertLyrics(
+                            LyricsEntity(
+                                trackId = curTrack.id,
+                                lrcText = "",
+                                isEnhanced = false,
+                                offsetMs = 0L,
+                                translationText = ""
+                            )
+                        )
                     }
                 }
                 delay(15_000L)
@@ -2081,7 +2089,15 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             db.trackDao().deleteTrack(track.id)
-            db.lyricsDao().deleteLyricsForTrack(track.id)
+            db.lyricsDao().upsertLyrics(
+                LyricsEntity(
+                    trackId = track.id,
+                    lrcText = "",
+                    isEnhanced = false,
+                    offsetMs = 0L,
+                    translationText = ""
+                )
+            )
             val curQ = _playback.value.queue.filterNot { it.id == track.id }
             if (curQ.isEmpty()) {
                 mediaController?.stop()
