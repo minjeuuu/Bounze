@@ -3,6 +3,7 @@ package com.example.orng.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -16,8 +17,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -45,6 +48,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -107,12 +111,14 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -128,7 +134,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -146,6 +154,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -179,8 +188,15 @@ import com.example.orng.visualizer.VisualizerConfig
 import com.example.orng.visualizer.liquidGlassVisualizer
 import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.LocalOrngTokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
 import java.util.Locale
 import java.util.UUID
@@ -348,10 +364,12 @@ fun PlayerTabScreen(
 ) {
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val hostActivity = remember(context) { context.findPlayerHostActivity() }
     val safeTop = rememberSafeEdgeTopPadding()
     val track = playback.currentTrack
+    val isRadioStream = track?.id?.startsWith("stream_") == true
 
     val activeSkin = remember(settings.activeSkinId) {
         val raw = NowPlayingSkin.entries.firstOrNull { it.id == settings.activeSkinId } ?: NowPlayingSkin.POWERAMP_PRO
@@ -383,6 +401,9 @@ fun PlayerTabScreen(
     var showTranslation by remember(settings.lyricsShowTranslation) { mutableStateOf(settings.lyricsShowTranslation) }
     var showPronunciation by remember(settings.lyricsShowPronunciation) { mutableStateOf(settings.lyricsShowPronunciation) }
     var showKaraokeBar by remember { mutableStateOf(settings.karaokeStrength > 0.05f) }
+    var showLyricsSyncBar by remember { mutableStateOf(false) }
+    var lyricsLatencyPreset by remember { mutableStateOf(AudioLatencyPreset.SPEAKER) }
+
     var showLyricsSourceDialog by remember { mutableStateOf(false) }
     var showQueueManageOverlay by remember { mutableStateOf(false) }
     var showTrimmerDialog by remember { mutableStateOf(false) }
@@ -419,35 +440,127 @@ fun PlayerTabScreen(
         }
     }
 
-    val parsedLyrics = remember(lyricsEntity?.lrcText, lyricsEntity?.translationText) {
-        LrcParser.parse(lyricsEntity?.lrcText.orEmpty(), lyricsEntity?.translationText.orEmpty())
+    // Unified 3-Line Resolver (handles atomic `Line2 ||| Line3` + fallback pronunciation/Baybayin)
+    val targetLangCode = settings.lyricsTranslationTargetLang.ifBlank { "en" }
+    val triLineBundle = remember(
+        lyricsEntity?.lrcText,
+        lyricsEntity?.translationText,
+        pronunciationLrc,
+        targetLangCode,
+        playback.durationMs
+    ) {
+        TriLineLyricsResolver.buildBundle(
+            lrcText = lyricsEntity?.lrcText.orEmpty(),
+            translationLrc = lyricsEntity?.translationText.orEmpty(),
+            pronunciationLrc = pronunciationLrc,
+            targetLangCode = targetLangCode,
+            trackDurationMs = playback.durationMs
+        )
     }
-    val parsedPronunciation = remember(pronunciationLrc) {
-        LrcParser.parse(pronunciationLrc, "")
+    val parsedLyrics = triLineBundle.parsed
+    val lyricRule = triLineBundle.rule
+    val hasAnyLine3Translation = remember(triLineBundle) {
+        triLineBundle.items.any { it.hasLine3 }
     }
-    val lyricRule = remember(lyricsEntity?.lrcText, settings.lyricsTranslationTargetLang) {
-        val raw = lyricsEntity?.lrcText.orEmpty()
-        if (raw.isBlank()) LyricDisplayRule.ENGLISH_ONLY
-        else LyricsTranslator.classifyDisplayRule(raw, settings.lyricsTranslationTargetLang)
-    }
-    val hasAnyTranslation = remember(parsedLyrics) {
-        parsedLyrics.lines.any { it.translation.isNotBlank() }
-    }
-    val offsetMs = lyricsEntity?.offsetMs ?: 0L
-    val activeLyricIdx = remember(parsedLyrics, playback.positionMs, offsetMs) {
-        LrcParser.activeLineIndex(parsedLyrics, playback.positionMs, offsetMs)
-    }
-    val activeLyricLine = parsedLyrics.lines.getOrNull(activeLyricIdx)?.text.orEmpty()
-    val pomodoroText = String.format(Locale.US, "%02d:%02d", playback.pomodoroRemainingSec / 60, playback.pomodoroRemainingSec % 60)
 
-    LaunchedEffect(track?.id, showTranslation, parsedLyrics.lines.size, hasAnyTranslation, lyricRule) {
+    // Per-line automatic English translation healer so NO Georgian/Armenian/Kazakh/Chechen/Filipino line misses Line 3!
+    val healedTranslations = remember(track?.id, lyricsEntity?.lrcText, targetLangCode) {
+        mutableStateMapOf<Int, String>()
+    }
+    var isHealingMissingLines by remember(track?.id, lyricsEntity?.lrcText, targetLangCode) {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(track?.id, showTranslation, triLineBundle.items.size, hasAnyLine3Translation, lyricRule) {
         val tid = track?.id
-        val needsTrans = lyricRule != LyricDisplayRule.ENGLISH_ONLY || !settings.lyricsTranslationTargetLang.equals("en", ignoreCase = true)
-        if (showTranslation && needsTrans && tid != null && parsedLyrics.lines.isNotEmpty() && !hasAnyTranslation && lastRequestedTranslationTrackId != tid) {
+        val needsTrans = lyricRule != LyricDisplayRule.ENGLISH_ONLY || !targetLangCode.equals("en", ignoreCase = true)
+        if (showTranslation && needsTrans && tid != null && triLineBundle.items.isNotEmpty() && !hasAnyLine3Translation && lastRequestedTranslationTrackId != tid) {
             lastRequestedTranslationTrackId = tid
-            onTranslateLyrics(settings.lyricsTranslationTargetLang)
+            onTranslateLyrics(targetLangCode)
         }
     }
+
+    LaunchedEffect(track?.id, lyricsEntity?.lrcText, lyricsEntity?.translationText, showTranslation, targetLangCode) {
+        if (!showTranslation || triLineBundle.items.isEmpty()) {
+            isHealingMissingLines = false
+            return@LaunchedEffect
+        }
+        if (lyricRule == LyricDisplayRule.ENGLISH_ONLY && targetLangCode.equals("en", ignoreCase = true)) {
+            isHealingMissingLines = false
+            return@LaunchedEffect
+        }
+        val missing = triLineBundle.items.filter { item ->
+            item.line1Original.isNotBlank() &&
+                item.line3Translation.isBlank() &&
+                healedTranslations[item.index].isNullOrBlank()
+        }
+        if (missing.isEmpty()) {
+            isHealingMissingLines = false
+            return@LaunchedEffect
+        }
+        isHealingMissingLines = true
+        val sem = Semaphore(5)
+        val srcHint = triLineBundle.detectedSourceCode.takeIf { !it.equals(targetLangCode, ignoreCase = true) } ?: "auto"
+        coroutineScope {
+            missing.map { item ->
+                async(Dispatchers.IO) {
+                    sem.withPermit {
+                        val query = if (item.rule == LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE && item.line2Secondary.isNotBlank()) {
+                            item.line2Secondary
+                        } else {
+                            item.line1Original
+                        }
+                        var tr = LyricsTranslator.translateSingleLine(query, srcHint, targetLangCode)
+                        if (tr.isBlank() || (targetLangCode.equals("en", ignoreCase = true) && LyricsTranslator.hasNonLatinScript(tr))) {
+                            tr = LyricsTranslator.translateSingleLine(item.line1Original, "auto", targetLangCode)
+                        }
+                        if (tr.isNotBlank()) {
+                            healedTranslations[item.index] = tr
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        isHealingMissingLines = false
+    }
+
+    // Radio Tap-to-Sync Clock (for live radio streams where ExoPlayer currentPosition is broadcast uptime)
+    var radioAnchorSongMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(0L) }
+    var radioAnchorWallMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(System.currentTimeMillis()) }
+    var radioAutoSyncOn by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf(false) }
+    var radioDriftMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(220L) }
+    var radioLiveClockMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(0L) }
+
+    LaunchedEffect(isRadioStream, radioAutoSyncOn, radioAnchorSongMs, radioAnchorWallMs, radioDriftMs) {
+        while (isActive && isRadioStream && radioAutoSyncOn) {
+            val elapsed = (System.currentTimeMillis() - radioAnchorWallMs).coerceAtLeast(0L)
+            radioLiveClockMs = (radioAnchorSongMs + elapsed + radioDriftMs).coerceAtLeast(0L)
+            delay(45L)
+        }
+    }
+
+    val offsetMs = lyricsEntity?.offsetMs ?: 0L
+    val effectiveLyricsPosMs = if (isRadioStream) {
+        if (radioAutoSyncOn) radioLiveClockMs else -1L
+    } else {
+        (playback.positionMs + lyricsLatencyPreset.leadMs + offsetMs).coerceAtLeast(0L)
+    }
+
+    val activeLyricIdx = remember(triLineBundle, playback.positionMs, offsetMs, lyricsLatencyPreset, isRadioStream, radioAutoSyncOn, radioLiveClockMs) {
+        if (isRadioStream) {
+            if (!radioAutoSyncOn || !triLineBundle.parsed.isSynced) -1
+            else LrcParser.activeLineIndex(triLineBundle.parsed, radioLiveClockMs, 0L)
+        } else {
+            TriLineLyricsResolver.resolveActiveIndex(
+                bundle = triLineBundle,
+                positionMs = playback.positionMs,
+                offsetMs = offsetMs,
+                latencyLeadMs = lyricsLatencyPreset.leadMs
+            )
+        }
+    }
+    val activeLyricLine = triLineBundle.items.getOrNull(activeLyricIdx)?.line1Original.orEmpty()
+    val pomodoroText = String.format(Locale.US, "%02d:%02d", playback.pomodoroRemainingSec / 60, playback.pomodoroRemainingSec % 60)
 
     val visActive = settings.visualizerMode != "OFF" && settings.visualizerOnPlayer
 
@@ -534,7 +647,7 @@ fun PlayerTabScreen(
                                 .size(42.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(tokens.palette.surface)
-                                .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
                                 .testTag("np_collapse_button")
                                 .bouncyClick {
                                     if (mode != "DECK") mode = "DECK" else onCollapse()
@@ -631,7 +744,7 @@ fun PlayerTabScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(2.2.dp)
-                                .background(tokens.palette.ink)
+                                .background(tokens.palette.borderColor)
                         )
                     }
                 }
@@ -685,7 +798,7 @@ fun PlayerTabScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(tokens.palette.cardHighlight)
-                                    .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                    .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
                                     .bouncyClick { showStageGridSheet = true }
                                     .padding(horizontal = 14.dp, vertical = 7.dp)
                                     .testTag("np_stage_grid_btn"),
@@ -715,7 +828,7 @@ fun PlayerTabScreen(
                                     .size(34.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(tokens.palette.surface)
-                                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
                                     .bouncyClick { onToggleDarkMode() },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -813,7 +926,7 @@ fun PlayerTabScreen(
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(16.dp))
                                                 .background(tokens.palette.surface)
-                                                .border(2.4.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
+                                                .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
                                                 .padding(14.dp),
                                             verticalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
@@ -956,7 +1069,7 @@ fun PlayerTabScreen(
                                                 BrutalMechanicalButton(
                                                     onClick = {
                                                         mode = "LYRICS"
-                                                        if (parsedLyrics.lines.isEmpty() && track != null) {
+                                                        if (triLineBundle.items.isEmpty() && track != null) {
                                                             onSelectLyricsProviderAndFetch(LyricsProvider.AUTO, track.title, track.artist)
                                                         }
                                                     },
@@ -994,7 +1107,7 @@ fun PlayerTabScreen(
                                                         .fillMaxWidth()
                                                         .clip(RoundedCornerShape(12.dp))
                                                         .background(tokens.palette.surface)
-                                                        .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                                        .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
                                                         .bouncyClick { onSelectTrack(nextTrk) }
                                                         .padding(8.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
@@ -1037,14 +1150,28 @@ fun PlayerTabScreen(
                             "LYRICS" -> {
                                 val lyricsListState = rememberLazyListState()
                                 LaunchedEffect(activeLyricIdx) {
-                                    if (activeLyricIdx >= 0 && activeLyricIdx < parsedLyrics.lines.size) {
+                                    if (activeLyricIdx >= 0 && activeLyricIdx < triLineBundle.items.size) {
                                         runCatching {
                                             lyricsListState.animateScrollToItem((activeLyricIdx - 1).coerceAtLeast(0))
                                         }
                                     }
                                 }
 
+                                val ruleBadgeLabel = when (lyricRule) {
+                                    LyricDisplayRule.NON_LATIN_TRILINE ->
+                                        "3-LINE · ${triLineBundle.detectedSourceCode.uppercase(Locale.US)} + PRON + ${targetLangCode.uppercase(Locale.US)}"
+                                    LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE ->
+                                        "3-LINE · ROM + ${triLineBundle.detectedSourceCode.uppercase(Locale.US)} + ${targetLangCode.uppercase(Locale.US)}"
+                                    LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE ->
+                                        "3-LINE · FILIPINO + BAYBAYIN + ${targetLangCode.uppercase(Locale.US)}"
+                                    LyricDisplayRule.LATIN_BILINGUAL ->
+                                        "2-LINE · ORIG + ${targetLangCode.uppercase(Locale.US)}"
+                                    LyricDisplayRule.ENGLISH_ONLY ->
+                                        "1-LINE · ENGLISH"
+                                }
+
                                 Column(modifier = Modifier.fillMaxSize()) {
+                                    // ZERO-CROP EDGE-TO-EDGE LYRICS HEADER
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1132,17 +1259,15 @@ fun PlayerTabScreen(
                                             )
                                             LyricsActionChip(
                                                 icon = Icons.Rounded.Translate,
-                                                label = if (showTranslation && !hasAnyTranslation && lyricRule != LyricDisplayRule.ENGLISH_ONLY && parsedLyrics.lines.isNotEmpty()) {
-                                                    "Translating..."
-                                                } else "Translate",
+                                                label = if (isHealingMissingLines) "Translating..." else "Translate",
                                                 active = showTranslation,
                                                 activeColor = Color(0xFFFFD84D),
                                                 onClick = {
                                                     val next = !showTranslation
                                                     showTranslation = next
-                                                    if (next && !hasAnyTranslation) {
+                                                    if (next && !hasAnyLine3Translation) {
                                                         lastRequestedTranslationTrackId = track?.id
-                                                        onTranslateLyrics(settings.lyricsTranslationTargetLang)
+                                                        onTranslateLyrics(targetLangCode)
                                                     }
                                                 }
                                             )
@@ -1172,34 +1297,225 @@ fun PlayerTabScreen(
                                                     }
                                                 }
                                             )
+                                            LyricsActionChip(
+                                                icon = Icons.Rounded.Speed,
+                                                label = if (offsetMs == 0L) "Sync" else "${if (offsetMs > 0) "+" else ""}${offsetMs}ms",
+                                                active = showLyricsSyncBar || offsetMs != 0L,
+                                                activeColor = Color(0xFFCCFF00),
+                                                onClick = { showLyricsSyncBar = !showLyricsSyncBar }
+                                            )
                                         }
 
-                                        AnimatedVisibility(visible = showKaraokeBar) {
+                                        // Live 3-Line Rule & Healing Status Strip
+                                        if (triLineBundle.items.isNotEmpty()) {
                                             Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(9.dp))
+                                                    .background(Color(0xFF14151E))
+                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    if (isHealingMissingLines || lyricsFetchStatus.isLoading) {
+                                                        CircularProgressIndicator(
+                                                            modifier = Modifier.size(12.dp),
+                                                            strokeWidth = 2.dp,
+                                                            color = Color(0xFFCCFF00)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = when {
+                                                            isHealingMissingLines -> "COMPLETING EVERY TRANSLATION LINE..."
+                                                            isRadioStream -> "RADIO · ${triLineBundle.items.size} LINES · TAP LINE TO SYNC"
+                                                            else -> "$ruleBadgeLabel · ${triLineBundle.items.size} LINES"
+                                                        },
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black,
+                                                            fontSize = 8.5.sp
+                                                        ),
+                                                        color = Color(0xFFCCFF00),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Text(
+                                                    text = if (isRadioStream) {
+                                                        if (radioAutoSyncOn) "SYNC ON" else "TAP LINE"
+                                                    } else {
+                                                        lyricsLatencyPreset.label
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = tokens.monoFont,
+                                                        fontWeight = FontWeight.Black,
+                                                        fontSize = 8.5.sp
+                                                    ),
+                                                    color = Color(0xFF7CD4FF),
+                                                    modifier = Modifier.clickable {
+                                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                        if (isRadioStream) {
+                                                            radioAutoSyncOn = !radioAutoSyncOn
+                                                        } else {
+                                                            lyricsLatencyPreset = lyricsLatencyPreset.next()
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+
+                                        // Collapsible Zero-Delay Timing Offset & Latency Preset Bar
+                                        AnimatedVisibility(
+                                            visible = showLyricsSyncBar,
+                                            enter = expandVertically() + fadeIn(),
+                                            exit = shrinkVertically() + fadeOut()
+                                        ) {
+                                            Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .clip(RoundedCornerShape(12.dp))
                                                     .background(tokens.palette.surface2)
-                                                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
-                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(7.dp)
                                             ) {
-                                                Text(
-                                                    text = "VOCAL CUT",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                                    color = tokens.palette.ink
-                                                )
-                                                Slider(
-                                                    value = settings.karaokeStrength.coerceIn(0f, 1f),
-                                                    onValueChange = onKaraokeChange,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                Text(
-                                                    text = "${(settings.karaokeStrength * 100).toInt()}%",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                                    color = tokens.palette.accent
-                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = if (isRadioStream) {
+                                                            "RADIO DRIFT: ${if (radioDriftMs > 0) "+" else ""}${radioDriftMs}ms"
+                                                        } else {
+                                                            "SYNC OFFSET: ${if (offsetMs > 0) "+" else ""}${offsetMs}ms"
+                                                        },
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                                                        color = tokens.palette.ink
+                                                    )
+                                                    if (!isRadioStream) {
+                                                        OrngPillBadge(
+                                                            text = lyricsLatencyPreset.label,
+                                                            bgColor = Color(0xFFC7B8FF),
+                                                            contentColor = Color(0xFF111111),
+                                                            useMono = true,
+                                                            modifier = Modifier.bouncyClick {
+                                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                                lyricsLatencyPreset = lyricsLatencyPreset.next()
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    listOf(
+                                                        "-0.5s" to -500L,
+                                                        "-0.1s" to -100L,
+                                                        "RESET" to 0L,
+                                                        "+0.1s" to 100L,
+                                                        "+0.5s" to 500L
+                                                    ).forEach { (lbl, delta) ->
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .background(if (delta == 0L) Color(0xFFFFD84D) else Color(0xFFCCFF00))
+                                                                .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                                                .bouncyClick {
+                                                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                                    if (isRadioStream) {
+                                                                        radioDriftMs = if (delta == 0L) 220L else radioDriftMs + delta
+                                                                    } else if (track != null) {
+                                                                        if (delta == 0L) onSetLyricsOffsetMs(track.id, 0L)
+                                                                        else onNudgeLyricsOffset(track.id, delta)
+                                                                    }
+                                                                }
+                                                                .padding(vertical = 6.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                text = lbl,
+                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                    fontFamily = tokens.monoFont,
+                                                                    fontWeight = FontWeight.Black,
+                                                                    fontSize = 9.sp
+                                                                ),
+                                                                color = Color(0xFF111111)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Collapsible STFT Zero-Voice Karaoke Bar with 1-Tap Presets
+                                        AnimatedVisibility(visible = showKaraokeBar) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(tokens.palette.surface2)
+                                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
+                                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "VOCAL CUT",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                        color = tokens.palette.ink
+                                                    )
+                                                    Slider(
+                                                        value = settings.karaokeStrength.coerceIn(0f, 1f),
+                                                        onValueChange = onKaraokeChange,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Text(
+                                                        text = "${(settings.karaokeStrength * 100).toInt()}%",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                        color = tokens.palette.accent
+                                                    )
+                                                }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    listOf("OFF" to 0f, "GUIDE 55%" to 0.55f, "CLEAN 85%" to 0.85f, "PURE 100%" to 1.0f).forEach { (lbl, v) ->
+                                                        val picked = abs(settings.karaokeStrength - v) < 0.06f
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .clip(RoundedCornerShape(7.dp))
+                                                                .background(if (picked) Color(0xFFFF9DE2) else tokens.palette.surface)
+                                                                .border(1.5.dp, Color(0xFF111111), RoundedCornerShape(7.dp))
+                                                                .bouncyClick { onKaraokeChange(v) }
+                                                                .padding(vertical = 4.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                text = lbl,
+                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                    fontFamily = tokens.monoFont,
+                                                                    fontWeight = FontWeight.Black,
+                                                                    fontSize = 8.5.sp
+                                                                ),
+                                                                color = if (picked) Color(0xFF111111) else tokens.palette.ink,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1207,10 +1523,10 @@ fun PlayerTabScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(2.2.dp)
-                                            .background(tokens.palette.ink)
+                                            .background(tokens.palette.borderColor)
                                     )
 
-                                    if (parsedLyrics.lines.isEmpty()) {
+                                    if (triLineBundle.items.isEmpty()) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
@@ -1255,78 +1571,15 @@ fun PlayerTabScreen(
                                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = navBottomInset + 32.dp),
                                             verticalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            itemsIndexed(parsedLyrics.lines) { idx, line ->
+                                            itemsIndexed(triLineBundle.items, key = { idx, it -> "np_lrc_${idx}_${it.timestampMs}" }) { idx, item ->
                                                 val isCurrent = idx == activeLyricIdx
-                                                val pronFromSheet = parsedPronunciation.lines.getOrNull(idx)?.text
-                                                    ?: parsedPronunciation.lines.firstOrNull { abs(it.timestampMs - line.timestampMs) < 900L }?.text
-                                                    ?: ""
-
-                                                // Strict 1-Line / 2-Line / 3-Line Resolver:
-                                                // - English -> 1 line (Original)
-                                                // - Latin -> 2 lines (Original -> English Translation)
-                                                // - Non-Latin -> 3 lines (Original -> Pronunciation -> English Translation)
-                                                // - Romanized Non-Latin -> 3 lines (Romanized -> Native Script -> English Translation)
-                                                // - Filipino -> 3 lines (Original -> Baybayin -> English Translation)
-                                                val (line1Primary, line2Secondary, line3English) = remember(
-                                                    line.text,
-                                                    line.translation,
-                                                    pronFromSheet,
-                                                    lyricRule,
-                                                    settings.lyricsTranslationTargetLang
-                                                ) {
-                                                    val orig = line.text.trim()
-                                                    if (lyricRule == LyricDisplayRule.ENGLISH_ONLY &&
-                                                        settings.lyricsTranslationTargetLang.equals("en", ignoreCase = true)
-                                                    ) {
-                                                        Triple(orig, "", "")
-                                                    } else {
-                                                        val rawTrans = line.translation.trim()
-                                                        val transParts = rawTrans.split('\n').map { it.trim() }.filter { it.isNotBlank() }
-
-                                                        when (lyricRule) {
-                                                            LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> {
-                                                                val baybayin = when {
-                                                                    transParts.size >= 2 -> transParts[0]
-                                                                    pronFromSheet.isNotBlank() -> pronFromSheet.trim()
-                                                                    else -> LyricsTranslator.toBaybayin(orig)
-                                                                }
-                                                                val english = when {
-                                                                    transParts.size >= 2 -> transParts[1]
-                                                                    transParts.size == 1 && transParts[0] != baybayin -> transParts[0]
-                                                                    else -> ""
-                                                                }
-                                                                Triple(orig, baybayin, english)
-                                                            }
-
-                                                            LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE -> {
-                                                                val nativeScript = if (transParts.size >= 2) transParts[0]
-                                                                else if (transParts.size == 1 && LyricsTranslator.hasNonLatinScript(transParts[0])) transParts[0]
-                                                                else pronFromSheet.trim()
-                                                                val english = if (transParts.size >= 2) transParts[1]
-                                                                else if (transParts.size == 1 && !LyricsTranslator.hasNonLatinScript(transParts[0])) transParts[0]
-                                                                else ""
-                                                                Triple(orig, nativeScript, english)
-                                                            }
-
-                                                            LyricDisplayRule.NON_LATIN_TRILINE -> {
-                                                                val pron = pronFromSheet.trim()
-                                                                    .ifBlank { LyricsTranslator.offlinePhoneticTransliterate(orig) }
-                                                                val english = transParts.lastOrNull()
-                                                                    ?.takeIf { !it.equals(orig, ignoreCase = true) }
-                                                                    .orEmpty()
-                                                                Triple(orig, pron, english)
-                                                            }
-
-                                                            else -> {
-                                                                // Latin bilingual (French, Spanish, German, Dutch, etc.): 2 lines
-                                                                val english = transParts.lastOrNull()
-                                                                    ?.takeIf { !it.equals(orig, ignoreCase = true) }
-                                                                    .orEmpty()
-                                                                Triple(orig, "", english)
-                                                            }
-                                                        }
-                                                    }
-                                                }
+                                                val isPast = activeLyricIdx >= 0 && idx < activeLyricIdx
+                                                val line1Primary = item.line1Original
+                                                val line2Secondary = item.line2Secondary
+                                                val line3English = item.line3Translation.ifBlank { healedTranslations[idx].orEmpty() }
+                                                val lineProgress = if (isCurrent && parsedLyrics.isSynced && effectiveLyricsPosMs >= 0L) {
+                                                    TriLineLyricsResolver.computeLineProgress(item, effectiveLyricsPosMs)
+                                                } else if (isPast) 1f else 0f
 
                                                 val cardBg = if (isCurrent) Color(0xFFCCFF00) else tokens.palette.surface
                                                 val primaryInk = if (isCurrent) Color(0xFF111111) else tokens.palette.ink
@@ -1351,15 +1604,57 @@ fun PlayerTabScreen(
                                                             .background(cardBg)
                                                             .border(
                                                                 width = if (isCurrent) 2.6.dp else 1.8.dp,
-                                                                color = tokens.palette.ink,
+                                                                color = if (isCurrent) Color(0xFF111111) else tokens.palette.borderColor,
                                                                 shape = RoundedCornerShape(14.dp)
                                                             )
                                                             .bouncyClick {
-                                                                if (parsedLyrics.isSynced) onSeekMs(line.timestampMs)
+                                                                if (parsedLyrics.isSynced) {
+                                                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                                    if (isRadioStream) {
+                                                                        radioAnchorSongMs = item.timestampMs
+                                                                        radioAnchorWallMs = System.currentTimeMillis()
+                                                                        radioAutoSyncOn = true
+                                                                    } else {
+                                                                        onSeekMs(item.timestampMs)
+                                                                    }
+                                                                }
                                                             }
                                                             .padding(horizontal = 14.dp, vertical = if (isCurrent) 14.dp else 11.dp),
                                                         verticalArrangement = Arrangement.spacedBy(7.dp)
                                                     ) {
+                                                        // Live vocal progress sweep on active line
+                                                        if (isCurrent && parsedLyrics.isSynced) {
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Text(
+                                                                    text = LrcParser.formatTimestamp(item.timestampMs),
+                                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                                        fontFamily = tokens.monoFont,
+                                                                        fontWeight = FontWeight.Black,
+                                                                        fontSize = 9.sp
+                                                                    ),
+                                                                    color = Color(0xFF111111)
+                                                                )
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .width(72.dp)
+                                                                        .height(5.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(Color(0x33111111))
+                                                                ) {
+                                                                    Box(
+                                                                        modifier = Modifier
+                                                                            .fillMaxWidth(lineProgress.coerceIn(0.06f, 1f))
+                                                                            .fillMaxHeight()
+                                                                            .background(Color(0xFF111111))
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+
                                                         // LINE 1: Original (or Romanized) Lyrics
                                                         Text(
                                                             text = line1Primary,
@@ -1398,7 +1693,7 @@ fun PlayerTabScreen(
                                                             }
                                                         }
 
-                                                        // LINE 3: English / Target Translation (Always on its own line below!)
+                                                        // LINE 3: English / Target Translation (Guaranteed on its own line!)
                                                         if (showTranslation && line3English.isNotBlank()) {
                                                             Column(
                                                                 modifier = Modifier.fillMaxWidth(),
@@ -1444,7 +1739,7 @@ fun PlayerTabScreen(
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(12.dp))
                                                 .background(if (isCur) Color(0xFFCCFF00) else tokens.palette.surface)
-                                                .border(if (isCur) 2.4.dp else 1.8.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                                .border(if (isCur) 2.4.dp else 1.8.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
                                                 .clickable { onSelectTrack(qTrack) }
                                                 .padding(10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -1693,7 +1988,7 @@ fun PlayerTabScreen(
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(18.dp))
                                                 .background(tokens.palette.surface)
-                                                .border(2.4.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
+                                                .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
                                                 .padding(14.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -1702,7 +1997,7 @@ fun PlayerTabScreen(
                                                 modifier = Modifier
                                                     .size(86.dp)
                                                     .clip(RoundedCornerShape(12.dp))
-                                                    .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                                    .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
                                             ) {
                                                 GenerativeAlbumCover(track = track, size = 86.dp, cornerRadius = 12.dp)
                                             }
@@ -1777,7 +2072,7 @@ fun PlayerTabScreen(
                                                     .fillMaxWidth()
                                                     .clip(RoundedCornerShape(16.dp))
                                                     .background(Color(0xFF14151E))
-                                                    .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
+                                                    .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
                                                     .padding(14.dp),
                                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
@@ -1810,7 +2105,7 @@ fun PlayerTabScreen(
                                                 ) {
                                                     listOf(
                                                         "${track.codec.uppercase()} ${track.bitDepth}B",
-                                                        "32-BIT DSP",
+                                                        "64-BIT DSP",
                                                         if (settings.eqEnabled) "10-BAND EQ" else "DIRECT",
                                                         "OUTPUT"
                                                     ).forEachIndexed { idx, node ->
@@ -1918,7 +2213,7 @@ fun PlayerTabScreen(
                                                     .fillMaxWidth()
                                                     .clip(RoundedCornerShape(16.dp))
                                                     .background(tokens.palette.surface)
-                                                    .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
+                                                    .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
                                                     .padding(14.dp),
                                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
@@ -2348,7 +2643,7 @@ fun PlayerTabScreen(
                                                             .fillMaxSize()
                                                             .clip(RoundedCornerShape(coverRadius))
                                                             .background(tokens.palette.surface)
-                                                            .border(3.dp, tokens.palette.ink, RoundedCornerShape(coverRadius))
+                                                            .border(3.dp, tokens.palette.borderColor, RoundedCornerShape(coverRadius))
                                                             .combinedClickable(
                                                                 onClick = {
                                                                     if (activeLyricLine.isNotBlank()) mode = "LYRICS"
@@ -2459,7 +2754,7 @@ fun PlayerTabScreen(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(tokens.palette.surface)
-                                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
+                                .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
                                 .combinedClickable(
                                     onClick = {},
                                     onLongClick = { showTrackMenuSheet = true }
@@ -2511,7 +2806,7 @@ fun PlayerTabScreen(
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(tokens.palette.surface2)
-                                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
                                     .bouncyClick {
                                         if (track != null) {
                                             onStartTrackRadio(track)
@@ -2528,7 +2823,7 @@ fun PlayerTabScreen(
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (track?.isFavorite == true) Color(0xFFFF9DE2) else tokens.palette.surface2)
-                                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
                                     .bouncyClick {
                                         if (track != null) {
                                             sparkleBurstKey++
@@ -2703,7 +2998,7 @@ fun PlayerTabScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(2.2.dp)
-                                .background(tokens.palette.ink)
+                                .background(tokens.palette.borderColor)
                         )
                     }
                     Box(
@@ -2725,7 +3020,7 @@ fun PlayerTabScreen(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(tokens.palette.surface)
-                                .border(2.4.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
+                                .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
                                 .padding(5.dp),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -2748,7 +3043,7 @@ fun PlayerTabScreen(
                                         .then(if (active) Modifier.border(2.dp, Color(0xFF111111), RoundedCornerShape(11.dp)) else Modifier)
                                         .bouncyClick {
                                             mode = key
-                                            if (key == "LYRICS" && parsedLyrics.lines.isEmpty() && track != null) {
+                                            if (key == "LYRICS" && triLineBundle.items.isEmpty() && track != null) {
                                                 onSelectLyricsProviderAndFetch(LyricsProvider.AUTO, track.title, track.artist)
                                             }
                                         }
@@ -2844,7 +3139,7 @@ fun PlayerTabScreen(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(if (isCur) Color(0xFFCCFF00) else tokens.palette.surface)
-                                    .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
+                                    .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
                                     .clickable { onSelectTrack(item) }
                                     .padding(horizontal = 10.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -2927,7 +3222,7 @@ fun PlayerTabScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
             ) {
@@ -3181,7 +3476,6 @@ fun PlayerTabScreen(
                                         )
                                     }
 
-                                    // Crisp visual seekbar preview directly beside the style name!
                                     SeekbarStyleMiniPreview(
                                         styleId = st.id,
                                         activeColor = barActive,
@@ -3325,7 +3619,7 @@ fun PlayerTabScreen(
                                                             .size(12.dp)
                                                             .clip(CircleShape)
                                                             .background(if (isSelected) Color(0xFF111111) else item.accent)
-                                                            .border(1.4.dp, tokens.palette.ink, CircleShape)
+                                                            .border(1.4.dp, Color(0xFF111111), CircleShape)
                                                     )
                                                     Text(
                                                         text = if (isSelected) "ACTIVE" else item.tag,
@@ -3422,7 +3716,7 @@ fun PlayerTabScreen(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(tokens.palette.surface)
-                                    .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                    .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
                                     .padding(14.dp)
                             ) {
                                 if (note.isEmpty()) {
@@ -3628,7 +3922,7 @@ private fun InfoMetricTile(
                 .fillMaxWidth()
                 .clip(shape)
                 .background(tokens.palette.surface)
-                .border(2.dp, tokens.palette.ink, shape)
+                .border(2.dp, tokens.palette.borderColor, shape)
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -3869,7 +4163,7 @@ private fun LyricsActionChip(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(if (active) activeColor else tokens.palette.surface2)
-            .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+            .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
             .bouncyClick(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
