@@ -1,13 +1,18 @@
 package com.example.orng.online
 
+import android.content.ContentValues
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +23,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.util.Locale
@@ -54,15 +60,15 @@ data class DownloadTaskProgress(
 /**
  * Pure Native Offline Media Downloader for BOUNZE!:
  * - Uses the exact resolved InnerTube / Piped User-Agent to prevent HTTP 403 rejections.
- * - Uses 2 MB chunked Range requests with automatic retry to bypass CDN throttling.
+ * - Uses 2 MB chunked Range requests with exponential backoff & byte-offset resume.
  * - Supports true 1080p/720p HD offline video by natively muxing adaptive MP4 video + M4A audio
- *   via Android MediaExtractor + MediaMuxer, with automatic fallback to muxed MP4.
+ *   via Android MediaExtractor + MediaMuxer with normalized PTS timestamps, plus automatic fallback.
  * - Stores files atomically in app-private storage (`bounze_downloads/audio` & `bounze_downloads/video`).
  */
 object OfflineMediaDownloader {
 
     private const val CHUNK_SIZE_BYTES = 2L * 1024L * 1024L // 2 MB chunks to avoid CDN throttling
-    private const val MAX_CHUNK_RETRIES = 3
+    private const val MAX_CHUNK_RETRIES = 4
     private const val MUX_BUFFER_BYTES = 1024 * 1024 // 1 MB sample buffer
     private const val PROGRESS_EMIT_INTERVAL_MS = 120L
 
@@ -190,6 +196,61 @@ object OfflineMediaDownloader {
             File(context.filesDir, "bounze_downloads").deleteRecursively()
         }
         refreshDownloads(context)
+    }
+
+    /**
+     * Exports an already-downloaded offline item to the public Music/BOUNZE or Movies/BOUNZE folder.
+     */
+    suspend fun exportToPublicMediaStore(
+        context: Context,
+        item: OfflineDownloadItem
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val src = File(item.localPath)
+            if (!src.exists()) return@runCatching false
+            val safeName = "${item.artist} - ${item.title}"
+                .replace(Regex("[^A-Za-z0-9 ._\\-]"), "")
+                .trim()
+                .ifBlank { item.videoId }
+                .take(80)
+            val ext = src.extension.ifBlank { if (item.isVideo) "mp4" else "m4a" }
+            val mime = if (item.isVideo) "video/mp4" else "audio/mp4"
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val collection = if (item.isVideo) {
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                } else {
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                }
+                val relPath = if (item.isVideo) {
+                    "${Environment.DIRECTORY_MOVIES}/BOUNZE"
+                } else {
+                    "${Environment.DIRECTORY_MUSIC}/BOUNZE"
+                }
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "$safeName.$ext")
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(collection, values) ?: return@runCatching false
+                resolver.openOutputStream(uri)?.use { out ->
+                    FileInputStream(src).use { inp -> inp.copyTo(out) }
+                } ?: return@runCatching false
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                true
+            } else {
+                val baseDir = context.getExternalFilesDir(
+                    if (item.isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_MUSIC
+                ) ?: return@runCatching false
+                val outDir = File(baseDir, "BOUNZE").apply { mkdirs() }
+                src.copyTo(File(outDir, "$safeName.$ext"), overwrite = true)
+                true
+            }
+        }.getOrDefault(false)
     }
 
     suspend fun downloadMedia(
@@ -433,7 +494,6 @@ object OfflineMediaDownloader {
     ) {
         coroutineContext.ensureActive()
         if (cancelledKeys.contains(taskKey)) throw CancellationException("Download cancelled")
-        if (destFile.exists()) destFile.delete()
 
         val totalLength = probeContentLength(taskKey, url, userAgent)
         val startedAt = System.currentTimeMillis()
@@ -470,6 +530,7 @@ object OfflineMediaDownloader {
         }
 
         if (totalLength <= 0L) {
+            if (destFile.exists()) destFile.delete()
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)
@@ -501,9 +562,16 @@ object OfflineMediaDownloader {
             return
         }
 
-        var offset = 0L
+        // Resume from existing .part file if valid
+        var offset = if (destFile.exists() && destFile.length() in 1L until totalLength) {
+            destFile.length()
+        } else {
+            if (destFile.exists()) destFile.delete()
+            0L
+        }
+
         val buf = ByteArray(32 * 1024)
-        FileOutputStream(destFile).use { output ->
+        FileOutputStream(destFile, offset > 0L).use { output ->
             while (offset < totalLength) {
                 coroutineContext.ensureActive()
                 if (cancelledKeys.contains(taskKey)) throw CancellationException("Download cancelled")
@@ -548,7 +616,9 @@ object OfflineMediaDownloader {
                         throw ce
                     } catch (e: Exception) {
                         lastErr = e
-                        if (attempt == MAX_CHUNK_RETRIES) break
+                        if (attempt < MAX_CHUNK_RETRIES) {
+                            delay(attempt * 600L)
+                        }
                     }
                 }
                 if (!chunkSaved) {
@@ -629,7 +699,8 @@ object OfflineMediaDownloader {
             val buffer = ByteBuffer.allocate(MUX_BUFFER_BYTES)
             val bufferInfo = MediaCodec.BufferInfo()
 
-            fun copyTrack(extractor: MediaExtractor, targetTrack: Int) {
+            fun copyTrackNormalized(extractor: MediaExtractor, targetTrack: Int) {
+                var basePts = -1L
                 while (true) {
                     buffer.clear()
                     val sampleSize = extractor.readSampleData(buffer, 0)
@@ -639,10 +710,12 @@ object OfflineMediaDownloader {
                         extractor.advance()
                         continue
                     }
+                    if (basePts < 0L) basePts = pts
+                    val normalizedPts = (pts - basePts).coerceAtLeast(0L)
                     val flags = extractor.sampleFlags
                     bufferInfo.offset = 0
                     bufferInfo.size = sampleSize
-                    bufferInfo.presentationTimeUs = pts
+                    bufferInfo.presentationTimeUs = normalizedPts
                     bufferInfo.flags = if ((flags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
                         MediaCodec.BUFFER_FLAG_KEY_FRAME
                     } else {
@@ -653,8 +726,8 @@ object OfflineMediaDownloader {
                 }
             }
 
-            copyTrack(videoExtractor, muxVideoTrack)
-            copyTrack(audioExtractor, muxAudioTrack)
+            copyTrackNormalized(videoExtractor, muxVideoTrack)
+            copyTrackNormalized(audioExtractor, muxAudioTrack)
             true
         } catch (_: Throwable) {
             false
