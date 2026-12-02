@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -14,7 +13,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,20 +40,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -69,18 +61,16 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -98,7 +88,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.Locale
@@ -111,6 +100,17 @@ enum class AudioLatencyPreset(val id: String, val label: String, val leadMs: Lon
     BLUETOOTH("bluetooth", "BT +360ms", 360L);
 
     fun next(): AudioLatencyPreset {
+        val all = entries
+        return all[(all.indexOf(this) + 1) % all.size]
+    }
+}
+
+enum class LyricFontScalePreset(val label: String, val multiplier: Float) {
+    COMPACT("S", 0.88f),
+    NORMAL("M", 1.00f),
+    LARGE("L", 1.16f);
+
+    fun next(): LyricFontScalePreset {
         val all = entries
         return all[(all.indexOf(this) + 1) % all.size]
     }
@@ -129,6 +129,18 @@ data class TriLineLyricItem(
 ) {
     val hasLine2: Boolean get() = line2Secondary.isNotBlank()
     val hasLine3: Boolean get() = line3Translation.isNotBlank()
+
+    fun formatForCopy(): String = buildString {
+        append(line1Original)
+        if (line2Secondary.isNotBlank()) {
+            append('\n')
+            append(line2Secondary)
+        }
+        if (line3Translation.isNotBlank()) {
+            append('\n')
+            append(line3Translation)
+        }
+    }
 }
 
 data class TriLineParsedBundle(
@@ -260,7 +272,7 @@ object TriLineLyricsResolver {
         return LrcParser.activeLineIndex(
             parsed = bundle.parsed,
             positionMs = (positionMs + latencyLeadMs).coerceAtLeast(0L),
-            offsetMs = offsetMs
+            userOffsetMs = offsetMs
         )
     }
 
@@ -371,11 +383,22 @@ fun TriLineKaraokeLyricsStage(
 ) {
     val tokens = LocalOrngTokens.current
     val view = LocalView.current
+    val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
 
     var latencyPreset by remember { mutableStateOf(AudioLatencyPreset.SPEAKER) }
+    var fontScalePreset by remember { mutableStateOf(LyricFontScalePreset.NORMAL) }
     var showSyncDrawer by remember { mutableStateOf(false) }
+    var autoScrollLocked by remember { mutableStateOf(true) }
     var userTouchedScrollAtMs by remember { mutableLongStateOf(0L) }
+    var copiedFeedbackLine by remember { mutableIntStateOf(-1) }
+
+    LaunchedEffect(copiedFeedbackLine) {
+        if (copiedFeedbackLine >= 0) {
+            delay(1_200L)
+            copiedFeedbackLine = -1
+        }
+    }
 
     val bundle = remember(lrcText, translationLrc, pronunciationLrc, targetLangCode, durationMs) {
         TriLineLyricsResolver.buildBundle(
@@ -387,7 +410,6 @@ fun TriLineKaraokeLyricsStage(
         )
     }
 
-    // Per-line auto-heal translation cache so Georgian/Armenian/Kazakh/Chechen/Filipino lines NEVER miss Line 3
     val healedTranslations = remember(trackId, lrcText, targetLangCode) { mutableStateMapOf<Int, String>() }
     var isHealingMissing by remember(trackId, lrcText, targetLangCode) { mutableStateOf(false) }
 
@@ -443,11 +465,10 @@ fun TriLineKaraokeLyricsStage(
         )
     }
 
-    // Ultra-snappy auto-scroll centering the active line immediately on vocal change
-    LaunchedEffect(activeIdx, isPlaying) {
-        if (activeIdx >= 0 && bundle.items.isNotEmpty()) {
+    LaunchedEffect(activeIdx, isPlaying, autoScrollLocked) {
+        if (autoScrollLocked && activeIdx >= 0 && bundle.items.isNotEmpty()) {
             val now = System.currentTimeMillis()
-            if (now - userTouchedScrollAtMs > 2_600L) {
+            if (now - userTouchedScrollAtMs > 2_400L) {
                 val targetIndex = (activeIdx - 1).coerceAtLeast(0)
                 runCatching { listState.animateScrollToItem(targetIndex) }
             }
@@ -477,7 +498,7 @@ fun TriLineKaraokeLyricsStage(
                 .background(tokens.palette.surface)
                 .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
         ) {
-            // Top Neo-Brutalist Status & Quick Sync Header
+            // Top Neo-Brutalist Status, Font Scale & Quick Sync Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -514,6 +535,30 @@ fun TriLineKaraokeLyricsStage(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(Color(0xFF232635))
+                            .border(1.4.dp, Color(0xFF7CD4FF).copy(alpha = 0.55f), RoundedCornerShape(7.dp))
+                            .bouncyClick {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                fontScalePreset = fontScalePreset.next()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Icon(Icons.Rounded.FormatSize, contentDescription = "Font size", tint = Color(0xFF7CD4FF), modifier = Modifier.size(12.dp))
+                            Text(
+                                text = fontScalePreset.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 8.5.sp
+                                ),
+                                color = Color.White
+                            )
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(7.dp))
@@ -592,26 +637,49 @@ fun TriLineKaraokeLyricsStage(
                             ),
                             color = tokens.palette.ink
                         )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(Color(0xFFC7B8FF))
-                                .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(7.dp))
-                                .bouncyClick {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    latencyPreset = latencyPreset.next()
-                                }
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = latencyPreset.label,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 9.sp
-                                ),
-                                color = Color(0xFF111111)
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (autoScrollLocked) Color(0xFFCCFF00) else Color(0xFFFF9DE2))
+                                    .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(7.dp))
+                                    .bouncyClick {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        autoScrollLocked = !autoScrollLocked
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = if (autoScrollLocked) "FOLLOW" else "FREE",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 8.5.sp
+                                    ),
+                                    color = Color(0xFF111111)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color(0xFFC7B8FF))
+                                    .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(7.dp))
+                                    .bouncyClick {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        latencyPreset = latencyPreset.next()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = latencyPreset.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 8.5.sp
+                                    ),
+                                    color = Color(0xFF111111)
+                                )
+                            }
                         }
                     }
 
@@ -707,39 +775,74 @@ fun TriLineKaraokeLyricsStage(
                     }
                 }
             } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .brutalElasticOverscroll(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    itemsIndexed(bundle.items, key = { idx, item -> "tri_${idx}_${item.timestampMs}" }) { idx, item ->
-                        val isActive = idx == activeIdx
-                        val isPast = activeIdx >= 0 && idx < activeIdx
-                        val line3Final = item.line3Translation.ifBlank { healedTranslations[idx].orEmpty() }
-                        val lineProgress = if (isActive && bundle.parsed.isSynced) {
-                            TriLineLyricsResolver.computeLineProgress(item, effectivePosMs)
-                        } else if (isPast) 1f else 0f
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .brutalElasticOverscroll(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        itemsIndexed(bundle.items, key = { idx, item -> "tri_${idx}_${item.timestampMs}" }) { idx, item ->
+                            val isActive = idx == activeIdx
+                            val isPast = activeIdx >= 0 && idx < activeIdx
+                            val line3Final = item.line3Translation.ifBlank { healedTranslations[idx].orEmpty() }
+                            val resolvedItem = item.copy(line3Translation = line3Final)
+                            val lineProgress = if (isActive && bundle.parsed.isSynced) {
+                                TriLineLyricsResolver.computeLineProgress(resolvedItem, effectivePosMs)
+                            } else if (isPast) 1f else 0f
 
-                        TriLineLyricRowCard(
-                            item = item.copy(line3Translation = line3Final),
-                            isActive = isActive,
-                            isPast = isPast,
-                            isSynced = bundle.parsed.isSynced,
-                            lineProgress = lineProgress,
-                            showLine2 = showPronunciation,
-                            showLine3 = showTranslation,
-                            onClick = {
-                                userTouchedScrollAtMs = System.currentTimeMillis()
-                                if (bundle.parsed.isSynced) {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    onSeekMs(item.timestampMs)
+                            TriLineLyricRowCard(
+                                item = resolvedItem,
+                                isActive = isActive,
+                                isPast = isPast,
+                                isSynced = bundle.parsed.isSynced,
+                                lineProgress = lineProgress,
+                                showLine2 = showPronunciation,
+                                showLine3 = showTranslation,
+                                fontScale = fontScalePreset.multiplier,
+                                showCopiedBadge = copiedFeedbackLine == idx,
+                                onCopyStanza = {
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    clipboard.setText(AnnotatedString(resolvedItem.formatForCopy()))
+                                    copiedFeedbackLine = idx
+                                },
+                                onClick = {
+                                    userTouchedScrollAtMs = System.currentTimeMillis()
+                                    if (bundle.parsed.isSynced) {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        onSeekMs(item.timestampMs)
+                                    }
                                 }
+                            )
+                        }
+                    }
+
+                    // Snap back to active line pill if auto-scroll was paused or user scrolled away
+                    if (activeIdx >= 0 && !autoScrollLocked) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(12.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFCCFF00))
+                                .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                .bouncyClick {
+                                    autoScrollLocked = true
+                                    userTouchedScrollAtMs = 0L
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Rounded.MyLocation, contentDescription = "Follow lyrics", tint = Color(0xFF111111), modifier = Modifier.size(14.dp))
+                                Text(
+                                    "LIVE LINE",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                    color = Color(0xFF111111)
+                                )
                             }
-                        )
+                        }
                     }
                 }
             }
@@ -756,6 +859,9 @@ fun TriLineLyricRowCard(
     lineProgress: Float,
     showLine2: Boolean,
     showLine3: Boolean,
+    fontScale: Float = 1.0f,
+    showCopiedBadge: Boolean = false,
+    onCopyStanza: (() -> Unit)? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -791,6 +897,7 @@ fun TriLineLyricRowCard(
         else -> Color(0xFF1C4E80)
     }
     val shape = RoundedCornerShape(14.dp)
+    val scale = fontScale.coerceIn(0.82f, 1.25f)
 
     Box(
         modifier = modifier
@@ -821,15 +928,15 @@ fun TriLineLyricRowCard(
                 .padding(horizontal = 13.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            // Optional timestamp + live vocal sweep indicator on active line
-            if (isSynced) {
+            // Optional timestamp + live vocal sweep indicator + quick copy action
+            if (isSynced || onCopyStanza != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = LrcParser.formatTimestamp(item.timestampMs),
+                        text = if (isSynced) LrcParser.formatTimestamp(item.timestampMs) else String.format(Locale.US, "#%02d", item.index + 1),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
@@ -837,20 +944,44 @@ fun TriLineLyricRowCard(
                         ),
                         color = if (isActive) Color(0xFF111111) else tokens.palette.inkMuted.copy(alpha = 0.72f)
                     )
-                    if (isActive) {
-                        Box(
-                            modifier = Modifier
-                                .width(64.dp)
-                                .height(5.dp)
-                                .clip(CircleShape)
-                                .background(Color(0x33111111))
-                        ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (isActive && isSynced) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(lineProgress.coerceIn(0.05f, 1f))
-                                    .fillMaxHeight()
+                                    .width(64.dp)
+                                    .height(5.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x33111111))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(lineProgress.coerceIn(0.05f, 1f))
+                                        .fillMaxHeight()
+                                        .background(Color(0xFF111111))
+                                )
+                            }
+                        }
+                        if (onCopyStanza != null && (isActive || showCopiedBadge)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
                                     .background(Color(0xFF111111))
-                            )
+                                    .clickable { onCopyStanza() }
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy line", tint = Color(0xFFCCFF00), modifier = Modifier.size(10.dp))
+                                    Text(
+                                        text = if (showCopiedBadge) "COPIED" else "COPY",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 7.5.sp
+                                        ),
+                                        color = Color(0xFFCCFF00)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -862,8 +993,8 @@ fun TriLineLyricRowCard(
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = tokens.displayFont,
                     fontWeight = FontWeight.Black,
-                    fontSize = if (isActive) 18.sp else 15.5.sp,
-                    lineHeight = if (isActive) 23.sp else 20.sp
+                    fontSize = ((if (isActive) 18f else 15.5f) * scale).sp,
+                    lineHeight = ((if (isActive) 23f else 20f) * scale).sp
                 ),
                 color = line1Color
             )
@@ -898,8 +1029,8 @@ fun TriLineLyricRowCard(
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontStyle = if (item.rule == LyricDisplayRule.NON_LATIN_TRILINE) FontStyle.Italic else FontStyle.Normal,
-                            fontSize = if (isActive) 14.5.sp else 13.sp,
-                            lineHeight = 18.sp
+                            fontSize = ((if (isActive) 14.5f else 13f) * scale).sp,
+                            lineHeight = (18f * scale).sp
                         ),
                         color = line2Color,
                         modifier = Modifier.weight(1f)
@@ -934,8 +1065,8 @@ fun TriLineLyricRowCard(
                         text = item.line3Translation,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            fontSize = if (isActive) 14.sp else 12.5.sp,
-                            lineHeight = 17.sp
+                            fontSize = ((if (isActive) 14f else 12.5f) * scale).sp,
+                            lineHeight = (17f * scale).sp
                         ),
                         color = line3Color,
                         modifier = Modifier.weight(1f)
@@ -965,7 +1096,17 @@ fun RadioTriLineLyricsCard(
 ) {
     val tokens = LocalOrngTokens.current
     val view = LocalView.current
+    val clipboard = LocalClipboardManager.current
     var showFullModal by remember { mutableStateOf(false) }
+    var fontScalePreset by remember { mutableStateOf(LyricFontScalePreset.NORMAL) }
+    var copiedLineIdx by remember { mutableIntStateOf(-1) }
+
+    LaunchedEffect(copiedLineIdx) {
+        if (copiedLineIdx >= 0) {
+            delay(1_200L)
+            copiedLineIdx = -1
+        }
+    }
 
     val bundle = remember(lrcText, translationLrc, pronunciationLrc, targetLangCode) {
         TriLineLyricsResolver.buildBundle(
@@ -976,7 +1117,6 @@ fun RadioTriLineLyricsCard(
         )
     }
 
-    // Complete every-line live translation auto-heal for Radio too!
     val healedRadioMap = remember(songTitle, songArtist, lrcText, targetLangCode) { mutableStateMapOf<Int, String>() }
     var isHealingRadio by remember(songTitle, songArtist, lrcText, targetLangCode) { mutableStateOf(false) }
 
@@ -1012,7 +1152,7 @@ fun RadioTriLineLyricsCard(
         isHealingRadio = false
     }
 
-    // Interactive Radio Live Stopwatch: tap any line you hear on the radio to sync auto-scroll!
+    // Interactive Radio Live Stopwatch: tap any line you hear on the radio to lock sync!
     var radioSyncAnchorSongMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(0L) }
     var radioSyncAnchorWallMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(System.currentTimeMillis()) }
     var radioAutoScrollOn by remember(songTitle, songArtist, lrcText) { mutableStateOf(bundle.parsed.isSynced) }
@@ -1162,7 +1302,6 @@ fun RadioTriLineLyricsCard(
                     )
                 }
             } else {
-                // Tap-to-Sync guidance strip + drift trim controls
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1218,7 +1357,6 @@ fun RadioTriLineLyricsCard(
                     }
                 }
 
-                // Inline scrollable viewport showing EVERY line of the song (never truncated!)
                 LazyColumn(
                     state = inlineListState,
                     modifier = Modifier
@@ -1230,16 +1368,24 @@ fun RadioTriLineLyricsCard(
                 ) {
                     itemsIndexed(bundle.items, key = { idx, item -> "rad_l_${idx}_${item.timestampMs}" }) { idx, item ->
                         val finalL3 = item.line3Translation.ifBlank { healedRadioMap[idx].orEmpty() }
+                        val resolvedItem = item.copy(line3Translation = finalL3)
                         val isActive = idx == activeIdx
-                        val prog = if (isActive) TriLineLyricsResolver.computeLineProgress(item, radioClockMs) else if (activeIdx > idx) 1f else 0f
+                        val prog = if (isActive) TriLineLyricsResolver.computeLineProgress(resolvedItem, radioClockMs) else if (activeIdx > idx) 1f else 0f
                         TriLineLyricRowCard(
-                            item = item.copy(line3Translation = finalL3),
+                            item = resolvedItem,
                             isActive = isActive,
                             isPast = activeIdx >= 0 && idx < activeIdx,
                             isSynced = bundle.parsed.isSynced,
                             lineProgress = prog,
                             showLine2 = true,
                             showLine3 = true,
+                            fontScale = fontScalePreset.multiplier,
+                            showCopiedBadge = copiedLineIdx == idx,
+                            onCopyStanza = {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                clipboard.setText(AnnotatedString(resolvedItem.formatForCopy()))
+                                copiedLineIdx = idx
+                            },
                             onClick = {
                                 if (bundle.parsed.isSynced) {
                                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -1255,7 +1401,6 @@ fun RadioTriLineLyricsCard(
         }
     }
 
-    // Zero-Crop Fullscreen Radio 3-Line Complete Lyrics Reader Modal
     if (showFullModal) {
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val modalListState = rememberLazyListState()
@@ -1272,7 +1417,29 @@ fun RadioTriLineLyricsCard(
                         title = songTitle.ifBlank { stationName }.uppercase(Locale.US),
                         subtitle = "$songArtist · ${bundle.items.size} COMPLETE LINES",
                         headerBg = Color(0xFFCCFF00),
-                        onClose = { showFullModal = false }
+                        onClose = { showFullModal = false },
+                        trailing = {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF111111))
+                                    .bouncyClick {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        fontScalePreset = fontScalePreset.next()
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "TEXT ${fontScalePreset.label}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.5.sp
+                                    ),
+                                    color = Color(0xFFCCFF00)
+                                )
+                            }
+                        }
                     )
 
                     if (bundle.parsed.isSynced) {
@@ -1326,16 +1493,24 @@ fun RadioTriLineLyricsCard(
                     ) {
                         itemsIndexed(bundle.items, key = { idx, item -> "rad_full_${idx}_${item.timestampMs}" }) { idx, item ->
                             val finalL3 = item.line3Translation.ifBlank { healedRadioMap[idx].orEmpty() }
+                            val resolvedItem = item.copy(line3Translation = finalL3)
                             val isActive = idx == activeIdx
-                            val prog = if (isActive) TriLineLyricsResolver.computeLineProgress(item, radioClockMs) else if (activeIdx > idx) 1f else 0f
+                            val prog = if (isActive) TriLineLyricsResolver.computeLineProgress(resolvedItem, radioClockMs) else if (activeIdx > idx) 1f else 0f
                             TriLineLyricRowCard(
-                                item = item.copy(line3Translation = finalL3),
+                                item = resolvedItem,
                                 isActive = isActive,
                                 isPast = activeIdx >= 0 && idx < activeIdx,
                                 isSynced = bundle.parsed.isSynced,
                                 lineProgress = prog,
                                 showLine2 = true,
                                 showLine3 = true,
+                                fontScale = fontScalePreset.multiplier,
+                                showCopiedBadge = copiedLineIdx == idx,
+                                onCopyStanza = {
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    clipboard.setText(AnnotatedString(resolvedItem.formatForCopy()))
+                                    copiedLineIdx = idx
+                                },
                                 onClick = {
                                     if (bundle.parsed.isSynced) {
                                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
