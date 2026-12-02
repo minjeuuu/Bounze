@@ -13,4 +13,6 @@
         <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
     </style>
 
+    <style name="Theme.BOUNZE" parent="Theme.Orng" />
+
 </resources>
