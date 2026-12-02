@@ -24,7 +24,11 @@ import com.example.orng.audio.AmbientAudioEngine
 import com.example.orng.audio.AmbientLevels
 import com.example.orng.audio.AudioAnalysisBus
 import com.example.orng.audio.AudioTelemetry
+import com.example.orng.audio.DetectedSongResult
+import com.example.orng.audio.DspStudioPreset
 import com.example.orng.audio.EqPresets
+import com.example.orng.audio.KaraokeEngineMode
+import com.example.orng.audio.KaraokeStudioPreset
 import com.example.orng.audio.OrngPlaybackService
 import com.example.orng.audio.WavTrimmerExporter
 import com.example.orng.companion.CartoonTransitionEvent
@@ -521,19 +525,58 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /**
+     * Polls live ICY StreamTitle metadata on active Radio streams and strictly fetches
+     * synced lyrics ONLY when an actual song (never the station name or jingle) is detected.
+     */
     private fun startIcyMetadataPolling(streamUrl: String) {
         icyPollJob?.cancel()
         icyPollJob = viewModelScope.launch {
             val probe = BounzeOnlineService.probeStreamHealth(streamUrl)
             _nativeStreamSession.value = _nativeStreamSession.value.copy(streamHealth = probe)
+            var lastMatchedSongKey = ""
+
             while (isActive) {
                 val curTrack = _playback.value.currentTrack
                 if (curTrack == null || !curTrack.id.startsWith("stream_")) break
                 val icy = BounzeOnlineService.fetchIcyNowPlaying(streamUrl)
                 if (icy != null) {
                     _nativeStreamSession.value = _nativeStreamSession.value.copy(radioNowPlaying = icy)
+                    val stationName = _nativeStreamSession.value.activeRadioStation?.name
+                        ?: curTrack.title
+                    val exactSong = OnlineLyricsRepository.extractExactRadioSong(
+                        icyRawTitle = icy.rawStreamTitle,
+                        icyArtist = icy.artist,
+                        stationName = stationName
+                    )
+                    if (exactSong != null) {
+                        val key = "${exactSong.artist.lowercase(Locale.US)}|${exactSong.title.lowercase(Locale.US)}"
+                        if (key != lastMatchedSongKey) {
+                            lastMatchedSongKey = key
+                            val lyricRes = OnlineLyricsRepository.fetchLyricsForRadioStream(
+                                icyRawTitle = icy.rawStreamTitle,
+                                icyArtist = icy.artist,
+                                stationName = stationName
+                            )
+                            if (lyricRes != null && lyricRes.lrcText.isNotBlank()) {
+                                db.lyricsDao().upsertLyrics(
+                                    LyricsEntity(
+                                        trackId = curTrack.id,
+                                        lrcText = lyricRes.lrcText,
+                                        isEnhanced = lyricRes.isWordSynced,
+                                        offsetMs = 0L,
+                                        translationText = lyricRes.translationText
+                                    )
+                                )
+                            }
+                        }
+                    } else {
+                        // Station is broadcasting a station ID or jingle — clear stale song lyrics
+                        lastMatchedSongKey = ""
+                        db.lyricsDao().deleteLyricsForTrack(curTrack.id)
+                    }
                 }
-                delay(16_000L)
+                delay(15_000L)
             }
         }
     }
@@ -607,7 +650,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                             val vid = cur.id.removePrefix("yt_")
                             val attempts = streamErrorRetryIds.getOrDefault(vid, 0)
                             if (attempts < 1) {
-                                // Automatic CDN URL refresh & millisecond-exact resume before switching to Native Video Stage
                                 streamErrorRetryIds[vid] = attempts + 1
                                 streamResolutionCache.remove(vid)
                                 val resumePos = _playback.value.positionMs.coerceAtLeast(0L)
@@ -669,6 +711,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         .setTitle(t.title)
                         .setArtist(t.artist)
                         .setAlbumTitle(t.album)
+                        .setArtworkUri(t.artUri?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) })
                         .build()
                 )
                 .build()
@@ -706,6 +749,36 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             track.eqPresetId?.let { applyNamedEqPreset(it) }
         }
         syncControllerQueue(q, idx, autoPlay = true)
+    }
+
+    /**
+     * Plays a song identified by the Shazam-style BounzeSongDetector:
+     * - If matched to an offline library track, plays the local hi-res file immediately.
+     * - Otherwise resolves and streams it natively and caches its synced lyrics.
+     */
+    fun playDetectedSongFromRadar(detected: DetectedSongResult) {
+        val localMatch = detected.matchedLocalTrackId?.let { id ->
+            tracks.value.firstOrNull { it.id == id }
+        }
+        if (localMatch != null) {
+            detected.syncedLyrics?.let { lrc ->
+                if (lrc.lrcText.isNotBlank()) {
+                    saveLyrics(localMatch.id, lrc.lrcText, 0L, lrc.isWordSynced)
+                }
+            }
+            playTrack(localMatch)
+            showToast("Playing from library: ${localMatch.title}")
+            return
+        }
+
+        val item = YtMusicItem(
+            videoId = "search_radar_${detected.title.hashCode()}",
+            title = detected.title,
+            artist = detected.artist,
+            album = detected.album,
+            thumbnailUrl = detected.artworkUrl
+        )
+        playYouTubeMusicItem(item, openVideo = false)
     }
 
     fun playNextInQueue(track: TrackEntity) {
@@ -820,7 +893,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun skipNext() {
-        // If playing an online YouTube stream queue with multiple items, advance natively
         val session = _nativeStreamSession.value
         val curTrack = _playback.value.currentTrack
         if (curTrack != null && curTrack.id.startsWith("yt_") && session.streamQueue.size > 1) {
@@ -870,6 +942,59 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLyricsMode(active: Boolean) {
         _isLyricsMode.value = active
+    }
+
+    /**
+     * Immediate 0ms Karaoke vocal-removal update + DataStore persistence.
+     */
+    fun setKaraokeStrength(strength: Float, mode: KaraokeEngineMode? = null) {
+        val clamped = strength.coerceIn(0f, 1f)
+        OrngPlaybackService.karaokeProcessor.setStrength(clamped)
+        if (mode != null) {
+            OrngPlaybackService.karaokeProcessor.setMode(mode)
+        }
+        viewModelScope.launch {
+            prefs.update {
+                it.copy(
+                    karaokeStrength = clamped,
+                    lyricsStyleMode = mode?.id?.uppercase(Locale.US) ?: it.lyricsStyleMode
+                )
+            }
+        }
+    }
+
+    fun applyKaraokePreset(preset: KaraokeStudioPreset) {
+        OrngPlaybackService.karaokeProcessor.applyPreset(preset, keepStrength = false)
+        val cfg = OrngPlaybackService.karaokeProcessor.getConfig()
+        viewModelScope.launch {
+            prefs.update {
+                it.copy(
+                    karaokeStrength = cfg.strength,
+                    lyricsStyleMode = preset.mode.id.uppercase(Locale.US)
+                )
+            }
+        }
+        showToast("Karaoke Preset: ${preset.label}")
+    }
+
+    fun applyDspStudioPreset(preset: DspStudioPreset) {
+        OrngPlaybackService.dspProcessor.applyStudioPreset(preset)
+        val cfg = OrngPlaybackService.dspProcessor.getConfig()
+        viewModelScope.launch {
+            prefs.update {
+                it.copy(
+                    eqEnabled = true,
+                    eqPresetName = preset.label,
+                    eqPreampDb = cfg.preampDb,
+                    eqBandsJson = encodeFloatList(cfg.bandsDb),
+                    bassBoostLevel = cfg.bassBoost,
+                    stereoWidth = cfg.stereoWidth,
+                    reverbPreset = cfg.reverbPreset,
+                    reverbWet = cfg.reverbWet
+                )
+            }
+        }
+        showToast("Studio DSP: ${preset.label}")
     }
 
     fun startSmartAutoDjQueue() {
@@ -1237,6 +1362,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             showToast("Enter a valid http:// or https:// audio stream URL")
             return
         }
+        val resolvedLogo = BounzeOnlineService.resolveStationLogoUrl(faviconUrl, null, cleanUrl)
         val stationObj = OnlineRadioStation(
             id = "stream_${UUID.randomUUID().toString().take(8)}",
             name = stationName.ifBlank { "Bounze Live Stream" },
@@ -1244,7 +1370,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             genre = genre.ifBlank { "Radio" },
             country = country.uppercase(),
             bitrateKbps = 192,
-            faviconUrl = faviconUrl
+            faviconUrl = resolvedLogo
         )
         val streamTrack = TrackEntity(
             id = stationObj.id,
@@ -1258,7 +1384,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             sampleRateHz = 48000,
             bitDepth = 16,
             bitrateKbps = 192,
-            artUri = faviconUrl,
+            artUri = resolvedLogo,
             folderLabel = "Online Radio"
         )
         _nativeStreamSession.value = _nativeStreamSession.value.copy(
@@ -1272,10 +1398,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         showToast("Tuning live stream: ${streamTrack.title}")
     }
 
-    /**
-     * Plays a full online stream list as a native Up-Next queue with automatic background
-     * pre-resolving of the next item for instant zero-lag transitions.
-     */
     fun playYouTubeMusicQueue(
         items: List<YtMusicItem>,
         startIndex: Int = 0,
@@ -1431,7 +1553,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
             if (audioUrl != null) {
                 playTrack(ytTrack, listOf(ytTrack))
-                // Warm-cache the next item in the queue in the background
                 updatedQueue.getOrNull(qIdx + 1)?.let { prefetchStreamForVideoId(it.videoId) }
             } else {
                 _playback.value = _playback.value.copy(
@@ -1960,6 +2081,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             db.trackDao().deleteTrack(track.id)
+            db.lyricsDao().deleteLyricsForTrack(track.id)
             val curQ = _playback.value.queue.filterNot { it.id == track.id }
             if (curQ.isEmpty()) {
                 mediaController?.stop()
@@ -1985,6 +2107,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 val nextIdx = curQ.indexOfFirst { it.id == _playback.value.currentTrack?.id }.coerceAtLeast(0)
                 _playback.value = _playback.value.copy(queue = curQ, queueIndex = nextIdx)
             }
+            pushWidgets()
             showToast("Deleted ${track.title} from library")
         }
     }
@@ -2104,6 +2227,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     fun ensureOnlineLyricsForTrack(track: TrackEntity) {
         if (!settings.value.autoFetchOnlineLyrics) return
+        // Radio streams fetch lyrics strictly via exact ICY song detection in startIcyMetadataPolling
+        if (track.id.startsWith("stream_")) return
         viewModelScope.launch {
             val existing = db.lyricsDao().getLyricsForTrack(track.id)
             if (existing != null && existing.lrcText.isNotBlank()) return@launch
@@ -2121,8 +2246,30 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         lyricsFetchJob?.cancel()
         lyricsFetchJob = viewModelScope.launch {
-            val queryTitle = customTitle?.takeIf { it.isNotBlank() } ?: track.title
-            val queryArtist = customArtist?.takeIf { it.isNotBlank() } ?: track.artist
+            // If this is a live radio stream and no manual override was entered, strictly use exact ICY song metadata
+            val icyNow = _nativeStreamSession.value.radioNowPlaying
+            val (queryTitle, queryArtist) = if (track.id.startsWith("stream_") && customTitle.isNullOrBlank()) {
+                val exact = icyNow?.let {
+                    OnlineLyricsRepository.extractExactRadioSong(
+                        icyRawTitle = it.rawStreamTitle,
+                        icyArtist = it.artist,
+                        stationName = track.title
+                    )
+                }
+                if (exact == null) {
+                    _lyricsFetchStatus.value = LyricsFetchStatus(
+                        isLoading = false,
+                        message = "Waiting for radio station to broadcast song title..."
+                    )
+                    if (!silent) showToast("No song title broadcast yet — use Song Detector!")
+                    return@launch
+                }
+                exact.title to exact.artist
+            } else {
+                (customTitle?.takeIf { it.isNotBlank() } ?: track.title) to
+                    (customArtist?.takeIf { it.isNotBlank() } ?: track.artist)
+            }
+
             _lyricsFetchStatus.value = LyricsFetchStatus(
                 isLoading = true,
                 activeProvider = provider,
@@ -2131,7 +2278,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             val result = OnlineLyricsRepository.fetchLyrics(
                 title = queryTitle,
                 artist = queryArtist,
-                album = track.album,
+                album = if (track.id.startsWith("stream_")) "" else track.album,
                 durationMs = track.durationMs,
                 preferredProvider = provider,
                 onTryingProvider = { trying ->
@@ -2531,14 +2678,16 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             -1
         }
         val radioLive = _nativeStreamSession.value.radioNowPlaying?.rawStreamTitle
+        val cleanNotes = t?.let { AudioImporter.parseStructuredCredits(it).userNotes }.orEmpty()
         val curLine = radioLive?.takeIf { t?.id?.startsWith("stream_") == true }
             ?: parsed?.lines?.getOrNull(activeIdx)?.text
-            ?: t?.linerNotes
+            ?: cleanNotes.takeIf { it.isNotBlank() }
             ?: "Tap to view synced lyrics"
         val nextLine = parsed?.lines?.getOrNull(activeIdx + 1)?.text ?: ""
         val min = pb.pomodoroRemainingSec / 60
         val sec = pb.pomodoroRemainingSec % 60
         val buddy = CompanionCatalog.buddyById(companionState.value.selectedBuddy).name
+        val progFrac = if (pb.durationMs > 0L) (pb.positionMs.toFloat() / pb.durationMs.toFloat()).coerceIn(0f, 1f) else 0.35f
 
         WidgetSyncManager.pushAllUpdates(
             context = context,
@@ -2553,7 +2702,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             timerText = String.format(Locale.US, "%02d:%02d", min, sec),
             timerRunning = pb.pomodoroRunning,
             shelfAlbums = tracks.value.map { it.album }.distinct().take(4),
-            themeId = settings.value.activeThemeId
+            themeId = settings.value.activeThemeId,
+            artUri = t?.artUri,
+            progressFrac = progFrac
         )
     }
 
