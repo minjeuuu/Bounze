@@ -2,7 +2,10 @@ package com.example.orng.ui
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -37,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -47,7 +51,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -62,8 +68,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.random.Random
 
 // --- Pure helpers ---
@@ -78,14 +88,20 @@ val blockBlastCatalog: List<BlockShape> = listOf(
     BlockShape("dot", listOf(0 to 0), 0),
     BlockShape("domino_h", listOf(0 to 0, 0 to 1), 1),
     BlockShape("domino_v", listOf(0 to 0, 1 to 0), 2),
+    BlockShape("diag_2", listOf(0 to 0, 1 to 1), 3),
     BlockShape("tri_h", listOf(0 to 0, 0 to 1, 0 to 2), 3),
     BlockShape("tri_v", listOf(0 to 0, 1 to 0, 2 to 0), 4),
     BlockShape("sq_2x2", listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1), 5),
     BlockShape("l_small", listOf(0 to 0, 1 to 0, 1 to 1), 0),
     BlockShape("j_small", listOf(0 to 1, 1 to 0, 1 to 1), 1),
+    BlockShape("l_big", listOf(0 to 0, 1 to 0, 2 to 0, 2 to 1), 5),
+    BlockShape("j_big", listOf(0 to 1, 1 to 1, 2 to 0, 2 to 1), 4),
     BlockShape("t_4", listOf(0 to 0, 0 to 1, 0 to 2, 1 to 1), 2),
+    BlockShape("s_4", listOf(0 to 1, 0 to 2, 1 to 0, 1 to 1), 0),
+    BlockShape("z_4", listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2), 1),
     BlockShape("line_4h", listOf(0 to 0, 0 to 1, 0 to 2, 0 to 3), 3),
     BlockShape("line_4v", listOf(0 to 0, 1 to 0, 2 to 0, 3 to 0), 4),
+    BlockShape("rect_2x3", listOf(0 to 0, 0 to 1, 0 to 2, 1 to 0, 1 to 1, 1 to 2), 2),
     BlockShape(
         "sq_3x3",
         listOf(
@@ -97,15 +113,10 @@ val blockBlastCatalog: List<BlockShape> = listOf(
     )
 )
 
-/**
- * Generates an authentic pre-populated 8x8 Block Blast board with ready-to-clear rows/columns
- * (never pre-filled full lines, always leaving 1-3 cell gaps for immediate satisfying blasts).
- */
 fun generateBlockBlastWaveBoard(existing: List<List<Int>>? = null): List<List<Int>> {
     val grid = existing?.map { it.toMutableList() }?.toMutableList()
         ?: MutableList(8) { MutableList(8) { 0 } }
 
-    // Seed 2-3 partial horizontal bands with 1-2 cell gaps so player can blast immediately
     val targetRows = (0 until 8).shuffled().take(3)
     targetRows.forEach { r ->
         val gapStart = Random.nextInt(1, 6)
@@ -118,7 +129,6 @@ fun generateBlockBlastWaveBoard(existing: List<List<Int>>? = null): List<List<In
         }
     }
 
-    // Add a couple of small accent clusters
     repeat(3) {
         val rr = Random.nextInt(0, 7)
         val cc = Random.nextInt(0, 7)
@@ -127,7 +137,6 @@ fun generateBlockBlastWaveBoard(existing: List<List<Int>>? = null): List<List<In
         if (grid[rr][cc + 1] == 0 && Random.nextBoolean()) grid[rr][cc + 1] = col
     }
 
-    // Guarantee no row or column is accidentally already 100% full
     for (r in 0 until 8) {
         if (grid[r].all { it != 0 }) grid[r][Random.nextInt(8)] = 0
     }
@@ -137,18 +146,16 @@ fun generateBlockBlastWaveBoard(existing: List<List<Int>>? = null): List<List<In
     return grid.map { it.toList() }
 }
 
-/**
- * Picks 3 tray pieces where at least 2 are guaranteed to fit on the current board.
- */
 fun generateSmartBlockBlastTray(board: List<List<Int>>): List<BlockShape?> {
     val placeable = blockBlastCatalog.filter { shape ->
         (0 until 8).any { r -> (0 until 8).any { c -> canPlaceBlockBlast(board, shape, r, c) } }
     }
     if (placeable.isEmpty()) return List(3) { blockBlastCatalog.random() }
+    val easyFits = placeable.filter { it.cells.size <= 4 }.ifEmpty { placeable }
     return listOf(
+        easyFits.random(),
         placeable.random(),
-        placeable.random(),
-        if (Random.nextFloat() < 0.75f) placeable.random() else blockBlastCatalog.random()
+        if (Random.nextFloat() < 0.80f) placeable.random() else blockBlastCatalog.random()
     )
 }
 
@@ -233,6 +240,16 @@ fun clearTetrisFullRows(board: List<List<Int>>): Pair<List<List<Int>>, Int> {
     return (emptyRows + remaining) to cleared
 }
 
+private data class ExtraSparkParticle(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var life: Float,
+    val color: Color,
+    val sizeDp: Float = 6f
+)
+
 @Composable
 private fun ExtraGamePill(
     text: String,
@@ -265,6 +282,7 @@ private fun ExtraGamePill(
 @Composable
 private fun BlastBannerPop(
     text: String?,
+    accentColor: Color = Color(0xFFCCFF00),
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
@@ -274,29 +292,38 @@ private fun BlastBannerPop(
         exit = scaleOut() + fadeOut(),
         modifier = modifier
     ) {
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFFCCFF00))
-                .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            Text(
-                text = text.orEmpty(),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = tokens.displayFont,
-                    fontWeight = FontWeight.Black
-                ),
-                color = Color(0xFF111111),
-                maxLines = 1,
-                softWrap = false
+        Box(modifier = Modifier.padding(end = 3.dp, bottom = 3.dp)) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 3.dp, y = 3.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF111111))
             )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accentColor)
+                    .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = text.orEmpty(),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black
+                    ),
+                    color = Color(0xFF111111),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }
 
 // =========================================================================
-// 6. BLOCK BLAST 8x8 — PRE-POPULATED BOARD + NONSTOP WAVE REFILLS
+// 6. BLOCK BLAST 8x8 — SHATTER PARTICLES + MICRO-SHAKE + 18 SHAPES + NONSTOP WAVES
 // =========================================================================
 
 @Composable
@@ -306,8 +333,9 @@ fun BlockBlastGame(
 ) {
     val tokens = LocalOrngTokens.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val fingerLiftPx = with(density) { 84.dp.toPx() }
+    val fingerLiftPx = with(density) { 86.dp.toPx() }
 
     val jewelColors = remember {
         listOf(
@@ -329,7 +357,7 @@ fun BlockBlastGame(
     var combo by remember { mutableIntStateOf(0) }
     var clearedLinesTotal by remember { mutableIntStateOf(0) }
     var blastBanner by remember { mutableStateOf<String?>(null) }
-    var statusText by remember { mutableStateOf("Wave 1 — drag blocks to blast the pre-loaded lines!") }
+    var statusText by remember { mutableStateOf("Wave 1 — drag blocks onto the 8x8 board to blast lines!") }
     var gameOver by remember { mutableStateOf(false) }
 
     var containerBounds by remember { mutableStateOf(Rect.Zero) }
@@ -338,11 +366,84 @@ fun BlockBlastGame(
     var draggingSlot by remember { mutableIntStateOf(-1) }
     var dragFingerRoot by remember { mutableStateOf(Offset.Zero) }
 
+    val particles = remember { mutableListOf<ExtraSparkParticle>() }
+    var particleFrameTick by remember { mutableLongStateOf(0L) }
+    val shakeOffsetX = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNanos = now
+                if (particles.isNotEmpty()) {
+                    val it = particles.listIterator()
+                    while (it.hasNext()) {
+                        val p = it.next()
+                        p.x += p.vx * dt
+                        p.y += p.vy * dt
+                        p.vy += 1.65f * dt
+                        p.life -= dt * 2.2f
+                        if (p.life <= 0f) it.remove()
+                    }
+                    particleFrameTick++
+                }
+            }
+        }
+    }
+
     LaunchedEffect(blastBanner) {
         if (blastBanner != null) {
-            delay(1100L)
+            delay(1150L)
             blastBanner = null
         }
+    }
+
+    fun triggerBoardShake(intensity: Float) {
+        scope.launch {
+            shakeOffsetX.snapTo(intensity)
+            shakeOffsetX.animateTo(-intensity * 0.7f, tween(45))
+            shakeOffsetX.animateTo(intensity * 0.4f, tween(45))
+            shakeOffsetX.animateTo(0f, tween(60))
+        }
+    }
+
+    fun spawnBlastParticles(rowsCleared: List<Int>, colsCleared: List<Int>, accent: Color) {
+        rowsCleared.forEach { r ->
+            for (c in 0 until 8) {
+                repeat(3) {
+                    particles.add(
+                        ExtraSparkParticle(
+                            x = (c + 0.5f) / 8f,
+                            y = (r + 0.5f) / 8f,
+                            vx = (Random.nextFloat() - 0.5f) * 0.9f,
+                            vy = -Random.nextFloat() * 0.75f - 0.1f,
+                            life = 1f,
+                            color = if (Random.nextBoolean()) accent else Color(0xFFCCFF00),
+                            sizeDp = Random.nextFloat() * 4f + 4.5f
+                        )
+                    )
+                }
+            }
+        }
+        colsCleared.forEach { c ->
+            for (r in 0 until 8) {
+                repeat(3) {
+                    particles.add(
+                        ExtraSparkParticle(
+                            x = (c + 0.5f) / 8f,
+                            y = (r + 0.5f) / 8f,
+                            vx = (Random.nextFloat() - 0.5f) * 0.9f,
+                            vy = -Random.nextFloat() * 0.75f - 0.1f,
+                            life = 1f,
+                            color = if (Random.nextBoolean()) accent else Color(0xFFFFD84D),
+                            sizeDp = Random.nextFloat() * 4f + 4.5f
+                        )
+                    )
+                }
+            }
+        }
+        particleFrameTick++
     }
 
     fun computeHoverAnchor(slotIdx: Int, fingerRoot: Offset): Pair<Int, Int>? {
@@ -366,6 +467,13 @@ fun BlockBlastGame(
             statusText = "No space there — try another open pocket!"
             return
         }
+
+        // Detect which rows/cols will blast for particle bursts
+        val temp = board.map { it.toMutableList() }
+        shape.cells.forEach { (dr, dc) -> temp[anchorR + dr][anchorC + dc] = shape.colorIdx + 1 }
+        val fullRows = (0 until 8).filter { r -> (0 until 8).all { c -> temp[r][c] != 0 } }
+        val fullCols = (0 until 8).filter { c -> (0 until 8).all { r -> temp[r][c] != 0 } }
+
         val (clearedBoard, cleared) = applyBlockBlastPlacement(board, shape, anchorR, anchorC)
         var workingBoard = clearedBoard
 
@@ -373,10 +481,14 @@ fun BlockBlastGame(
         combo = if (cleared > 0) combo + 1 else 0
         if (combo > bestCombo) bestCombo = combo
         clearedLinesTotal += cleared
-        val pts = shape.cells.size * 10 + (cleared * cleared * 100) + (combo * 40)
+        val pts = shape.cells.size * 10 + (cleared * cleared * 110) + (combo * 45)
         score += pts
 
-        // Check for All-Clear or low-block board -> spawn fresh nonstop wave!
+        if (cleared > 0) {
+            spawnBlastParticles(fullRows, fullCols, jewelColors[shape.colorIdx % jewelColors.size])
+            triggerBoardShake(if (cleared >= 2) 10f else 5f)
+        }
+
         val remainingFilled = workingBoard.sumOf { row -> row.count { it != 0 } }
         if (remainingFilled == 0) {
             wave++
@@ -384,6 +496,7 @@ fun BlockBlastGame(
             workingBoard = generateBlockBlastWaveBoard()
             blastBanner = "ALL CLEAR! +500 · WAVE $wave"
             statusText = "Board cleared! Fresh Wave $wave blocks dropped!"
+            triggerBoardShake(14f)
         } else if (cleared > 0 && remainingFilled <= 6) {
             wave++
             workingBoard = generateBlockBlastWaveBoard(workingBoard)
@@ -436,7 +549,8 @@ fun BlockBlastGame(
         bestCombo = 0
         clearedLinesTotal = 0
         blastBanner = null
-        statusText = "Wave 1 — drag blocks to blast the pre-loaded lines!"
+        particles.clear()
+        statusText = "Wave 1 — drag blocks onto the 8x8 board to blast lines!"
         gameOver = false
     }
 
@@ -532,7 +646,12 @@ fun BlockBlastGame(
                     }
                 }
             } else {
-                Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { translationX = shakeOffsetX.value }
+                        .padding(end = 4.dp, bottom = 4.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()
@@ -607,6 +726,21 @@ fun BlockBlastGame(
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        // Shatter particles overlay
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val t = particleFrameTick
+                            if (t < 0L) return@Canvas
+                            particles.forEach { sp ->
+                                val sz = (sp.sizeDp.dp.toPx() * sp.life).coerceAtLeast(2f)
+                                drawRoundRect(
+                                    color = sp.color.copy(alpha = sp.life.coerceIn(0f, 1f)),
+                                    topLeft = Offset(sp.x * size.width - sz / 2f, sp.y * size.height - sz / 2f),
+                                    size = Size(sz, sz),
+                                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                                )
                             }
                         }
 
@@ -771,19 +905,19 @@ fun BlockBlastGame(
 }
 
 // =========================================================================
-// 7. PASTEL TETRIS (10x18 — PURE TOUCH & SWIPE + HAPTICS)
+// 7. PASTEL TETRIS (10x18 — ZERO CONTROLLERS · PURE SILKY TOUCH + 500MS LOCK DELAY)
 // =========================================================================
 
-private data class TetrisPiece(val cells: List<Pair<Int, Int>>, val colorIdx: Int)
+private data class TetrisPiece(val id: Int, val cells: List<Pair<Int, Int>>, val colorIdx: Int)
 
 private val tetrisTetrominoes = listOf(
-    TetrisPiece(listOf(0 to 0, 0 to 1, 0 to 2, 0 to 3), 0),
-    TetrisPiece(listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1), 1),
-    TetrisPiece(listOf(0 to 0, 0 to 1, 0 to 2, 1 to 1), 2),
-    TetrisPiece(listOf(0 to 1, 0 to 2, 1 to 0, 1 to 1), 3),
-    TetrisPiece(listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2), 4),
-    TetrisPiece(listOf(0 to 0, 1 to 0, 1 to 1, 1 to 2), 5),
-    TetrisPiece(listOf(0 to 2, 1 to 0, 1 to 1, 1 to 2), 0)
+    TetrisPiece(0, listOf(0 to 0, 0 to 1, 0 to 2, 0 to 3), 0), // I
+    TetrisPiece(1, listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1), 1), // O
+    TetrisPiece(2, listOf(0 to 0, 0 to 1, 0 to 2, 1 to 1), 2), // T
+    TetrisPiece(3, listOf(0 to 1, 0 to 2, 1 to 0, 1 to 1), 3), // S
+    TetrisPiece(4, listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2), 4), // Z
+    TetrisPiece(5, listOf(0 to 0, 1 to 0, 1 to 1, 1 to 2), 5), // J
+    TetrisPiece(6, listOf(0 to 2, 1 to 0, 1 to 1, 1 to 2), 0)  // L
 )
 
 @Composable
@@ -793,6 +927,7 @@ fun PastelTetrisGame(
 ) {
     val tokens = LocalOrngTokens.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     val blockColors = remember {
         listOf(
             Color(0xFF00E5FF),
@@ -804,32 +939,114 @@ fun PastelTetrisGame(
         )
     }
 
+    // 7-Bag Fair Randomizer (always guarantees all 7 tetrominoes before repeating)
+    val bagQueue = remember { mutableListOf<TetrisPiece>() }
+    fun drawFromBag(): TetrisPiece {
+        if (bagQueue.isEmpty()) {
+            bagQueue.addAll(tetrisTetrominoes.shuffled())
+        }
+        return bagQueue.removeAt(0)
+    }
+
     var board by remember { mutableStateOf(List(18) { List(10) { 0 } }) }
-    var currentPiece by remember { mutableStateOf(tetrisTetrominoes.random()) }
-    var nextPiece by remember { mutableStateOf(tetrisTetrominoes.random()) }
+    var currentPiece by remember { mutableStateOf(drawFromBag()) }
+    var nextPiece by remember { mutableStateOf(drawFromBag()) }
+    var secondNextPiece by remember { mutableStateOf(drawFromBag()) }
+    var heldPiece by remember { mutableStateOf<TetrisPiece?>(null) }
+    var canHoldThisTurn by remember { mutableStateOf(true) }
+
     var pieceRow by remember { mutableIntStateOf(0) }
     var pieceCol by remember { mutableIntStateOf(3) }
+    var isGrounded by remember { mutableStateOf(false) }
     var score by remember { mutableIntStateOf(0) }
     var lines by remember { mutableIntStateOf(0) }
+    var backToBack by remember { mutableIntStateOf(0) }
+    var comboCount by remember { mutableIntStateOf(0) }
+    var clearBanner by remember { mutableStateOf<String?>(null) }
     var paused by remember { mutableStateOf(false) }
     var gameOver by remember { mutableStateOf(false) }
-    val level = (lines / 5) + 1
+
+    val particles = remember { mutableListOf<ExtraSparkParticle>() }
+    var particleTick by remember { mutableLongStateOf(0L) }
+    val boardShakeY = remember { Animatable(0f) }
+
+    val level = (lines / 6) + 1
+
+    LaunchedEffect(Unit) {
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNanos = now
+                if (particles.isNotEmpty()) {
+                    val it = particles.listIterator()
+                    while (it.hasNext()) {
+                        val p = it.next()
+                        p.x += p.vx * dt
+                        p.y += p.vy * dt
+                        p.vy += 1.9f * dt
+                        p.life -= dt * 2.3f
+                        if (p.life <= 0f) it.remove()
+                    }
+                    particleTick++
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(clearBanner) {
+        if (clearBanner != null) {
+            delay(1050L)
+            clearBanner = null
+        }
+    }
+
+    fun bounceImpact(px: Float) {
+        scope.launch {
+            boardShakeY.snapTo(px)
+            boardShakeY.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 550f))
+        }
+    }
+
+    fun spawnRowClearParticles(clearedRows: List<Int>, accent: Color) {
+        clearedRows.forEach { r ->
+            for (c in 0 until 10) {
+                repeat(3) {
+                    particles.add(
+                        ExtraSparkParticle(
+                            x = (c + 0.5f) / 10f,
+                            y = (r + 0.5f) / 18f,
+                            vx = (Random.nextFloat() - 0.5f) * 1.1f,
+                            vy = -Random.nextFloat() * 0.85f - 0.15f,
+                            life = 1f,
+                            color = if (Random.nextBoolean()) accent else Color(0xFFCCFF00),
+                            sizeDp = Random.nextFloat() * 3.5f + 4f
+                        )
+                    )
+                }
+            }
+        }
+        particleTick++
+    }
 
     fun spawnNext(nextBoard: List<List<Int>>) {
         val candidate = nextPiece
-        nextPiece = tetrisTetrominoes.random()
+        nextPiece = secondNextPiece
+        secondNextPiece = drawFromBag()
         currentPiece = candidate
         pieceRow = 0
         pieceCol = 3
+        isGrounded = false
+        canHoldThisTurn = true
         if (!canPlaceTetrisPiece(nextBoard, candidate.cells, 0, 3)) {
             gameOver = true
             val grade = when {
-                score >= 1200 -> "S"
-                score >= 600 -> "A"
-                score >= 250 -> "B"
+                score >= 1600 -> "S"
+                score >= 850 -> "A"
+                score >= 350 -> "B"
                 else -> "C"
             }
-            onFinish(score, (lines / 12f).coerceIn(0.4f, 1f), grade, 0)
+            onFinish(score, (lines / 14f).coerceIn(0.4f, 1f), grade, 0)
         }
     }
 
@@ -842,29 +1059,62 @@ fun PastelTetrisGame(
                 mutable[r][c] = currentPiece.colorIdx + 1
             }
         }
-        val (clearedBoard, cleared) = clearTetrisFullRows(mutable.map { it.toList() })
+        val lockedBoard = mutable.map { it.toList() }
+        val fullRowIndices = (0 until 18).filter { r -> lockedBoard[r].all { it != 0 } }
+        val (clearedBoard, cleared) = clearTetrisFullRows(lockedBoard)
         board = clearedBoard
+
         if (cleared > 0) {
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             lines += cleared
-            score += when (cleared) {
-                1 -> 100 * level
-                2 -> 260 * level
-                3 -> 520 * level
-                else -> 900 * level
+            comboCount++
+            val b2bMult = if (cleared == 4 && backToBack > 0) 1.5f else 1f
+            if (cleared == 4) backToBack++ else backToBack = 0
+            val basePts = when (cleared) {
+                1 -> 100
+                2 -> 300
+                3 -> 550
+                else -> 950
+            }
+            val gained = ((basePts * level * b2bMult).roundToInt()) + comboCount * 40
+            score += gained
+            spawnRowClearParticles(fullRowIndices, blockColors[currentPiece.colorIdx % blockColors.size])
+            bounceImpact(if (cleared >= 3) 10f else 5f)
+            clearBanner = when {
+                cleared >= 4 && backToBack > 1 -> "B2B TETRIS! +$gained"
+                cleared >= 4 -> "BOUNZE TETRIS! +$gained"
+                cleared == 3 -> "TRIPLE CLEAR! +$gained"
+                cleared == 2 -> "DOUBLE CLEAR! +$gained"
+                comboCount >= 2 -> "COMBO ${comboCount}x! +$gained"
+                else -> "LINE CLEAR! +$gained"
             }
         } else {
+            comboCount = 0
             score += 12
         }
         spawnNext(clearedBoard)
     }
 
-    fun stepDown() {
-        if (gameOver || paused) return
-        if (canPlaceTetrisPiece(board, currentPiece.cells, pieceRow + 1, pieceCol)) {
+    fun moveHorizontal(dx: Int): Boolean {
+        if (gameOver || paused) return false
+        if (canPlaceTetrisPiece(board, currentPiece.cells, pieceRow, pieceCol + dx)) {
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            pieceCol += dx
+            isGrounded = !canPlaceTetrisPiece(board, currentPiece.cells, pieceRow + 1, pieceCol)
+            return true
+        }
+        return false
+    }
+
+    fun stepDown(): Boolean {
+        if (gameOver || paused) return false
+        return if (canPlaceTetrisPiece(board, currentPiece.cells, pieceRow + 1, pieceCol)) {
             pieceRow++
+            isGrounded = !canPlaceTetrisPiece(board, currentPiece.cells, pieceRow + 1, pieceCol)
+            true
         } else {
-            lockCurrentPiece()
+            isGrounded = true
+            false
         }
     }
 
@@ -877,40 +1127,83 @@ fun PastelTetrisGame(
             dropDist++
         }
         score += dropDist * 2
+        bounceImpact(6f)
         lockCurrentPiece()
     }
 
     fun rotateWithWallKick() {
         if (gameOver || paused) return
         val rotated = rotateTetrisCells(currentPiece.cells)
-        val kicks = listOf(0, -1, 1, -2, 2)
-        for (dx in kicks) {
-            if (canPlaceTetrisPiece(board, rotated, pieceRow, pieceCol + dx)) {
+        val kicks = listOf(
+            0 to 0, 0 to -1, 0 to 1, 0 to -2, 0 to 2,
+            -1 to 0, -1 to -1, -1 to 1, -2 to 0
+        )
+        for ((dr, dc) in kicks) {
+            if (canPlaceTetrisPiece(board, rotated, pieceRow + dr, pieceCol + dc)) {
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 currentPiece = currentPiece.copy(cells = rotated)
-                pieceCol += dx
+                pieceRow += dr
+                pieceCol += dc
+                isGrounded = !canPlaceTetrisPiece(board, currentPiece.cells, pieceRow + 1, pieceCol)
                 return
             }
         }
     }
 
-    fun resetGame() {
-        board = List(18) { List(10) { 0 } }
-        currentPiece = tetrisTetrominoes.random()
-        nextPiece = tetrisTetrominoes.random()
+    fun swapHoldPiece() {
+        if (gameOver || paused || !canHoldThisTurn) return
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        val baseCurrent = tetrisTetrominoes[currentPiece.id]
+        val existingHold = heldPiece
+        heldPiece = baseCurrent
+        canHoldThisTurn = false
+        isGrounded = false
+        if (existingHold == null) {
+            val candidate = nextPiece
+            nextPiece = secondNextPiece
+            secondNextPiece = drawFromBag()
+            currentPiece = candidate
+        } else {
+            currentPiece = existingHold
+        }
         pieceRow = 0
         pieceCol = 3
+        clearBanner = "HELD!"
+    }
+
+    fun resetGame() {
+        bagQueue.clear()
+        board = List(18) { List(10) { 0 } }
+        currentPiece = drawFromBag()
+        nextPiece = drawFromBag()
+        secondNextPiece = drawFromBag()
+        heldPiece = null
+        canHoldThisTurn = true
+        pieceRow = 0
+        pieceCol = 3
+        isGrounded = false
         score = 0
         lines = 0
+        backToBack = 0
+        comboCount = 0
+        clearBanner = null
+        particles.clear()
         paused = false
         gameOver = false
     }
 
+    // Smooth gravity loop with generous 520ms lock-delay grace when grounded
     LaunchedEffect(paused, gameOver, level) {
         while (!paused && !gameOver) {
-            val tickMs = (560L - (level - 1) * 65L).coerceAtLeast(140L)
+            val tickMs = (620L - (level - 1) * 52L).coerceAtLeast(155L)
             delay(tickMs)
-            stepDown()
+            val moved = stepDown()
+            if (!moved) {
+                delay(520L)
+                if (!paused && !gameOver && !canPlaceTetrisPiece(board, currentPiece.cells, pieceRow + 1, pieceCol)) {
+                    lockCurrentPiece()
+                }
+            }
         }
     }
 
@@ -919,46 +1212,34 @@ fun PastelTetrisGame(
         ghostRow++
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val activeColMin = (currentPiece.cells.minOfOrNull { it.second } ?: 0) + pieceCol
+    val activeColMax = (currentPiece.cells.maxOfOrNull { it.second } ?: 0) + pieceCol
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Compact Top HUD Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 ExtraGamePill("PTS $score", Color(0xFFFFD84D))
                 ExtraGamePill("L$level · ${lines}LN", Color(0xFF00E5FF))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF14151E))
-                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 7.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Text("NEXT", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.sp), color = Color(0xFFCCFF00), maxLines = 1, softWrap = false)
-                    Canvas(modifier = Modifier.size(22.dp)) {
-                        val cPx = size.minDimension / 4f
-                        val col = blockColors[nextPiece.colorIdx % blockColors.size]
-                        nextPiece.cells.forEach { (dr, dc) ->
-                            drawRoundRect(
-                                color = col,
-                                topLeft = Offset(dc * cPx, dr * cPx),
-                                size = Size(cPx - 1.5f, cPx - 1.5f),
-                                cornerRadius = CornerRadius(2f, 2f)
-                            )
-                        }
-                    }
-                }
                 BrutalMechanicalButton(
                     onClick = { paused = !paused },
                     containerColor = Color(0xFFFF9DE2),
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)
                 ) {
-                    Text(if (paused) "GO" else "II", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                    Text(if (paused) "RESUME" else "PAUSE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
+                }
+                BrutalMechanicalButton(
+                    onClick = ::resetGame,
+                    containerColor = tokens.palette.surface2,
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)
+                ) {
+                    Text("RESET", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -989,139 +1270,318 @@ fun PastelTetrisGame(
                 }
             }
         } else {
-            Box(modifier = Modifier.padding(end = 4.dp, bottom = 4.dp)) {
+            // Full-Height Pure-Touch Playfield + Side Hold/Next Rail (Zero On-Screen Controllers!)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                // Main 10x18 Pure-Touch Board
                 Box(
                     modifier = Modifier
-                        .matchParentSize()
-                        .offset(x = 4.dp, y = 4.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF111111))
-                )
-                Canvas(
-                    modifier = Modifier
-                        .width(240.dp)
-                        .height(388.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF12131C))
-                        .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
-                        .pointerInput(Unit) {
-                            detectTapGestures(onTap = { rotateWithWallKick() })
-                        }
-                        .pointerInput(Unit) {
-                            var accumX = 0f
-                            var accumY = 0f
-                            var slammed = false
-                            detectDragGestures(
-                                onDragStart = { accumX = 0f; accumY = 0f; slammed = false },
-                                onDrag = { change, amount ->
-                                    change.consume()
-                                    if (paused || gameOver || slammed) return@detectDragGestures
-                                    accumX += amount.x
-                                    accumY += amount.y
-                                    val stepPx = (size.width / 10f).coerceAtLeast(18f)
-                                    while (accumX >= stepPx) {
-                                        if (canPlaceTetrisPiece(board, currentPiece.cells, pieceRow, pieceCol + 1)) {
-                                            pieceCol++
-                                        }
-                                        accumX -= stepPx
-                                    }
-                                    while (accumX <= -stepPx) {
-                                        if (canPlaceTetrisPiece(board, currentPiece.cells, pieceRow, pieceCol - 1)) {
-                                            pieceCol--
-                                        }
-                                        accumX += stepPx
-                                    }
-                                    if (accumY > stepPx * 3.4f && abs(accumY) > abs(accumX) * 1.5f) {
-                                        slammed = true
-                                        hardDrop()
-                                    } else if (accumY > stepPx * 1.15f) {
-                                        stepDown()
-                                        accumY = 0f
-                                    }
-                                }
-                            )
-                        }
+                        .weight(1f)
+                        .aspectRatio(10f / 17.5f)
+                        .graphicsLayer { translationY = boardShakeY.value }
+                        .padding(end = 4.dp, bottom = 4.dp)
                 ) {
-                    val cellW = size.width / 10f
-                    val cellH = size.height / 18f
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .offset(x = 4.dp, y = 4.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF111111))
+                    )
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF12131C))
+                            .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                            // Instant 0ms single-tap rotate (zero double-tap delay!)
+                            .pointerInput(Unit) {
+                                detectTapGestures(onTap = { rotateWithWallKick() })
+                            }
+                            // Pure Precision Drag Engine:
+                            // - Smooth 1:1 horizontal column slide
+                            // - Slow drag down = soft drop
+                            // - Brisk flick down = hard drop (velocity-gated)
+                            // - Swipe up = HOLD swap
+                            .pointerInput(Unit) {
+                                var startCol = 0
+                                var totalDragX = 0f
+                                var totalDragY = 0f
+                                var softDropAccum = 0f
+                                var lastEventMs = 0L
+                                var peakVelY = 0f
+                                var gestureLockedAxis = 0 // 0=none, 1=horizontal, 2=vertical
+                                var actionCompleted = false
 
-                    for (r in 1 until 18) {
-                        drawLine(Color(0x18FFFFFF), Offset(0f, r * cellH), Offset(size.width, r * cellH), 1f)
-                    }
-                    for (c in 1 until 10) {
-                        drawLine(Color(0x18FFFFFF), Offset(c * cellW, 0f), Offset(c * cellW, size.height), 1f)
-                    }
+                                detectDragGestures(
+                                    onDragStart = {
+                                        startCol = pieceCol
+                                        totalDragX = 0f
+                                        totalDragY = 0f
+                                        softDropAccum = 0f
+                                        peakVelY = 0f
+                                        gestureLockedAxis = 0
+                                        actionCompleted = false
+                                        lastEventMs = System.currentTimeMillis()
+                                    },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        if (paused || gameOver || actionCompleted) return@detectDragGestures
 
-                    for (r in 0 until 18) {
-                        for (c in 0 until 10) {
-                            val v = board[r][c]
-                            if (v > 0) {
-                                val col = blockColors[(v - 1) % blockColors.size]
+                                        val nowMs = System.currentTimeMillis()
+                                        val dtMs = (nowMs - lastEventMs).coerceAtLeast(8L)
+                                        lastEventMs = nowMs
+                                        val instVelY = amount.y / dtMs.toFloat() // px per ms
+                                        if (instVelY > peakVelY) peakVelY = instVelY
+
+                                        totalDragX += amount.x
+                                        totalDragY += amount.y
+
+                                        val cellPx = (size.width / 10f).coerceAtLeast(18f)
+
+                                        // Determine dominant gesture axis cleanly
+                                        if (gestureLockedAxis == 0) {
+                                            if (abs(totalDragX) > cellPx * 0.42f && abs(totalDragX) >= abs(totalDragY) * 1.15f) {
+                                                gestureLockedAxis = 1
+                                            } else if (abs(totalDragY) > cellPx * 0.65f && abs(totalDragY) > abs(totalDragX) * 1.35f) {
+                                                gestureLockedAxis = 2
+                                            }
+                                        }
+
+                                        if (gestureLockedAxis == 1 || abs(totalDragX) > abs(totalDragY) * 1.1f) {
+                                            // 1:1 finger-to-column tracking
+                                            val desiredColDelta = (totalDragX / (cellPx * 0.92f)).roundToInt()
+                                            val targetCol = startCol + desiredColDelta
+                                            while (pieceCol < targetCol) {
+                                                if (!moveHorizontal(1)) break
+                                            }
+                                            while (pieceCol > targetCol) {
+                                                if (!moveHorizontal(-1)) break
+                                            }
+                                        }
+
+                                        if (gestureLockedAxis == 2) {
+                                            if (totalDragY < -cellPx * 1.6f) {
+                                                // Deliberate swipe UP -> Hold / Swap Piece
+                                                actionCompleted = true
+                                                swapHoldPiece()
+                                            } else if (totalDragY > 0f) {
+                                                // Controlled soft drop
+                                                softDropAccum += amount.y
+                                                while (softDropAccum >= cellPx * 0.85f) {
+                                                    if (stepDown()) score += 1
+                                                    softDropAccum -= cellPx * 0.85f
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        if (!paused && !gameOver && !actionCompleted && gestureLockedAxis == 2) {
+                                            // Only trigger Hard Drop on a deliberate brisk downward flick
+                                            val cellPx = (size.width / 10f).coerceAtLeast(18f)
+                                            if (totalDragY > cellPx * 2.2f && peakVelY > 1.45f) {
+                                                hardDrop()
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                    ) {
+                        val pt = particleTick
+                        if (pt < 0L) return@Canvas
+
+                        val cellW = size.width / 10f
+                        val cellH = size.height / 18f
+
+                        // Vertical column alignment beam behind active piece for pinpoint accuracy
+                        val beamLeft = activeColMin.coerceIn(0, 9) * cellW
+                        val beamWidth = ((activeColMax - activeColMin + 1).coerceIn(1, 4)) * cellW
+                        drawRect(
+                            color = blockColors[currentPiece.colorIdx % blockColors.size].copy(alpha = 0.09f),
+                            topLeft = Offset(beamLeft, 0f),
+                            size = Size(beamWidth, size.height)
+                        )
+
+                        for (r in 1 until 18) {
+                            drawLine(Color(0x18FFFFFF), Offset(0f, r * cellH), Offset(size.width, r * cellH), 1f)
+                        }
+                        for (c in 1 until 10) {
+                            drawLine(Color(0x18FFFFFF), Offset(c * cellW, 0f), Offset(c * cellW, size.height), 1f)
+                        }
+
+                        // Locked board cells with Neo-Brutalist top shine
+                        for (r in 0 until 18) {
+                            for (c in 0 until 10) {
+                                val v = board[r][c]
+                                if (v > 0) {
+                                    val col = blockColors[(v - 1) % blockColors.size]
+                                    val x = c * cellW + 1.5f
+                                    val y = r * cellH + 1.5f
+                                    val w = cellW - 3f
+                                    val h = cellH - 3f
+                                    drawRoundRect(col, Offset(x, y), Size(w, h), CornerRadius(5f, 5f))
+                                    drawRoundRect(Color.White.copy(alpha = 0.34f), Offset(x + 2f, y + 1.5f), Size((w - 4f).coerceAtLeast(2f), 3.5f), CornerRadius(2f, 2f))
+                                    drawRoundRect(Color(0xFF111111), Offset(x, y), Size(w, h), CornerRadius(5f, 5f), style = Stroke(1.8f))
+                                }
+                            }
+                        }
+
+                        // Ghost drop preview
+                        val activeColor = blockColors[currentPiece.colorIdx % blockColors.size]
+                        currentPiece.cells.forEach { (dr, dc) ->
+                            val r = ghostRow + dr
+                            val c = pieceCol + dc
+                            if (r in 0 until 18 && c in 0 until 10) {
                                 drawRoundRect(
-                                    color = col,
-                                    topLeft = Offset(c * cellW + 1.5f, r * cellH + 1.5f),
-                                    size = Size(cellW - 3f, cellH - 3f),
+                                    color = activeColor.copy(alpha = 0.16f),
+                                    topLeft = Offset(c * cellW + 2f, r * cellH + 2f),
+                                    size = Size(cellW - 4f, cellH - 4f),
                                     cornerRadius = CornerRadius(5f, 5f)
                                 )
                                 drawRoundRect(
-                                    color = Color(0xFF111111),
-                                    topLeft = Offset(c * cellW + 1.5f, r * cellH + 1.5f),
-                                    size = Size(cellW - 3f, cellH - 3f),
+                                    color = activeColor.copy(alpha = 0.58f),
+                                    topLeft = Offset(c * cellW + 2f, r * cellH + 2f),
+                                    size = Size(cellW - 4f, cellH - 4f),
                                     cornerRadius = CornerRadius(5f, 5f),
-                                    style = Stroke(1.8f)
+                                    style = Stroke(2f)
                                 )
                             }
                         }
-                    }
 
-                    val activeColor = blockColors[currentPiece.colorIdx % blockColors.size]
-                    currentPiece.cells.forEach { (dr, dc) ->
-                        val r = ghostRow + dr
-                        val c = pieceCol + dc
-                        if (r in 0 until 18 && c in 0 until 10) {
+                        // Active falling piece (flashes white outline during 520ms lock-delay grace)
+                        currentPiece.cells.forEach { (dr, dc) ->
+                            val r = pieceRow + dr
+                            val c = pieceCol + dc
+                            if (r in 0 until 18 && c in 0 until 10) {
+                                val x = c * cellW + 1.5f
+                                val y = r * cellH + 1.5f
+                                val w = cellW - 3f
+                                val h = cellH - 3f
+                                drawRoundRect(activeColor, Offset(x, y), Size(w, h), CornerRadius(5f, 5f))
+                                drawRoundRect(Color.White.copy(alpha = 0.45f), Offset(x + 2f, y + 1.5f), Size((w - 4f).coerceAtLeast(2f), 4f), CornerRadius(2f, 2f))
+                                drawRoundRect(
+                                    color = if (isGrounded) Color.White else Color(0xFF111111),
+                                    topLeft = Offset(x, y),
+                                    size = Size(w, h),
+                                    cornerRadius = CornerRadius(5f, 5f),
+                                    style = Stroke(if (isGrounded) 2.4f else 2f)
+                                )
+                            }
+                        }
+
+                        // Line-clear shatter sparks
+                        particles.forEach { sp ->
+                            val sz = (sp.sizeDp.dp.toPx() * sp.life).coerceAtLeast(2f)
                             drawRoundRect(
-                                color = activeColor.copy(alpha = 0.34f),
-                                topLeft = Offset(c * cellW + 2f, r * cellH + 2f),
-                                size = Size(cellW - 4f, cellH - 4f),
-                                cornerRadius = CornerRadius(5f, 5f),
-                                style = Stroke(2f)
+                                color = sp.color.copy(alpha = sp.life.coerceIn(0f, 1f)),
+                                topLeft = Offset(sp.x * size.width - sz / 2f, sp.y * size.height - sz / 2f),
+                                size = Size(sz, sz),
+                                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                             )
                         }
                     }
 
-                    currentPiece.cells.forEach { (dr, dc) ->
-                        val r = pieceRow + dr
-                        val c = pieceCol + dc
-                        if (r in 0 until 18 && c in 0 until 10) {
-                            drawRoundRect(
-                                color = activeColor,
-                                topLeft = Offset(c * cellW + 1.5f, r * cellH + 1.5f),
-                                size = Size(cellW - 3f, cellH - 3f),
-                                cornerRadius = CornerRadius(5f, 5f)
-                            )
-                            drawRoundRect(
-                                color = Color(0xFF111111),
-                                topLeft = Offset(c * cellW + 1.5f, r * cellH + 1.5f),
-                                size = Size(cellW - 3f, cellH - 3f),
-                                cornerRadius = CornerRadius(5f, 5f),
-                                style = Stroke(2f)
-                            )
-                        }
-                    }
+                    BlastBannerPop(
+                        text = clearBanner,
+                        accentColor = Color(0xFFCCFF00),
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+
+                // Clean Side Rail: HOLD + NEXT 1 + NEXT 2 Preview Cards (Zero D-Pad / Controller Buttons!)
+                Column(
+                    modifier = Modifier.width(80.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TetrisPreviewBox(
+                        title = "HOLD",
+                        accent = Color(0xFFFF9DE2),
+                        piece = heldPiece,
+                        blockColors = blockColors,
+                        dimmed = !canHoldThisTurn,
+                        onClick = { swapHoldPiece() }
+                    )
+                    TetrisPreviewBox(
+                        title = "NEXT",
+                        accent = Color(0xFFCCFF00),
+                        piece = nextPiece,
+                        blockColors = blockColors
+                    )
+                    TetrisPreviewBox(
+                        title = "QUEUE",
+                        accent = Color(0xFF7CD4FF),
+                        piece = secondNextPiece,
+                        blockColors = blockColors
+                    )
                 }
             }
+
             Text(
-                text = "TAP TO ROTATE · DRAG LEFT/RIGHT · SWIPE DOWN TO SLAM",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                text = "TAP ROTATE · SLIDE L/R · DRAG DOWN SOFT · FLICK DOWN SLAM · SWIPE UP HOLD",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp),
                 color = tokens.palette.inkMuted,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                maxLines = 2
             )
         }
     }
 }
 
+@Composable
+private fun TetrisPreviewBox(
+    title: String,
+    accent: Color,
+    piece: TetrisPiece?,
+    blockColors: List<Color>,
+    dimmed: Boolean = false,
+    onClick: (() -> Unit)? = null
+) {
+    val tokens = LocalOrngTokens.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (dimmed) Color(0xFF222430) else Color(0xFF14151E))
+            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp),
+            color = accent,
+            maxLines = 1,
+            softWrap = false
+        )
+        Canvas(modifier = Modifier.size(48.dp)) {
+            if (piece != null) {
+                val maxR = (piece.cells.maxOfOrNull { it.first } ?: 0) + 1
+                val maxC = (piece.cells.maxOfOrNull { it.second } ?: 0) + 1
+                val dim = maxOf(maxR, maxC, 3)
+                val cPx = size.minDimension / dim
+                val offX = (size.width - maxC * cPx) / 2f
+                val offY = (size.height - maxR * cPx) / 2f
+                val col = blockColors[piece.colorIdx % blockColors.size].copy(alpha = if (dimmed) 0.45f else 1f)
+                piece.cells.forEach { (dr, dc) ->
+                    val x = offX + dc * cPx
+                    val y = offY + dr * cPx
+                    drawRoundRect(col, Offset(x + 1f, y + 1f), Size(cPx - 2f, cPx - 2f), CornerRadius(3.5f, 3.5f))
+                    drawRoundRect(Color(0xFF111111), Offset(x + 1f, y + 1f), Size(cPx - 2f, cPx - 2f), CornerRadius(3.5f, 3.5f), style = Stroke(1.4f))
+                }
+            }
+        }
+    }
+}
+
 // =========================================================================
-// 8. BEAT BRICK BREAKER (60/120 FPS + Kinetic Ball Trail + Shatter Particles)
+// 8. BEAT BRICK BREAKER (60/120 FPS + Multi-Wave Formations + Fireball & Powerups)
 // =========================================================================
 
 @Composable
@@ -1151,63 +1611,83 @@ fun BeatBrickBreakerGame(
         val trail: MutableList<Offset> = mutableListOf()
     )
     data class DropPower(var x: Float, var y: Float, val kind: String)
-    data class ShatterSpark(var x: Float, var y: Float, var vx: Float, var vy: Float, var life: Float, val color: Color)
 
-    val rows = 5
+    val rows = 6
     val cols = 6
 
-    val bricks = remember {
-        mutableListOf<BrickCell>().apply {
-            for (r in 0 until rows) {
-                for (c in 0 until cols) {
-                    add(BrickCell(r, c, hp = if (r == 0) 2 else 1, colorIdx = (r + c) % 5))
+    fun buildWaveBricks(waveNum: Int): MutableList<BrickCell> {
+        val list = mutableListOf<BrickCell>()
+        val pattern = (waveNum - 1) % 4
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                val include = when (pattern) {
+                    0 -> r < 5 // Classic 5-row wall
+                    1 -> abs(c - 2.5f) + abs(r - 2.5f) <= 3.6f // Neon Diamond
+                    2 -> (r + c) % 2 == 0 || r == 0 || r == 4 // Checkerboard Fortress
+                    else -> c == 0 || c == 5 || r == 0 || r == 2 || r == 4 // Twin Towers
+                }
+                if (include) {
+                    val armor = if (r == 0 || (waveNum >= 2 && (r + c) % 5 == 0)) 2 else 1
+                    list.add(BrickCell(r, c, hp = armor, colorIdx = (r + c + waveNum) % 5))
                 }
             }
         }
+        return list
     }
-    val balls = remember {
-        mutableListOf(BallState(0.5f, 0.72f, 0.50f, -0.70f))
-    }
+
+    var wave by remember { mutableIntStateOf(1) }
+    val bricks = remember { buildWaveBricks(1) }
+    val balls = remember { mutableListOf(BallState(0.5f, 0.72f, 0.48f, -0.70f)) }
     val powerups = remember { mutableListOf<DropPower>() }
-    val sparks = remember { mutableListOf<ShatterSpark>() }
+    val sparks = remember { mutableListOf<ExtraSparkParticle>() }
 
     var paddleX by remember { mutableFloatStateOf(0.5f) }
+    var paddleBounce by remember { mutableFloatStateOf(0f) }
     var wideSecLeft by remember { mutableFloatStateOf(0f) }
+    var fireballSecLeft by remember { mutableFloatStateOf(0f) }
+    var slowSecLeft by remember { mutableFloatStateOf(0f) }
     var shieldActive by remember { mutableStateOf(false) }
     var score by remember { mutableIntStateOf(0) }
     var combo by remember { mutableIntStateOf(0) }
     var lives by remember { mutableIntStateOf(3) }
+    var bannerText by remember { mutableStateOf<String?>(null) }
     var paused by remember { mutableStateOf(false) }
     var ended by remember { mutableStateOf(false) }
-    var won by remember { mutableStateOf(false) }
     var frameTick by remember { mutableLongStateOf(0L) }
 
-    val speedScale = (bpm / 112f).coerceIn(0.88f, 1.25f)
+    val baseSpeedScale = (bpm / 112f).coerceIn(0.88f, 1.24f)
+
+    LaunchedEffect(bannerText) {
+        if (bannerText != null) {
+            delay(1000L)
+            bannerText = null
+        }
+    }
 
     fun resetBrickGame() {
+        wave = 1
         bricks.clear()
-        for (r in 0 until rows) {
-            for (c in 0 until cols) {
-                bricks.add(BrickCell(r, c, hp = if (r == 0) 2 else 1, colorIdx = (r + c) % 5))
-            }
-        }
+        bricks.addAll(buildWaveBricks(1))
         balls.clear()
-        balls.add(BallState(0.5f, 0.72f, 0.50f, -0.70f))
+        balls.add(BallState(0.5f, 0.72f, 0.48f, -0.70f))
         powerups.clear()
         sparks.clear()
         paddleX = 0.5f
+        paddleBounce = 0f
         wideSecLeft = 0f
+        fireballSecLeft = 0f
+        slowSecLeft = 0f
         shieldActive = false
         score = 0
         combo = 0
         lives = 3
+        bannerText = null
         paused = false
         ended = false
-        won = false
         frameTick++
     }
 
-    LaunchedEffect(ended, paused, bpm) {
+    LaunchedEffect(ended, paused, bpm, wave) {
         var lastNanos = 0L
         while (!ended && !paused) {
             withFrameNanos { now ->
@@ -1215,6 +1695,9 @@ fun BeatBrickBreakerGame(
                 lastNanos = now
 
                 if (wideSecLeft > 0f) wideSecLeft = (wideSecLeft - dt).coerceAtLeast(0f)
+                if (fireballSecLeft > 0f) fireballSecLeft = (fireballSecLeft - dt).coerceAtLeast(0f)
+                if (slowSecLeft > 0f) slowSecLeft = (slowSecLeft - dt).coerceAtLeast(0f)
+                if (paddleBounce > 0f) paddleBounce = (paddleBounce - dt * 5f).coerceAtLeast(0f)
 
                 val sIt = sparks.listIterator()
                 while (sIt.hasNext()) {
@@ -1226,24 +1709,28 @@ fun BeatBrickBreakerGame(
                     if (sp.life <= 0f) sIt.remove()
                 }
 
-                val paddleHalfW = if (wideSecLeft > 0f) 0.20f else 0.145f
+                val speedScale = baseSpeedScale * (if (slowSecLeft > 0f) 0.72f else 1f) * (1f + (wave - 1) * 0.06f).coerceAtMost(1.35f)
+                val paddleHalfW = if (wideSecLeft > 0f) 0.21f else 0.15f
                 val paddleY = 0.89f
 
                 val pIt = powerups.listIterator()
                 while (pIt.hasNext()) {
                     val p = pIt.next()
-                    p.y += dt * 0.48f
-                    if (p.y in (paddleY - 0.05f)..(paddleY + 0.05f) && abs(p.x - paddleX) <= paddleHalfW + 0.045f) {
+                    p.y += dt * 0.46f
+                    if (p.y in (paddleY - 0.055f)..(paddleY + 0.055f) && abs(p.x - paddleX) <= paddleHalfW + 0.05f) {
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         when (p.kind) {
-                            "WIDE" -> wideSecLeft = 8f
-                            "SHIELD" -> shieldActive = true
+                            "WIDE" -> { wideSecLeft = 10f; bannerText = "WIDE PADDLE!" }
+                            "SHIELD" -> { shieldActive = true; bannerText = "SHIELD ON!" }
+                            "FIRE" -> { fireballSecLeft = 7f; bannerText = "FIREBALL!" }
+                            "SLOW" -> { slowSecLeft = 7f; bannerText = "SLOW MOTION!" }
                             else -> if (balls.size < 4 && balls.isNotEmpty()) {
                                 val b0 = balls.first()
                                 balls.add(BallState(b0.x, b0.y, -b0.vx, b0.vy))
+                                bannerText = "MULTI-BALL!"
                             }
                         }
-                        score += 50
+                        score += 60
                         pIt.remove()
                     } else if (p.y > 1.06f) {
                         pIt.remove()
@@ -1253,26 +1740,27 @@ fun BeatBrickBreakerGame(
                 val toRemoveBalls = mutableListOf<BallState>()
                 for (b in balls) {
                     b.trail.add(Offset(b.x, b.y))
-                    if (b.trail.size > 6) b.trail.removeAt(0)
+                    if (b.trail.size > 7) b.trail.removeAt(0)
 
                     b.x += b.vx * speedScale * dt
                     b.y += b.vy * speedScale * dt
 
-                    if (b.x <= 0.035f) {
-                        b.x = 0.035f; b.vx = abs(b.vx)
-                    } else if (b.x >= 0.965f) {
-                        b.x = 0.965f; b.vx = -abs(b.vx)
+                    if (b.x <= 0.032f) {
+                        b.x = 0.032f; b.vx = abs(b.vx)
+                    } else if (b.x >= 0.968f) {
+                        b.x = 0.968f; b.vx = -abs(b.vx)
                     }
-                    if (b.y <= 0.035f) {
-                        b.y = 0.035f; b.vy = abs(b.vy)
+                    if (b.y <= 0.032f) {
+                        b.y = 0.032f; b.vy = abs(b.vy)
                     }
 
-                    if (b.vy > 0f && b.y in (paddleY - 0.042f)..(paddleY + 0.042f) && abs(b.x - paddleX) <= paddleHalfW + 0.035f) {
+                    if (b.vy > 0f && b.y in (paddleY - 0.045f)..(paddleY + 0.045f) && abs(b.x - paddleX) <= paddleHalfW + 0.038f) {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         val rel = ((b.x - paddleX) / paddleHalfW).coerceIn(-1f, 1f)
                         b.vx = rel * 0.78f
                         b.vy = -abs(b.vy).coerceAtLeast(0.68f)
-                        b.y = paddleY - 0.045f
+                        b.y = paddleY - 0.048f
+                        paddleBounce = 1f
                         combo = 0
                     } else if (b.y >= 0.985f) {
                         if (shieldActive) {
@@ -1286,8 +1774,8 @@ fun BeatBrickBreakerGame(
                     }
 
                     val brickW = 1f / cols
-                    val brickH = 0.082f
-                    val topOffset = 0.07f
+                    val brickH = 0.075f
+                    val topOffset = 0.065f
                     val hitIdx = bricks.indexOfFirst { br ->
                         val bx0 = br.col * brickW + 0.008f
                         val bx1 = (br.col + 1) * brickW - 0.008f
@@ -1297,30 +1785,32 @@ fun BeatBrickBreakerGame(
                     }
                     if (hitIdx >= 0) {
                         val br = bricks[hitIdx]
-                        br.hp -= 1
-                        b.vy = -b.vy
+                        val isFire = fireballSecLeft > 0f
+                        br.hp -= if (isFire) 2 else 1
+                        if (!isFire) b.vy = -b.vy
                         combo++
-                        score += 35 + combo * 8
+                        score += 35 + combo * 10
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        val brickCol = brickColors[br.colorIdx % brickColors.size]
+                        val brickCol = if (isFire) Color(0xFFFF6B35) else brickColors[br.colorIdx % brickColors.size]
                         val spawnX = (br.col + 0.5f) * brickW
                         val spawnY = topOffset + (br.row + 0.5f) * brickH
-                        repeat(if (br.hp <= 0) 6 else 3) {
+                        repeat(if (br.hp <= 0) 7 else 3) {
                             sparks.add(
-                                ShatterSpark(
+                                ExtraSparkParticle(
                                     x = spawnX,
                                     y = spawnY,
-                                    vx = (Random.nextFloat() - 0.5f) * 0.75f,
-                                    vy = (Random.nextFloat() - 0.7f) * 0.65f,
+                                    vx = (Random.nextFloat() - 0.5f) * 0.85f,
+                                    vy = (Random.nextFloat() - 0.7f) * 0.70f,
                                     life = 1f,
-                                    color = brickCol
+                                    color = brickCol,
+                                    sizeDp = Random.nextFloat() * 3f + 4.5f
                                 )
                             )
                         }
                         if (br.hp <= 0) {
                             bricks.removeAt(hitIdx)
-                            if (Random.nextFloat() < 0.25f) {
-                                val kind = listOf("WIDE", "MULTI", "SHIELD").random()
+                            if (Random.nextFloat() < 0.28f) {
+                                val kind = listOf("WIDE", "MULTI", "SHIELD", "FIRE", "SLOW").random()
                                 powerups.add(DropPower(spawnX, spawnY, kind))
                             }
                         }
@@ -1333,21 +1823,32 @@ fun BeatBrickBreakerGame(
                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         lives--
                         if (lives > 0) {
-                            balls.add(BallState(paddleX, 0.74f, 0.50f, -0.70f))
+                            balls.add(BallState(paddleX, 0.74f, 0.48f, -0.70f))
                         } else {
                             ended = true
-                            won = false
-                            onFinish(score, 0.7f, if (score >= 700) "A" else "B", 0)
+                            val grade = when {
+                                score >= 1800 -> "S"
+                                score >= 950 -> "A"
+                                score >= 450 -> "B"
+                                else -> "C"
+                            }
+                            onFinish(score, (wave / 3f).coerceIn(0.4f, 1f), grade, 0)
                         }
                     }
                 }
 
+                // Endless Wave Escalation when all bricks are smashed!
                 if (bricks.isEmpty() && !ended) {
-                    ended = true
-                    won = true
-                    val bonus = score + lives * 150
-                    score = bonus
-                    onFinish(bonus, 1f, "S", 0)
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    wave++
+                    score += 300
+                    bannerText = "WAVE $wave CLEAR! +300"
+                    bricks.addAll(buildWaveBricks(wave))
+                    if (balls.size == 1) {
+                        balls[0].x = paddleX
+                        balls[0].y = 0.74f
+                        balls[0].vy = -abs(balls[0].vy)
+                    }
                 }
 
                 frameTick++
@@ -1361,9 +1862,10 @@ fun BeatBrickBreakerGame(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 ExtraGamePill("PTS $score", Color(0xFFFFD84D))
-                ExtraGamePill("HP $lives", Color(0xFFFF4D9E))
+                ExtraGamePill("W$wave · HP $lives", Color(0xFFFF4D9E))
+                if (fireballSecLeft > 0f) ExtraGamePill("FIRE", Color(0xFFFF7A3D))
                 if (shieldActive) ExtraGamePill("SHIELD", Color(0xFF00E5FF))
                 if (wideSecLeft > 0f) ExtraGamePill("WIDE", Color(0xFFCCFF00))
             }
@@ -1386,10 +1888,10 @@ fun BeatBrickBreakerGame(
         }
 
         if (ended) {
-            OrngCard(containerColor = if (won) Color(0xFFCCFF00) else Color(0xFFFF9DE2)) {
+            OrngCard(containerColor = Color(0xFFFF9DE2)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = if (won) "ALL BRICKS CLEARED!" else "GAME OVER!",
+                        text = "WAVE $wave COMPLETE!",
                         style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                         color = Color(0xFF111111),
                         maxLines = 1,
@@ -1432,7 +1934,7 @@ fun BeatBrickBreakerGame(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(380.dp)
+                        .height(410.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF11131C))
                         .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
@@ -1463,8 +1965,8 @@ fun BeatBrickBreakerGame(
                     }
 
                     val brickW = size.width / cols
-                    val brickH = size.height * 0.082f
-                    val topOff = size.height * 0.07f
+                    val brickH = size.height * 0.075f
+                    val topOff = size.height * 0.065f
                     val padPx = 3.dp.toPx()
                     val brickCorner = 7.dp.toPx()
                     val strokeW = 2.2.dp.toPx()
@@ -1485,31 +1987,10 @@ fun BeatBrickBreakerGame(
                         val w = brickW - padPx * 2f
                         val h = brickH - padPx * 1.4f
                         val col = brickColors[br.colorIdx % brickColors.size]
-                        drawRoundRect(
-                            color = Color(0xFF000000),
-                            topLeft = Offset(x + shadowOff, y + shadowOff),
-                            size = Size(w, h),
-                            cornerRadius = CornerRadius(brickCorner, brickCorner)
-                        )
-                        drawRoundRect(
-                            color = col,
-                            topLeft = Offset(x, y),
-                            size = Size(w, h),
-                            cornerRadius = CornerRadius(brickCorner, brickCorner)
-                        )
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.38f),
-                            topLeft = Offset(x + 4.dp.toPx(), y + 2.5.dp.toPx()),
-                            size = Size((w - 8.dp.toPx()).coerceAtLeast(4f), 3.dp.toPx()),
-                            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = if (br.hp > 1) Color.White else Color(0xFF111111),
-                            topLeft = Offset(x, y),
-                            size = Size(w, h),
-                            cornerRadius = CornerRadius(brickCorner, brickCorner),
-                            style = Stroke(if (br.hp > 1) 2.6.dp.toPx() else strokeW)
-                        )
+                        drawRoundRect(Color(0xFF000000), Offset(x + shadowOff, y + shadowOff), Size(w, h), CornerRadius(brickCorner, brickCorner))
+                        drawRoundRect(col, Offset(x, y), Size(w, h), CornerRadius(brickCorner, brickCorner))
+                        drawRoundRect(Color.White.copy(alpha = 0.38f), Offset(x + 4.dp.toPx(), y + 2.5.dp.toPx()), Size((w - 8.dp.toPx()).coerceAtLeast(4f), 3.dp.toPx()), CornerRadius(2.dp.toPx(), 2.dp.toPx()))
+                        drawRoundRect(if (br.hp > 1) Color.White else Color(0xFF111111), Offset(x, y), Size(w, h), CornerRadius(brickCorner, brickCorner), style = Stroke(if (br.hp > 1) 2.6.dp.toPx() else strokeW))
                         if (br.hp > 1) {
                             val rivetR = 2.2.dp.toPx()
                             drawCircle(Color(0xFF111111), rivetR, Offset(x + 7.dp.toPx(), y + h / 2f))
@@ -1518,13 +1999,8 @@ fun BeatBrickBreakerGame(
                     }
 
                     sparks.forEach { sp ->
-                        val sz = (6.dp.toPx() * sp.life).coerceAtLeast(2f)
-                        drawRoundRect(
-                            color = sp.color.copy(alpha = sp.life.coerceIn(0f, 1f)),
-                            topLeft = Offset(sp.x * size.width - sz / 2f, sp.y * size.height - sz / 2f),
-                            size = Size(sz, sz),
-                            cornerRadius = CornerRadius(2f, 2f)
-                        )
+                        val sz = (sp.sizeDp.dp.toPx() * sp.life).coerceAtLeast(2f)
+                        drawRoundRect(sp.color.copy(alpha = sp.life.coerceIn(0f, 1f)), Offset(sp.x * size.width - sz / 2f, sp.y * size.height - sz / 2f), Size(sz, sz), CornerRadius(2f, 2f))
                     }
 
                     val powerR = 12.dp.toPx()
@@ -1532,6 +2008,8 @@ fun BeatBrickBreakerGame(
                         val col = when (p.kind) {
                             "WIDE" -> Color(0xFFCCFF00)
                             "SHIELD" -> Color(0xFF00E5FF)
+                            "FIRE" -> Color(0xFFFF7A3D)
+                            "SLOW" -> Color(0xFFC7B8FF)
                             else -> Color(0xFFFF4D9E)
                         }
                         val cx = p.x * size.width
@@ -1539,76 +2017,49 @@ fun BeatBrickBreakerGame(
                         drawCircle(Color(0xFF000000), radius = powerR, center = Offset(cx + shadowOff, cy + shadowOff))
                         drawCircle(col, radius = powerR, center = Offset(cx, cy))
                         drawCircle(Color(0xFF111111), radius = powerR, center = Offset(cx, cy), style = Stroke(strokeW))
-                        drawCircle(Color.White.copy(alpha = 0.7f), radius = powerR * 0.3f, center = Offset(cx - powerR * 0.25f, cy - powerR * 0.25f))
+                        drawCircle(Color.White.copy(alpha = 0.72f), radius = powerR * 0.3f, center = Offset(cx - powerR * 0.25f, cy - powerR * 0.25f))
                     }
 
+                    val isFire = fireballSecLeft > 0f
+                    val ballCoreColor = if (isFire) Color(0xFFFF6B35) else Color(0xFFCCFF00)
                     val ballR = 10.5.dp.toPx()
                     balls.forEach { b ->
                         b.trail.forEachIndexed { tIdx, pt ->
                             val frac = (tIdx + 1f) / (b.trail.size + 1f)
-                            drawCircle(
-                                color = Color(0xFFCCFF00).copy(alpha = frac * 0.38f),
-                                radius = ballR * (0.45f + frac * 0.50f),
-                                center = Offset(pt.x * size.width, pt.y * size.height)
-                            )
+                            drawCircle(ballCoreColor.copy(alpha = frac * 0.42f), radius = ballR * (0.45f + frac * 0.55f), center = Offset(pt.x * size.width, pt.y * size.height))
                         }
                         val cx = b.x * size.width
                         val cy = b.y * size.height
                         drawCircle(Color(0xFF000000), radius = ballR, center = Offset(cx + 2.5.dp.toPx(), cy + 2.5.dp.toPx()))
-                        drawCircle(Color(0xFFCCFF00), radius = ballR, center = Offset(cx, cy))
-                        drawCircle(Color.White, radius = ballR * 0.62f, center = Offset(cx - ballR * 0.15f, cy - ballR * 0.15f))
+                        drawCircle(ballCoreColor, radius = ballR, center = Offset(cx, cy))
+                        drawCircle(Color.White, radius = ballR * 0.58f, center = Offset(cx - ballR * 0.15f, cy - ballR * 0.15f))
                         drawCircle(Color(0xFF111111), radius = ballR, center = Offset(cx, cy), style = Stroke(2.4.dp.toPx()))
                     }
 
-                    val pHalfW = (if (wideSecLeft > 0f) 0.20f else 0.145f) * size.width
+                    val pHalfW = (if (wideSecLeft > 0f) 0.21f else 0.15f) * size.width
                     val px = paddleX * size.width
-                    val py = size.height * 0.89f
+                    val py = size.height * 0.89f + (paddleBounce * 5.dp.toPx())
                     val paddleH = 20.dp.toPx()
                     val paddleCorner = 10.dp.toPx()
                     val capW = 14.dp.toPx()
 
-                    drawRoundRect(
-                        color = Color(0xFF000000),
-                        topLeft = Offset(px - pHalfW + shadowOff, py - paddleH / 2f + shadowOff),
-                        size = Size(pHalfW * 2f, paddleH),
-                        cornerRadius = CornerRadius(paddleCorner, paddleCorner)
-                    )
-                    drawRoundRect(
-                        color = Color(0xFFCCFF00),
-                        topLeft = Offset(px - pHalfW, py - paddleH / 2f),
-                        size = Size(pHalfW * 2f, paddleH),
-                        cornerRadius = CornerRadius(paddleCorner, paddleCorner)
-                    )
-                    drawRoundRect(
-                        color = Color(0xFFFF4D9E),
-                        topLeft = Offset(px - pHalfW, py - paddleH / 2f),
-                        size = Size(capW, paddleH),
-                        cornerRadius = CornerRadius(paddleCorner, paddleCorner)
-                    )
-                    drawRoundRect(
-                        color = Color(0xFFFF4D9E),
-                        topLeft = Offset(px + pHalfW - capW, py - paddleH / 2f),
-                        size = Size(capW, paddleH),
-                        cornerRadius = CornerRadius(paddleCorner, paddleCorner)
-                    )
-                    drawRoundRect(
-                        color = Color(0xFF111111),
-                        topLeft = Offset(px - 16.dp.toPx(), py - 3.dp.toPx()),
-                        size = Size(32.dp.toPx(), 6.dp.toPx()),
-                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = Color(0xFF111111),
-                        topLeft = Offset(px - pHalfW, py - paddleH / 2f),
-                        size = Size(pHalfW * 2f, paddleH),
-                        cornerRadius = CornerRadius(paddleCorner, paddleCorner),
-                        style = Stroke(2.6.dp.toPx())
-                    )
+                    drawRoundRect(Color(0xFF000000), Offset(px - pHalfW + shadowOff, py - paddleH / 2f + shadowOff), Size(pHalfW * 2f, paddleH), CornerRadius(paddleCorner, paddleCorner))
+                    drawRoundRect(Color(0xFFCCFF00), Offset(px - pHalfW, py - paddleH / 2f), Size(pHalfW * 2f, paddleH), CornerRadius(paddleCorner, paddleCorner))
+                    drawRoundRect(Color(0xFFFF4D9E), Offset(px - pHalfW, py - paddleH / 2f), Size(capW, paddleH), CornerRadius(paddleCorner, paddleCorner))
+                    drawRoundRect(Color(0xFFFF4D9E), Offset(px + pHalfW - capW, py - paddleH / 2f), Size(capW, paddleH), CornerRadius(paddleCorner, paddleCorner))
+                    drawRoundRect(Color(0xFF111111), Offset(px - 16.dp.toPx(), py - 3.dp.toPx()), Size(32.dp.toPx(), 6.dp.toPx()), CornerRadius(3.dp.toPx(), 3.dp.toPx()))
+                    drawRoundRect(Color(0xFF111111), Offset(px - pHalfW, py - paddleH / 2f), Size(pHalfW * 2f, paddleH), CornerRadius(paddleCorner, paddleCorner), style = Stroke(2.6.dp.toPx()))
                 }
+
+                BlastBannerPop(
+                    text = bannerText,
+                    accentColor = Color(0xFFFFD84D),
+                    modifier = Modifier.align(Alignment.Center)
+                )
             }
             Text(
-                text = "DRAG OR TAP TO STEER BUMPER · CATCH DROPS & SMASH BRICKS",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                text = "DRAG OR TAP ANYWHERE TO STEER BUMPER · CATCH FIREBALL, MULTI & SHIELD",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
                 color = tokens.palette.inkMuted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
