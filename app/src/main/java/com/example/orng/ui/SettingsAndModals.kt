@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -79,9 +80,7 @@ import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Lyrics
@@ -97,7 +96,6 @@ import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.Button
@@ -125,7 +123,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -150,6 +152,7 @@ import com.example.orng.auth.GoogleAccountSnapshot
 import com.example.orng.data.AudioImporter
 import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.SeekbarStyle
+import com.example.orng.data.StructuredTrackCredits
 import com.example.orng.data.TrackEntity
 import com.example.orng.lyrics.LyricsProvider
 import com.example.orng.lyrics.LyricsTranslator
@@ -167,6 +170,9 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 
 private data class SettingsCategorySpec(
     val id: String,
@@ -214,10 +220,6 @@ object BounzeAppIconManager {
     private const val KEY_ACTIVE_ICON = "active_icon_id"
     private const val KEY_AUTO_TIME_THEME = "auto_time_theme_enabled"
 
-    /**
-     * Resolves the exact manifest ComponentName for a launcher alias across both
-     * `com.example.*` and `${context.packageName}.*` namespaces on Android 8–16.
-     */
     private fun resolveAliasComponent(context: Context, aliasSuffix: String): ComponentName? {
         val pm = context.packageManager
         val pkg = context.packageName
@@ -244,15 +246,12 @@ object BounzeAppIconManager {
         return null
     }
 
-    /**
-     * Reads the currently live enabled launcher alias from PackageManager first,
-     * falling back to SharedPreferences if queried before manifest registration.
-     */
     fun getSelectedIconId(context: Context): String {
         val pm = context.packageManager
         for (preset in bounzeAppIconPresets) {
             val comp = resolveAliasComponent(context, preset.aliasSuffix) ?: continue
-            val state = runCatching { pm.getComponentEnabledSetting(comp) }.getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+            val state = runCatching { pm.getComponentEnabledSetting(comp) }
+                .getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
             if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
                 return preset.id
             }
@@ -274,26 +273,17 @@ object BounzeAppIconManager {
             .apply()
     }
 
-    /**
-     * Switches the home-screen launcher icon cleanly:
-     * 1. Resolves the target activity-alias component.
-     * 2. Enables the target alias FIRST so there is never a zero-launcher-icon gap.
-     * 3. Disables only previously active/default aliases without killing the running app.
-     */
     fun applyAppIcon(context: Context, iconId: String): Boolean {
         val target = bounzeAppIconPresets.firstOrNull { it.id == iconId } ?: return false
         val targetComponent = resolveAliasComponent(context, target.aliasSuffix) ?: return false
         val pm = context.packageManager
 
         val switched = runCatching {
-            // Enable the new launcher alias FIRST
             pm.setComponentEnabledSetting(
                 targetComponent,
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP
             )
-
-            // Disable every other alias that is not already disabled
             bounzeAppIconPresets.forEach { preset ->
                 if (preset.id != target.id) {
                     val otherComp = resolveAliasComponent(context, preset.aliasSuffix) ?: return@forEach
@@ -324,6 +314,64 @@ object BounzeAppIconManager {
 }
 
 /**
+ * Unpacks every structured credit cleanly from both dedicated TrackEntity columns AND any
+ * legacy packed linerNotes (supporting `·`, `\n`, `|`, and `;` separators), leaving `userNotes`
+ * strictly for personal user comments.
+ */
+private fun unpackAllTrackCredits(track: TrackEntity): StructuredTrackCredits {
+    val base = AudioImporter.parseStructuredCredits(track)
+    var albumArtist = track.albumArtist.trim().ifBlank { base.albumArtist }
+    var composer = track.composer.trim().ifBlank { base.composer }
+    var producer = track.producer.trim().ifBlank { base.producer }
+    var distributor = track.distributor.trim().ifBlank { base.distributor }
+    var isrc = track.isrc.trim().ifBlank { base.isrc }
+    var copyright = track.copyright.trim().ifBlank { base.copyright }
+    var releaseDate = base.releaseDate.ifBlank { if (track.year > 1900) track.year.toString() else "" }
+    val cleanFreeNotes = mutableListOf<String>()
+
+    val rawNotes = track.linerNotes.trim()
+    if (rawNotes.isNotBlank()) {
+        val segments = rawNotes
+            .split(Regex("""\s*(?:·|\||;|\r?\n)+\s*"""))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+
+        for (seg in segments) {
+            val colonIdx = seg.indexOf(':')
+            if (colonIdx in 1..28) {
+                val key = seg.substring(0, colonIdx).trim().lowercase(Locale.US)
+                val value = seg.substring(colonIdx + 1).trim()
+                if (value.isBlank()) continue
+                when (key) {
+                    "album artist", "albumartist", "album_artist" -> if (albumArtist.isBlank() || albumArtist == track.artist) albumArtist = value
+                    "composer", "writer", "writers", "songwriter", "lyricist", "composed by" -> if (composer.isBlank()) composer = value
+                    "producer", "producers", "produced by", "engineer" -> if (producer.isBlank()) producer = value
+                    "label", "record label", "distributor", "publisher", "organization", "released by" -> if (distributor.isBlank()) distributor = value
+                    "isrc", "isrc code" -> if (isrc.isBlank()) isrc = value.uppercase(Locale.US)
+                    "copyright", "c", "p", "(c)", "(p)" -> if (copyright.isBlank()) copyright = value
+                    "release date", "date", "released", "original date", "year" -> if (releaseDate.isBlank() || releaseDate.length == 4) releaseDate = value
+                    "notes", "note", "comment", "comments", "description" -> cleanFreeNotes.add(value)
+                    else -> cleanFreeNotes.add(seg)
+                }
+            } else {
+                cleanFreeNotes.add(seg)
+            }
+        }
+    }
+
+    return StructuredTrackCredits(
+        albumArtist = albumArtist.ifBlank { track.artist },
+        composer = composer,
+        producer = producer,
+        distributor = distributor,
+        isrc = isrc,
+        copyright = copyright,
+        releaseDate = releaseDate,
+        userNotes = cleanFreeNotes.distinct().joinToString("\n")
+    )
+}
+
+/**
  * Computes the guaranteed safe top inset (maximum of live Compose statusBars, displayCutout,
  * and Android system `status_bar_height` dimen) so full-bleed modal headers NEVER crop under
  * camera punch-holes or status bars while extending their color 100% edge-to-edge.
@@ -339,14 +387,15 @@ fun rememberSafeEdgeTopPadding(): Dp {
         val px = if (resId > 0) context.resources.getDimensionPixelSize(resId) else 0
         with(density) { px.toDp() }
     }
-    return maxOf(composeStatusTop, composeCutoutTop, systemFallbackDp, 24.dp)
+    return maxOf(composeStatusTop, composeCutoutTop, systemFallbackDp, 28.dp)
 }
 
 /**
- * True 100% Edge-to-Edge Full-Screen Dialog wrapper:
- * - Draws edge-to-edge behind status bar, camera punch-hole, and navigation bar.
- * - Intentionally avoids FLAG_LAYOUT_NO_LIMITS so WindowInsets dispatch accurately on Android 13–16
- *   with ZERO top crop on any OEM (Pixel, Samsung One UI, Xiaomi HyperOS).
+ * True 100% Zero-Crop Edge-to-Edge Full-Screen Dialog wrapper for Android 8–16:
+ * - Explicitly sets `fitInsetsTypes = 0` and `fitInsetsIgnoringVisibility = true` on API 30+
+ *   so the Android WindowManager NEVER insets or cuts off the top of the dialog below the status bar!
+ * - If a modal header is yellow (`#FFD84D`), lime (`#CCFF00`), or cyan (`#7CD4FF`), that exact solid
+ *   color seamlessly fills 100% of the top edge behind the status bar and camera cutout.
  */
 @Composable
 fun BounzeFullBleedDialog(
@@ -367,31 +416,40 @@ fun BounzeFullBleedDialog(
             window?.let { w ->
                 WindowCompat.setDecorFitsSystemWindows(w, false)
                 w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+                w.setGravity(Gravity.FILL)
                 w.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
                 w.decorView.setPadding(0, 0, 0, 0)
-                w.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
                 w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                w.addFlags(
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
+                )
                 w.setDimAmount(0f)
                 @Suppress("DEPRECATION")
                 w.statusBarColor = android.graphics.Color.TRANSPARENT
                 @Suppress("DEPRECATION")
                 w.navigationBarColor = android.graphics.Color.TRANSPARENT
+
+                val attrs = w.attributes
+                attrs.width = WindowManager.LayoutParams.MATCH_PARENT
+                attrs.height = WindowManager.LayoutParams.MATCH_PARENT
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val attrs = w.attributes
+                    attrs.fitInsetsTypes = 0
+                    attrs.fitInsetsIgnoringVisibility = true
                     attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    w.attributes = attrs
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val attrs = w.attributes
                     attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    w.attributes = attrs
                 }
+                w.attributes = attrs
+
                 val ctrl = WindowCompat.getInsetsController(w, view)
                 ctrl.isAppearanceLightStatusBars = lightStatusBarIcons
                 ctrl.isAppearanceLightNavigationBars = lightStatusBarIcons
             }
         }
-        content()
+        Box(modifier = Modifier.fillMaxSize()) {
+            content()
+        }
     }
 }
 
@@ -414,7 +472,6 @@ fun BrutalModalTopHeader(
             .fillMaxWidth()
             .background(headerBg)
     ) {
-        // Color extends seamlessly into the status bar & display cutout area
         Spacer(modifier = Modifier.fillMaxWidth().height(safeTop))
         Row(
             modifier = Modifier
@@ -466,6 +523,207 @@ fun BrutalModalTopHeader(
                 .height(2.6.dp)
                 .background(Color(0xFF111111))
         )
+    }
+}
+
+// =========================================================================
+// VISUAL SEEKBAR MINI-PREVIEW (BESIDE EVERY SEEKBAR STYLE NAME)
+// =========================================================================
+
+@Composable
+fun SeekbarStyleMiniPreview(
+    styleId: String,
+    activeColor: Color,
+    trackColor: Color,
+    inkColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val key = styleId.lowercase(Locale.US)
+    Canvas(
+        modifier = modifier
+            .width(116.dp)
+            .height(24.dp)
+    ) {
+        val w = size.width
+        val h = size.height
+        val cy = h / 2f
+        val progress = 0.62f
+        val splitX = w * progress
+
+        when {
+            key.contains("wave") || key.contains("sound") || key.contains("bars") || key.contains("eq") || key.contains("spec") -> {
+                val count = 16
+                val gap = 2.dp.toPx()
+                val bw = ((w - gap * (count - 1)) / count).coerceAtLeast(2f)
+                for (i in 0 until count) {
+                    val x = i * (bw + gap)
+                    val amp = 0.28f + 0.68f * abs(sin(i * 0.72f + 0.5f))
+                    val bh = (h * amp).coerceAtLeast(4f)
+                    drawRoundRect(
+                        color = if (x + bw * 0.5f <= splitX) activeColor else trackColor,
+                        topLeft = Offset(x, cy - bh / 2f),
+                        size = Size(bw, bh),
+                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                    )
+                }
+            }
+
+            key.contains("squig") || key.contains("sine") || key.contains("ribbon") || key.contains("wavy") -> {
+                val activePath = Path()
+                val steps = 36
+                for (i in 0..steps) {
+                    val t = i.toFloat() / steps
+                    val x = t * splitX
+                    val y = cy + sin(t * 4.5 * PI).toFloat() * (h * 0.28f)
+                    if (i == 0) activePath.moveTo(x, y) else activePath.lineTo(x, y)
+                }
+                drawLine(trackColor, Offset(splitX, cy), Offset(w, cy), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                drawPath(activePath, activeColor, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawCircle(inkColor, 5.5.dp.toPx(), Offset(splitX, cy))
+                drawCircle(activeColor, 3.5.dp.toPx(), Offset(splitX, cy))
+            }
+
+            key.contains("ecg") || key.contains("pulse") || key.contains("heart") || key.contains("beat") -> {
+                val path = Path().apply {
+                    moveTo(0f, cy)
+                    lineTo(w * 0.16f, cy)
+                    lineTo(w * 0.22f, h * 0.18f)
+                    lineTo(w * 0.28f, h * 0.84f)
+                    lineTo(w * 0.34f, cy)
+                    lineTo(w * 0.50f, cy)
+                    lineTo(w * 0.56f, h * 0.14f)
+                    lineTo(splitX, cy)
+                }
+                drawLine(trackColor, Offset(splitX, cy), Offset(w, cy), strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                drawPath(path, activeColor, style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawCircle(activeColor, 4.dp.toPx(), Offset(splitX, cy))
+            }
+
+            key.contains("pixel") || key.contains("block") || key.contains("step") || key.contains("chunk") || key.contains("segment") -> {
+                val blocks = 10
+                val gap = 2.5.dp.toPx()
+                val bw = ((w - gap * (blocks - 1)) / blocks).coerceAtLeast(3f)
+                val bh = 10.dp.toPx()
+                for (i in 0 until blocks) {
+                    val x = i * (bw + gap)
+                    val lit = i < 6
+                    drawRoundRect(
+                        color = if (lit) activeColor else trackColor,
+                        topLeft = Offset(x, cy - bh / 2f),
+                        size = Size(bw, bh),
+                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                    )
+                    if (lit) {
+                        drawRoundRect(
+                            color = inkColor,
+                            topLeft = Offset(x, cy - bh / 2f),
+                            size = Size(bw, bh),
+                            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                            style = Stroke(1.2.dp.toPx())
+                        )
+                    }
+                }
+            }
+
+            key.contains("dot") || key.contains("bead") || key.contains("pearl") -> {
+                val dots = 11
+                val step = w / (dots - 1).coerceAtLeast(1)
+                for (i in 0 until dots) {
+                    val cx = i * step
+                    val lit = cx <= splitX
+                    drawCircle(
+                        color = if (lit) activeColor else trackColor,
+                        radius = if (lit) 3.6.dp.toPx() else 2.6.dp.toPx(),
+                        center = Offset(cx.coerceIn(4.dp.toPx(), w - 4.dp.toPx()), cy)
+                    )
+                }
+            }
+
+            key.contains("tape") || key.contains("cassette") || key.contains("vinyl") -> {
+                val trackH = 10.dp.toPx()
+                drawRoundRect(trackColor, Offset(0f, cy - trackH / 2f), Size(w, trackH), CornerRadius(3.dp.toPx(), 3.dp.toPx()))
+                drawRoundRect(activeColor, Offset(0f, cy - trackH / 2f), Size(splitX, trackH), CornerRadius(3.dp.toPx(), 3.dp.toPx()))
+                drawRoundRect(inkColor, Offset(0f, cy - trackH / 2f), Size(w, trackH), CornerRadius(3.dp.toPx(), 3.dp.toPx()), style = Stroke(1.6.dp.toPx()))
+                drawCircle(inkColor, 4.dp.toPx(), Offset(8.dp.toPx(), cy))
+                drawCircle(inkColor, 4.dp.toPx(), Offset(w - 8.dp.toPx(), cy))
+            }
+
+            else -> {
+                // Neo-Brutal Pill / Classic Precision Rail with chunky square thumb
+                val trackH = 7.dp.toPx()
+                drawRoundRect(trackColor, Offset(0f, cy - trackH / 2f), Size(w, trackH), CornerRadius(4.dp.toPx(), 4.dp.toPx()))
+                drawRoundRect(activeColor, Offset(0f, cy - trackH / 2f), Size(splitX, trackH), CornerRadius(4.dp.toPx(), 4.dp.toPx()))
+                drawRoundRect(inkColor, Offset(0f, cy - trackH / 2f), Size(w, trackH), CornerRadius(4.dp.toPx(), 4.dp.toPx()), style = Stroke(1.4.dp.toPx()))
+                val thumb = 13.dp.toPx()
+                drawRoundRect(inkColor, Offset(splitX - thumb / 2f, cy - thumb / 2f), Size(thumb, thumb), CornerRadius(3.dp.toPx(), 3.dp.toPx()))
+                drawRoundRect(activeColor, Offset(splitX - thumb / 2f + 2.dp.toPx(), cy - thumb / 2f + 2.dp.toPx()), Size(thumb - 4.dp.toPx(), thumb - 4.dp.toPx()), CornerRadius(2.dp.toPx(), 2.dp.toPx()))
+            }
+        }
+    }
+}
+
+@Composable
+fun SeekbarStyleVisualSelectorList(
+    selectedStyleId: String,
+    onSelectStyle: (String) -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SeekbarStyle.entries.forEach { style ->
+            val selected = selectedStyleId == style.id
+            val rowBg = if (selected) Color(0xFFCCFF00) else tokens.palette.surface2
+            val rowInk = if (selected) Color(0xFF111111) else tokens.palette.ink
+            val barActive = if (selected) Color(0xFF111111) else tokens.palette.accent
+            val barTrack = if (selected) Color(0xFF111111).copy(alpha = 0.22f) else tokens.palette.ink.copy(alpha = 0.20f)
+            val shape = RoundedCornerShape(12.dp)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(rowBg)
+                    .border(if (selected) 2.4.dp else 1.6.dp, tokens.palette.ink, shape)
+                    .bouncyClick { onSelectStyle(style.id) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Active",
+                            tint = rowInk,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Text(
+                        text = style.label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 13.sp
+                        ),
+                        color = rowInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(Modifier.width(10.dp))
+
+                SeekbarStyleMiniPreview(
+                    styleId = style.id,
+                    activeColor = barActive,
+                    trackColor = barTrack,
+                    inkColor = rowInk
+                )
+            }
+        }
     }
 }
 
@@ -619,7 +877,6 @@ fun SettingsFullScreen(
                 val headerInk = if (activeSpec != null) Color(0xFF111111) else tokens.palette.ink
                 val headerSubInk = if (activeSpec != null) Color(0xFF282433) else tokens.palette.inkMuted
 
-                // Edge-to-edge top header extending behind status bar & cutout
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -766,14 +1023,14 @@ fun SettingsFullScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Search,
-                                            contentDescription = "Search settings",
+                                            contentDescription = "Search",
                                             tint = tokens.palette.ink,
                                             modifier = Modifier.size(20.dp)
                                         )
                                         Box(modifier = Modifier.weight(1f)) {
                                             if (searchQuery.isEmpty()) {
                                                 Text(
-                                                    text = "Search settings",
+                                                    text = "Search",
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = tokens.palette.inkMuted,
                                                     maxLines = 1,
@@ -1102,7 +1359,7 @@ private fun SettingsCategoryBentoTile(
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(spec.badgeBg)
-                        .border(2.dp, tokens.palette.borderColor, CircleShape),
+                        .border(2.dp, Color(0xFF111111), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -1116,7 +1373,7 @@ private fun SettingsCategoryBentoTile(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(spec.badgeBg)
-                        .border(1.6.dp, tokens.palette.borderColor, RoundedCornerShape(999.dp))
+                        .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(999.dp))
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -1533,7 +1790,7 @@ private fun LookAndFeelSettingsPage(
         )
         NeoSettingToggle(
             title = "Auto-Match Theme Font",
-            subtitle = "Pair Brodish, Brutalisme, Lexend Mega, or Archivo Black to active theme",
+            subtitle = "Pairs font with active theme",
             checked = settings.autoThemeFont
         ) { on ->
             onUpdateSettings {
@@ -1562,12 +1819,15 @@ private fun LookAndFeelSettingsPage(
         )
     }
 
-    SettingsGroupCard("Player Seekbar & Transitions", Color(0xFFFFD84D)) {
-        NeoSettingChoiceBlock(
-            title = "Now Playing Seekbar Style",
-            options = SeekbarStyle.entries.map { it.id to it.label },
-            selectedId = settings.seekbarStyleId,
-            onSelect = { id -> onUpdateSettings { it.copy(seekbarStyleId = id) } }
+    SettingsGroupCard("Seekbar Studio & Visual Previews", Color(0xFFFFD84D)) {
+        Text(
+            text = "Now Playing Seekbar Style",
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+            color = tokens.palette.ink
+        )
+        SeekbarStyleVisualSelectorList(
+            selectedStyleId = settings.seekbarStyleId,
+            onSelectStyle = { id -> onUpdateSettings { it.copy(seekbarStyleId = id) } }
         )
         NeoSettingToggle(
             title = "Graphic Navigation Wipes",
@@ -2104,7 +2364,7 @@ private fun LyricsSettingsPage(
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
     val featuredLanguages = remember {
-        LyricsTranslator.targetLanguages.take(16).map { it.code to it.label }
+        LyricsTranslator.targetLanguages.take(24).map { it.code to it.label }
     }
 
     SettingsGroupCard("Online Synced Lyrics Providers", Color(0xFFFF85B3)) {
@@ -2128,12 +2388,12 @@ private fun LyricsSettingsPage(
         )
         NeoSettingToggle(
             title = "Show Bilingual Translation Line",
-            subtitle = "Display original script and translation simultaneously",
+            subtitle = "Display original script and English translation simultaneously",
             checked = settings.lyricsShowTranslation
         ) { on -> onUpdateSettings { it.copy(lyricsShowTranslation = on) } }
         NeoSettingToggle(
-            title = "Show Pronunciation / Romanization",
-            subtitle = "Display phonetic reading guide for non-Latin lyrics",
+            title = "Show Pronunciation / Baybayin Line",
+            subtitle = "Display phonetic reading guide or Baybayin for Filipino tracks",
             checked = settings.lyricsShowPronunciation
         ) { on -> onUpdateSettings { it.copy(lyricsShowPronunciation = on) } }
         NeoSettingChoiceBlock(
@@ -2282,7 +2542,7 @@ private fun BackupStorageSettingsPage(
 }
 
 // =========================================================================
-// FULL-BLEED MODAL 1: STUDIO TRACK INFO, CREDITS, ARTIST BIO & SIGNAL PATH
+// FULL-BLEED MODAL 1: STUDIO TRACK INFO, DEDICATED CREDITS, BIO & SIGNAL PATH
 // =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -2300,33 +2560,36 @@ fun AudioSignalInfoDialog(
     val scope = rememberCoroutineScope()
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    // Parse any legacy packed credits from linerNotes so EVERY credit renders in its own dedicated field!
-    val parsedLegacy = remember(track?.id, track?.linerNotes) {
-        track?.let { AudioImporter.parseStructuredCredits(it) }
+    // Aggressively unpacks every field so nothing is ever left compressed in Notes!
+    val unpacked = remember(
+        track?.id,
+        track?.albumArtist,
+        track?.composer,
+        track?.producer,
+        track?.distributor,
+        track?.isrc,
+        track?.copyright,
+        track?.linerNotes
+    ) {
+        track?.let { unpackAllTrackCredits(it) }
     }
 
     var liveCredits by remember(track?.id) { mutableStateOf<TrackCreditsInfo?>(null) }
     var artistBio by remember(track?.id) { mutableStateOf<ArtistBioInfo?>(null) }
     var isFetchingOnline by remember(track?.id) { mutableStateOf(false) }
     var copiedBanner by remember { mutableStateOf<String?>(null) }
-    var activeTab by remember { mutableStateOf("OVERVIEW") } // OVERVIEW, CREDITS, SIGNAL
+    var activeTab by remember { mutableStateOf("OVERVIEW") }
 
-    val resolvedAlbumArtist = track?.albumArtist?.ifBlank { parsedLegacy?.albumArtist.orEmpty() }
-        ?.ifBlank { liveCredits?.albumArtist.orEmpty() }
-        ?.ifBlank { track.artist }.orEmpty()
-    val resolvedComposer = track?.composer?.ifBlank { parsedLegacy?.composer.orEmpty() }
-        ?.ifBlank { liveCredits?.composer.orEmpty() }.orEmpty()
-    val resolvedProducer = track?.producer?.ifBlank { parsedLegacy?.producer.orEmpty() }
-        ?.ifBlank { liveCredits?.producer.orEmpty() }.orEmpty()
-    val resolvedDistributor = track?.distributor?.ifBlank { parsedLegacy?.distributor.orEmpty() }
-        ?.ifBlank { liveCredits?.distributor.orEmpty() }.orEmpty()
-    val resolvedIsrc = track?.isrc?.ifBlank { parsedLegacy?.isrc.orEmpty() }
-        ?.ifBlank { liveCredits?.isrc.orEmpty() }.orEmpty()
-    val resolvedCopyright = track?.copyright?.ifBlank { parsedLegacy?.copyright.orEmpty() }
-        ?.ifBlank { liveCredits?.copyright.orEmpty() }.orEmpty()
-    val resolvedReleaseDate = parsedLegacy?.releaseDate?.ifBlank { liveCredits?.releaseDate.orEmpty() }
+    val resolvedAlbumArtist = unpacked?.albumArtist?.ifBlank { liveCredits?.albumArtist.orEmpty() }
+        ?.ifBlank { track?.artist.orEmpty() }.orEmpty()
+    val resolvedComposer = unpacked?.composer?.ifBlank { liveCredits?.composer.orEmpty() }.orEmpty()
+    val resolvedProducer = unpacked?.producer?.ifBlank { liveCredits?.producer.orEmpty() }.orEmpty()
+    val resolvedDistributor = unpacked?.distributor?.ifBlank { liveCredits?.distributor.orEmpty() }.orEmpty()
+    val resolvedIsrc = unpacked?.isrc?.ifBlank { liveCredits?.isrc.orEmpty() }.orEmpty()
+    val resolvedCopyright = unpacked?.copyright?.ifBlank { liveCredits?.copyright.orEmpty() }.orEmpty()
+    val resolvedReleaseDate = unpacked?.releaseDate?.ifBlank { liveCredits?.releaseDate.orEmpty() }
         ?.ifBlank { track?.year?.takeIf { it > 1900 }?.toString().orEmpty() }.orEmpty()
-    val cleanUserNotes = parsedLegacy?.userNotes.orEmpty()
+    val cleanUserNotes = unpacked?.userNotes.orEmpty()
 
     fun fetchRichOnlineInfo() {
         val trk = track ?: return
@@ -2343,20 +2606,37 @@ fun AudioSignalInfoDialog(
             }
             liveCredits = creditsRes
             artistBio = bioRes
-            // Persist enriched credits directly into dedicated TrackEntity columns if callback provided
-            if (creditsRes != null && onUpdateTrack != null) {
-                onUpdateTrack(
-                    trk.copy(
-                        albumArtist = trk.albumArtist.ifBlank { creditsRes.albumArtist },
-                        composer = trk.composer.ifBlank { creditsRes.composer },
-                        producer = trk.producer.ifBlank { creditsRes.producer },
-                        distributor = trk.distributor.ifBlank { creditsRes.distributor },
-                        isrc = trk.isrc.ifBlank { creditsRes.isrc },
-                        copyright = trk.copyright.ifBlank { creditsRes.copyright },
-                        discNumber = trk.discNumber.ifBlank { creditsRes.discNumber },
-                        linerNotes = cleanUserNotes
+            // Persist cleanly into dedicated TrackEntity columns & strip legacy packed tokens from linerNotes!
+            if (onUpdateTrack != null) {
+                val nextAlbumArtist = unpacked?.albumArtist.orEmpty().ifBlank { creditsRes?.albumArtist.orEmpty() }
+                val nextComposer = unpacked?.composer.orEmpty().ifBlank { creditsRes?.composer.orEmpty() }
+                val nextProducer = unpacked?.producer.orEmpty().ifBlank { creditsRes?.producer.orEmpty() }
+                val nextDist = unpacked?.distributor.orEmpty().ifBlank { creditsRes?.distributor.orEmpty() }
+                val nextIsrc = unpacked?.isrc.orEmpty().ifBlank { creditsRes?.isrc.orEmpty() }
+                val nextCopy = unpacked?.copyright.orEmpty().ifBlank { creditsRes?.copyright.orEmpty() }
+                val nextDisc = trk.discNumber.ifBlank { creditsRes?.discNumber.orEmpty() }.ifBlank { "1" }
+
+                val changed = nextAlbumArtist != trk.albumArtist ||
+                    nextComposer != trk.composer ||
+                    nextProducer != trk.producer ||
+                    nextDist != trk.distributor ||
+                    nextIsrc != trk.isrc ||
+                    nextCopy != trk.copyright ||
+                    cleanUserNotes != trk.linerNotes
+                if (changed) {
+                    onUpdateTrack(
+                        trk.copy(
+                            albumArtist = nextAlbumArtist,
+                            composer = nextComposer,
+                            producer = nextProducer,
+                            distributor = nextDist,
+                            isrc = nextIsrc,
+                            copyright = nextCopy,
+                            discNumber = nextDisc,
+                            linerNotes = cleanUserNotes
+                        )
                     )
-                )
+                }
             }
             isFetchingOnline = false
         }
@@ -2406,7 +2686,6 @@ fun AudioSignalInfoDialog(
                     } else null
                 )
 
-                // Crisp 3-Section Tab Switcher
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2463,7 +2742,6 @@ fun AudioSignalInfoDialog(
                         }
                     }
 
-                    // Hero Track Identity Card (always visible at top of Overview & Credits)
                     if (track != null && activeTab != "SIGNAL") {
                         val isLossless = track.codec.uppercase(Locale.US) in setOf("FLAC", "WAV", "ALAC", "AIFF", "DSF")
                         val isHiRes = track.bitDepth >= 24 || track.sampleRateHz >= 88_200
@@ -2527,7 +2805,6 @@ fun AudioSignalInfoDialog(
                                     }
                                 }
 
-                                // Real Audio Envelope Waveform Preview
                                 Canvas(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2553,7 +2830,6 @@ fun AudioSignalInfoDialog(
                                     }
                                 }
 
-                                // 4-Column Technical Spec Telemetry Strip
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     InfoMiniMetricCell("SAMPLE", "${String.format(Locale.US, "%.1f", track.sampleRateHz / 1000f)}k", Modifier.weight(1f))
                                     InfoMiniMetricCell("BITRATE", "${track.bitrateKbps}k", Modifier.weight(1f))
@@ -2571,19 +2847,44 @@ fun AudioSignalInfoDialog(
                                     InfoKeyValueRow("Title", track.title)
                                     InfoKeyValueRow("Artist", track.artist)
                                     InfoKeyValueRow("Album", track.album)
-                                    if (resolvedAlbumArtist.isNotBlank()) InfoKeyValueRow("Album Artist", resolvedAlbumArtist)
+                                    InfoKeyValueRow("Album Artist", resolvedAlbumArtist.ifBlank { track.artist })
                                     InfoKeyValueRow("Genre", track.genre)
-                                    InfoKeyValueRow("Release", resolvedReleaseDate.ifBlank { track.year.toString() })
+                                    InfoKeyValueRow("Release Date", resolvedReleaseDate.ifBlank { track.year.toString() })
                                     InfoKeyValueRow("Track / Disc", "#${track.trackNumber} · Disc ${track.discNumber.ifBlank { "1" }}")
                                     InfoKeyValueRow("Duration", formatDurationMs(track.durationMs))
                                     InfoKeyValueRow("Audio Format", "${track.codec} · ${track.bitDepth}-bit · ${track.sampleRateHz} Hz · ${track.channels}ch")
                                     InfoKeyValueRow("Source Folder", track.folderLabel.ifBlank { "Local Library" })
                                     if (track.moodTags.isNotBlank()) InfoKeyValueRow("Mood Tags", track.moodTags)
                                     if (track.rating > 0) InfoKeyValueRow("Rating", "${"★".repeat(track.rating)}${"☆".repeat((5 - track.rating).coerceAtLeast(0))} (${track.rating}/5)")
-                                    if (cleanUserNotes.isNotBlank()) InfoKeyValueRow("Liner Notes", cleanUserNotes)
                                 }
 
-                                // Quick Copy & Online Sync Actions
+                                // Show dedicated Credits right on Overview too so none are hidden or compressed in Notes!
+                                SettingsGroupCard("Production Credits & Identifiers", Color(0xFFFFD84D)) {
+                                    if (isFetchingOnline) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = tokens.palette.accent)
+                                            Text("Refreshing studio credits...", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = tokens.palette.inkMuted)
+                                        }
+                                    }
+                                    InfoKeyValueRow("Composer / Writer", resolvedComposer.ifBlank { "—" })
+                                    InfoKeyValueRow("Producer", resolvedProducer.ifBlank { "—" })
+                                    InfoKeyValueRow("Label / Distributor", resolvedDistributor.ifBlank { "—" })
+                                    InfoKeyValueRow(
+                                        label = "ISRC Identifier",
+                                        value = resolvedIsrc.ifBlank { "—" },
+                                        onCopy = resolvedIsrc.takeIf { it.isNotBlank() }?.let { code ->
+                                            {
+                                                clipboard.setText(AnnotatedString(code))
+                                                copiedBanner = "COPIED ISRC: $code"
+                                            }
+                                        }
+                                    )
+                                    InfoKeyValueRow("Copyright", resolvedCopyright.ifBlank { "—" })
+                                    if (cleanUserNotes.isNotBlank()) {
+                                        InfoKeyValueRow("Personal Notes", cleanUserNotes)
+                                    }
+                                }
+
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     BrutalMechanicalButton(
                                         onClick = { fetchRichOnlineInfo() },
@@ -3061,12 +3362,12 @@ fun QueueManagerFullScreen(
                                         fontFamily = tokens.displayFont,
                                         fontWeight = FontWeight.Black
                                     ),
-                                    color = Color(0xFF111111)
+                                    color = AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), tokens.palette.cardHighlight)
                                 )
                                 Text(
                                     "Tap any track in Library or Search to build your listening queue.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFF282433)
+                                    color = AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF282433), tokens.palette.cardHighlight)
                                 )
                             }
                         }
@@ -3196,7 +3497,7 @@ fun QueueManagerFullScreen(
 }
 
 // =========================================================================
-// FULL-BLEED MODAL 3: EDIT TRACK TAGS (STRUCTURED CREDITS — NEVER DUMPED IN NOTES)
+// FULL-BLEED MODAL 3: EDIT TRACK TAGS (STRUCTURED CREDITS — NEVER IN NOTES)
 // =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -3211,30 +3512,28 @@ fun TrackTagEditorDialog(
     val scope = rememberCoroutineScope()
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    // Automatically unpack any legacy structured credits stored in linerNotes into their dedicated fields
-    val legacyCredits = remember(track.id, track.linerNotes) {
-        AudioImporter.parseStructuredCredits(track)
+    val unpacked = remember(track.id, track.linerNotes) {
+        unpackAllTrackCredits(track)
     }
 
     var title by remember(track.id) { mutableStateOf(track.title) }
     var artist by remember(track.id) { mutableStateOf(track.artist) }
     var album by remember(track.id) { mutableStateOf(track.album) }
     var albumArtist by remember(track.id) {
-        mutableStateOf(track.albumArtist.ifBlank { legacyCredits.albumArtist.takeIf { it != track.artist }.orEmpty() })
+        mutableStateOf(track.albumArtist.ifBlank { unpacked.albumArtist.takeIf { it != track.artist }.orEmpty() })
     }
-    var composer by remember(track.id) { mutableStateOf(track.composer.ifBlank { legacyCredits.composer }) }
-    var producer by remember(track.id) { mutableStateOf(track.producer.ifBlank { legacyCredits.producer }) }
-    var distributor by remember(track.id) { mutableStateOf(track.distributor.ifBlank { legacyCredits.distributor }) }
-    var isrc by remember(track.id) { mutableStateOf(track.isrc.ifBlank { legacyCredits.isrc }) }
+    var composer by remember(track.id) { mutableStateOf(track.composer.ifBlank { unpacked.composer }) }
+    var producer by remember(track.id) { mutableStateOf(track.producer.ifBlank { unpacked.producer }) }
+    var distributor by remember(track.id) { mutableStateOf(track.distributor.ifBlank { unpacked.distributor }) }
+    var isrc by remember(track.id) { mutableStateOf(track.isrc.ifBlank { unpacked.isrc }) }
     var discNoStr by remember(track.id) { mutableStateOf(track.discNumber.ifBlank { "1" }) }
-    var copyright by remember(track.id) { mutableStateOf(track.copyright.ifBlank { legacyCredits.copyright }) }
+    var copyright by remember(track.id) { mutableStateOf(track.copyright.ifBlank { unpacked.copyright }) }
     var genre by remember(track.id) { mutableStateOf(track.genre) }
     var yearStr by remember(track.id) { mutableStateOf(if (track.year > 0) track.year.toString() else "") }
     var trackNoStr by remember(track.id) { mutableStateOf(if (track.trackNumber > 0) track.trackNumber.toString() else "") }
     var bpmStr by remember(track.id) { mutableStateOf(track.bpm.toString()) }
     var moodTags by remember(track.id) { mutableStateOf(track.moodTags) }
-    // Liner Notes holds ONLY true free-form user notes (never auto-detected Composer/Producer/ISRC!)
-    var notes by remember(track.id) { mutableStateOf(legacyCredits.userNotes) }
+    var notes by remember(track.id) { mutableStateOf(unpacked.userNotes) }
     var rating by remember(track.id) { mutableIntStateOf(track.rating) }
     var artUri by remember(track.id, track.artUri) { mutableStateOf(track.artUri) }
     var onlineMatches by remember(track.id) { mutableStateOf<List<OnlineMetadataMatch>>(emptyList()) }
@@ -3790,7 +4089,7 @@ fun QuickJumpPaletteDialog(
                                 Box(modifier = Modifier.weight(1f)) {
                                     if (query.isEmpty()) {
                                         Text(
-                                            text = "Jump to track, theme, or studio...",
+                                            text = "Search",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = tokens.palette.inkMuted
                                         )
