@@ -42,40 +42,26 @@
                 android:paddingEnd="8dp">
 
                 <TextView
-                    android:id="@+id/notif_badge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp"
-                    android:paddingTop="1dp"
-                    android:paddingBottom="1dp"
-                    android:text="BOUNZE! ON AIR"
-                    android:textColor="#111111"
-                    android:textSize="8.5sp"
-                    android:textStyle="bold"
-                    android:typeface="monospace" />
-
-                <TextView
                     android:id="@+id/notif_title"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="No Track Loaded"
                     android:textColor="#FFFFFF"
-                    android:textSize="14.5sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/notif_artist"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="BOUNZE Studio"
                     android:textColor="#E2E4EE"
-                    android:textSize="11.5sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <ImageView
