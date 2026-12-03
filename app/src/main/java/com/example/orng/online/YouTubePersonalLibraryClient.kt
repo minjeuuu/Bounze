@@ -10,7 +10,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class YtPersonalPlaylist(
@@ -40,6 +39,11 @@ data class YtPersonalLibrarySnapshot(
     val syncedAtMs: Long = 0L
 )
 
+/**
+ * Connects directly to Google YouTube Data API v3 using the Google OAuth `provider_token`
+ * returned by Supabase (scope: `https://www.googleapis.com/auth/youtube.readonly`) so
+ * BOUNZE!'s YouTube Music Hub displays your real Liked Music, Playlists, and Subscribed Artists.
+ */
 object YouTubePersonalLibraryClient {
 
     private const val PREF_NAME = "bounze_yt_oauth_prefs"
@@ -96,6 +100,10 @@ object YouTubePersonalLibraryClient {
             .apply()
     }
 
+    /**
+     * Builds the Supabase Google OAuth URL requesting `youtube.readonly` so Supabase returns
+     * `provider_token` in the callback fragment/session.
+     */
     fun buildSupabaseYouTubeOAuthUrl(
         supabaseUrl: String,
         redirectUri: String = "com.anmnso.bounze://login-callback"
@@ -107,6 +115,10 @@ object YouTubePersonalLibraryClient {
         return "$base/auth/v1/authorize?provider=google&redirect_to=$encodedRedirect&scopes=$encodedScopes&query_params=$extraParams"
     }
 
+    /**
+     * Fetches the complete personal YouTube Music library in parallel:
+     * Channel profile + Liked Music (`LM` / `LL`) + Personal Playlists + Subscribed Artists.
+     */
     suspend fun fetchFullPersonalLibrary(context: Context): YtPersonalLibrarySnapshot = withContext(Dispatchers.IO) {
         val token = getSavedGoogleProviderToken(context)
         if (token.isBlank()) {
@@ -194,6 +206,10 @@ object YouTubePersonalLibraryClient {
         }
     }
 
+    /**
+     * Fetches YouTube Music Liked Songs (`LM`), automatically falling back to YouTube Liked Videos (`LL`)
+     * or `videos?myRating=like` if `LM` is empty on the account.
+     */
     suspend fun fetchLikedMusicTracks(
         googleAccessToken: String,
         maxResults: Int = 50
@@ -218,16 +234,16 @@ object YouTubePersonalLibraryClient {
                 val artist = cleanArtistTitle(snippet.optString("channelTitle"))
                 val thumb = bestThumbnailUrl(snippet.optJSONObject("thumbnails"))
                     .ifBlank { "https://i.ytimg.com/vi/$vid/hqdefault.jpg" }
-                val durText = parseIso8601Duration(obj.optJSONObject("contentDetails")?.optString("duration").orEmpty())
+                val durSec = parseIso8601DurationSec(obj.optJSONObject("contentDetails")?.optString("duration").orEmpty())
                 add(
                     YtMusicItem(
                         videoId = vid,
                         title = title,
                         artist = artist,
                         album = "Liked Music",
+                        durationSec = durSec,
                         thumbnailUrl = thumb,
-                        durationText = durText,
-                        isOfficialAudio = true
+                        isVideo = false
                     )
                 )
             }
@@ -272,9 +288,9 @@ object YouTubePersonalLibraryClient {
                         title = title,
                         artist = artist,
                         album = if (playlistId == "LM" || playlistId == "LL") "Liked Music" else "YouTube Music",
+                        durationSec = 0L,
                         thumbnailUrl = thumb,
-                        durationText = "",
-                        isOfficialAudio = rawArtist.endsWith(" - Topic", ignoreCase = true)
+                        isVideo = false
                     )
                 )
             }
@@ -348,17 +364,13 @@ object YouTubePersonalLibraryClient {
         .trim()
         .ifBlank { "YouTube Music" }
 
-    private fun parseIso8601Duration(iso: String): String {
-        if (iso.isBlank()) return ""
+    private fun parseIso8601DurationSec(iso: String): Long {
+        if (iso.isBlank()) return 0L
         val regex = Regex("""PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?""")
-        val m = regex.matchEntire(iso) ?: return ""
-        val h = m.groupValues[1].toIntOrNull() ?: 0
-        val min = m.groupValues[2].toIntOrNull() ?: 0
-        val sec = m.groupValues[3].toIntOrNull() ?: 0
-        return if (h > 0) {
-            String.format(Locale.US, "%d:%02d:%02d", h, min, sec)
-        } else {
-            String.format(Locale.US, "%d:%02d", min, sec)
-        }
+        val m = regex.matchEntire(iso) ?: return 0L
+        val h = m.groupValues[1].toLongOrNull() ?: 0L
+        val min = m.groupValues[2].toLongOrNull() ?: 0L
+        val sec = m.groupValues[3].toLongOrNull() ?: 0L
+        return h * 3600L + min * 60L + sec
     }
 }
