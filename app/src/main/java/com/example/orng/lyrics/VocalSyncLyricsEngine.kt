@@ -44,6 +44,7 @@ data class VocalAcousticFeatures(
     val isolatedVocalEnergy: Float = 0f,
     val vocalOnsetFlux: Float = 0f,
     val sibilantFlux: Float = 0f,
+    val energyDerivative: Float = 0f,
     val isPercussionDominant: Boolean = false
 )
 
@@ -110,7 +111,7 @@ data class RadioPositionLockResult(
 /**
  * Multi-Band Vocal Formant & Harmonic Isolation Analyzer:
  * Extracts singing-voice-specific acoustic features from `AudioTelemetry.fftBins`
- * while actively suppressing kick drums, bass drops, and unpitched percussion washes.
+ * while actively rejecting kick drums, sub-bass drops, and unpitched cymbal noise.
  */
 object VocalFormantAnalyzer {
 
@@ -118,7 +119,8 @@ object VocalFormantAnalyzer {
         telemetry: AudioTelemetry,
         prevF1: Float,
         prevF2: Float,
-        prevSibilant: Float
+        prevSibilant: Float,
+        prevIsolated: Float
     ): VocalAcousticFeatures {
         val bins = telemetry.fftBins
         val n = bins.size
@@ -130,7 +132,7 @@ object VocalFormantAnalyzer {
         val tonality: Float
 
         if (n >= 24) {
-            // Sub-bass & kick band (bins 0..3)
+            // Sub-bass & kick drum band (bins 0..3)
             var bassSum = 0f
             for (i in 0..3) bassSum += bins[i]
             percussive = ((bassSum / 4f) * 0.65f + telemetry.subBassEnergy * 0.35f).coerceIn(0f, 1f)
@@ -139,17 +141,17 @@ object VocalFormantAnalyzer {
             var f1Sum = 0f
             var f1Weight = 0f
             for (i in 4..9) {
-                val w = if (i in 5..8) 1.35f else 0.9f
+                val w = if (i in 5..8) 1.40f else 0.90f
                 f1Sum += bins[i] * w
                 f1Weight += w
             }
             f1Vowel = (f1Sum / f1Weight).coerceIn(0f, 1f)
 
-            // F2/F3 Vocal Presence & Articulation (~1000Hz - 3400Hz, bins 10..17)
+            // F2/F3 Vocal Presence & Syllable Articulation (~1000Hz - 3400Hz, bins 10..17)
             var f2Sum = 0f
             var f2Weight = 0f
             for (i in 10..17) {
-                val w = if (i in 11..15) 1.45f else 0.95f
+                val w = if (i in 11..15) 1.50f else 0.95f
                 f2Sum += bins[i] * w
                 f2Weight += w
             }
@@ -161,7 +163,6 @@ object VocalFormantAnalyzer {
             sibilant = (sibSum / 6f).coerceIn(0f, 1f)
 
             // Spectral Tonality (1 - Spectral Flatness) across vocal band 4..17
-            // Singing voice has sharp harmonic peaks (high tonality); cymbals/noise are flat (low tonality).
             var arithSum = 0f
             var logSum = 0.0
             val count = 14
@@ -179,24 +180,24 @@ object VocalFormantAnalyzer {
             f2Presence = (telemetry.midEnergy * 0.72f + telemetry.trebleEnergy * 0.28f).coerceIn(0f, 1f)
             sibilant = telemetry.trebleEnergy.coerceIn(0f, 1f)
             percussive = (telemetry.subBassEnergy * 0.65f + telemetry.bassEnergy * 0.35f).coerceIn(0f, 1f)
-            tonality = 0.55f
+            tonality = 0.58f
         }
 
-        val isPercussionDominant = percussive > (f1Vowel + f2Presence) * 0.78f && percussive > 0.38f
+        val isPercussionDominant = percussive > (f1Vowel + f2Presence) * 0.76f && percussive > 0.36f
 
-        // Weighted isolated vocal energy with harmonic tonality boost and kick/bass rejection
         val rawVocal = (f1Vowel * 0.44f) +
-            (f2Presence * 0.46f) +
+            (f2Presence * 0.48f) +
             (sibilant * 0.14f) -
             (percussive * 0.34f)
-        val tonalMultiplier = (0.72f + tonality * 0.42f).coerceIn(0.65f, 1.15f)
-        val isolated = (rawVocal * tonalMultiplier * if (isPercussionDominant) 0.55f else 1.0f)
+        val tonalMultiplier = (0.74f + tonality * 0.44f).coerceIn(0.65f, 1.18f)
+        val isolated = (rawVocal * tonalMultiplier * if (isPercussionDominant) 0.50f else 1.0f)
             .coerceIn(0f, 1f)
 
         val f1Flux = (f1Vowel - prevF1).coerceAtLeast(0f)
         val f2Flux = (f2Presence - prevF2).coerceAtLeast(0f)
         val sibFlux = (sibilant - prevSibilant).coerceAtLeast(0f)
-        val combinedVocalFlux = (f1Flux * 0.42f + f2Flux * 0.58f) * if (isPercussionDominant) 0.45f else 1.0f
+        val combinedVocalFlux = (f1Flux * 0.40f + f2Flux * 0.60f) * if (isPercussionDominant) 0.40f else 1.0f
+        val derivative = isolated - prevIsolated
 
         return VocalAcousticFeatures(
             f1VowelEnergy = f1Vowel,
@@ -207,8 +208,75 @@ object VocalFormantAnalyzer {
             isolatedVocalEnergy = isolated,
             vocalOnsetFlux = combinedVocalFlux.coerceIn(0f, 1f),
             sibilantFlux = sibFlux.coerceIn(0f, 1f),
+            energyDerivative = derivative,
             isPercussionDominant = isPercussionDominant
         )
+    }
+}
+
+/**
+ * Adaptive Rising-Edge Syllable Onset Detector:
+ * Maintains a short rolling median of vocal spectral flux so it detects genuine syllable
+ * articulations immediately on the rising edge (zero delay) while ignoring steady vibrato.
+ */
+class SyllableOnsetDetector {
+    private val fluxWindow = ArrayDeque<Float>(12)
+    private var prevFlux: Float = 0f
+    private var lastTriggerWallMs: Long = 0L
+    private var armedAfterDip: Boolean = true
+
+    fun reset() {
+        fluxWindow.clear()
+        prevFlux = 0f
+        lastTriggerWallMs = 0L
+        armedAfterDip = true
+    }
+
+    fun detectSyllableAttack(
+        features: VocalAcousticFeatures,
+        expectedClass: SyllableOnsetClass,
+        nowWallMs: Long,
+        minRefractoryMs: Long = 72L
+    ): Boolean {
+        val flux = features.vocalOnsetFlux
+        if (fluxWindow.size >= 10) fluxWindow.removeFirst()
+        fluxWindow.addLast(flux)
+
+        val sorted = fluxWindow.sorted()
+        val medianFlux = if (sorted.isNotEmpty()) sorted[sorted.size / 2] else 0.02f
+
+        // Re-arm detector when flux dips or energy drops between syllables
+        if (flux < medianFlux * 1.05f || features.energyDerivative < -0.012f) {
+            armedAfterDip = true
+        }
+
+        val elapsed = nowWallMs - lastTriggerWallMs
+        if (elapsed < minRefractoryMs || features.isPercussionDominant) {
+            prevFlux = flux
+            return false
+        }
+
+        val adaptiveThresh = (medianFlux * 1.65f + 0.026f).coerceIn(0.032f, 0.16f)
+        val sibilantThresh = (medianFlux * 1.45f + 0.038f).coerceIn(0.042f, 0.20f)
+        val risingEdge = flux > prevFlux * 1.08f || features.energyDerivative > 0.028f
+
+        val triggered = when (expectedClass) {
+            SyllableOnsetClass.SIBILANT ->
+                (features.sibilantFlux > sibilantThresh || flux > adaptiveThresh * 0.92f) && risingEdge
+            SyllableOnsetClass.PLOSIVE ->
+                flux > adaptiveThresh && risingEdge
+            SyllableOnsetClass.NASAL_LIQUID, SyllableOnsetClass.VOWEL_ONSET ->
+                (flux > adaptiveThresh * 0.80f || features.energyDerivative > 0.032f) &&
+                    features.f1VowelEnergy > 0.07f
+        }
+
+        prevFlux = flux
+        if (triggered && (armedAfterDip || elapsed >= 150L)) {
+            lastTriggerWallMs = nowWallMs
+            armedAfterDip = false
+            return true
+        }
+        return false
     }
 }
 
@@ -518,19 +586,18 @@ object VocalSyncLyricsEngine {
     }
 
     fun computeVocalFormantEnergy(telemetry: AudioTelemetry): Float {
-        return VocalFormantAnalyzer.analyze(telemetry, 0f, 0f, 0f).isolatedVocalEnergy
+        return VocalFormantAnalyzer.analyze(telemetry, 0f, 0f, 0f, 0f).isolatedVocalEnergy
     }
 }
 
 /**
  * Multi-Feature Real-Time Radio Mid-Song Position Detector:
- * Never blindly starts radio lyrics at `00:00`!
  * Builds a dual-channel 4 Hz (250 ms/bucket) song fingerprint (vocal envelope + phrase-entry pulse)
  * and cross-correlates it against live radio audio to lock onto the exact airing verse, chorus, or bridge.
  */
 class RadioSongPositionDetector {
     private val bucketMs = 250L
-    private val maxLiveBuckets = 48 // 12 seconds rolling vocal fingerprint
+    private val maxLiveBuckets = 48
     private val liveVocalProfile = ArrayDeque<Float>(maxLiveBuckets + 2)
     private val liveOnsetProfile = ArrayDeque<Float>(maxLiveBuckets + 2)
     private var songProfile: FloatArray = FloatArray(0)
@@ -706,20 +773,27 @@ class RadioSongPositionDetector {
 }
 
 /**
- * Voice-Dominant Real-Time Syllable & Melisma Alignment Tracker:
- * - Does NOT solely rely on LRC timestamps: uses LRC only as a macro anchor while driving
- *   syllable progression directly from isolated human vocal formants (F1/F2/F3), consonant attacks,
- *   sustained vowel melisma holds, breath-pause freezes, and ±5,000 ms Huber-robust drift locking.
+ * Zero-Delay Syllable-by-Syllable Voice-Locked Alignment Tracker:
+ * - Explicitly tracks `lockedSyllableIdx` + `syllableInternalFill` driven by `SyllableOnsetDetector`.
+ * - Steps immediately on the rising edge of every vocal syllable attack (zero lag).
+ * - Applies ±6,000 ms Huber-robust drift lock on the first vocal entry so badly synced LRCs
+ *   never drag the highlight behind or ahead of the real singer.
+ * - Holds melismas on sustained vowels and freezes cleanly on breath pauses.
  */
 class LiveVocalSyncTracker {
+    private val onsetDetector = SyllableOnsetDetector()
     private var lastLineIndex: Int = -1
     private var lastUpdateWallMs: Long = 0L
-    private var lastSyllableSnapWallMs: Long = 0L
+    private var lastSyllableAttackWallMs: Long = 0L
     private var prevF1: Float = 0f
     private var prevF2: Float = 0f
     private var prevSibilant: Float = 0f
+    private var prevIsolated: Float = 0f
     private var smoothedVocalEnergy: Float = 0f
-    private var adaptiveNoiseFloor: Float = 0.065f
+    private var adaptiveNoiseFloor: Float = 0.060f
+
+    private var lockedSyllableIdx: Int = 0
+    private var syllableInternalFill: Float = 0f
     private var voiceCursorFrac: Float = 0f
     private var lineVocalEntered: Boolean = false
     private var silenceHoldMs: Long = 0L
@@ -727,18 +801,26 @@ class LiveVocalSyncTracker {
     private var calibratedDriftMs: Float = 0f
     private var localTempoRatio: Float = 1.0f
     private var syllableSnapCount: Int = 0
+
     private val recentEntryDrifts = ArrayDeque<Float>(9)
     private val recentAttackIntervalsMs = ArrayDeque<Long>(8)
 
+    // Predictive visual lead (ms) to cancel Android audio pipeline + display frame latency
+    private val predictiveVisualLeadMs: Long = 110L
+
     fun reset() {
+        onsetDetector.reset()
         lastLineIndex = -1
         lastUpdateWallMs = 0L
-        lastSyllableSnapWallMs = 0L
+        lastSyllableAttackWallMs = 0L
         prevF1 = 0f
         prevF2 = 0f
         prevSibilant = 0f
+        prevIsolated = 0f
         smoothedVocalEnergy = 0f
-        adaptiveNoiseFloor = 0.065f
+        adaptiveNoiseFloor = 0.060f
+        lockedSyllableIdx = 0
+        syllableInternalFill = 0f
         voiceCursorFrac = 0f
         lineVocalEntered = false
         silenceHoldMs = 0L
@@ -762,29 +844,27 @@ class LiveVocalSyncTracker {
         val dtSec = dtMs / 1000f
         lastUpdateWallMs = nowWall
 
-        val features = VocalFormantAnalyzer.analyze(telemetry, prevF1, prevF2, prevSibilant)
+        val features = VocalFormantAnalyzer.analyze(telemetry, prevF1, prevF2, prevSibilant, prevIsolated)
         prevF1 = features.f1VowelEnergy
         prevF2 = features.f2PresenceEnergy
         prevSibilant = features.sibilantEnergy
+        prevIsolated = features.isolatedVocalEnergy
 
-        smoothedVocalEnergy = smoothedVocalEnergy * 0.58f + features.isolatedVocalEnergy * 0.42f
+        smoothedVocalEnergy = smoothedVocalEnergy * 0.55f + features.isolatedVocalEnergy * 0.45f
 
         if (isPlaying) {
             val floorRate = if (smoothedVocalEnergy < adaptiveNoiseFloor) 0.14f else 0.012f
             adaptiveNoiseFloor = (adaptiveNoiseFloor + (smoothedVocalEnergy - adaptiveNoiseFloor) * floorRate)
-                .coerceIn(0.03f, 0.30f)
+                .coerceIn(0.028f, 0.28f)
         }
 
-        val vocalThreshold = (adaptiveNoiseFloor + 0.060f).coerceIn(0.085f, 0.40f)
-        val onsetThreshold = (adaptiveNoiseFloor * 0.38f + 0.042f).coerceIn(0.045f, 0.18f)
-        val sibilantThreshold = (adaptiveNoiseFloor * 0.32f + 0.055f).coerceIn(0.055f, 0.22f)
-
+        val vocalThreshold = (adaptiveNoiseFloor + 0.055f).coerceIn(0.080f, 0.38f)
         val isVoiceActive = isPlaying && !features.isPercussionDominant &&
-            (smoothedVocalEnergy > vocalThreshold || features.vocalOnsetFlux > onsetThreshold)
+            (smoothedVocalEnergy > vocalThreshold || features.vocalOnsetFlux > 0.042f)
 
         if (isVoiceActive) {
             silenceHoldMs = 0L
-            if (features.vocalOnsetFlux < onsetThreshold * 0.6f && features.f1VowelEnergy > vocalThreshold * 0.9f) {
+            if (features.vocalOnsetFlux < 0.030f && features.f1VowelEnergy > vocalThreshold * 0.85f) {
                 sustainHoldMs = (sustainHoldMs + dtMs).coerceAtMost(4_000L)
             } else {
                 sustainHoldMs = 0L
@@ -810,16 +890,28 @@ class LiveVocalSyncTracker {
         }
 
         val spanMs = (plan.endMs - plan.startMs).coerceAtLeast(500L)
-        val effectivePosMs = positionMs + if (voiceSyncEnabled) calibratedDriftMs.toLong() else 0L
+        val effectivePosMs = positionMs + if (voiceSyncEnabled) (calibratedDriftMs.toLong() + predictiveVisualLeadMs) else 0L
         val linearFrac = ((effectivePosMs - plan.startMs).toFloat() / spanMs.toFloat()).coerceIn(0f, 1f)
 
         if (plan.lineIndex != lastLineIndex) {
             lastLineIndex = plan.lineIndex
-            // Wait for the real singer's voice if we arrived early on an instrumental intro/gap!
-            voiceCursorFrac = if (voiceSyncEnabled && !isVoiceActive && linearFrac < 0.35f) 0f else linearFrac
-            lineVocalEntered = isVoiceActive || linearFrac > 0.38f
+            onsetDetector.reset()
             syllableSnapCount = 0
             sustainHoldMs = 0L
+            if (voiceSyncEnabled && !isVoiceActive && linearFrac < 0.40f) {
+                lockedSyllableIdx = 0
+                syllableInternalFill = 0f
+                voiceCursorFrac = 0f
+                lineVocalEntered = false
+            } else {
+                val initIdx = plan.syllables.indexOfLast { linearFrac >= it.startFrac }.coerceIn(0, plan.syllables.lastIndex)
+                lockedSyllableIdx = initIdx
+                val syl = plan.syllables[initIdx]
+                val sylSpan = (syl.endFrac - syl.startFrac).coerceAtLeast(0.005f)
+                syllableInternalFill = ((linearFrac - syl.startFrac) / sylSpan).coerceIn(0f, 1f)
+                voiceCursorFrac = linearFrac
+                lineVocalEntered = isVoiceActive || linearFrac > 0.42f
+            }
         }
 
         var frameState = VocalFrameState.SILENCE
@@ -827,115 +919,115 @@ class LiveVocalSyncTracker {
 
         if (!voiceSyncEnabled || !isPlaying) {
             voiceCursorFrac = linearFrac
+            lockedSyllableIdx = plan.syllables.indexOfLast { linearFrac >= it.startFrac }.coerceIn(0, plan.syllables.lastIndex)
+            val syl = plan.syllables[lockedSyllableIdx]
+            val sylSpan = (syl.endFrac - syl.startFrac).coerceAtLeast(0.005f)
+            syllableInternalFill = ((linearFrac - syl.startFrac) / sylSpan).coerceIn(0f, 1f)
             frameState = if (isPlaying) VocalFrameState.VOCAL_SUSTAIN else VocalFrameState.SILENCE
         } else {
-            // 1. ±5,000 ms Huber-Robust Auto-Drift Calibration on Real Vocal Entry
+            // 1. ±6,000 ms Huber-Robust Auto-Drift Calibration on Real Vocal Entry
             if (!lineVocalEntered && isVoiceActive) {
                 lineVocalEntered = true
                 val entryDeltaMs = (plan.startMs - positionMs).toFloat()
-                if (abs(entryDeltaMs) <= 5_000f) {
+                if (abs(entryDeltaMs) <= 6_000f) {
                     if (recentEntryDrifts.size >= 7) recentEntryDrifts.removeFirst()
                     recentEntryDrifts.addLast(entryDeltaMs)
                     val sorted = recentEntryDrifts.sorted()
                     val medianDrift = sorted[sorted.size / 2]
-                    val blend = if (recentEntryDrifts.size == 1) 0.75f else 0.48f
+                    val blend = if (recentEntryDrifts.size == 1) 0.78f else 0.50f
                     calibratedDriftMs = (calibratedDriftMs * (1f - blend) + medianDrift * blend)
-                        .coerceIn(-5_000f, 5_000f)
+                        .coerceIn(-6_000f, 6_000f)
                 }
+                lockedSyllableIdx = 0
+                syllableInternalFill = 0.08f
+                lastSyllableAttackWallMs = nowWall
             }
 
-            val currentSylIdx = plan.syllables.indexOfLast { voiceCursorFrac >= it.startFrac }
-                .coerceIn(0, plan.syllables.lastIndex)
-            val currentSyl = plan.syllables[currentSylIdx]
-            val nextSyl = plan.syllables.getOrNull(currentSylIdx + 1)
+            // Handle backward user seeks cleanly
+            if (linearFrac + 0.25f < voiceCursorFrac) {
+                val seekIdx = plan.syllables.indexOfLast { linearFrac >= it.startFrac }.coerceIn(0, plan.syllables.lastIndex)
+                lockedSyllableIdx = seekIdx
+                syllableInternalFill = 0f
+                voiceCursorFrac = linearFrac
+            }
 
-            // 2. Phonetic-Aware Syllable Attack Detection (matches plosives, sibilants, and vowel swells)
-            val refractoryMs = 78L
-            val nextAttackTriggered = nextSyl != null &&
-                (nowWall - lastSyllableSnapWallMs) >= refractoryMs &&
-                !features.isPercussionDominant &&
-                when (nextSyl.onsetClass) {
-                    SyllableOnsetClass.SIBILANT ->
-                        features.sibilantFlux > sibilantThreshold || features.vocalOnsetFlux > onsetThreshold * 0.9f
-                    SyllableOnsetClass.PLOSIVE ->
-                        features.vocalOnsetFlux > onsetThreshold
-                    SyllableOnsetClass.NASAL_LIQUID, SyllableOnsetClass.VOWEL_ONSET ->
-                        features.vocalOnsetFlux > onsetThreshold * 0.82f && features.f1VowelEnergy > vocalThreshold * 0.85f
-                }
+            val currentSyl = plan.syllables[lockedSyllableIdx.coerceIn(0, plan.syllables.lastIndex)]
+            val nextSyl = plan.syllables.getOrNull(lockedSyllableIdx + 1)
 
-            if (nextAttackTriggered && nextSyl != null) {
-                val distToNext = nextSyl.startFrac - voiceCursorFrac
-                // Wide ±34% vocal authority so voice attacks override imprecise LRC timing!
-                if (distToNext in 0.003f..0.34f && nextSyl.startFrac <= linearFrac + 0.34f) {
-                    val attackGap = nowWall - lastSyllableSnapWallMs
-                    if (attackGap in 80L..1_600L) {
+            // 2. Rising-Edge Syllable-by-Syllable State Machine Stepping
+            val nextAttack = nextSyl != null && onsetDetector.detectSyllableAttack(
+                features = features,
+                expectedClass = nextSyl.onsetClass,
+                nowWallMs = nowWall,
+                minRefractoryMs = 70L
+            )
+
+            if (nextAttack && nextSyl != null && (syllableInternalFill >= 0.22f || nowWall - lastSyllableAttackWallMs >= 110L)) {
+                // Allow wide ±45% vocal authority ahead of LRC so voice drives every syllable!
+                if (nextSyl.startFrac <= linearFrac + 0.45f) {
+                    val gapMs = nowWall - lastSyllableAttackWallMs
+                    if (gapMs in 75L..1_500L) {
                         if (recentAttackIntervalsMs.size >= 6) recentAttackIntervalsMs.removeFirst()
-                        recentAttackIntervalsMs.addLast(attackGap)
-                        val avgGapSec = (recentAttackIntervalsMs.average() / 1000.0).toFloat().coerceAtLeast(0.09f)
-                        val liveSylPerSec = 1f / avgGapSec
-                        val ratio = (liveSylPerSec / plan.expectedSyllablesPerSec.coerceAtLeast(0.8f)).coerceIn(0.55f, 1.85f)
-                        localTempoRatio = localTempoRatio * 0.65f + ratio * 0.35f
+                        recentAttackIntervalsMs.addLast(gapMs)
+                        val avgGapSec = (recentAttackIntervalsMs.average() / 1000.0).toFloat().coerceAtLeast(0.085f)
+                        val liveRate = 1f / avgGapSec
+                        val ratio = (liveRate / plan.expectedSyllablesPerSec.coerceAtLeast(0.8f)).coerceIn(0.55f, 1.95f)
+                        localTempoRatio = localTempoRatio * 0.60f + ratio * 0.40f
                     }
-                    voiceCursorFrac = nextSyl.startFrac + 0.004f
-                    lastSyllableSnapWallMs = nowWall
+                    lockedSyllableIdx = (lockedSyllableIdx + 1).coerceAtMost(plan.syllables.lastIndex)
+                    syllableInternalFill = 0.08f
+                    lastSyllableAttackWallMs = nowWall
                     syllableSnapCount++
                     frameState = VocalFrameState.VOCAL_ATTACK
                 }
-            }
-
-            // 3. Sustained Vowel / Melisma Hold Detection (keeps active syllable glowing while held)
-            if (currentSyl.isSustainedTarget && isVoiceActive && sustainHoldMs >= 260L && features.vocalOnsetFlux < onsetThreshold * 0.55f) {
-                isMelismaHolding = true
-                frameState = VocalFrameState.MELISMA_HOLD
-            } else if (!isVoiceActive) {
-                frameState = if (silenceHoldMs in 90L..900L) VocalFrameState.BREATH_PAUSE else VocalFrameState.INSTRUMENTAL_ONLY
-            } else if (frameState != VocalFrameState.VOCAL_ATTACK) {
-                frameState = VocalFrameState.VOCAL_SUSTAIN
-            }
-
-            // 4. Voice-Dominant Cursor Integration (LRC only acts as a ±35% safety corridor)
-            val maxLead = if (plan.usesEnhancedTimestamps) 0.18f else 0.36f
-            val maxLag = if (plan.usesEnhancedTimestamps) 0.18f else 0.34f
-
-            val baseAdvancePerSec = (1f / (spanMs / 1000f)) * localTempoRatio
-            val targetFrac = when {
-                !lineVocalEntered && linearFrac < 0.32f -> linearFrac * 0.10f
-                isMelismaHolding -> min(currentSyl.endFrac - 0.004f, voiceCursorFrac + baseAdvancePerSec * dtSec * 0.25f)
-                    .coerceAtLeast(voiceCursorFrac)
-                !isVoiceActive && silenceHoldMs in 90L..1_100L && linearFrac < 0.90f ->
-                    // Freeze cursor during breath/instrumental pauses instead of drifting ahead
-                    voiceCursorFrac
-                isVoiceActive -> {
-                    val acousticStep = voiceCursorFrac + baseAdvancePerSec * dtSec * (0.90f + smoothedVocalEnergy * 0.35f)
-                    val lrcPull = linearFrac + (smoothedVocalEnergy * 0.06f + features.vocalOnsetFlux * 0.10f).coerceAtMost(maxLead)
-                    acousticStep * 0.62f + lrcPull * 0.38f
-                }
-                else -> linearFrac
-            }.coerceIn((linearFrac - maxLag).coerceAtLeast(0f), min(1f, linearFrac + maxLead))
-
-            val catchupRate = when (frameState) {
-                VocalFrameState.VOCAL_ATTACK -> 22.0f
-                VocalFrameState.VOCAL_SUSTAIN -> 15.0f
-                VocalFrameState.MELISMA_HOLD -> 3.5f
-                VocalFrameState.BREATH_PAUSE -> 2.0f
-                else -> 4.5f
-            }
-            val alpha = (dtSec * catchupRate).coerceIn(0.06f, 0.85f)
-            val nextFrac = voiceCursorFrac + (targetFrac - voiceCursorFrac) * alpha
-
-            voiceCursorFrac = if (linearFrac + 0.14f < voiceCursorFrac) {
-                linearFrac
             } else {
-                max(voiceCursorFrac, nextFrac).coerceIn(0f, 1f)
+                // 3. Continuous Nucleus Sweep, Melisma Hold & Breath Pause Freeze
+                val activeSyl = plan.syllables[lockedSyllableIdx.coerceIn(0, plan.syllables.lastIndex)]
+                val expectedSylSec = ((activeSyl.endMs - activeSyl.startMs).coerceAtLeast(90L) / 1000f) / localTempoRatio
+
+                when {
+                    !lineVocalEntered && linearFrac < 0.35f -> {
+                        frameState = VocalFrameState.INSTRUMENTAL_ONLY
+                    }
+                    activeSyl.isSustainedTarget && isVoiceActive && sustainHoldMs >= 220L && features.vocalOnsetFlux < 0.032f -> {
+                        isMelismaHolding = true
+                        frameState = VocalFrameState.MELISMA_HOLD
+                        syllableInternalFill = (syllableInternalFill + (dtSec / expectedSylSec) * 0.22f).coerceIn(0f, 0.96f)
+                    }
+                    !isVoiceActive && silenceHoldMs in 80L..1_100L && linearFrac < 0.92f -> {
+                        frameState = VocalFrameState.BREATH_PAUSE
+                        // Hold highlight cleanly during singer's breath
+                    }
+                    isVoiceActive -> {
+                        frameState = VocalFrameState.VOCAL_SUSTAIN
+                        val speedBoost = 0.88f + smoothedVocalEnergy * 0.38f
+                        syllableInternalFill += (dtSec / expectedSylSec) * speedBoost
+                        if (syllableInternalFill >= 1.0f && lockedSyllableIdx < plan.syllables.lastIndex) {
+                            lockedSyllableIdx++
+                            syllableInternalFill = 0.05f
+                            lastSyllableAttackWallMs = nowWall
+                        } else {
+                            syllableInternalFill = syllableInternalFill.coerceIn(0f, 1f)
+                        }
+                    }
+                    else -> {
+                        frameState = VocalFrameState.INSTRUMENTAL_ONLY
+                        // Gentle catch-up only if LRC is far ahead during an instrumental section
+                        val lrcSylIdx = plan.syllables.indexOfLast { linearFrac >= it.startFrac }.coerceIn(0, plan.syllables.lastIndex)
+                        if (lrcSylIdx > lockedSyllableIdx + 1) {
+                            lockedSyllableIdx++
+                            syllableInternalFill = 0.1f
+                        }
+                    }
+                }
             }
+
+            val finalSyl = plan.syllables[lockedSyllableIdx.coerceIn(0, plan.syllables.lastIndex)]
+            val finalSpan = (finalSyl.endFrac - finalSyl.startFrac).coerceAtLeast(0.005f)
+            voiceCursorFrac = (finalSyl.startFrac + finalSpan * syllableInternalFill).coerceIn(0f, 1f)
         }
 
-        val activeSylIdx = plan.syllables.indexOfLast { voiceCursorFrac >= it.startFrac }
-            .coerceIn(0, plan.syllables.lastIndex)
-        val activeSyl = plan.syllables[activeSylIdx]
-        val sylSpan = (activeSyl.endFrac - activeSyl.startFrac).coerceAtLeast(0.005f)
-        val sylFill = ((voiceCursorFrac - activeSyl.startFrac) / sylSpan).coerceIn(0f, 1f)
-
+        val activeSyl = plan.syllables[lockedSyllableIdx.coerceIn(0, plan.syllables.lastIndex)]
         return LiveVocalSyncSnapshot(
             vocalEnergy = smoothedVocalEnergy,
             vocalOnsetFlux = features.vocalOnsetFlux,
@@ -943,8 +1035,8 @@ class LiveVocalSyncTracker {
             autoDriftMs = calibratedDriftMs.toLong(),
             voiceAdjustedProgress = voiceCursorFrac,
             activeWordIndex = activeSyl.wordIndex,
-            activeSyllableIndex = activeSylIdx,
-            activeSyllableFill = sylFill,
+            activeSyllableIndex = lockedSyllableIdx,
+            activeSyllableFill = syllableInternalFill.coerceIn(0f, 1f),
             syncConfidence = confidence,
             syllableSnapCount = syllableSnapCount,
             frameState = frameState,
