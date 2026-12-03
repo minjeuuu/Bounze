@@ -78,10 +78,6 @@ object LyricsTranslator {
         REGION_AMERICAS_PACIFIC
     )
 
-    /**
-     * Splits a stored translation string into `(line2Secondary, line3Translation)`.
-     * Supports both the atomic `|||` delimiter and legacy `\n` strings transparently.
-     */
     fun splitDualTranslation(raw: String): Pair<String, String> {
         val clean = raw.trim()
         if (clean.isBlank()) return "" to ""
@@ -98,12 +94,10 @@ object LyricsTranslator {
 
     /**
      * Complete 156-language directory ordered with ALL 32 Global Major Languages FIRST,
-     * followed by cleanly grouped geographic regions (zero truncation).
+     * followed by cleanly grouped geographic regions.
      */
     val targetLanguages: List<TranslationLanguage> = listOf(
-        // =====================================================================
-        // TOP 32 GLOBAL MAJOR LANGUAGES (ALWAYS FIRST!)
-        // =====================================================================
+        // TOP 32 GLOBAL MAJOR LANGUAGES
         TranslationLanguage("en", "English", "English", REGION_EUROPE, isGlobalMajor = true),
         TranslationLanguage("es", "Spanish", "Español", REGION_EUROPE, isGlobalMajor = true),
         TranslationLanguage("fr", "French", "Français", REGION_EUROPE, isGlobalMajor = true),
@@ -137,9 +131,7 @@ object LyricsTranslator {
         TranslationLanguage("ur", "Urdu", "اردو", REGION_SOUTH_ASIA, isGlobalMajor = true),
         TranslationLanguage("sw", "Swahili", "Kiswahili", REGION_AFRICA, isGlobalMajor = true),
 
-        // =====================================================================
-        // EUROPE (NORDIC, SLAVIC, BALTIC, CELTIC & REGIONAL)
-        // =====================================================================
+        // EUROPE
         TranslationLanguage("no", "Norwegian", "Norsk", REGION_EUROPE),
         TranslationLanguage("da", "Danish", "Dansk", REGION_EUROPE),
         TranslationLanguage("fi", "Finnish", "Suomi", REGION_EUROPE),
@@ -179,9 +171,7 @@ object LyricsTranslator {
         TranslationLanguage("eo", "Esperanto", "Esperanto", REGION_EUROPE),
         TranslationLanguage("yi", "Yiddish", "ייִדיש", REGION_EUROPE),
 
-        // =====================================================================
         // CAUCASUS, TURKIC & CENTRAL ASIA
-        // =====================================================================
         TranslationLanguage("ka", "Georgian", "ქართული", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("hy", "Armenian", "Հայերեն", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("kk", "Kazakh", "Қазақша", REGION_CAUCASUS_TURKIC),
@@ -202,9 +192,7 @@ object LyricsTranslator {
         TranslationLanguage("os", "Ossetian", "Ирон", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("ab", "Abkhaz", "Аԥсуа", REGION_CAUCASUS_TURKIC),
 
-        // =====================================================================
         // SOUTHEAST ASIA
-        // =====================================================================
         TranslationLanguage("jv", "Javanese", "Basa Jawa", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("su", "Sundanese", "Basa Sunda", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("km", "Khmer", "ខ្មែរ", REGION_SOUTHEAST_ASIA),
@@ -216,9 +204,7 @@ object LyricsTranslator {
         TranslationLanguage("min", "Minangkabau", "Baso Minang", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("tet", "Tetum", "Tetun", REGION_SOUTHEAST_ASIA),
 
-        // =====================================================================
         // MIDDLE EAST & SOUTH ASIA
-        // =====================================================================
         TranslationLanguage("ku", "Kurdish (Kurmanji)", "Kurdî", REGION_MIDDLE_EAST),
         TranslationLanguage("ckb", "Kurdish (Sorani)", "کوردیی ناوەندی", REGION_MIDDLE_EAST),
         TranslationLanguage("ps", "Pashto", "پښتو", REGION_MIDDLE_EAST),
@@ -240,9 +226,7 @@ object LyricsTranslator {
         TranslationLanguage("bo", "Tibetan", "བོད་སྐད", REGION_EAST_ASIA),
         TranslationLanguage("dz", "Dzongkha", "རྫོང་ཁ", REGION_SOUTH_ASIA),
 
-        // =====================================================================
-        // PHILIPPINES (REGIONAL LANGUAGES · BAYBAYIN-ENABLED)
-        // =====================================================================
+        // PHILIPPINES
         TranslationLanguage("ilo", "Ilocano", "Ilokano", REGION_PHILIPPINES),
         TranslationLanguage("ceb", "Cebuano / Bisaya", "Binisaya", REGION_PHILIPPINES),
         TranslationLanguage("hil", "Hiligaynon / Ilonggo", "Hiligaynon", REGION_PHILIPPINES),
@@ -254,9 +238,7 @@ object LyricsTranslator {
         TranslationLanguage("tsg", "Tausug", "Bahasa Sūg", REGION_PHILIPPINES),
         TranslationLanguage("cbk", "Chavacano", "Chavacano", REGION_PHILIPPINES),
 
-        // =====================================================================
         // AFRICA
-        // =====================================================================
         TranslationLanguage("am", "Amharic", "አማርኛ", REGION_AFRICA),
         TranslationLanguage("ti", "Tigrinya", "ትግርኛ", REGION_AFRICA),
         TranslationLanguage("om", "Oromo", "Afaan Oromoo", REGION_AFRICA),
@@ -280,9 +262,7 @@ object LyricsTranslator {
         TranslationLanguage("wo", "Wolof", "Wolof", REGION_AFRICA),
         TranslationLanguage("ber", "Tamazight / Berber", "ⵜⴰⵎⴰⵣⵉⵖⵜ", REGION_AFRICA),
 
-        // =====================================================================
         // AMERICAS & PACIFIC
-        // =====================================================================
         TranslationLanguage("ht", "Haitian Creole", "Kreyòl Ayisyen", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("qu", "Quechua", "Runasimi", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("gn", "Guarani", "Avañe'ẽ", REGION_AMERICAS_PACIFIC),
@@ -334,6 +314,18 @@ object LyricsTranslator {
         "iw", "he", "bn", "pa", "gu", "mr", "ta", "te", "kn", "ml", "si", "ne", "am", "ti",
         "ur", "ps", "ky", "tg", "mn", "km", "lo", "my", "dv", "ug", "tt", "yi", "or",
         "as", "bo", "dz", "chr", "iu"
+    )
+
+    /**
+     * Characters exclusive to Latin-script languages (Irish, Spanish, French, German, Polish,
+     * Portuguese, Romanian, Czech, Hungarian, Turkish, Vietnamese, Nordic, etc.).
+     * If a Latin-script song uses these diacritics, it MUST NEVER be misclassified as Cyrillic!
+     */
+    private val latinExclusiveDiacritics = setOf(
+        'á', 'é', 'í', 'ó', 'ú', 'à', 'è', 'ì', 'ò', 'ù', 'â', 'ê', 'î', 'ô', 'û',
+        'ä', 'ë', 'ï', 'ö', 'ü', 'ã', 'õ', 'ñ', 'ç', 'ß', 'å', 'ø', 'æ', 'ð', 'þ',
+        'ł', 'ą', 'ę', 'ś', 'ć', 'ź', 'ż', 'ń', 'č', 'š', 'ž', 'ř', 'ě', 'ů', 'ő', 'ű',
+        'ă', 'ș', 'ț', 'ğ', 'ş', 'ı', 'đ', 'ơ', 'ư', 'ệ', 'ộ', 'ả', 'ạ', 'ấ', 'ầ', 'ễ'
     )
 
     private val inputToolsCodeMap = mapOf(
@@ -422,264 +414,325 @@ object LyricsTranslator {
         "i", "be", "we", "he", "us", "my", "is", "it", "of", "at", "by", "up", "go", "if", "or", "as"
     )
 
-    private val armenianEjectiveRegex = Regex("""(?i)\b\w*(?:ch'|ts'|t'|p'|k')\w*\b""")
-    private val armenianSuffixRegex = Regex("""(?i)\b[a-z]{3,}(?:um|anq|enk|ery|eri|av|ir|nel|vel|tsir|tots)\b""")
-    private val greekEndingRegex = Regex("""(?i)\b[a-z]{4,}(?:eis|oun|ame|ete|mos|tis|mou|sou|fto|pso)\b""")
-    private val georgianClusterRegex = Regex("""(?i)\b\w*(?:tskh|gv|mk|tk|tsk|dz|gh|shv|stv|tqv|kvl)\w*\b""")
-    private val kazakhPatternRegex = Regex("""(?i)\b\w*(?:zh|gh|q[aeiou]|ng|ym\b|im\b|dy\b|syn\b|sin\b)\w*\b""")
+    // Strictly unambiguous phonetic markers (ZERO generic "ng", "gh", "im", "dy", "sin"!)
+    private val armenianEjectiveRegex = Regex("""(?i)\b[a-z]*(?:ch'|ts'|p'|k')[a-z]+\b""")
 
-    private val romanizedLangHints: List<Pair<String, Set<String>>> = listOf(
+    /**
+     * Native Latin-script languages checked FIRST with strong priority so Irish, Filipino,
+     * Spanish, French, Welsh, Catalan, Hungarian, etc. are NEVER hijacked by Cyrillic/Romanized hints.
+     */
+    private val nativeLatinLangHints: List<Pair<String, Set<String>>> = listOf(
+        "ga" to setOf(
+            "agus", "tá", "ta", "bhí", "bhi", "agam", "agat", "aige", "aici", "againn", "agaibh",
+            "acu", "liom", "leat", "leis", "léi", "linn", "libh", "leo", "dom", "duit", "dó",
+            "di", "dúinn", "daoibh", "dóibh", "grá", "gra", "croí", "croi", "oíche", "oiche",
+            "lá", "laethanta", "abhaile", "éire", "eire", "éirinn", "eirinn", "amhrán", "amhran",
+            "chugham", "chugat", "anois", "ansin", "anseo", "go", "dtí", "dti", "níl", "nil",
+            "nach", "mar", "ach", "fhéin", "fhein", "mhaith", "maith", "beidh", "raibh", "bhfuil",
+            "cé", "cad", "cá", "cathain", "conas", "tusa", "mise", "sinne", "sibhse", "siadsan",
+            "mo", "do", "ár", "bhur", "sí", "sé", "siad", "mé", "tú", "fada", "gealach", "grian",
+            "farraige", "spéir", "speir", "réaltaí", "realtai", "súile", "suile", "lámh", "lamh",
+            "bóthar", "bothar", "slán", "slan", "cailín", "cailin", "buachaill", "aon", "dhá",
+            "trí", "ceithre", "cúig", "sé", "seacht", "ocht", "naoi", "deich", "ceol", "damhsa"
+        ),
+        "gd" to setOf(
+            "agus", "tha", "bha", "agam", "agad", "aige", "aice", "againn", "agaibh", "aca",
+            "leam", "leat", "leis", "leatha", "gaol", "cridhe", "oidhche", "latha", "dhachaigh",
+            "alba", "albainn", "òran", "oran", "chan", "eil", "nach", "ach", "fhèin", "math",
+            "bidh", "robh", "mise", "thusa", "sinne", "sibhse", "aig", "air", "anns", "gu",
+            "grian", "gealach", "muir", "speur", "sùilean", "làmh", "slàn", "ceòl", "dannsa"
+        ),
+        "cy" to setOf(
+            "ac", "mae", "roedd", "bydd", "bod", "fy", "dy", "ein", "eich", "eu", "ydw", "wyt",
+            "ydy", "ydyn", "ydych", "ddim", "ond", "fel", "pan", "ble", "sut", "pam", "pwy",
+            "beth", "cariad", "calon", "nos", "dydd", "byd", "bywyd", "gwlad", "cymru", "cân",
+            "cerddoriaeth", "seren", "haul", "lleuad", "môr", "awyr", "llygaid", "llaw", "heddiw",
+            "yfory", "ddoe", "bob", "amser", "byth", "bobman", "yma", "yno", "gyda", "heb"
+        ),
+        "tl" to setOf(
+            "ang", "mga", "nang", "ako", "ikaw", "mahal", "hindi", "lang", "naman", "sana",
+            "bakit", "paano", "puso", "tayo", "lahat", "walang", "hanggan", "araw", "gabi",
+            "sinta", "giliw", "ngayon", "bukas", "kahit", "saan", "dito", "doon", "iyon",
+            "kailangan", "kita", "mutya", "tadhana", "pangarap", "bituin", "langit", "mundo",
+            "buhay", "salamat", "sayo", "akin", "iyong", "ating", "natin", "kung", "dahil",
+            "habang", "pwede", "puede", "huwag", "wag", "kasi", "talaga", "parang", "tulad",
+            "hanggang", "nakikita", "nadarama", "damdamin", "pagibig", "pag-ibig", "iniibig",
+            "minamahal", "sinisinta", "sa'yo", "ikaw", "kayo", "siya", "nila", "namin", "atin"
+        ),
+        "ilo" to setOf(
+            "siak", "sika", "ayat", "ayaten", "puso", "saan", "ngem", "ken", "iti", "dagiti",
+            "rabii", "aldaw", "biag", "koma", "apay", "kasano", "amin", "awan", "ditoy",
+            "diay", "ngamin", "napintas", "agsangit", "agayat", "bituen", "langit", "toy",
+            "kanyak", "kenka", "tayo", "dakayo", "isu", "isuda", "naragsak", "naliday", "lagip"
+        ),
+        "ceb" to setOf(
+            "gugma", "kasingkasing", "dili", "unta", "ngano", "unsaon", "tanan", "walay",
+            "adlaw", "gabii", "karon", "ugma", "bisan", "asa", "diri", "didto", "kinahanglan",
+            "kalibutan", "bituon", "langit", "salamat", "higugma", "kanimo", "nako", "nimo",
+            "akoa", "imoha", "atong", "among", "gyud", "jud", "kaayo", "ambot", "mingaw"
+        ),
+        "hil" to setOf(
+            "palangga", "higugma", "tagipusuon", "indi", "tani", "ngaa", "paano", "tanan",
+            "wala", "adlaw", "gab-i", "subong", "buwas", "bisan", "diin", "diri", "didto",
+            "imo", "akon", "naton", "namon", "gid", "katama", "hidlaw", "kalibutan"
+        ),
+        "pam" to setOf(
+            "yaku", "ika", "kaluguran", "pusu", "ali", "sana", "bakit", "makananu",
+            "gana", "ala", "aldo", "bengi", "ngeni", "bukas", "agya", "nukarin", "keni",
+            "keka", "kaku", "kekami", "kekayu", "salamat", "bie", "banwa"
+        ),
+        "war" to setOf(
+            "hinigugma", "kasingkasing", "diri", "unta", "kay-ano", "paunan-o", "ngatanan",
+            "waray", "adlaw", "gab-i", "yana", "buwas", "bisan", "diin", "didi", "didto",
+            "ha", "imo", "akon", "gud", "kalibutan", "bitoon"
+        ),
+        "bik" to setOf(
+            "namomotan", "puso", "dai", "kuta", "tano", "paano", "gabos", "mayo",
+            "aldaw", "banggi", "ngunyan", "aga", "maski", "sain", "digdi", "duman",
+            "saimo", "sakuya", "buhay", "kinaban", "bitoon"
+        ),
+        "pag" to setOf(
+            "siak", "sika", "aro", "inaro", "puso", "ag", "komon", "akin", "panon",
+            "amin", "angapo", "agew", "labi", "natan", "nabuas", "anggano", "iner", "dia",
+            "bilay", "mundo", "bitewen", "tawen"
+        ),
+        "es" to setOf(
+            "que", "para", "con", "por", "amor", "corazon", "corazón", "quiero", "tengo", "noche",
+            "siempre", "nunca", "todo", "nada", "como", "cuando", "donde", "vida", "solo",
+            "eres", "estoy", "contigo", "sin", "mas", "más", "pero", "sueno", "sueño", "cielo",
+            "estrellas", "porque", "ahora", "tiempo", "ojos", "alma", "beso", "besos", "bailar",
+            "cantar", "llorar", "sentir", "volver", "dime", "mira", "aqui", "aquí", "tambien"
+        ),
+        "fr" to setOf(
+            "je", "tu", "nous", "vous", "coeur", "cœur", "amour", "pour", "avec", "dans",
+            "toujours", "jamais", "monde", "nuit", "jour", "rien", "tout", "mais",
+            "suis", "veux", "pas", "plus", "sans", "reve", "rêve", "etoile", "étoile", "ciel",
+            "vie", "ame", "âme", "elle", "moi", "toi", "comme", "quand", "encore", "demain",
+            "hier", "yeux", "mains", "chanson", "danser", "pleurer", "rester", "partir", "merci"
+        ),
+        "pt" to setOf(
+            "voce", "você", "nao", "não", "meu", "teu", "coracao", "coração", "saudade", "sempre",
+            "noite", "tudo", "nada", "quero", "agora", "aqui", "comigo", "contigo", "sou", "esta",
+            "está", "porque", "quando", "onde", "vida", "olhos", "sonho", "ceu", "céu", "estrelas",
+            "entao", "então", "tambem", "também", "assim", "muito", "mais", "beijo", "amar"
+        ),
+        "it" to setOf(
+            "che", "non", "sono", "per", "amore", "cuore", "sempre", "notte", "tutto",
+            "niente", "quando", "dove", "vita", "senza", "come", "voglio", "sei", "mio",
+            "mia", "tuo", "tua", "ancora", "adesso", "occhi", "sogno", "cielo", "stelle",
+            "perche", "perché", "anche", "solo", "sempre", "bacio", "canzone", "ballare", "restare"
+        ),
+        "de" to setOf(
+            "ich", "und", "nicht", "das", "ist", "dich", "mich", "liebe", "herz",
+            "nacht", "immer", "wenn", "alles", "welt", "mein", "dein", "wir", "bist", "bin",
+            "oder", "aber", "auch", "noch", "schon", "wieder", "heute", "morgen", "traum",
+            "himmel", "sterne", "augen", "leben", "zeit", "ohne", "durch", "unter", "über"
+        ),
+        "nl" to setOf(
+            "ik", "jij", "wij", "niet", "het", "een", "hart", "liefde", "nacht",
+            "altijd", "nooit", "alles", "niets", "met", "zonder", "voor", "maar", "droom",
+            "hemel", "sterren", "ogen", "leven", "tijd", "vandaag", "morgen", "samen", "alleen"
+        ),
+        "sv" to setOf(
+            "jag", "du", "och", "inte", "det", "dig", "mig", "hjarta", "hjärta", "karlek", "kärlek",
+            "natt", "dag", "alltid", "aldrig", "nar", "när", "var", "fran", "från", "med", "utan",
+            "himmel", "stjärnor", "ögon", "livet", "dröm", "tillsammans", "ensam", "idag"
+        ),
+        "no" to setOf(
+            "jeg", "deg", "meg", "og", "ikke", "hjerte", "kjaerlighet", "kjærlighet", "natt", "alltid",
+            "aldri", "nar", "når", "hvor", "med", "uten", "som", "til", "for", "drom", "drøm",
+            "himmel", "stjerner", "øyne", "livet", "sammen", "alene", "idag"
+        ),
+        "da" to setOf(
+            "jeg", "dig", "mig", "og", "ikke", "hjerte", "kaerlighed", "kærlighed", "nat", "altid",
+            "aldrig", "nar", "når", "hvor", "med", "uden", "som", "til", "for", "drom", "drøm",
+            "himmel", "stjerner", "øjne", "livet", "sammen", "alene"
+        ),
+        "fi" to setOf(
+            "mina", "minä", "sina", "sinä", "rakas", "rakkaus", "sydan", "sydän", "paiva", "päivä",
+            "aina", "ei", "ole", "kun", "jos", "mutta", "niin", "nyt", "tassa", "tässä",
+            "meidan", "meidän", "kaikki", "en", "yö", "taivas", "tähdet", "silmät", "elämä", "uni"
+        ),
+        "pl" to setOf(
+            "ja", "ty", "nie", "jest", "serce", "milosc", "miłość", "noc", "dzien", "dzień",
+            "zawsze", "nigdy", "wszystko", "nic", "ciebie", "mnie", "tylko", "bez", "ale", "sen",
+            "niebo", "gwiazdy", "oczy", "życie", "czas", "razem", "sam", "dzisiaj", "jutro"
+        ),
+        "cs" to setOf(
+            "jsem", "jsi", "jsme", "není", "srdce", "láska", "noc", "den", "vždy", "nikdy",
+            "všechno", "nic", "tebe", "mě", "jen", "bez", "ale", "sen", "nebe", "hvězdy",
+            "oči", "život", "čas", "spolu", "sám", "dnes", "zítra", "když", "proč", "kde"
+        ),
+        "hu" to setOf(
+            "vagy", "vagyok", "nem", "szív", "szerelem", "éjjel", "nap", "mindig", "soha",
+            "minden", "semmi", "csak", "nélkül", "de", "és", "álom", "ég", "csillag", "szem",
+            "élet", "idő", "együtt", "egyedül", "ma", "holnap", "mikor", "miért", "hol"
+        ),
+        "ca" to setOf(
+            "amb", "sense", "sempre", "mai", "tot", "res", "només", "però", "perquè", "quan",
+            "on", "cor", "amor", "nit", "dia", "vida", "ulls", "somni", "cel", "estrelles",
+            "aquest", "aquesta", "també", "ara", "demà", "avui", "vull", "sóc", "ets"
+        ),
+        "eu" to setOf(
+            "eta", "baina", "ere", "beti", "inoiz", "dena", "ezer", "bakarrik", "gabe", "bihotz",
+            "maitasun", "maite", "gau", "egun", "bizitza", "begiak", "amets", "zeru", "izarrak",
+            "orain", "gaur", "bihar", "non", "noiz", "zergatik", "zu", "ni", "gu", "zure", "nire"
+        ),
+        "tr" to setOf(
+            "ben", "sen", "biz", "ask", "aşk", "kalp", "gece", "gun", "gün", "her", "hic", "hiç",
+            "degil", "değil", "icin", "için", "gibi", "ama", "ve", "bir", "seni", "beni",
+            "yok", "var", "seviyorum", "hayat", "gözler", "rüya", "yıldız", "gökyüzü", "şimdi"
+        ),
+        "az" to setOf(
+            "urek", "ürək", "sevgi", "gece", "gecə", "her", "hər", "hec", "heç", "deyil",
+            "ucun", "üçün", "kimi", "amma", "və", "bir", "seni", "səni", "meni", "məni",
+            "yox", "var", "sevirem", "sevirəm", "həyat", "gözlər", "ulduz"
+        ),
+        "sq" to setOf(
+            "une", "unë", "zemer", "zemër", "dashuri", "nate", "natë", "dite", "ditë",
+            "gjithmone", "gjithmonë", "kurre", "kurrë", "gjithcka", "asgje", "asgjë",
+            "vetem", "vetëm", "por", "dhe", "nje", "një", "dua", "nuk", "jetë", "yje", "qiell"
+        ),
+        "ro" to setOf(
+            "eu", "noi", "inima", "inimă", "iubire", "noapte", "zi", "mereu", "niciodata",
+            "niciodată", "totul", "nimic", "doar", "fara", "fără", "dar", "si", "și", "vreau",
+            "nu", "ești", "viață", "ochi", "vis", "cer", "stele", "acum", "împreună"
+        ),
+        "vi" to setOf(
+            "anh", "em", "yeu", "yêu", "thuong", "thương", "nho", "nhớ", "khong", "không",
+            "cua", "của", "cho", "voi", "với", "trong", "dem", "đêm", "ngay", "ngày", "trai",
+            "trái", "tim", "doi", "đời", "nguoi", "người", "mot", "một", "nhung", "nhưng", "khi"
+        ),
+        "id" to setOf(
+            "aku", "kamu", "cinta", "hati", "tidak", "jangan", "selalu", "malam",
+            "rindu", "kita", "semua", "hanya", "untuk", "dalam", "bersama", "bisa", "pernah",
+            "tetap", "dengan", "tanpa", "dunia", "mimpi", "langit", "bintang", "waktu", "pergi"
+        ),
+        "ms" to setOf(
+            "aku", "awak", "kau", "cinta", "hati", "tidak", "jangan", "sentiasa", "malam",
+            "rindu", "kita", "semua", "hanya", "untuk", "bersama", "boleh", "kerana", "tetapi",
+            "dengan", "tanpa", "dunia", "mimpi", "langit", "bintang", "masa", "pergi"
+        ),
+        "sw" to setOf(
+            "mimi", "wewe", "sisi", "moyo", "upendo", "usiku", "siku", "daima", "kamwe",
+            "yote", "hakuna", "lini", "wapi", "bila", "lakini", "kwa", "nakupenda", "dunia", "nyota"
+        )
+    )
+
+    /**
+     * Strictly unambiguous romanized vocabularies for non-Latin languages.
+     * All short cross-language stopwords ("me", "ar", "an", "bar", "men", "so", "de", "du", "san",
+     * "im", "sin", "ng", "gh") are EXCLUDED so Latin languages are NEVER misclassified as Cyrillic!
+     */
+    private val romanizedNonLatinLangHints: List<Pair<String, Set<String>>> = listOf(
         "hy" to setOf(
-            "sirt", "sirts", "sirty", "ser", "sirum", "sirel", "sirelis", "sirov", "siro",
-            "yes", "es", "yem", "em", "du", "menq", "menk", "duq", "nranq",
-            "qez", "kez", "indz", "mez", "dzez", "irar", "het", "im", "qo", "ko", "mer", "dzer",
-            "kianq", "kyanq", "kyank", "kyanqs", "luys", "luysy", "luysery", "gisher", "arev",
-            "ashxarh", "ashkharh", "kam", "chem", "chka", "chkar", "chuni", "hogi", "hogis",
-            "achqer", "achqery", "achker", "eraz", "yeraz", "erg", "yerg", "misht", "ov", "inch",
-            "inchu", "barev", "jan", "djan", "ari", "de", "gnum", "uzum", "karot", "hayastan",
-            "qami", "kami", "par", "parum", "marum", "txur", "tkhur", "urax", "urakh", "shat",
-            "miayn", "nor", "hin", "astgh", "lusin", "lusiny", "lusine", "tsov", "sar", "tun",
-            "tany", "or", "tari", "havet", "vor", "bayts", "yev", "ankeghts", "imast", "karmir",
-            "mut", "muty", "ynkav", "enkav", "eli", "yekav", "ekav", "hyur", "senyak", "senyakum",
-            "char", "katak", "katakum", "khaghanq", "xaghanq", "khaghal", "pahmtotsi", "taknvum",
-            "batsir", "batsel", "mi", "togh", "asa", "lsem", "lsir", "nayir", "nayum", "gitem",
-            "chigitem", "sirem", "karotum", "khor", "dzayn", "dzayny", "anun", "anuny",
-            "kaghak", "yerkir", "yerkinq", "amper", "andzrev", "tsurt", "taq", "krak", "havata"
+            "sirts", "sirty", "sirum", "sirel", "sirelis", "sirov", "menq", "menk", "duq", "nranq",
+            "qez", "kez", "indz", "dzez", "irar", "kianq", "kyanq", "kyank", "kyanqs", "luys",
+            "luysy", "luysery", "gisher", "arev", "ashxarh", "ashkharh", "chka", "chkar", "chuni",
+            "hogi", "hogis", "achqer", "achqery", "achker", "yeraz", "misht", "inchu", "barev",
+            "gnum", "uzum", "karot", "hayastan", "qami", "tkhur", "urakh", "miayn", "astgh",
+            "lusin", "lusiny", "tsov", "havet", "bayts", "ankeghts", "imast", "karmir", "ynkav",
+            "yekav", "senyak", "senyakum", "katakum", "khaghanq", "khaghal", "batsir", "batsel",
+            "lsem", "lsir", "nayir", "nayum", "gitem", "chigitem", "karotum", "dzayn", "dzayny",
+            "anuny", "kaghak", "yerkir", "yerkinq", "andzrev", "tsurt", "havata"
         ),
         "el" to setOf(
-            "thelo", "thelw", "agapi", "agaph", "kardia", "mou", "sou", "tou", "tis", "mas", "sas",
-            "ela", "matia", "nyxta", "nichta", "nyhta", "fos", "zoi", "zwi", "zo", "mesa", "panta",
-            "tora", "twra", "mono", "ola", "den", "tha", "einai", "ine", "poso", "sagapo",
-            "ksero", "xero", "psichi", "psihi", "thalassa", "na", "po", "pw", "me", "se", "ton", "tin",
-            "thn", "ena", "mia", "enas", "ki", "kai", "ke", "ego", "egw", "esi", "esy", "echo", "exo",
-            "eimai", "ime", "polla", "poli", "poly", "fovo", "fovos", "ase", "afise", "do", "dw",
-            "oneirefto", "oneiro", "oniro", "dromo", "dromos", "vro", "vrw", "diarkos", "thymizeis",
-            "thymamai", "ochi", "oxi", "prepei", "prepi", "irthe", "irthes", "ora", "wra", "diki",
-            "diko", "dika", "foni", "fwni", "akouseis", "akou", "akouse", "pes", "pame", "fevgo",
-            "meno", "niotho", "niwtho", "xana", "ksana", "pote", "pou", "pos", "giati", "gia",
-            "otan", "prin", "meta", "choris", "xoris", "mazi", "allo", "alli", "kati", "tipota",
-            "kanenas", "oloi", "kosmos", "kosmo", "ourano", "ouranos", "asteria", "helios", "ilios",
-            "feggari", "fengari", "dakrya", "xamogelo", "hamogelo", "stigmh", "stigmi", "chronos",
-            "xronos", "alitheia", "alithia", "psemata", "psixh", "pono", "ponos", "elazo", "zois"
+            "thelo", "thelw", "agapi", "agaph", "kardia", "nyxta", "nichta", "nyhta", "panta",
+            "twra", "einai", "poso", "sagapo", "ksero", "psichi", "psihi", "thalassa", "egw",
+            "eimai", "polla", "fovos", "afise", "oneirefto", "oneiro", "dromos", "diarkos",
+            "thymizeis", "thymamai", "ochi", "prepei", "irthe", "irthes", "akouseis", "akouse",
+            "fevgo", "niotho", "niwtho", "ksana", "giati", "choris", "xoris", "mazi", "tipota",
+            "kanenas", "kosmos", "ouranos", "asteria", "helios", "feggari", "fengari", "dakrya",
+            "xamogelo", "hamogelo", "stigmi", "chronos", "xronos", "alitheia", "psemata"
         ),
         "ka" to setOf(
-            "shen", "me", "chven", "tkven", "isini", "guli", "guls", "gulshi", "siyvaruli",
-            "miyvarxar", "miyvarhar", "miyvarkhar", "mze", "mzes", "game", "ghame", "dge", "dghe",
-            "zghva", "zgva", "varskvlavi", "roca", "rotsa", "rom", "chemi", "sheni", "chveni",
-            "tvali", "tvalebi", "suli", "simgera", "simghera", "qari", "kari", "tsvim", "tsvima",
-            "ocneba", "otsneba", "gza", "gzaa", "kvela", "yvela", "aravin", "modi", "sad",
-            "rogor", "ratom", "minda", "vici", "vitsi", "ara", "ar", "ki", "kidev", "axla", "akhla",
-            "dges", "dghes", "mtvare", "ca", "tsa", "deda", "mama", "megobari", "bednieri", "sevda",
-            "tskhovreba", "cxovreba", "sakartvelo", "saqartvelo", "tbilisi", "gmerti", "ghmerti",
-            "shuki", "tkbili", "lamazi", "erti", "ori", "sami", "marto", "ertad", "chems", "shens",
-            "mogoneba", "nateli", "bneli", "tsetskhli", "tsqali", "kheli", "khelebi", "khma", "sityva"
+            "chven", "tkven", "isini", "guli", "gulshi", "siyvaruli", "miyvarxar", "miyvarhar",
+            "miyvarkhar", "ghame", "dghe", "zghva", "varskvlavi", "rotsa", "chemi", "sheni",
+            "chveni", "tvali", "tvalebi", "simgera", "simghera", "tsvima", "ocneba", "otsneba",
+            "kvela", "yvela", "aravin", "rogor", "ratom", "minda", "vitsi", "kidev", "akhla",
+            "dghes", "mtvare", "megobari", "bednieri", "sevda", "tskhovreba", "cxovreba",
+            "sakartvelo", "saqartvelo", "tbilisi", "gmerti", "ghmerti", "shuki", "tkbili",
+            "lamazi", "ertad", "chems", "shens", "mogoneba", "nateli", "tsetskhli", "tsqali", "khelebi"
         ),
         "kk" to setOf(
-            "men", "sen", "biz", "sender", "olar", "zhurek", "jurek", "zhuregim", "juregim",
-            "arman", "armanym", "alem", "alemdi", "mahabbat", "suyemin", "suiemin", "zhuldyz",
-            "juldyz", "aspan", "kun", "tun", "omir", "omirim", "bakytty", "bakyt", "zhanym",
-            "janym", "mening", "menin", "sening", "senin", "bolady", "bolsyn", "kerek", "zhok",
-            "jok", "bar", "birge", "alga", "zharqyn", "zharyq", "qazaq", "kazak", "ana", "bala",
-            "dostarym", "erkin", "qanat", "kanat", "samga", "sagyndym", "sagynysh", "koz", "kozin",
-            "kozing", "sezim", "uly", "dala", "zher", "zherim", "elim", "tughan", "tugan", "zhol",
-            "zholdar", "bary", "mangilik", "sulu", "korkem", "shyrqap", "an", "anim", "kui", "kuy",
-            "qazir", "qalai", "qalaisyn", "rahmet", "otan", "otany", "shyn", "ashyq", "zhylu", "zhaz",
-            "qys", "kuz", "koktem", "zhanbyr", "samal", "zhel", "tau", "teniz", "qala", "tungi"
+            "sender", "zhurek", "jurek", "zhuregim", "juregim", "armanym", "alemdi", "mahabbat",
+            "suyemin", "suiemin", "zhuldyz", "juldyz", "aspan", "omirim", "bakytty", "bakyt",
+            "zhanym", "janym", "mening", "sening", "bolady", "bolsyn", "kerek", "zhok", "birge",
+            "alga", "zharqyn", "zharyq", "qazaq", "kazak", "dostarym", "erkin", "qanat", "samga",
+            "sagyndym", "sagynysh", "kozin", "kozing", "sezim", "zherim", "tughan", "zholdar",
+            "mangilik", "sulu", "korkem", "shyrqap", "qazir", "qalai", "qalaisyn", "rahmet",
+            "otany", "ashyq", "zhylu", "koktem", "zhanbyr", "samal", "teniz", "tungi"
         ),
         "ce" to setOf(
-            "so", "hwo", "ho", "vai", "vay", "sun", "hwan", "dog", "beza", "bezam", "noxchi",
-            "nokhchi", "noxchiycho", "marshalla", "barkalla", "dela", "dika", "vu", "yu", "du",
-            "bux", "buysa", "de", "malx", "malkh", "butt", "seda", "sedarsh", "lam", "lamnash",
-            "xaza", "khaza", "dag", "dagah", "san", "shun", "tsun", "masso", "hinda", "daymokhk"
+            "hwo", "hwan", "bezam", "noxchi", "nokhchi", "noxchiycho", "marshalla", "barkalla",
+            "buysa", "malkh", "sedarsh", "lamnash", "khaza", "dagah", "masso", "daymokhk"
         ),
         "uk" to setOf(
-            "kokhayu", "kohayu", "tebe", "mene", "sertse", "serce", "nich", "zavzhdy", "nikoly",
-            "zori", "misto", "svitlo", "moya", "tvoya", "tut", "koly", "chomu", "dyakuyu",
-            "shcho", "scho", "yak", "mriya", "mriyi", "nebo", "sonce", "sontse", "razom",
-            "volya", "dusha", "pisnya", "lyubov", "zhyttya", "svit", "vse", "tilky", "bez", "nash"
+            "kokhayu", "kohayu", "tebe", "sertse", "serce", "zavzhdy", "nikoly", "zori", "misto",
+            "svitlo", "tvoya", "koly", "chomu", "dyakuyu", "shcho", "mriya", "mriyi", "sontse",
+            "razom", "volya", "dusha", "pisnya", "lyubov", "zhyttya", "tilky"
         ),
         "be" to setOf(
-            "kakhayu", "kahayu", "cyabe", "tsyabe", "myane", "serca", "noch", "zaysyody",
-            "nikoli", "zorki", "horad", "svyatlo", "maya", "tvaya", "tut", "kali", "chamu",
-            "dzyakuy", "shto", "yak", "mara", "neba", "sontsa", "razam", "dusha", "pesnya"
+            "kakhayu", "kahayu", "cyabe", "tsyabe", "myane", "zaysyody", "nikoli", "zorki",
+            "horad", "svyatlo", "tvaya", "chamu", "dzyakuy", "shto", "sontsa", "razam", "pesnya"
         ),
         "bg" to setOf(
-            "obicham", "teb", "men", "sartse", "surce", "nosht", "den", "vinagi", "nikoga",
-            "zvezdi", "nebe", "svetlina", "moya", "tvoya", "tuk", "kogato", "zashto",
-            "blagodarya", "kakvo", "kak", "mechta", "zhivot", "lyubov", "samo", "nyama"
+            "obicham", "sartse", "surce", "nosht", "vinagi", "nikoga", "zvezdi", "svetlina",
+            "tvoya", "kogato", "zashto", "blagodarya", "kakvo", "mechta", "zhivot", "lyubov", "nyama"
         ),
         "sr" to setOf(
-            "volim", "tebe", "mene", "srce", "ljubav", "noc", "dan", "uvek", "nikad",
-            "zvezde", "nebo", "svetlo", "moja", "tvoja", "ovde", "kada", "zasto",
-            "hvala", "sta", "kako", "san", "zivot", "samo", "nema", "bez", "zajedno"
+            "volim", "tebe", "srce", "ljubav", "uvek", "nikad", "zvezde", "svetlo", "tvoja",
+            "ovde", "kada", "zasto", "hvala", "kako", "zivot", "nema", "zajedno"
         ),
         "mk" to setOf(
-            "sakam", "tebe", "mene", "srce", "ljubov", "nokj", "den", "sekogash", "nikogash",
-            "zvezdi", "nebo", "svetlina", "moja", "tvoja", "tuka", "koga", "zoshto",
-            "blagodaram", "shto", "kako", "son", "zhivot", "samo", "nema", "zaedno"
+            "sakam", "tebe", "srce", "ljubov", "nokj", "sekogash", "nikogash", "zvezdi",
+            "svetlina", "tvoja", "tuka", "koga", "zoshto", "blagodaram", "shto", "zhivot", "zaedno"
+        ),
+        "ru" to setOf(
+            "lyublyu", "tebya", "menya", "serdtse", "vsegda", "nikogda", "zvezdy", "gorod",
+            "svet", "tvoya", "zdes", "kogda", "pochemu", "spasibo", "privet", "proshchai",
+            "chto", "tolko", "esli", "tvoy", "lyubov", "zhizn", "dusha", "ogon"
         ),
         "ko" to setOf(
-            "sarang", "saranghae", "neoreul", "naega", "neoga", "geudae", "uri", "jigeum",
-            "bogo", "sipeo", "hajima", "gwaenchana", "michyeo", "yeogi", "jeogi", "haru",
-            "maeum", "naneun", "neoneun", "eodiseo", "geurae", "ani", "joha", "johahae",
-            "modeun", "sigan", "bam", "byeol", "kkum", "chingu", "oppa", "eonni", "yaegi",
-            "neomu", "dasi", "gachi", "geunyang", "aljana", "mianhae", "gomawo", "nunmul",
-            "geuttae", "ireoke", "jeongmal", "hoksi", "molla", "ara", "isseo", "eopseo"
+            "sarang", "saranghae", "neoreul", "naega", "neoga", "geudae", "jigeum", "bogo",
+            "sipeo", "hajima", "gwaenchana", "michyeo", "yeogi", "jeogi", "haru", "maeum",
+            "naneun", "neoneun", "eodiseo", "geurae", "johahae", "modeun", "sigan", "byeol",
+            "kkum", "chingu", "oppa", "eonni", "yaegi", "neomu", "dasi", "gachi", "geunyang",
+            "aljana", "mianhae", "gomawo", "nunmul", "geuttae", "ireoke", "jeongmal", "hoksi",
+            "molla", "isseo", "eopseo"
         ),
         "ja" to setOf(
             "kimi", "boku", "watashi", "anata", "kokoro", "daisuki", "suki", "arigatou",
             "sekai", "yume", "sora", "kaze", "hikari", "zutto", "dake", "koto", "nani",
-            "itsumo", "ima", "ashita", "namida", "egao", "hitori", "futari", "koe", "uta",
-            "dakara", "demo", "kedo", "janai", "deshou", "yoake", "yoru", "hoshi", "koi",
-            "aishiteru", "sayonara", "wakaranai", "shinjite", "negai", "omoi", "mirai"
+            "itsumo", "ashita", "namida", "egao", "hitori", "futari", "dakara", "kedo",
+            "janai", "deshou", "yoake", "yoru", "hoshi", "aishiteru", "sayonara", "wakaranai",
+            "shinjite", "negai", "omoi", "mirai"
         ),
         "zh-CN" to setOf(
-            "wo", "ni", "ta", "women", "nimen", "aini", "xiang", "shuo", "zhege",
-            "nage", "meiyou", "keyi", "zenme", "weishenme", "xin", "meng", "shijian",
-            "yige", "suoyi", "yinwei", "danshi", "ruguo", "ziji", "kuaile", "bu", "shi"
-        ),
-        "ru" to setOf(
-            "lyublyu", "tebya", "menya", "serdtse", "noch", "den", "vsegda", "nikogda",
-            "zvezdy", "nebo", "gorod", "svet", "tma", "moya", "tvoya", "nash", "zdes",
-            "tam", "kogda", "pochemu", "spasibo", "privet", "proshchai", "bez", "chto",
-            "tolko", "esli", "moy", "tvoy", "lyubov", "zhizn", "dusha", "ogon"
+            "women", "nimen", "aini", "xiang", "shuo", "zhege", "nage", "meiyou", "keyi",
+            "zenme", "weishenme", "meng", "shijian", "yige", "suoyi", "yinwei", "danshi",
+            "ruguo", "ziji", "kuaile"
         ),
         "ar" to setOf(
-            "habibi", "habibti", "qalbi", "albi", "ana", "enta", "enti", "bahebak", "bahibak",
-            "ya", "leil", "layl", "qamar", "shams", "rohi", "rouhi", "omri", "hayati",
-            "yalla", "wallah", "mish", "mesh", "kull", "dunya", "donya", "shoukran", "hawa"
+            "habibi", "habibti", "qalbi", "albi", "enta", "enti", "bahebak", "bahibak",
+            "qamar", "shams", "rouhi", "omri", "hayati", "yalla", "wallah", "dunya",
+            "donya", "shoukran", "hawa"
         ),
         "fa" to setOf(
-            "man", "to", "delam", "eshgh", "ashegh", "shab", "rooz", "khoda", "hame",
-            "hich", "baraye", "ba", "bi", "cheshm", "setareh", "aseman", "baroon", "darya"
+            "delam", "eshgh", "ashegh", "shab", "rooz", "khoda", "hame", "hich", "baraye",
+            "cheshm", "setareh", "aseman", "baroon", "darya"
         ),
         "hi" to setOf(
-            "tum", "main", "hum", "dil", "pyar", "pyaar", "ishq", "mohabbat", "raat",
-            "din", "zindagi", "sapna", "duniya", "saath", "bina", "nahi", "nahin", "kuch",
-            "kyun", "kaise", "tera", "mera", "meri", "teri", "sanam", "jaan", "yaad", "tu"
+            "tum", "pyar", "pyaar", "ishq", "mohabbat", "raat", "zindagi", "sapna", "duniya",
+            "saath", "bina", "nahi", "nahin", "kuch", "kyun", "kaise", "tera", "mera", "meri",
+            "teri", "sanam", "jaan", "yaad"
         ),
         "th" to setOf(
-            "chan", "rak", "ter", "thoe", "khun", "jai", "chai", "mai", "dai", "laeo",
-            "khuen", "wan", "khit", "thueng", "yu", "kap", "kwa", "mak", "phleng", "dao"
+            "chan", "thoe", "khun", "chai", "laeo", "khuen", "khit", "thueng", "phleng"
         ),
         "iw" to setOf(
-            "ani", "ata", "at", "ohev", "ohevet", "lev", "ahava", "laila", "yom",
-            "kol", "lo", "ken", "sheli", "shelcha", "olam", "shemesh", "yareach", "kochav"
-        ),
-        "tl" to setOf(
-            "ako", "ikaw", "mahal", "hindi", "lang", "naman", "sana", "bakit", "paano",
-            "puso", "tayo", "lahat", "walang", "hanggan", "araw", "gabi", "sinta", "giliw",
-            "ngayon", "bukas", "kahit", "saan", "dito", "doon", "iyon", "kailangan", "kita",
-            "mutya", "tadhana", "pangarap", "bituin", "langit", "mundo", "buhay", "salamat",
-            "sayo", "akin", "iyong", "ating", "natin", "kung", "dahil", "habang"
-        ),
-        "ilo" to setOf(
-            "siak", "sika", "ayat", "ayaten", "puso", "saan", "ngem", "ken", "iti",
-            "rabii", "aldaw", "biag", "koma", "apay", "kasano", "amin", "awan", "ditoy",
-            "diay", "ngamin", "napintas", "agsangit", "agayat", "bituen", "langit", "toy"
-        ),
-        "ceb" to setOf(
-            "ako", "ikaw", "gugma", "kasingkasing", "dili", "unta", "ngano", "unsaon",
-            "tanan", "walay", "adlaw", "gabii", "karon", "ugma", "bisan", "asa", "diri",
-            "didto", "kinahanglan", "kalibutan", "bituon", "langit", "salamat", "higugma"
-        ),
-        "hil" to setOf(
-            "palangga", "higugma", "tagipusuon", "indi", "tani", "ngaa", "paano", "tanan",
-            "wala", "adlaw", "gab-i", "subong", "buwas", "bisan", "diin", "diri", "didto"
-        ),
-        "pam" to setOf(
-            "yaku", "ika", "kaluguran", "pusu", "ali", "sana", "bakit", "makananu",
-            "gana", "ala", "aldo", "bengi", "ngeni", "bukas", "agya", "nukarin", "keni"
-        ),
-        "war" to setOf(
-            "hinigugma", "kasingkasing", "diri", "unta", "kay-ano", "paunan-o", "ngatanan",
-            "waray", "adlaw", "gab-i", "yana", "buwas", "bisan", "diin", "didi", "didto"
-        ),
-        "bik" to setOf(
-            "namomotan", "puso", "dai", "kuta", "tano", "paano", "gabos", "mayo",
-            "aldaw", "banggi", "ngunyan", "aga", "maski", "sain", "digdi", "duman"
-        ),
-        "pag" to setOf(
-            "siak", "sika", "aro", "inaro", "puso", "ag", "komon", "akin", "panon",
-            "amin", "angapo", "agew", "labi", "natan", "nabuas", "anggano", "iner", "dia"
-        ),
-        "vi" to setOf(
-            "anh", "em", "yeu", "thuong", "nho", "khong", "cua", "cho", "voi", "trong",
-            "dem", "ngay", "trai", "tim", "doi", "nguoi", "mot", "nhung", "khi", "sao"
-        ),
-        "id" to setOf(
-            "aku", "kamu", "cinta", "hati", "tidak", "jangan", "selalu", "malam",
-            "rindu", "kita", "semua", "hanya", "untuk", "dalam", "bersama", "bisa", "pernah"
-        ),
-        "ms" to setOf(
-            "aku", "awak", "kau", "cinta", "hati", "tidak", "jangan", "sentiasa", "malam",
-            "rindu", "kita", "semua", "hanya", "untuk", "bersama", "boleh", "kerana", "tetapi"
-        ),
-        "es" to setOf(
-            "que", "para", "con", "por", "amor", "corazon", "quiero", "tengo", "noche",
-            "siempre", "nunca", "todo", "nada", "como", "cuando", "donde", "vida", "solo",
-            "eres", "estoy", "contigo", "sin", "mas", "pero", "sueno", "cielo", "estrellas"
-        ),
-        "fr" to setOf(
-            "je", "tu", "nous", "vous", "coeur", "amour", "pour", "avec", "dans",
-            "toujours", "jamais", "monde", "nuit", "jour", "rien", "tout", "mais",
-            "suis", "veux", "pas", "plus", "sans", "reve", "etoile", "ciel", "vie", "ame"
-        ),
-        "pt" to setOf(
-            "voce", "nao", "meu", "teu", "coracao", "saudade", "sempre", "noite",
-            "tudo", "nada", "quero", "agora", "aqui", "comigo", "contigo", "sou", "esta"
-        ),
-        "it" to setOf(
-            "che", "non", "sono", "per", "amore", "cuore", "sempre", "notte", "tutto",
-            "niente", "quando", "dove", "vita", "senza", "come", "voglio", "sei", "mio"
-        ),
-        "de" to setOf(
-            "ich", "und", "nicht", "das", "ist", "dich", "mich", "liebe", "herz",
-            "nacht", "immer", "wenn", "alles", "welt", "mein", "dein", "wir", "bist", "bin"
-        ),
-        "nl" to setOf(
-            "ik", "jij", "wij", "niet", "het", "een", "hart", "liefde", "nacht",
-            "altijd", "nooit", "alles", "niets", "met", "zonder", "voor", "maar", "droom"
-        ),
-        "sv" to setOf(
-            "jag", "du", "och", "inte", "det", "dig", "mig", "hjarta", "karlek",
-            "natt", "dag", "alltid", "aldrig", "nar", "var", "fran", "med", "utan"
-        ),
-        "no" to setOf(
-            "jeg", "deg", "meg", "og", "ikke", "hjerte", "kjaerlighet", "natt", "alltid",
-            "aldri", "nar", "hvor", "med", "uten", "som", "til", "for", "drom"
-        ),
-        "da" to setOf(
-            "jeg", "dig", "mig", "og", "ikke", "hjerte", "kaerlighed", "nat", "altid",
-            "aldrig", "nar", "hvor", "med", "uden", "som", "til", "for", "drom"
-        ),
-        "fi" to setOf(
-            "mina", "sina", "rakas", "rakkaus", "sydan", "paiva", "aina", "ei", "ole",
-            "kun", "jos", "mutta", "niin", "nyt", "tassa", "meidan", "kaikki", "en"
-        ),
-        "pl" to setOf(
-            "ja", "ty", "nie", "jest", "serce", "milosc", "noc", "dzien", "zawsze",
-            "nigdy", "wszystko", "nic", "ciebie", "mnie", "tylko", "bez", "ale", "sen"
-        ),
-        "tr" to setOf(
-            "ben", "sen", "biz", "ask", "kalp", "gece", "gun", "her", "hic", "degil",
-            "icin", "gibi", "ama", "ve", "bir", "seni", "beni", "yok", "var", "seviyorum"
-        ),
-        "az" to setOf(
-            "men", "sen", "biz", "urek", "sevgi", "gece", "gun", "her", "hec", "deyil",
-            "ucun", "kimi", "amma", "ve", "bir", "seni", "meni", "yox", "var", "sevirem"
-        ),
-        "sq" to setOf(
-            "une", "ti", "ne", "zemer", "dashuri", "nate", "dite", "gjithmone", "kurre",
-            "gjithcka", "asgje", "vetem", "pa", "por", "dhe", "nje", "dua", "te", "nuk"
-        ),
-        "ro" to setOf(
-            "eu", "tu", "noi", "inima", "iubire", "noapte", "zi", "mereu", "niciodata",
-            "totul", "nimic", "doar", "fara", "dar", "si", "un", "vreau", "nu", "est"
-        ),
-        "sw" to setOf(
-            "mimi", "wewe", "sisi", "moyo", "upendo", "usiku", "siku", "daima", "kamwe",
-            "yote", "hakuna", "lini", "wapi", "bila", "na", "lakini", "kwa", "nakupenda"
+            "ohev", "ohevet", "ahava", "laila", "sheli", "shelcha", "olam", "shemesh",
+            "yareach", "kochav"
         )
     )
 
@@ -812,6 +865,14 @@ object LyricsTranslator {
         return out.toString().replace(Regex("\\s+"), " ").trim()
     }
 
+    /**
+     * Zero-False-Positive Language Detector:
+     * 1. Detects genuine Unicode scripts first (Hangul, Kana, Han, Cyrillic, Greek, Armenian, Georgian, etc.).
+     * 2. For Latin-script lyrics, scores Native Latin Languages (Irish, Gaelic, Welsh, Filipino/Tagalog,
+     *    Ilocano, Cebuano, Spanish, French, German, Italian, Portuguese, etc.) FIRST.
+     * 3. Blocks Cyrillic/non-Latin romanization whenever Latin-exclusive diacritics or native Latin
+     *    languages match, and requires >= 4 distinct unambiguous words for romanized non-Latin scripts.
+     */
     fun detectSourceLanguageHint(lrcText: String): String {
         val plain = stripTimestamps(lrcText)
         if (plain.length < 3) return "auto"
@@ -904,6 +965,7 @@ object LyricsTranslator {
             }
         }
 
+        // Step 1: Real Unicode script detection (100% authoritative)
         when {
             hangul >= 2 -> return "ko"
             kana >= 2 -> return "ja"
@@ -946,44 +1008,36 @@ object LyricsTranslator {
             tibetan >= 2 -> return "bo"
         }
 
+        // Step 2: Online Google Translate detection cache (authoritative for Latin languages like Irish/Welsh/Filipino)
         onlineLangDetectCache[plain.hashCode()]?.let { cached ->
             if (cached.isNotBlank() && cached != "auto") return cached
         }
 
-        val rawTokens = plain.lowercase(Locale.US)
-            .replace(Regex("[^a-zà-öø-ÿ'’\\s]"), " ")
+        val lowerPlain = plain.lowercase(Locale.US)
+        val rawTokens = lowerPlain
+            .replace(Regex("[^a-zà-öø-ÿā-ž'’\\s-]"), " ")
             .split(Regex("\\s+"))
             .filter { it.length >= 2 }
         if (rawTokens.isEmpty()) return "auto"
 
         val normalizedTokens = rawTokens.map { normalizeLatinToken(it) }.filter { it.length >= 2 }
         val normalizedSet = normalizedTokens.toSet()
+        val hasLatinDiacritics = lowerPlain.any { latinExclusiveDiacritics.contains(it) }
 
-        val hyEjectiveHits = armenianEjectiveRegex.findAll(plain).count()
-        val hySuffixHits = armenianSuffixRegex.findAll(normalizedTokens.joinToString(" ")).count()
-        val elEndingHits = greekEndingRegex.findAll(normalizedTokens.joinToString(" ")).count()
-        val kaClusterHits = georgianClusterRegex.findAll(normalizedTokens.joinToString(" ")).count()
-        val kkPatternHits = kazakhPatternRegex.findAll(normalizedTokens.joinToString(" ")).count()
+        // Step 3: Score Native Latin Languages FIRST (Irish, Gaelic, Welsh, Filipino, Spanish, French, etc.)
+        var bestLatinLang = "auto"
+        var bestLatinScore = 0
+        var bestLatinDistinct = 0
 
-        var bestLang = "auto"
-        var bestScore = 0
-        var bestDistinct = 0
-
-        for ((lang, hints) in romanizedLangHints) {
-            val totalHits = normalizedTokens.count { hints.contains(it) }
-            val distinctHits = normalizedSet.count { hints.contains(it) }
-            val phoneticBonus = when (lang) {
-                "hy" -> hyEjectiveHits * 5 + hySuffixHits * 2
-                "el" -> elEndingHits * 2
-                "ka" -> kaClusterHits * 2
-                "kk" -> kkPatternHits * 2
-                else -> 0
-            }
-            val combinedScore = distinctHits * 3 + totalHits + phoneticBonus
-            if (combinedScore > bestScore && (distinctHits >= 2 || phoneticBonus >= 8)) {
-                bestScore = combinedScore
-                bestDistinct = distinctHits
-                bestLang = lang
+        for ((lang, hints) in nativeLatinLangHints) {
+            val totalHits = rawTokens.count { hints.contains(it) || hints.contains(normalizeLatinToken(it)) }
+            val distinctHits = normalizedSet.count { hints.contains(it) } +
+                rawTokens.toSet().count { hints.contains(it) && !normalizedSet.contains(it) }
+            val score = distinctHits * 4 + totalHits
+            if (score > bestLatinScore && distinctHits >= 2) {
+                bestLatinScore = score
+                bestLatinDistinct = distinctHits
+                bestLatinLang = lang
             }
         }
 
@@ -993,18 +1047,50 @@ object LyricsTranslator {
         val nonEnglishLineCount = nonEmptyLines.count { !isPureEnglishLine(it) }
         val nonEnglishLineRatio = if (nonEmptyLines.isEmpty()) 0f else nonEnglishLineCount.toFloat() / nonEmptyLines.size
 
-        if (bestLang != "auto" && (bestDistinct >= 3 || bestScore >= 14)) {
-            return bestLang
+        // Strong Native Latin match (Irish, Filipino, Spanish, French, etc.) wins immediately!
+        if (bestLatinLang != "auto" && (bestLatinDistinct >= 3 || bestLatinScore >= 12)) {
+            return bestLatinLang
         }
-        if (bestLang != "auto" && bestDistinct >= 2 && enWordRatio < 0.50f) {
-            return bestLang
-        }
+
+        // Pure English check before ever considering romanized non-Latin
         if (enWordRatio >= 0.44f && nonEnglishLineRatio < 0.35f) {
             return "en"
         }
-        if (hyEjectiveHits >= 2 && enWordRatio < 0.30f) return "hy"
 
-        return "auto"
+        // If any Latin-exclusive diacritic is present (e.g., Irish fadas á é í ó ú, Spanish ñ, German ü, Polish ł),
+        // NEVER fall through to Cyrillic / romanized non-Latin detection!
+        if (hasLatinDiacritics) {
+            return if (bestLatinLang != "auto") bestLatinLang else "auto"
+        }
+
+        // Step 4: Only consider Romanized Non-Latin when NO native Latin language matched AND
+        // there are at least 4 distinct unambiguous words (zero generic regex hijacking!).
+        var bestRomLang = "auto"
+        var bestRomScore = 0
+        var bestRomDistinct = 0
+        val hyEjectiveHits = armenianEjectiveRegex.findAll(plain).count()
+
+        for ((lang, hints) in romanizedNonLatinLangHints) {
+            val totalHits = normalizedTokens.count { hints.contains(it) }
+            val distinctHits = normalizedSet.count { hints.contains(it) }
+            val bonus = if (lang == "hy") hyEjectiveHits * 4 else 0
+            val score = distinctHits * 4 + totalHits + bonus
+            if (score > bestRomScore && (distinctHits >= 4 || (lang == "hy" && distinctHits >= 2 && hyEjectiveHits >= 2))) {
+                bestRomScore = score
+                bestRomDistinct = distinctHits
+                bestRomLang = lang
+            }
+        }
+
+        if (bestRomLang != "auto" && bestRomScore > bestLatinScore * 2 && bestRomDistinct >= 4) {
+            return bestRomLang
+        }
+
+        return if (bestLatinLang != "auto" && bestLatinDistinct >= 2 && enWordRatio < 0.50f) {
+            bestLatinLang
+        } else {
+            "auto"
+        }
     }
 
     fun isRomanizedNonLatinLrc(lrcText: String): Boolean {
@@ -1086,7 +1172,7 @@ object LyricsTranslator {
         targetLangCode: String = "en"
     ): String = withContext(Dispatchers.IO) {
         if (lrcText.isBlank()) return@withContext ""
-        val cacheKey = "v4|${lrcText.hashCode()}|${lrcText.length}|$targetLangCode"
+        val cacheKey = "v5|${lrcText.hashCode()}|${lrcText.length}|$targetLangCode"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
@@ -1473,9 +1559,7 @@ object LyricsTranslator {
         }
 
         val split = translatedChunk?.split('\n')?.map { it.trim() }.orEmpty()
-        if (split.size == slice.size) {
-            return split
-        }
+        if (split.size == slice.size) return split
 
         if (slice.size > 1) {
             val mid = slice.size / 2
