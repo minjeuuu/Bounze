@@ -610,7 +610,8 @@ object YouTubeMusicService {
     private val videoKeywords = listOf(
         "official music video", "official video", "music video", "m/v", " mv",
         "live performance", "concert", "dance practice", "behind the scenes",
-        "trailer", "vlog", "reaction"
+        "trailer", "vlog", "reaction", "performance video", "stage mix",
+        "music bank", "inkigayo", "m countdown", "fancam"
     )
 
     private val unsupportedAudioCodecs = listOf("ec-3", "ac-3", "ac-4", "dtse", "dtsx", "iamf", "mlpa")
@@ -661,6 +662,17 @@ object YouTubeMusicService {
             return true
         }
         return videoKeywords.none { kw -> tLow.contains(kw) }
+    }
+
+    /**
+     * Strictly orders online search results so ALL audio tracks (clean metadata) appear FIRST,
+     * and ALL music videos are appended AFTER the tracks.
+     */
+    private fun sortTracksBeforeVideos(items: List<YtMusicItem>, videosOnly: Boolean): List<YtMusicItem> {
+        if (videosOnly || items.size <= 1) return items
+        val tracks = items.filter { !it.isVideo }
+        val videos = items.filter { it.isVideo }
+        return tracks + videos
     }
 
     fun cleanTrackMetadata(rawTitle: String, rawArtist: String): Pair<String, String> {
@@ -730,7 +742,7 @@ object YouTubeMusicService {
                     videoId = directId,
                     title = cTitle,
                     artist = cArtist,
-                    album = if (videosOnly) "Music Video" else "Stream",
+                    album = if (videosOnly) "Music Video" else "Official Audio",
                     durationSec = info?.durationSec ?: 210L,
                     thumbnailUrl = info?.thumbnailUrl?.ifBlank { "https://i.ytimg.com/vi/$directId/hqdefault.jpg" }
                         ?: "https://i.ytimg.com/vi/$directId/hqdefault.jpg",
@@ -740,14 +752,14 @@ object YouTubeMusicService {
             )
         }
 
-        val cacheKey = "${clean.lowercase(Locale.US)}|$videosOnly"
+        val cacheKey = "v2_tracks_first|${clean.lowercase(Locale.US)}|$videosOnly"
         searchCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < SEARCH_CACHE_TTL_MS && cached.isNotEmpty()) {
                 return@withContext cached
             }
         }
 
-        val innerTubeHits = searchInnerTube(clean, videosOnly)
+        val innerTubeHits = sortTracksBeforeVideos(searchInnerTube(clean, videosOnly), videosOnly)
         if (innerTubeHits.isNotEmpty()) {
             searchCache[cacheKey] = System.currentTimeMillis() to innerTubeHits
             return@withContext innerTubeHits
@@ -760,7 +772,7 @@ object YouTubeMusicService {
             val body = httpGet("$host/search?q=$encoded&filter=$filter")
                 ?: httpGet("$host/search?q=$encoded&filter=videos")
                 ?: continue
-            val parsed = parsePipedSearch(body, videosOnly)
+            val parsed = sortTracksBeforeVideos(parsePipedSearch(body, videosOnly), videosOnly)
             if (parsed.isNotEmpty()) {
                 searchCache[cacheKey] = System.currentTimeMillis() to parsed
                 return@withContext parsed
@@ -770,7 +782,7 @@ object YouTubeMusicService {
         for (host in invidiousHosts) {
             val encoded = URLEncoder.encode(clean, "UTF-8")
             val body = httpGet("$host/api/v1/search?q=$encoded&type=video") ?: continue
-            val parsed = parseInvidiousSearch(body, videosOnly)
+            val parsed = sortTracksBeforeVideos(parseInvidiousSearch(body, videosOnly), videosOnly)
             if (parsed.isNotEmpty()) {
                 searchCache[cacheKey] = System.currentTimeMillis() to parsed
                 return@withContext parsed
@@ -825,7 +837,7 @@ object YouTubeMusicService {
             val collected = mutableListOf<YtMusicItem>()
             val seen = mutableSetOf(videoId)
             collectCompactVideoRenderers(root, seen, collected)
-            collected.take(18)
+            sortTracksBeforeVideos(collected.take(18), videosOnly = false)
         }.getOrDefault(emptyList())
 
         if (innerTubeRelated.isNotEmpty()) {
@@ -1103,7 +1115,7 @@ object YouTubeMusicService {
 
         val seenIds = mutableSetOf<String>()
         val artistCounts = mutableMapOf<String, Int>()
-        batched
+        val ranked = batched
             .filter { it.videoId.isNotBlank() && seenIds.add(it.videoId) }
             .sortedByDescending { item ->
                 val aKey = item.artist.lowercase(Locale.US)
@@ -1116,6 +1128,7 @@ object YouTubeMusicService {
                 score
             }
             .take(24)
+        sortTracksBeforeVideos(ranked, videosOnly = false)
     }
 
     suspend fun fetchMoodMix(mood: String): List<YtMusicItem> {
@@ -1132,9 +1145,6 @@ object YouTubeMusicService {
         return searchMusic("$genre official songs mix", videosOnly = false)
     }
 
-    /**
-     * Background pre-resolver for upcoming queue tracks so track switching starts in < 200 ms.
-     */
     suspend fun prefetchStreams(videoId: String) {
         if (videoId.isBlank() || videoId.startsWith("search_")) return
         val cached = resolvedCache[videoId]
@@ -1151,14 +1161,6 @@ object YouTubeMusicService {
         }
     }
 
-    /**
-     * Fast First-Verified-Winner Stream Resolver with Native `&range=` Byte Verification:
-     * - Races healthy zero-PO-token clients (`ANDROID_VR_171`, `TVHTML5_EMBED`, `WEB_EMBEDDED`,
-     *   `IOS`, `VISIONOS`, `ANDROID_VR_165`, `ANDROID_MUSIC`) + Piped + Invidious in parallel.
-     * - Every winning URL is verified to actually deliver real media bytes with its exact User-Agent.
-     * - Registers every resolved URL in [StreamUserAgentRegistry] so `OrngPlaybackService` and
-     *   `AdFreeYouTubeVideoStage` never suffer HTTP 403 User-Agent mismatches.
-     */
     suspend fun resolveStreams(
         videoId: String,
         forceRefresh: Boolean = false,
@@ -1284,10 +1286,6 @@ object YouTubeMusicService {
         finalStreams
     }
 
-    /**
-     * Real-payload probe using the EXACT same native `&range=0-4095&rn=0` format as
-     * `YouTubeChunkedDataSource`, plus HLS `#EXTM3U` verification so dead/403 URLs never win.
-     */
     private fun quickVerifyStreamUrl(url: String, userAgent: String): Boolean = runCatching {
         if (!url.startsWith("http")) return false
         val isHls = url.contains(".m3u8", ignoreCase = true) || url.contains("manifest/hls", ignoreCase = true)
@@ -2418,7 +2416,6 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
-    // 4.5-second Anti-Endless-Buffering Watchdog
     LaunchedEffect(isBuffering, isPlaying, resolving, selectedVariantIndex, reloadNonce, errorMessage, streamKey) {
         if (!resolving && errorMessage == null && isBuffering && !isPlaying) {
             val startPos = exoPlayer.currentPosition
@@ -2697,7 +2694,6 @@ fun AdFreeYouTubeVideoStage(
                     }
                 }
         ) {
-            // Keep TextureView permanently mounted whenever in Video mode so surface never drops on switch
             if (!audioOnlyMode) {
                 NativeExoTextureViewport(
                     exoPlayer = exoPlayer,
