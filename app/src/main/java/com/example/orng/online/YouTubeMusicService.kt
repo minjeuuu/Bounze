@@ -1217,7 +1217,6 @@ object YouTubeMusicService {
 
             if (audioOk && !parsed.audioStreamUrl.isNullOrBlank()) {
                 StreamClientReliabilityTracker.recordSuccess(parsed.sourceClient)
-                // Save audio-only as a safe verified fallback in case no video variant verifies
                 fallbackCandidate.compareAndSet(null, parsed.copy(videoStreamUrl = null, videoVariants = emptyList()))
                 return parsed.copy(videoStreamUrl = null, videoVariants = emptyList())
             }
@@ -1464,7 +1463,6 @@ object YouTubeMusicService {
         val thirdPartyEmbedUrl: String? = null
     )
 
-    // Prioritizes zero-PO-token progressive clients (ANDROID_VR, TVHTML5, WEB_EMBEDDED) alongside IOS HLS
     private val playerProfiles = listOf(
         InnerTubeClientProfile(
             profileKey = "ANDROID_VR_171",
@@ -1726,10 +1724,6 @@ object YouTubeMusicService {
             emptyList()
         }
 
-        // Order for instant startup & zero stalls:
-        // 1. Muxed MP4 (single HTTP/2 chunked stream, instant start, guaranteed stereo audio)
-        // 2. Adaptive HD (paired with verified stereo AAC-LC/Opus)
-        // 3. HLS Adaptive HD
         val allVariants = (sortedMuxed + mergedAdaptive + hlsVariant)
             .distinctBy { "${it.height}_${it.isMuxed}_${it.isHls}" }
             .take(6)
@@ -2157,7 +2151,6 @@ fun AdFreeYouTubeVideoStage(
                 if (err is HttpDataSource.InvalidResponseCodeException &&
                     err.responseCode in setOf(403, 404, 410, 429)
                 ) {
-                    // Fail fast on expired/blocked CDN URLs so our client rotator switches immediately
                     return C.TIME_UNSET
                 }
                 val base = super.getRetryDelayMsFor(loadErrorInfo)
@@ -2183,8 +2176,10 @@ fun AdFreeYouTubeVideoStage(
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .apply {
+                videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
                 trackSelectionParameters = trackSelectionParameters
                     .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
                     .setMaxAudioChannelCount(2)
                     .setPreferredAudioMimeTypes(
                         MimeTypes.AUDIO_AAC,
@@ -2227,6 +2222,7 @@ fun AdFreeYouTubeVideoStage(
         exoPlayer.volume = if (isMuted) 0f else 1f
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
             .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnlyMode)
             .setMaxAudioChannelCount(2)
             .setPreferredAudioMimeTypes(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_OPUS, MimeTypes.AUDIO_MPEG)
             .build()
@@ -2329,7 +2325,7 @@ fun AdFreeYouTubeVideoStage(
             selectedVariantIndex += 1
             showGestureFeedback("SWITCHING TO ${variants[selectedVariantIndex].label}", Icons.Rounded.HighQuality)
             prepareNativeMedia(preservePosition = true)
-        } else if (autoHttpRetryCount < 3 && !resolvedVideoId.isNullOrBlank()) {
+        } else if (autoHttpRetryCount < 2 && !resolvedVideoId.isNullOrBlank()) {
             if (failedClient.isNotBlank()) {
                 StreamClientReliabilityTracker.recordFailure(failedClient)
                 excludedClients = excludedClients + failedClient
@@ -2422,7 +2418,7 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
-    // 4.5-second Anti-Endless-Buffering Watchdog (auto-rotates variants & clients on stall)
+    // 4.5-second Anti-Endless-Buffering Watchdog
     LaunchedEffect(isBuffering, isPlaying, resolving, selectedVariantIndex, reloadNonce, errorMessage, streamKey) {
         if (!resolving && errorMessage == null && isBuffering && !isPlaying) {
             val startPos = exoPlayer.currentPosition
@@ -2701,6 +2697,16 @@ fun AdFreeYouTubeVideoStage(
                     }
                 }
         ) {
+            // Keep TextureView permanently mounted whenever in Video mode so surface never drops on switch
+            if (!audioOnlyMode) {
+                NativeExoTextureViewport(
+                    exoPlayer = exoPlayer,
+                    videoWidth = videoWidth,
+                    videoHeight = videoHeight,
+                    scaleMode = scaleMode,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             if (audioOnlyMode) {
                 NativeAudioDeckCanvas(
                     coverUrl = activeCoverUrl,
@@ -2708,14 +2714,6 @@ fun AdFreeYouTubeVideoStage(
                     artist = cleanArtist,
                     isPlaying = isPlaying,
                     inFullscreen = inFullscreen,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else if (!resolving && errorMessage == null) {
-                NativeExoTextureViewport(
-                    exoPlayer = exoPlayer,
-                    videoWidth = videoWidth,
-                    videoHeight = videoHeight,
-                    scaleMode = scaleMode,
                     modifier = Modifier.fillMaxSize()
                 )
             }
