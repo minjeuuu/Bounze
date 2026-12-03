@@ -55,6 +55,8 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
@@ -73,6 +75,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +104,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.orng.NativeStreamSessionState
 import com.example.orng.audio.AudioTelemetry
+import com.example.orng.audio.StreamPlaybackModeController
 import com.example.orng.online.AdFreeYouTubeVideoStage
 import com.example.orng.online.BounzeOnlineService
 import com.example.orng.online.OnlineRadioStation
@@ -148,8 +152,9 @@ private data class StreamReactionBurst(
 
 /**
  * Complete Neo-Brutalist Native Stream Theater Overlay for BOUNZE!:
- * - Tight top-pinned header and true fullscreen HUD (title & buttons sit cleanly at the top edge).
- * - Embeds the pure native Media3 ExoPlayer (`AdFreeYouTubeVideoStage`) with instant fullscreen & gestures.
+ * - Tight top-pinned header and true fullscreen HUD with Screen-Lock toggle.
+ * - Embeds the pure native Media3 ExoPlayer (`AdFreeYouTubeVideoStage`) with 1-tap Reload/Force-HLS
+ *   recovery bar for `.m3u8` / `ERROR_CODE_IO_BAD_HTTP_STATUS` / `ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED`.
  * - Live 32-bar beat-reactive Neo-Brutalist spectrum with peak caps driven by `AudioTelemetry`.
  * - Pure vector icon reaction bursts with combo counter, instant Previous/Next stream switching,
  *   Up-Next Queue rail, and 1-tap Offline HD Download.
@@ -176,9 +181,15 @@ fun NativeStreamTheaterOverlay(
         mutableStateOf(session.isFullscreenRequested)
     }
     var showFullscreenHud by remember { mutableStateOf(true) }
+    var isScreenLocked by remember { mutableStateOf(false) }
+    var stageReloadNonce by remember { mutableIntStateOf(0) }
 
     val activeItem = session.activeItem
     val activeVid = session.activeVideoId ?: activeItem?.videoId
+    val rawDirectUrl = session.resolvedStreams?.videoStreamUrl
+    val isHlsStream = remember(rawDirectUrl) {
+        rawDirectUrl != null && StreamPlaybackModeController.inferStreamMimeType(rawDirectUrl) != null
+    }
     val displayTitle = activeItem?.title ?: session.resolvedStreams?.title ?: "Bounze Native Stream"
     val displayArtist = activeItem?.artist ?: session.resolvedStreams?.artist ?: "Bounze"
 
@@ -189,8 +200,8 @@ fun NativeStreamTheaterOverlay(
         }
     }
 
-    LaunchedEffect(isLocalFullscreen, showFullscreenHud) {
-        if (isLocalFullscreen && showFullscreenHud) {
+    LaunchedEffect(isLocalFullscreen, showFullscreenHud, isScreenLocked) {
+        if (isLocalFullscreen && showFullscreenHud && !isScreenLocked) {
             delay(3_500L)
             showFullscreenHud = false
         }
@@ -213,7 +224,7 @@ fun NativeStreamTheaterOverlay(
         }
     }
 
-    // TRUE FULLSCREEN MODE: Video fills entire screen with top-pinned compact title & controls bar
+    // TRUE FULLSCREEN MODE: Video fills entire screen with top-pinned compact title, screen lock & recovery controls
     if (isLocalFullscreen) {
         Box(
             modifier = modifier
@@ -221,17 +232,18 @@ fun NativeStreamTheaterOverlay(
                 .background(Color.Black)
                 .clickable { showFullscreenHud = !showFullscreenHud }
         ) {
-            AdFreeYouTubeVideoStage(
-                videoId = activeVid,
-                directVideoUrl = session.resolvedStreams?.videoStreamUrl,
-                trackTitle = displayTitle,
-                trackArtist = displayArtist,
-                onCloseVideo = { isLocalFullscreen = false },
-                onDownloadVideo = onDownloadVideo,
-                modifier = Modifier.fillMaxSize()
-            )
+            key(activeVid, rawDirectUrl, stageReloadNonce) {
+                AdFreeYouTubeVideoStage(
+                    videoId = activeVid,
+                    directVideoUrl = rawDirectUrl,
+                    trackTitle = displayTitle,
+                    trackArtist = displayArtist,
+                    onCloseVideo = { isLocalFullscreen = false },
+                    onDownloadVideo = onDownloadVideo,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-            // Compact Top-Pinned Fullscreen Header (zero wasted top margin)
             AnimatedVisibility(
                 visible = showFullscreenHud,
                 enter = fadeIn(tween(140)),
@@ -246,35 +258,39 @@ fun NativeStreamTheaterOverlay(
                                 listOf(Color(0xDD000000), Color(0x88000000), Color.Transparent)
                             )
                         )
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp)
-                    ) {
-                        Text(
-                            text = displayTitle,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = displayArtist,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontSize = 10.sp
-                            ),
-                            color = Color(0xFFCCFF00),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (!isScreenLocked) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp)
+                        ) {
+                            Text(
+                                text = displayTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (isHlsStream) "$displayArtist · HLS M3U8" else displayArtist,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontSize = 10.sp
+                                ),
+                                color = Color(0xFFCCFF00),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
 
                     Row(
@@ -285,55 +301,88 @@ fun NativeStreamTheaterOverlay(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0xFFFFD84D))
-                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
-                                .bouncyClick { onEnterPiP() },
+                                .background(if (isScreenLocked) Color(0xFFFF6B6B) else Color(0xFF232635))
+                                .border(1.8.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(9.dp))
+                                .bouncyClick { isScreenLocked = !isScreenLocked },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                Icons.Rounded.PictureInPictureAlt,
-                                contentDescription = "Picture in Picture",
-                                tint = Color(0xFF111111),
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0xFFCCFF00))
-                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
-                                .bouncyClick { isLocalFullscreen = false },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Rounded.FullscreenExit,
-                                contentDescription = "Exit Fullscreen",
-                                tint = Color(0xFF111111),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0xFF14151E))
-                                .border(1.8.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
-                                .bouncyClick { onClose() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = "Close Theater",
+                                imageVector = if (isScreenLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                contentDescription = if (isScreenLocked) "Unlock Screen" else "Lock Screen",
                                 tint = Color.White,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(16.dp)
                             )
+                        }
+                        if (!isScreenLocked) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color(0xFF7CD4FF))
+                                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                                    .bouncyClick { stageReloadNonce++ },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Refresh,
+                                    contentDescription = "Reload Stream",
+                                    tint = Color(0xFF111111),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color(0xFFFFD84D))
+                                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                                    .bouncyClick { onEnterPiP() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.PictureInPictureAlt,
+                                    contentDescription = "Picture in Picture",
+                                    tint = Color(0xFF111111),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color(0xFFCCFF00))
+                                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                                    .bouncyClick { isLocalFullscreen = false },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.FullscreenExit,
+                                    contentDescription = "Exit Fullscreen",
+                                    tint = Color(0xFF111111),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color(0xFF14151E))
+                                    .border(1.8.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
+                                    .bouncyClick { onClose() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Close Theater",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Resolving Stream Pill
             AnimatedVisibility(
                 visible = session.isResolvingStream,
                 enter = fadeIn(),
@@ -368,7 +417,7 @@ fun NativeStreamTheaterOverlay(
         return
     }
 
-    // STANDARD THEATER MODE: Tight top padding so title & buttons sit high and crisp
+    // STANDARD THEATER MODE
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -377,7 +426,7 @@ fun NativeStreamTheaterOverlay(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 144.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. TOP THEATER CONSOLE HEADER (High & Compact)
+        // 1. TOP THEATER CONSOLE HEADER
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -395,7 +444,11 @@ fun NativeStreamTheaterOverlay(
                         useMono = true
                     )
                     OrngPillBadge(
-                        text = if (session.isVideoMode) "HD VIDEO" else "AUDIO STREAM",
+                        text = when {
+                            isHlsStream -> "HLS M3U8"
+                            session.isVideoMode -> "HD VIDEO"
+                            else -> "AUDIO STREAM"
+                        },
                         bgColor = Color(0xFF7CD4FF),
                         contentColor = Color(0xFF111111),
                         useMono = true
@@ -403,6 +456,22 @@ fun NativeStreamTheaterOverlay(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF7CD4FF))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .bouncyClick { stageReloadNonce++ },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = "Reload Stream",
+                            tint = Color(0xFF111111),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .size(36.dp)
@@ -461,17 +530,19 @@ fun NativeStreamTheaterOverlay(
         // 2. PURE NATIVE EXOPLAYER STAGE + FLOATING VECTOR ICON BURSTS
         item {
             Box(modifier = Modifier.fillMaxWidth()) {
-                AdFreeYouTubeVideoStage(
-                    videoId = activeVid,
-                    directVideoUrl = session.resolvedStreams?.videoStreamUrl,
-                    trackTitle = displayTitle,
-                    trackArtist = displayArtist,
-                    onCloseVideo = onClose,
-                    onDownloadVideo = onDownloadVideo,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 10f)
-                )
+                key(activeVid, rawDirectUrl, stageReloadNonce) {
+                    AdFreeYouTubeVideoStage(
+                        videoId = activeVid,
+                        directVideoUrl = rawDirectUrl,
+                        trackTitle = displayTitle,
+                        trackArtist = displayArtist,
+                        onCloseVideo = onClose,
+                        onDownloadVideo = onDownloadVideo,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 10f)
+                    )
+                }
 
                 Box(modifier = Modifier.matchParentSize()) {
                     reactions.forEach { burst ->
@@ -858,7 +929,6 @@ fun NativeLiveRadioConsole(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. ANIMATED LIVE RADIO TUNER DECK
         item {
             val activeStation = session.activeRadioStation
             val icy = session.radioNowPlaying
@@ -974,7 +1044,6 @@ fun NativeLiveRadioConsole(
             }
         }
 
-        // 2. STATION QUICK FILTER
         item {
             Row(
                 modifier = Modifier
@@ -1015,7 +1084,6 @@ fun NativeLiveRadioConsole(
             }
         }
 
-        // 3. GENRE PACK CHIPS
         item {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -1049,7 +1117,6 @@ fun NativeLiveRadioConsole(
             }
         }
 
-        // 4. LIVE STATION CARDS
         if (loadingStations) {
             item {
                 Box(
@@ -1140,9 +1207,6 @@ fun NativeLiveRadioConsole(
     }
 }
 
-/**
- * Floating Neo-Brutalist Mini Stream Dock for switching back to the Native Theater at any time.
- */
 @Composable
 fun NativeFloatingMiniStreamBar(
     title: String,
