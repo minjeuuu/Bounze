@@ -230,6 +230,42 @@ class MainActivity : ComponentActivity() {
         syncDeviceVolumeFromSystem()
     }
 
+    /**
+     * Unified incoming intent router:
+     * 1. Handles OAuth deep-link callbacks (`bounze://auth/callback`, `bounze://login-callback`,
+     *    `com.anmnso.bounze://login-callback`).
+     * 2. Handles external `audio/*` files opened directly in BOUNZE! from any file manager.
+     */
+    private fun handleIncomingIntent(incoming: Intent?) {
+        val uri = incoming?.data ?: return
+        val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+
+        if (scheme == "bounze" || scheme == "com.anmnso.bounze") {
+            val handled = GoogleAuthManager.handleOAuthCallbackUri(
+                context = this,
+                uri = uri,
+                scope = lifecycleScope,
+                onAuthSuccess = { snap ->
+                    authAccountState.value = snap
+                    val label = if (snap.hasYouTubeAccess) {
+                        "YouTube Music linked as ${snap.displayName}!"
+                    } else {
+                        "Signed in as ${snap.displayName}!"
+                    }
+                    runCatching { viewModel.showToast(label) }
+                }
+            )
+            if (handled) return
+        }
+
+        if (incoming.action == Intent.ACTION_VIEW && (scheme == "content" || scheme == "file")) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching { viewModel.importFiles(listOf(uri)) }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         syncDeviceVolumeFromSystem()
@@ -238,15 +274,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        GoogleAuthManager.handleOAuthCallbackUri(
-            context = this,
-            uri = intent.data,
-            scope = lifecycleScope,
-            onAuthSuccess = { snap ->
-                authAccountState.value = snap
-                runCatching { viewModel.showToast("Signed in as ${snap.displayName}!") }
-            }
-        )
+        handleIncomingIntent(intent)
     }
 
     override fun onPictureInPictureModeChanged(
@@ -313,15 +341,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        GoogleAuthManager.handleOAuthCallbackUri(
-            context = this,
-            uri = intent?.data,
-            scope = lifecycleScope,
-            onAuthSuccess = { snap ->
-                authAccountState.value = snap
-                runCatching { viewModel.showToast("Signed in as ${snap.displayName}!") }
-            }
-        )
+        handleIncomingIntent(intent)
 
         setContent {
             val vmResult = remember { runCatching { viewModel } }
@@ -521,7 +541,6 @@ private fun RetroMuseRootApp(
         }
     }
 
-    // Only open Video Theater if the user explicitly requested Video mode (never hijack Audio mode!)
     LaunchedEffect(youtubeFallbackEvent?.first) {
         if (youtubeFallbackEvent != null && StreamPlaybackModeController.isVideoTheaterActive) {
             vm.openNativeStreamTheater(videoMode = true)
@@ -1496,7 +1515,7 @@ private fun RetroMuseRootApp(
                     }
                 }
 
-                // VIDEO THEATER FULLSCREEN OVERLAY (Strictly gated by explicit user Video mode)
+                // VIDEO THEATER FULLSCREEN OVERLAY
                 AnimatedVisibility(
                     visible = isVideoTheaterVisible,
                     enter = slideInVertically(
