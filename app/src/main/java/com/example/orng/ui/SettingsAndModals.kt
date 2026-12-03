@@ -53,7 +53,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -119,7 +118,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -247,7 +245,7 @@ private val bounzeAppIconPresets = listOf(
 private val audiophileDspProfiles = listOf(
     AudiophileDspProfile(
         id = "BIT_PERFECT",
-        label = "BIT-PERFECT HI-RES",
+        label = "BIT-PERFECT",
         summary = "AAudio · Native kHz · 32-bit Float · SoX VHQ · Gapless",
         badgeBg = Color(0xFFCCFF00),
         apply = { s ->
@@ -268,7 +266,7 @@ private val audiophileDspProfiles = listOf(
     ),
     AudiophileDspProfile(
         id = "CLUB_DVC",
-        label = "BASS & CLUB DVC",
+        label = "CLUB DVC",
         summary = "Hi-Res Direct · 96 kHz · DVC -4.5 dB · 3.5s Crossfade",
         badgeBg = Color(0xFFFF785A),
         apply = { s ->
@@ -288,7 +286,7 @@ private val audiophileDspProfiles = listOf(
     ),
     AudiophileDspProfile(
         id = "NIGHT_PODCAST",
-        label = "NIGHT & VOICE",
+        label = "NIGHT VOICE",
         summary = "Loudness Norm · Skip Silence · Track Gain · 2.0s Crossfade",
         badgeBg = Color(0xFF7CD4FF),
         apply = { s ->
@@ -304,7 +302,7 @@ private val audiophileDspProfiles = listOf(
     ),
     AudiophileDspProfile(
         id = "BATTERY_SAVER",
-        label = "BATTERY SAVER",
+        label = "ECO MODE",
         summary = "AudioTrack · 44.1 kHz · 16-bit · SW Fast Resampler",
         badgeBg = Color(0xFFFFD84D),
         apply = { s ->
@@ -319,34 +317,34 @@ private val audiophileDspProfiles = listOf(
     )
 )
 
-private val directSettingsSearchIndex = listOf(
-    DirectSettingIndexEntry("Home Screen App Icon (16 Styles)", "Switch between Acid Mascot, Obsidian, Vinyl, Cyber & more", "LOOK", "Look & Feel", Color(0xFFD2F56F), "icon launcher alias mascot obsidian vinyl"),
-    DirectSettingIndexEntry("Auto Match Time of Day Theme", "Automatically switch Daylight, Evening & Night themes", "LOOK", "Look & Feel", Color(0xFFD2F56F), "time daylight night evening theme schedule"),
-    DirectSettingIndexEntry("Now Playing Seekbar Style", "Wave, Squiggle, ECG Pulse, Pixel Blocks, Cassette & more", "LOOK", "Look & Feel", Color(0xFFD2F56F), "seekbar progress bar wave squiggle ecg pixel"),
-    DirectSettingIndexEntry("Neo-Brutal Font Pairing & Scale", "Customize display/mono typography and scale (85%–130%)", "LOOK", "Look & Feel", Color(0xFFD2F56F), "font typography size scale"),
-    DirectSettingIndexEntry("Paper & Grid Backdrop Style", "Graph Grid, Checker, Dot Matrix, Notebook, Newsprint", "LOOK", "Look & Feel", Color(0xFFD2F56F), "paper grid checker dot notebook background"),
-    DirectSettingIndexEntry("Audio Output Engine (AAudio / OpenSL)", "Select low-latency hardware audio output plugin", "AUDIO", "Audio Engine", Color(0xFFFF785A), "aaudio opensl audiotrack hi-res output"),
-    DirectSettingIndexEntry("Target Sample Rate (44.1 – 192 kHz)", "Configure native or upsampled output clock rate", "AUDIO", "Audio Engine", Color(0xFFFF785A), "sample rate 44.1 48 96 192 khz"),
-    DirectSettingIndexEntry("Float DSP Bit Depth (16 / 24 / 32-bit)", "Internal floating-point precision pipeline", "AUDIO", "Audio Engine", Color(0xFFFF785A), "bit depth 16 24 32 float"),
-    DirectSettingIndexEntry("Direct Volume Control (DVC) & Headroom", "Bypass Android compressor for cleaner bass headroom", "AUDIO", "Audio Engine", Color(0xFFFF785A), "dvc direct volume headroom gain"),
-    DirectSettingIndexEntry("ReplayGain Mode & Preamp", "Track/Album loudness normalization with peak protection", "AUDIO", "Audio Engine", Color(0xFFFF785A), "replaygain preamp loudness"),
-    DirectSettingIndexEntry("Crossfade & Gapless Playback", "Zero-gap album playback and smooth track crossfades", "AUDIO", "Audio Engine", Color(0xFFFF785A), "crossfade gapless transition"),
-    DirectSettingIndexEntry("Skip Silence & Mono Downmix", "Trim silent intros/outros or sum stereo to mono", "AUDIO", "Audio Engine", Color(0xFFFF785A), "skip silence mono stereo"),
-    DirectSettingIndexEntry("EQ Band Architecture (10 / 15 / 31-Band)", "Switch Graphic, Parametric Q, 15-Band & 31-Band EQ", "EQ", "Equalizer & Tone", Color(0xFFB39CFF), "eq equalizer parametric 10 15 31 band"),
-    DirectSettingIndexEntry("Peak Limiter & Auto-Assign Per Output", "Anti-clipping limiter & per-device EQ curves", "EQ", "Equalizer & Tone", Color(0xFFB39CFF), "limiter clip bluetooth speaker eq"),
-    DirectSettingIndexEntry("Bass & Treble Shelf Frequencies", "Hardware-style tone shelf cutoff Hz controls", "EQ", "Equalizer & Tone", Color(0xFFB39CFF), "bass treble tone frequency hz"),
-    DirectSettingIndexEntry("Visualizer Layer & 120 FPS Target", "Configure Now Playing visualizer and frame rate cap", "VISUALIZATION", "Visualization", Color(0xFF7CD4FF), "visualizer spectrum 60 120 fps"),
-    DirectSettingIndexEntry("Artwork Blur, Saturation & Dim", "Fine-tune background cover atmosphere", "BACKGROUND", "Background", Color(0xFFFFA3EB), "blur saturation dim background"),
-    DirectSettingIndexEntry("Hi-Res Cover Art & Dynamic Palette Tint", "Adapt UI colors from playing album cover", "ALBUM_ART", "Album Art", Color(0xFFFFD84D), "album art cover tint square radius"),
-    DirectSettingIndexEntry("Auto-Scan Audio & .LRC on Launch", "Index new local audio and synced lyrics automatically", "LIBRARY", "Library & Scanner", Color(0xFF8CFF9B), "scan folder cue sheet short tracks"),
-    DirectSettingIndexEntry("Default List View, Sort Order & Badges", "Configure List/Grid density, sort direction & codec pills", "LISTS", "Lists & Queue", Color(0xFFFFC98B), "list grid sort codec badges track numbers"),
-    DirectSettingIndexEntry("Headset & Bluetooth Auto-Resume", "Auto-play on BT/wired connect and double-press actions", "HEADSET", "Headset & BT", Color(0xFF7AE7DF), "bluetooth headset wired resume disconnect"),
-    DirectSettingIndexEntry("Lock Screen Cover Art & Pinned Controls", "Publish full-res cover art and lock screen blur", "LOCK_SCREEN", "Lock Screen", Color(0xFFC9B5FF), "lock screen notification pinned"),
-    DirectSettingIndexEntry("Global Translation Language (750+ Languages)", "Set target language for bilingual & triline lyrics", "LYRICS", "Lyrics Engine", Color(0xFFFF85B3), "translation language english spanish korean japanese tagalog"),
-    DirectSettingIndexEntry("Pronunciation, Baybayin & 10 Lyrics Providers", "Toggle phonetic reading, Baybayin & LRCLIB/Apple/NetEase", "LYRICS", "Lyrics Engine", Color(0xFFFF85B3), "lyrics lrclib netease apple musixmatch baybayin pronunciation"),
-    DirectSettingIndexEntry("Cover Swipe, Double-Tap & Shake to Shuffle", "Configure stage gestures and volume key skip", "GESTURES", "Gestures", Color(0xFFDAFF52), "gesture swipe double tap shake shuffle"),
-    DirectSettingIndexEntry("Sleep Timer & Pomodoro Study Session", "Wait for track end, 10s fade-out & Pomodoro minutes", "SLEEP", "Sleep & Focus", Color(0xFFA7C7FF), "sleep timer pomodoro fade"),
-    DirectSettingIndexEntry("JSON / ZIP Backup, Cache & Profile Reset", "Export library vault, clear cache or reset audio", "BACKUP", "Backup & Storage", Color(0xFFFFB3EB), "backup export import json zip cache reset")
+private fun buildDirectSettingsSearchIndex(exactLangCount: Int): List<DirectSettingIndexEntry> = listOf(
+    DirectSettingIndexEntry("App Icon (16 Styles)", "Acid Mascot, Obsidian, Vinyl, Cyber & more", "LOOK", "Look & Feel", Color(0xFFD2F56F), "icon launcher alias mascot obsidian vinyl"),
+    DirectSettingIndexEntry("Auto Time-of-Day Theme", "Switch Daylight, Evening & Night themes", "LOOK", "Look & Feel", Color(0xFFD2F56F), "time daylight night evening theme schedule"),
+    DirectSettingIndexEntry("Seekbar Style", "Wave, Squiggle, ECG Pulse, Pixel & Cassette", "LOOK", "Look & Feel", Color(0xFFD2F56F), "seekbar progress bar wave squiggle ecg pixel"),
+    DirectSettingIndexEntry("Font Pairing & Scale", "Display/mono fonts and scale (85%–130%)", "LOOK", "Look & Feel", Color(0xFFD2F56F), "font typography size scale"),
+    DirectSettingIndexEntry("Paper & Grid Backdrop", "Graph, Checker, Dot Matrix, Notebook", "LOOK", "Look & Feel", Color(0xFFD2F56F), "paper grid checker dot notebook background"),
+    DirectSettingIndexEntry("Audio Output Engine", "AAudio, Hi-Res Direct, OpenSL, AudioTrack", "AUDIO", "Audio", Color(0xFFFF785A), "aaudio opensl audiotrack hi-res output"),
+    DirectSettingIndexEntry("Target Sample Rate", "Native or upsampled 44.1 – 192 kHz", "AUDIO", "Audio", Color(0xFFFF785A), "sample rate 44.1 48 96 192 khz"),
+    DirectSettingIndexEntry("Float DSP Bit Depth", "16-bit, 24-bit Hi-Res, or 32-bit Float", "AUDIO", "Audio", Color(0xFFFF785A), "bit depth 16 24 32 float"),
+    DirectSettingIndexEntry("DVC & Headroom Gain", "Bypass system compressor for cleaner bass", "AUDIO", "Audio", Color(0xFFFF785A), "dvc direct volume headroom gain"),
+    DirectSettingIndexEntry("ReplayGain & Preamp", "Track/Album loudness & peak protection", "AUDIO", "Audio", Color(0xFFFF785A), "replaygain preamp loudness"),
+    DirectSettingIndexEntry("Crossfade & Gapless", "Zero-gap albums and smooth crossfades", "AUDIO", "Audio", Color(0xFFFF785A), "crossfade gapless transition"),
+    DirectSettingIndexEntry("Skip Silence & Mono", "Trim silent gaps or sum to mono", "AUDIO", "Audio", Color(0xFFFF785A), "skip silence mono stereo"),
+    DirectSettingIndexEntry("EQ Band Architecture", "10-Band, Parametric Q, 15-Band, 31-Band", "EQ", "Equalizer", Color(0xFFB39CFF), "eq equalizer parametric 10 15 31 band"),
+    DirectSettingIndexEntry("Limiter & Auto-Assign", "Anti-clipping & per-output EQ curves", "EQ", "Equalizer", Color(0xFFB39CFF), "limiter clip bluetooth speaker eq"),
+    DirectSettingIndexEntry("Bass & Treble Shelf Hz", "Hardware-style tone shelf cutoff controls", "EQ", "Equalizer", Color(0xFFB39CFF), "bass treble tone frequency hz"),
+    DirectSettingIndexEntry("Visualizer & FPS Cap", "Spectrum layer and 30/60/120 FPS target", "VISUALIZATION", "Visuals", Color(0xFF7CD4FF), "visualizer spectrum 60 120 fps"),
+    DirectSettingIndexEntry("Blur, Saturation & Dim", "Tune background cover atmosphere", "BACKGROUND", "Backdrop", Color(0xFFFFA3EB), "blur saturation dim background"),
+    DirectSettingIndexEntry("Hi-Res Art & Dynamic Tint", "Adapt UI accents from playing cover", "ALBUM_ART", "Album Art", Color(0xFFFFD84D), "album art cover tint square radius"),
+    DirectSettingIndexEntry("Auto-Scan & CUE Sheets", "Index local audio & synced .LRC on launch", "LIBRARY", "Scanner", Color(0xFF8CFF9B), "scan folder cue sheet short tracks"),
+    DirectSettingIndexEntry("List View, Sort & Badges", "Grid density, sort order & codec pills", "LISTS", "Lists", Color(0xFFFFC98B), "list grid sort codec badges track numbers"),
+    DirectSettingIndexEntry("Headset & BT Auto-Play", "Wired/BT resume & double-press actions", "HEADSET", "Headset", Color(0xFF7AE7DF), "bluetooth headset wired resume disconnect"),
+    DirectSettingIndexEntry("Lock Screen & Shade", "Full-res art, blur & pinned controls", "LOCK_SCREEN", "Lock Screen", Color(0xFFC9B5FF), "lock screen notification pinned"),
+    DirectSettingIndexEntry("Translation ($exactLangCount Langs)", "Set global target language for lyrics", "LYRICS", "Lyrics", Color(0xFFFF85B3), "translation language english spanish korean japanese tagalog"),
+    DirectSettingIndexEntry("Lyrics Providers & Baybayin", "10 providers, phonetics & Baybayin", "LYRICS", "Lyrics", Color(0xFFFF85B3), "lyrics lrclib netease apple musixmatch baybayin pronunciation"),
+    DirectSettingIndexEntry("Swipe, Double-Tap & Shake", "Cover gestures & volume key track skip", "GESTURES", "Gestures", Color(0xFFDAFF52), "gesture swipe double tap shake shuffle"),
+    DirectSettingIndexEntry("Sleep Timer & Pomodoro", "Track-end wait, 10s fade & focus timer", "SLEEP", "Sleep", Color(0xFFA7C7FF), "sleep timer pomodoro fade"),
+    DirectSettingIndexEntry("Backup, Cache & Reset", "JSON/ZIP export, cache clear & reset", "BACKUP", "Backup", Color(0xFFFFB3EB), "backup export import json zip cache reset")
 )
 
 object BounzeAppIconManager {
@@ -636,22 +634,24 @@ fun BrutalModalTopHeader(
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = tokens.displayFont,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 0.5.sp
+                        letterSpacing = 0.4.sp
                     ),
                     color = primaryInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = tokens.monoFont,
-                        fontWeight = FontWeight.Black
-                    ),
-                    color = secondaryInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = secondaryInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             trailingAction?.invoke()
         }
@@ -816,7 +816,6 @@ fun SeekbarStyleVisualSelectorList(
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Live Stage Preview Banner
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -829,7 +828,7 @@ fun SeekbarStyleVisualSelectorList(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "LIVE STAGE PREVIEW",
+                    text = "LIVE PREVIEW",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = tokens.monoFont,
                         fontWeight = FontWeight.Black,
@@ -851,7 +850,7 @@ fun SeekbarStyleVisualSelectorList(
                 trackColor = Color.White.copy(alpha = 0.22f),
                 inkColor = Color.White,
                 progressOverride = animatedSweep,
-                modifier = Modifier.width(142.dp).height(28.dp)
+                modifier = Modifier.width(136.dp).height(26.dp)
             )
         }
 
@@ -947,6 +946,15 @@ fun SettingsFullScreen(
     var confirmWipe by remember { mutableStateOf(false) }
     var appliedDspToast by remember { mutableStateOf<String?>(null) }
 
+    val exactLangCount = remember { LyricsTranslator.targetLanguages.size }
+
+    // Keep LyricsTranslator synced with saved target language whenever Settings opens
+    LaunchedEffect(settings.lyricsTranslationTargetLang) {
+        if (settings.lyricsTranslationTargetLang.isNotBlank()) {
+            LyricsTranslator.setActiveTargetLanguage(settings.lyricsTranslationTargetLang)
+        }
+    }
+
     LaunchedEffect(appliedDspToast) {
         if (appliedDspToast != null) {
             delay(1_800L)
@@ -958,86 +966,91 @@ fun SettingsFullScreen(
         if (activeCategory != null) activeCategory = null else onDismiss()
     }
 
-    val cacheBytes = remember {
+    var cacheVersion by remember { mutableIntStateOf(0) }
+    val storageMb = remember(cacheVersion) {
         fun dirSize(f: File): Long =
             if (!f.exists()) 0L else if (f.isFile) f.length() else (f.listFiles()?.sumOf { dirSize(it) } ?: 0L)
-        dirSize(context.filesDir) + dirSize(context.cacheDir)
+        val total = dirSize(context.filesDir) + dirSize(context.cacheDir)
+        String.format(Locale.US, "%.2f MB", total / (1024f * 1024f))
     }
-    val storageMb = String.format(Locale.US, "%.2f MB", cacheBytes / (1024f * 1024f))
 
-    val categories = remember {
+    val categories = remember(exactLangCount) {
         listOf(
             SettingsCategorySpec(
-                "LOOK", "Look & Feel", "16 app icons, themes, fonts", "16 icons",
+                "LOOK", "Look & Feel", "App icons, fonts, seekbars", "16 icons",
                 Icons.Rounded.Palette, Color(0xFFD2F56F),
                 "look feel skin app icon time dark mode font seekbar hide nav scroll bar motion marquee walkthrough"
             ),
             SettingsCategorySpec(
-                "AUDIO", "Audio Engine", "AAudio, DVC, 192kHz, ReplayGain", "18 opts",
+                "AUDIO", "Audio Engine", "AAudio, DVC, 192kHz, Gain", "18 opts",
                 Icons.Rounded.SpeakerGroup, Color(0xFFFF785A),
                 "audio output aaudio opensl sample rate bit depth resampler sox dvc headroom replaygain crossfade gapless silence loudness mono volume steps duck"
             ),
             SettingsCategorySpec(
-                "EQ", "Equalizer & Tone", "Parametric, 10/15/31-band, limiter", "8 opts",
+                "EQ", "Equalizer", "Parametric, 10–31 band, Tone", "8 opts",
                 Icons.Rounded.Equalizer, Color(0xFFB39CFF),
                 "equalizer eq parametric graphic tone bass treble frequency ramp limiter auto assign"
             ),
             SettingsCategorySpec(
-                "VISUALIZATION", "Visualization", "Spectrum layer, 120 FPS, fade", "5 opts",
+                "VISUALIZATION", "Visuals", "Spectrum layer, 120 FPS", "5 opts",
                 Icons.Rounded.Waves, Color(0xFF7CD4FF),
                 "visualization spectrum visualizer fps fade screen"
             ),
             SettingsCategorySpec(
-                "BACKGROUND", "Background", "Blur, saturation, dim, grid paper", "5 opts",
+                "BACKGROUND", "Backdrop", "Blur, saturation, grid paper", "5 opts",
                 Icons.Rounded.Wallpaper, Color(0xFFFFA3EB),
                 "background blur saturation dim grid paper"
             ),
             SettingsCategorySpec(
-                "ALBUM_ART", "Album Art", "Hi-res covers, Wi-Fi fetch, tint", "5 opts",
+                "ALBUM_ART", "Album Art", "Hi-res covers, Wi-Fi, tint", "6 opts",
                 Icons.Rounded.Album, Color(0xFFFFD84D),
                 "album art cover hi-res wifi dynamic tint square corners animation"
             ),
             SettingsCategorySpec(
-                "LIBRARY", "Library & Scanner", "Folders, CUE sheets, short filter", "6 opts",
+                "LIBRARY", "Scanner", "Folders, CUE, short filter", "6 opts",
                 Icons.Rounded.FolderCopy, Color(0xFF8CFF9B),
                 "library scanner folders rescan cue sheet short tracks filename auto scan"
             ),
             SettingsCategorySpec(
-                "LISTS", "Lists & Queue", "Grid view, sort, click & swipe", "9 opts",
+                "LISTS", "Lists & Queue", "Grid view, sort, tap actions", "9 opts",
                 Icons.AutoMirrored.Rounded.FormatListBulleted, Color(0xFFFFC98B),
                 "lists headers grid compact sort reverse counter codec badge click action swipe queue"
             ),
             SettingsCategorySpec(
-                "HEADSET", "Headset & BT", "Auto-resume, double-press, beep", "6 opts",
+                "HEADSET", "Headset & BT", "Auto-resume, double-press", "6 opts",
                 Icons.Rounded.BluetoothAudio, Color(0xFF7AE7DF),
                 "headset bluetooth wired disconnect resume double press beep media button"
             ),
             SettingsCategorySpec(
-                "LOCK_SCREEN", "Lock Screen", "Lock art, blur, pinned media", "5 opts",
+                "LOCK_SCREEN", "Lock Screen", "Lock art, blur, shade", "5 opts",
                 Icons.Rounded.Lock, Color(0xFFC9B5FF),
                 "lock screen notification pinned wake colored accent blur"
             ),
             SettingsCategorySpec(
-                "LYRICS", "Lyrics Engine", "10 sources, 750+ langs, sync", "750+ langs",
+                "LYRICS", "Lyrics", "10 sources, $exactLangCount langs", "$exactLangCount langs",
                 Icons.Rounded.Lyrics, Color(0xFFFF85B3),
                 "lyrics lrclib kugou netease apple musixmatch spotify provider auto fetch font size translation pronunciation language screen global"
             ),
             SettingsCategorySpec(
-                "GESTURES", "Gestures", "Cover swipe, double-tap, shake", "4 opts",
+                "GESTURES", "Gestures", "Cover swipe, tap, shake", "4 opts",
                 Icons.Rounded.TouchApp, Color(0xFFDAFF52),
                 "gestures swipe double tap volume key long press shake shuffle"
             ),
             SettingsCategorySpec(
-                "SLEEP", "Sleep & Focus", "Track-end wait, fade, pomodoro", "3 opts",
+                "SLEEP", "Sleep & Focus", "Track-end wait, pomodoro", "3 opts",
                 Icons.Rounded.Bedtime, Color(0xFFA7C7FF),
                 "sleep timer fade wait track end pomodoro focus"
             ),
             SettingsCategorySpec(
-                "BACKUP", "Backup & Storage", "JSON/ZIP export, cache, reset", "6 opts",
+                "BACKUP", "Backup", "JSON/ZIP, cache, reset", "6 opts",
                 Icons.Rounded.Backup, Color(0xFFFFB3EB),
                 "backup export import json zip storage cache reset wipe profile"
             )
         )
+    }
+
+    val directSettingsSearchIndex = remember(exactLangCount) {
+        buildDirectSettingsSearchIndex(exactLangCount)
     }
 
     val filteredCategories = remember(searchQuery, categories) {
@@ -1052,7 +1065,7 @@ fun SettingsFullScreen(
         }
     }
 
-    val directSettingHits = remember(searchQuery) {
+    val directSettingHits = remember(searchQuery, directSettingsSearchIndex) {
         val q = searchQuery.trim().lowercase(Locale.US)
         if (q.length < 2) emptyList()
         else {
@@ -1157,7 +1170,7 @@ fun SettingsFullScreen(
                                 ) {
                                     Icon(
                                         imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                        contentDescription = if (isDarkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
+                                        contentDescription = if (isDarkTheme) "Light Mode" else "Dark Mode",
                                         tint = if (isDarkTheme) Color(0xFF111111) else Color(0xFFCCFF00),
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -1238,7 +1251,7 @@ fun SettingsFullScreen(
                                         Box(modifier = Modifier.weight(1f)) {
                                             if (searchQuery.isEmpty()) {
                                                 Text(
-                                                    text = "Search settings, audio, icons, languages...",
+                                                    text = "Search settings, audio, icons, langs...",
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = tokens.palette.inkMuted,
                                                     maxLines = 1,
@@ -1273,12 +1286,11 @@ fun SettingsFullScreen(
                                 }
                             }
 
-                            // Direct Setting Search Results when user types a query
                             if (directSettingHits.isNotEmpty()) {
                                 item {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
-                                            text = "DIRECT SETTING MATCHES (${directSettingHits.size})",
+                                            text = "MATCHES (${directSettingHits.size})",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = tokens.monoFont,
                                                 fontWeight = FontWeight.Black
@@ -1332,9 +1344,8 @@ fun SettingsFullScreen(
                                 )
                             }
 
-                            // 1-Tap Audiophile DSP Profiles Bar
                             item {
-                                SettingsGroupCard("1-Tap Audiophile DSP Profiles", Color(0xFFCCFF00)) {
+                                SettingsGroupCard("Quick DSP Profiles", Color(0xFFCCFF00)) {
                                     FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1348,7 +1359,7 @@ fun SettingsFullScreen(
                                                 onClick = {
                                                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                                     onUpdateSettings(profile.apply)
-                                                    appliedDspToast = "APPLIED ${profile.label}: ${profile.summary}"
+                                                    appliedDspToast = "${profile.label}: ${profile.summary}"
                                                 }
                                             )
                                         }
@@ -1381,7 +1392,7 @@ fun SettingsFullScreen(
                                         "OUT: ${settings.audioOutputPlugin}",
                                         if (settings.sampleRateHz == 0) "AUTO KHZ" else "${settings.sampleRateHz / 1000} KHZ",
                                         "${settings.bitDepth}-BIT DSP",
-                                        if (settings.directVolumeControl) "DVC ACTIVE" else "STANDARD VOL",
+                                        if (settings.directVolumeControl) "DVC ON" else "STD VOL",
                                         "LANG: ${settings.lyricsTranslationTargetLang.uppercase(Locale.US)}",
                                         "EQ: ${settings.eqMode.replace('_', ' ')}"
                                     )
@@ -1468,6 +1479,7 @@ fun SettingsFullScreen(
                                 )
                                 "LYRICS" -> LyricsSettingsPage(
                                     settings = settings,
+                                    exactLangCount = exactLangCount,
                                     onUpdateSettings = onUpdateSettings
                                 )
                                 "GESTURES" -> GesturesSettingsPage(
@@ -1486,7 +1498,11 @@ fun SettingsFullScreen(
                                     onExportJson = onExportJson,
                                     onExportZip = onExportZip,
                                     onImportBackup = onImportBackup,
-                                    onClearCache = onClearCache,
+                                    onClearCache = {
+                                        onClearCache()
+                                        LyricsTranslator.clearCaches()
+                                        cacheVersion++
+                                    },
                                     onResetAudio = {
                                         val d = OrngSettingsState()
                                         onUpdateSettings {
@@ -1687,7 +1703,9 @@ private fun SettingsCategoryBentoTile(
                             fontWeight = FontWeight.Black,
                             fontSize = 9.5.sp
                         ),
-                        color = Color(0xFF111111)
+                        color = Color(0xFF111111),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -1757,7 +1775,7 @@ private fun SettingsGroupCard(
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontFamily = tokens.displayFont,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 0.6.sp
+                        letterSpacing = 0.5.sp
                     ),
                     color = headerInk,
                     modifier = Modifier.weight(1f),
@@ -1789,10 +1807,14 @@ private fun NeoSettingToggle(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .clickable {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onCheckedChange(!checked)
+            }
             .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -1809,7 +1831,13 @@ private fun NeoSettingToggle(
                 color = tokens.palette.inkMuted
             )
         }
-        NeoBrutalSwitch(checked = checked, onCheckedChange = onCheckedChange)
+        NeoBrutalSwitch(
+            checked = checked,
+            onCheckedChange = {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onCheckedChange(it)
+            }
+        )
     }
 }
 
@@ -1823,6 +1851,7 @@ private fun NeoSettingChoiceBlock(
     onSelect: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = title,
@@ -1841,7 +1870,10 @@ private fun NeoSettingChoiceBlock(
                 NeoBrutalOptionPill(
                     label = label,
                     selected = selectedId == id,
-                    onClick = { onSelect(id) }
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        onSelect(id)
+                    }
                 )
             }
         }
@@ -1866,7 +1898,8 @@ private fun NeoSettingSliderBlock(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                color = tokens.palette.ink
+                color = tokens.palette.ink,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
             )
             OrngPillBadge(text = valueLabel, useMono = true, bgColor = tokens.palette.cardHighlight)
         }
@@ -1891,7 +1924,7 @@ private fun LookAndFeelSettingsPage(
     val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val timeRecommendation = remember(currentHour) {
         when (currentHour) {
-            in 6..16 -> Triple("DAYLIGHT", "acid_lime_brutal", "Acid Lime Studio")
+            in 6..16 -> Triple("DAYLIGHT", "acid_lime_brutal", "Acid Lime")
             in 17..19 -> Triple("EVENING", "brodish_cream_poster", "Brodish Cream")
             else -> Triple("NIGHT", "poweramp_dark_pro", "Obsidian Hi-Fi")
         }
@@ -1904,56 +1937,35 @@ private fun LookAndFeelSettingsPage(
         }
     }
 
-    SettingsGroupCard("Built-In Studio Themes", Color(0xFFFF9DE2)) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OrngThemes.allBuiltIn.forEach { theme ->
-                NeoBrutalOptionPill(
-                    label = theme.name,
-                    selected = settings.activeThemeId == theme.id,
-                    selectedColor = Color(0xFFCCFF00),
-                    onClick = {
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        onUpdateSettings { it.copy(activeThemeId = theme.id) }
-                    }
-                )
-            }
-        }
-    }
-
-    SettingsGroupCard("App Icon Studio (16 Styles) & Time-of-Day", Color(0xFF7CD4FF)) {
+    SettingsGroupCard("App Icons & Schedule", Color(0xFF7CD4FF)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "HOME SCREEN ICONS (${bounzeAppIconPresets.size} SYNCED)",
+                text = "HOME ICONS (${bounzeAppIconPresets.size})",
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                 color = tokens.palette.inkMuted
             )
             if (selectedIconId != "acid_wink") {
                 NeoBrutalOptionPill(
-                    label = "RESET DEFAULT",
+                    label = "RESET",
                     selected = false,
                     onClick = {
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         val ok = BounzeAppIconManager.applyAppIcon(context, "acid_wink")
                         selectedIconId = BounzeAppIconManager.getSelectedIconId(context)
                         iconStatusText = if (ok) {
-                            "Restored Acid Mascot — your home screen launcher updates within 1-3s"
+                            "Restored Acid Mascot — launcher updates in 1–3s"
                         } else {
-                            "Could not switch icon alias — check AndroidManifest activity-aliases"
+                            "Could not switch icon alias"
                         }
                     }
                 )
             }
         }
 
-        // Quick Icon Edition Filter Bar (All 16 / Mascot 8 / Glyph 8)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1969,7 +1981,6 @@ private fun LookAndFeelSettingsPage(
             }
         }
 
-        // 1:1 Home-Screen-Accurate Adaptive Icon Grid
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1996,9 +2007,9 @@ private fun LookAndFeelSettingsPage(
                             val applied = BounzeAppIconManager.applyAppIcon(context, preset.id)
                             selectedIconId = BounzeAppIconManager.getSelectedIconId(context)
                             iconStatusText = if (applied) {
-                                "Applied ${preset.label}! Return to Home Screen to see your new icon."
+                                "Applied ${preset.label}! Check your Home Screen."
                             } else {
-                                "Alias ${preset.aliasSuffix} not found in installed APK."
+                                "Alias ${preset.aliasSuffix} unavailable in APK."
                             }
                         }
                         .padding(7.dp),
@@ -2081,12 +2092,12 @@ private fun LookAndFeelSettingsPage(
                 Icon(Icons.Rounded.Schedule, contentDescription = null, tint = tokens.palette.accent, modifier = Modifier.size(20.dp))
                 Column {
                     Text(
-                        text = "Auto Match Time of Day (${timeRecommendation.first})",
+                        text = "Time-of-Day Theme (${timeRecommendation.first})",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                         color = tokens.palette.ink
                     )
                     Text(
-                        text = "Recommended now: ${timeRecommendation.third}",
+                        text = "Matches ${timeRecommendation.third} automatically",
                         style = MaterialTheme.typography.labelSmall,
                         color = tokens.palette.inkMuted
                     )
@@ -2107,12 +2118,12 @@ private fun LookAndFeelSettingsPage(
 
     SettingsGroupCard("Navigation & Chrome", Color(0xFFD2F56F)) {
         NeoSettingToggle(
-            title = "Auto-Hide Floating Nav Bar on Scroll",
-            subtitle = "Slide floating bottom dock away while scrolling down, show on scroll up",
+            title = "Auto-Hide Nav Bar",
+            subtitle = "Hide bottom dock while scrolling down",
             checked = settings.hideNavOnScroll
         ) { on -> onUpdateSettings { it.copy(hideNavOnScroll = on) } }
         NeoSettingToggle(
-            title = "Immersive Fullscreen Stage",
+            title = "Immersive Stage",
             subtitle = "Maximize canvas space during playback",
             checked = settings.immersiveFullscreen
         ) { on -> onUpdateSettings { it.copy(immersiveFullscreen = on) } }
@@ -2122,8 +2133,8 @@ private fun LookAndFeelSettingsPage(
             checked = settings.tactileUiSounds
         ) { on -> onUpdateSettings { it.copy(tactileUiSounds = on) } }
         NeoSettingToggle(
-            title = "Marquee Long Track Titles",
-            subtitle = "Gently scroll long titles across the player bar",
+            title = "Marquee Track Titles",
+            subtitle = "Scroll long titles across the player bar",
             checked = settings.marqueeTitle
         ) { on -> onUpdateSettings { it.copy(marqueeTitle = on) } }
         NeoSettingToggle(
@@ -2133,17 +2144,17 @@ private fun LookAndFeelSettingsPage(
         ) { on -> onUpdateSettings { it.copy(reducedMotion = on) } }
     }
 
-    SettingsGroupCard("Paper, Grid & Typography", Color(0xFFB39CFF)) {
+    SettingsGroupCard("Paper & Typography", Color(0xFFB39CFF)) {
         NeoSettingChoiceBlock(
-            title = "Paper & Grid Backdrop Style",
-            subtitle = "Switch between Graph Grid, Checker, Dot Matrix, Notebook, Newsprint & Wireframe",
+            title = "Paper & Grid Backdrop",
+            subtitle = "Choose surface texture across screens",
             options = listOf(
                 "GRAPH_GRID" to "Graph Grid",
-                "SQUARES_CHECKER" to "Checker Grid",
+                "SQUARES_CHECKER" to "Checker",
                 "DOT_MATRIX" to "Dot Matrix",
-                "NOTEBOOK_RULED" to "Notebook Paper",
-                "VINTAGE_NEWSPRINT" to "Newsprint Zine",
-                "TECH_WIREFRAME" to "Tech Wireframe",
+                "NOTEBOOK_RULED" to "Notebook",
+                "VINTAGE_NEWSPRINT" to "Newsprint",
+                "TECH_WIREFRAME" to "Wireframe",
                 "FLAT_BOLD" to "Flat Bold"
             ),
             selectedId = settings.paperBackdropStyle,
@@ -2166,7 +2177,7 @@ private fun LookAndFeelSettingsPage(
             }
         }
         NeoSettingChoiceBlock(
-            title = "Neo-Brutal Font Pairing",
+            title = "Font Pairing",
             options = FontPairing.neoBrutalCurated.map { it.id to it.label.substringBefore(" +") },
             selectedId = settings.fontPairingId,
             onSelect = { id ->
@@ -2176,7 +2187,7 @@ private fun LookAndFeelSettingsPage(
             }
         )
         NeoSettingSliderBlock(
-            title = "UI Typography Scale",
+            title = "Typography Scale",
             valueLabel = "${(settings.fontScale * 100).toInt()}%",
             value = settings.fontScale.coerceIn(0.85f, 1.30f),
             range = 0.85f..1.30f,
@@ -2184,28 +2195,23 @@ private fun LookAndFeelSettingsPage(
         )
     }
 
-    SettingsGroupCard("Seekbar Studio & Visual Previews", Color(0xFFFFD84D)) {
-        Text(
-            text = "Now Playing Seekbar Style",
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-            color = tokens.palette.ink
-        )
+    SettingsGroupCard("Seekbar Style", Color(0xFFFFD84D)) {
         SeekbarStyleVisualSelectorList(
             selectedStyleId = settings.seekbarStyleId,
             onSelectStyle = { id -> onUpdateSettings { it.copy(seekbarStyleId = id) } }
         )
         NeoSettingToggle(
-            title = "Graphic Navigation Wipes",
-            subtitle = "Play crisp Neo-Brutalist stamp wipe on tab & theme switches",
+            title = "Graphic Nav Wipes",
+            subtitle = "Crisp stamp wipe on tab switches",
             checked = settings.cartoonTransitionsEnabled
         ) { on -> onUpdateSettings { it.copy(cartoonTransitionsEnabled = on) } }
         NeoSettingToggle(
             title = "Auto-Play Visual Stage",
-            subtitle = "Animate geometric poster visualizers on stage",
+            subtitle = "Animate geometric poster visualizers",
             checked = settings.cartoonTheaterAutoPlay
         ) { on -> onUpdateSettings { it.copy(cartoonTheaterAutoPlay = on) } }
         NeoBrutalOptionPill(
-            label = "REPLAY LAUNCH WALKTHROUGH WIZARD",
+            label = "REPLAY WALKTHROUGH",
             selected = true,
             onClick = onReplayWalkthrough,
             modifier = Modifier.fillMaxWidth().testTag("replay_walkthrough_btn")
@@ -2218,7 +2224,6 @@ private fun AudioEngineSettingsPage(
     settings: OrngSettingsState,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
-    val tokens = LocalOrngTokens.current
     val estLatencyMs = when (settings.audioOutputPlugin) {
         "AAUDIO" -> "~14 ms"
         "HI_RES_DIRECT" -> "~18 ms"
@@ -2226,21 +2231,21 @@ private fun AudioEngineSettingsPage(
         else -> "~52 ms"
     }
     val estDynamicRangeDb = when (settings.bitDepth) {
-        32 -> "192+ dB (Float)"
+        32 -> "192+ dB"
         24 -> "144 dB"
         else -> "96 dB"
     }
     val nyquistLabel = if (settings.sampleRateHz == 0) "Native" else "${(settings.sampleRateHz / 2000f)} kHz"
 
-    SettingsGroupCard("Live DSP Telemetry & Latency", Color(0xFFCCFF00)) {
+    SettingsGroupCard("Live DSP Telemetry", Color(0xFFCCFF00)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InfoMiniMetricCell("LATENCY", estLatencyMs, Modifier.weight(1f))
-            InfoMiniMetricCell("DYN RANGE", estDynamicRangeDb, Modifier.weight(1.2f))
+            InfoMiniMetricCell("DYN RANGE", estDynamicRangeDb, Modifier.weight(1f))
             InfoMiniMetricCell("NYQUIST", nyquistLabel, Modifier.weight(1f))
         }
     }
 
-    SettingsGroupCard("Output Plugin & Hi-Res Resampler", Color(0xFFFF785A)) {
+    SettingsGroupCard("Output & Resampler", Color(0xFFFF785A)) {
         NeoSettingChoiceBlock(
             title = "Audio Output Engine",
             subtitle = "Low-latency direct hardware audio path",
@@ -2279,10 +2284,10 @@ private fun AudioEngineSettingsPage(
         )
     }
 
-    SettingsGroupCard("Direct Volume Control & ReplayGain", Color(0xFFD2F56F)) {
+    SettingsGroupCard("DVC & ReplayGain", Color(0xFFD2F56F)) {
         NeoSettingToggle(
-            title = "Direct Volume Control (DVC)",
-            subtitle = "Bypass system compressor for cleaner bass & EQ headroom",
+            title = "Direct Volume Control",
+            subtitle = "Bypass system compressor for cleaner bass",
             checked = settings.directVolumeControl
         ) { on -> onUpdateSettings { it.copy(directVolumeControl = on) } }
         NeoSettingSliderBlock(
@@ -2294,7 +2299,7 @@ private fun AudioEngineSettingsPage(
         )
         NeoSettingChoiceBlock(
             title = "ReplayGain Mode",
-            options = listOf("OFF" to "Off", "TRACK" to "Track Gain", "ALBUM" to "Album Gain", "PEAK" to "Track + Peak"),
+            options = listOf("OFF" to "Off", "TRACK" to "Track", "ALBUM" to "Album", "PEAK" to "Track + Peak"),
             selectedId = settings.replayGainMode,
             onSelect = { id -> onUpdateSettings { it.copy(replayGainMode = id) } }
         )
@@ -2306,14 +2311,14 @@ private fun AudioEngineSettingsPage(
             onValueChange = { v -> onUpdateSettings { it.copy(replayGainPreampDb = v) } }
         )
         NeoSettingChoiceBlock(
-            title = "Volume Rocker Precision Steps",
+            title = "Volume Precision Steps",
             options = listOf("15" to "15", "30" to "30", "50" to "50", "76" to "76", "100" to "100"),
             selectedId = settings.volumeSteps.toString(),
             onSelect = { id -> onUpdateSettings { it.copy(volumeSteps = id.toIntOrNull() ?: 50) } }
         )
     }
 
-    SettingsGroupCard("Crossfade, Gapless & Dynamics", Color(0xFF7CD4FF)) {
+    SettingsGroupCard("Crossfade & Dynamics", Color(0xFF7CD4FF)) {
         NeoSettingToggle(
             title = "Gapless Playback",
             subtitle = "Zero-gap album & live concert transitions",
@@ -2327,12 +2332,12 @@ private fun AudioEngineSettingsPage(
             onValueChange = { v -> onUpdateSettings { it.copy(crossfadeSeconds = v) } }
         )
         NeoSettingToggle(
-            title = "Crossfade on Manual Track Skip",
-            subtitle = "Smooth overlap even when tapping Next/Prev",
+            title = "Crossfade on Manual Skip",
+            subtitle = "Smooth overlap when tapping Next/Prev",
             checked = settings.crossfadeOnManualChange
         ) { on -> onUpdateSettings { it.copy(crossfadeOnManualChange = on) } }
         NeoSettingSliderBlock(
-            title = "Play / Pause Fade Ramp",
+            title = "Play / Pause Fade",
             valueLabel = "${settings.fadePlayPauseMs} ms",
             value = settings.fadePlayPauseMs.toFloat().coerceIn(0f, 1500f),
             range = 0f..1500f,
@@ -2345,17 +2350,17 @@ private fun AudioEngineSettingsPage(
         ) { on -> onUpdateSettings { it.copy(skipSilence = on) } }
         NeoSettingToggle(
             title = "Loudness Normalization",
-            subtitle = "Maintain consistent perceived loudness",
+            subtitle = "Keep perceived volume consistent",
             checked = settings.loudnessNormalize
         ) { on -> onUpdateSettings { it.copy(loudnessNormalize = on) } }
         NeoSettingToggle(
-            title = "Duck Volume on Notifications",
-            subtitle = "Briefly lower music during alerts instead of pausing",
+            title = "Duck on Notifications",
+            subtitle = "Lower music briefly during alerts",
             checked = settings.duckOnNotifications
         ) { on -> onUpdateSettings { it.copy(duckOnNotifications = on) } }
         NeoSettingToggle(
             title = "Mono Downmix",
-            subtitle = "Sum stereo L+R channels for single-ear listening",
+            subtitle = "Sum L+R channels for single-ear use",
             checked = settings.monoDownmix
         ) { on -> onUpdateSettings { it.copy(monoDownmix = on) } }
     }
@@ -2366,44 +2371,44 @@ private fun EqualizerSettingsPage(
     settings: OrngSettingsState,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
-    SettingsGroupCard("Equalizer Topology & Limiter", Color(0xFFB39CFF)) {
+    SettingsGroupCard("EQ Mode & Limiter", Color(0xFFB39CFF)) {
         NeoSettingToggle(
-            title = "Master Equalizer Enabled",
-            subtitle = "64-bit internal floating-point band processing",
+            title = "Master Equalizer",
+            subtitle = "64-bit internal float band processing",
             checked = settings.eqEnabled
         ) { on -> onUpdateSettings { it.copy(eqEnabled = on) } }
         NeoSettingChoiceBlock(
             title = "EQ Band Architecture",
             options = listOf(
-                "GRAPHIC_10" to "10-Band Graphic",
+                "GRAPHIC_10" to "10-Band",
                 "PARAMETRIC" to "Parametric Q",
-                "GRAPHIC_15" to "15-Band Hi-Fi",
-                "GRAPHIC_31" to "31-Band Studio"
+                "GRAPHIC_15" to "15-Band",
+                "GRAPHIC_31" to "31-Band"
             ),
             selectedId = settings.eqMode,
             onSelect = { id -> onUpdateSettings { it.copy(eqMode = id) } }
         )
         NeoSettingToggle(
             title = "Peak Limiter (Anti-Clip)",
-            subtitle = "Prevent digital distortion when boosting bass or preamp",
+            subtitle = "Prevent distortion on bass boosts",
             checked = settings.limiterEnabled
         ) { on -> onUpdateSettings { it.copy(limiterEnabled = on) } }
         NeoSettingToggle(
             title = "Smooth EQ Ramp",
-            subtitle = "Glide smoothly when switching EQ presets",
+            subtitle = "Glide smoothly between EQ presets",
             checked = settings.eqSmoothRamp
         ) { on -> onUpdateSettings { it.copy(eqSmoothRamp = on) } }
         NeoSettingToggle(
-            title = "Auto-Assign Preset Per Output",
-            subtitle = "Remember distinct EQ curves for Speaker, Wired, and Bluetooth",
+            title = "Auto-Assign Per Output",
+            subtitle = "Save separate EQ for Speaker, Wired & BT",
             checked = settings.eqAutoAssignPerOutput
         ) { on -> onUpdateSettings { it.copy(eqAutoAssignPerOutput = on) } }
     }
 
-    SettingsGroupCard("Tone Shelf Cutoff Frequencies", Color(0xFFFFD84D)) {
+    SettingsGroupCard("Tone Shelf Hz", Color(0xFFFFD84D)) {
         NeoSettingToggle(
-            title = "Bass & Treble Tone Dials",
-            subtitle = "Hardware-style shelving filters alongside EQ",
+            title = "Bass & Treble Dials",
+            subtitle = "Hardware-style shelving filters",
             checked = settings.toneEnabled
         ) { on -> onUpdateSettings { it.copy(toneEnabled = on) } }
         NeoSettingSliderBlock(
@@ -2430,7 +2435,7 @@ private fun VisualizationSettingsPage(
 ) {
     SettingsGroupCard("Spectrum & Reactivity", Color(0xFF7CD4FF)) {
         NeoSettingChoiceBlock(
-            title = "Now Playing Visualizer Layer",
+            title = "Visualizer Layer",
             options = listOf("OFF" to "Off", "DIM" to "Dim Backdrop", "FULL_BLEED" to "Full Bleed"),
             selectedId = settings.visualizerMode,
             onSelect = { id ->
@@ -2438,20 +2443,20 @@ private fun VisualizationSettingsPage(
             }
         )
         NeoSettingChoiceBlock(
-            title = "Visualizer Frame Rate Target",
+            title = "Frame Rate Target",
             options = listOf("30" to "30 FPS", "60" to "60 FPS", "120" to "120 FPS"),
             selectedId = settings.visFpsCap.toString(),
             onSelect = { id -> onUpdateSettings { it.copy(visFpsCap = id.toIntOrNull() ?: 60) } }
         )
         NeoSettingChoiceBlock(
-            title = "Fade Player Controls After",
+            title = "Fade Controls After",
             options = listOf("0" to "Never", "2" to "2 sec", "5" to "5 sec", "10" to "10 sec"),
             selectedId = settings.visFadeControlsSec.toString(),
             onSelect = { id -> onUpdateSettings { it.copy(visFadeControlsSec = id.toIntOrNull() ?: 5) } }
         )
         NeoSettingToggle(
-            title = "Keep Screen Awake in Visualizer",
-            subtitle = "Prevent display sleep during full-screen visualizers",
+            title = "Keep Screen Awake",
+            subtitle = "Prevent sleep during visualizers",
             checked = settings.visKeepScreenOn
         ) { on -> onUpdateSettings { it.copy(visKeepScreenOn = on) } }
     }
@@ -2462,36 +2467,36 @@ private fun BackgroundSettingsPage(
     settings: OrngSettingsState,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
-    SettingsGroupCard("Backdrop Atmosphere & Textures", Color(0xFFFFA3EB)) {
+    SettingsGroupCard("Backdrop & Grid", Color(0xFFFFA3EB)) {
         NeoSettingSliderBlock(
-            title = "Artwork Blur Intensity",
+            title = "Artwork Blur",
             valueLabel = "${(settings.backgroundBlurIntensity * 100).toInt()}%",
             value = settings.backgroundBlurIntensity.coerceIn(0f, 1f),
             range = 0f..1f,
             onValueChange = { v -> onUpdateSettings { it.copy(backgroundBlurIntensity = v) } }
         )
         NeoSettingSliderBlock(
-            title = "Background Saturation Boost",
+            title = "Saturation Boost",
             valueLabel = "${(settings.bgSaturationBoost * 100).toInt()}%",
             value = settings.bgSaturationBoost.coerceIn(0.5f, 1.8f),
             range = 0.5f..1.8f,
             onValueChange = { v -> onUpdateSettings { it.copy(bgSaturationBoost = v) } }
         )
         NeoSettingSliderBlock(
-            title = "Backdrop Dim Overlay",
+            title = "Backdrop Dim",
             valueLabel = "${(settings.bgDimOpacity * 100).toInt()}%",
             value = settings.bgDimOpacity.coerceIn(0f, 0.85f),
             range = 0f..0.85f,
             onValueChange = { v -> onUpdateSettings { it.copy(bgDimOpacity = v) } }
         )
         NeoSettingToggle(
-            title = "Graph-Paper Blueprint Backdrop",
-            subtitle = "Draw subtle engineering notebook grid lines across screens",
+            title = "Graph-Paper Grid",
+            subtitle = "Draw blueprint grid lines on screens",
             checked = settings.gridPaperEnabled
         ) { on -> onUpdateSettings { it.copy(gridPaperEnabled = on) } }
         NeoSettingToggle(
-            title = "Architectural Corner Marks",
-            subtitle = "Show Swiss editorial registration ticks on screens",
+            title = "Corner Registration Marks",
+            subtitle = "Show editorial corner ticks on screens",
             checked = settings.stickersEnabled
         ) { on -> onUpdateSettings { it.copy(stickersEnabled = on) } }
     }
@@ -2502,36 +2507,36 @@ private fun AlbumArtSettingsPage(
     settings: OrngSettingsState,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
-    SettingsGroupCard("Cover Art Pipeline & Dynamic Color", Color(0xFFFFD84D)) {
+    SettingsGroupCard("Cover Art & Tint", Color(0xFFFFD84D)) {
         NeoSettingToggle(
-            title = "Prefer High-Res Embedded Covers",
-            subtitle = "Keep full-resolution artwork when indexing tracks",
+            title = "Hi-Res Embedded Covers",
+            subtitle = "Keep full-resolution artwork on import",
             checked = settings.hiResAlbumArtDownload
         ) { on -> onUpdateSettings { it.copy(hiResAlbumArtDownload = on) } }
         NeoSettingToggle(
-            title = "Download Missing Art on Wi-Fi Only",
-            subtitle = "Avoid mobile data usage when fetching covers",
+            title = "Wi-Fi Only Art Fetch",
+            subtitle = "Avoid mobile data for missing covers",
             checked = settings.autoDownloadArtWifiOnly
         ) { on -> onUpdateSettings { it.copy(autoDownloadArtWifiOnly = on) } }
         NeoSettingToggle(
-            title = "Album-Art Dynamic Palette Tint",
-            subtitle = "Adapt app accents from the currently playing cover",
+            title = "Dynamic Palette Tint",
+            subtitle = "Adapt app accents from playing cover",
             checked = settings.albumArtTintEnabled
         ) { on -> onUpdateSettings { it.copy(albumArtTintEnabled = on) } }
         NeoSettingToggle(
-            title = "Force 1:1 Square Artwork",
-            subtitle = "Uniform vinyl-sleeve framing for non-square covers",
+            title = "Force 1:1 Square Art",
+            subtitle = "Uniform framing for non-square covers",
             checked = settings.forceSquareCoverArt
         ) { on -> onUpdateSettings { it.copy(forceSquareCoverArt = on) } }
         NeoSettingSliderBlock(
-            title = "Cover Art Corner Radius",
+            title = "Art Corner Radius",
             valueLabel = "${settings.albumArtCornerDp.toInt()} dp",
             value = settings.albumArtCornerDp.coerceIn(0f, 36f),
             range = 0f..36f,
             onValueChange = { v -> onUpdateSettings { it.copy(albumArtCornerDp = v) } }
         )
         NeoSettingChoiceBlock(
-            title = "Track Change Art Transition",
+            title = "Track Change Animation",
             options = listOf("ZOOM" to "Zoom", "SLIDE" to "Slide", "FLIP" to "Vinyl Flip", "FADE" to "Fade"),
             selectedId = settings.coverChangeAnimation,
             onSelect = { id -> onUpdateSettings { it.copy(coverChangeAnimation = id) } }
@@ -2546,10 +2551,10 @@ private fun LibraryScannerSettingsPage(
     onScanDevice: () -> Unit,
     onPickFolder: () -> Unit
 ) {
-    SettingsGroupCard("Music Folders & Scanner", Color(0xFF8CFF9B)) {
+    SettingsGroupCard("Folders & Scanner", Color(0xFF8CFF9B)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NeoBrutalOptionPill(
-                label = "SYNC MUSIC FOLDER",
+                label = "SYNC FOLDER",
                 selected = true,
                 onClick = onPickFolder,
                 modifier = Modifier.weight(1f)
@@ -2562,25 +2567,25 @@ private fun LibraryScannerSettingsPage(
             )
         }
         NeoSettingToggle(
-            title = "Auto-Scan Audio & .LRC on Launch",
-            subtitle = "Detect new local & synced folder tracks automatically",
+            title = "Auto-Scan on Launch",
+            subtitle = "Index new audio & .LRC files automatically",
             checked = settings.autoScanOnLaunch
         ) { on -> onUpdateSettings { it.copy(autoScanOnLaunch = on) } }
         NeoSettingChoiceBlock(
-            title = "Ignore Short Audio Clips",
-            subtitle = "Skip ringtones & voice notes shorter than threshold",
+            title = "Ignore Short Clips",
+            subtitle = "Skip ringtones & short voice notes",
             options = listOf("0" to "Off", "15" to "< 15s", "30" to "< 30s", "60" to "< 60s"),
             selectedId = settings.ignoreShortTracksSec.toString(),
             onSelect = { id -> onUpdateSettings { it.copy(ignoreShortTracksSec = id.toIntOrNull() ?: 15) } }
         )
         NeoSettingToggle(
-            title = "Parse Embedded CUE Sheets",
-            subtitle = "Split continuous album rips into individual tracks",
+            title = "Parse CUE Sheets",
+            subtitle = "Split album rips into individual tracks",
             checked = settings.parseCueSheets
         ) { on -> onUpdateSettings { it.copy(parseCueSheets = on) } }
         NeoSettingToggle(
-            title = "Prefer Filename if Title Tag Missing",
-            subtitle = "Show clean filename instead of Unknown Track",
+            title = "Fallback to Filename",
+            subtitle = "Use filename when Title tag is missing",
             checked = settings.preferFilenameIfNoTitle
         ) { on -> onUpdateSettings { it.copy(preferFilenameIfNoTitle = on) } }
     }
@@ -2591,7 +2596,7 @@ private fun ListsAndQueueSettingsPage(
     settings: OrngSettingsState,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
-    SettingsGroupCard("List Layout, Sorting & Counters", Color(0xFFFFC98B)) {
+    SettingsGroupCard("Layout & Sorting", Color(0xFFFFC98B)) {
         NeoSettingChoiceBlock(
             title = "Default List View",
             options = listOf(
@@ -2605,14 +2610,14 @@ private fun ListsAndQueueSettingsPage(
             onSelect = { id -> onUpdateSettings { it.copy(libraryViewMode = id) } }
         )
         NeoSettingChoiceBlock(
-            title = "Default Track Sort Order",
+            title = "Default Sort Order",
             options = listOf(
                 "TITLE" to "Title",
                 "ARTIST" to "Artist",
                 "ALBUM" to "Album",
                 "YEAR" to "Year",
                 "DURATION" to "Duration",
-                "DATE_ADDED" to "Date Added",
+                "DATE_ADDED" to "Added",
                 "RATING" to "Rating",
                 "PLAY_COUNT" to "Plays"
             ),
@@ -2620,34 +2625,34 @@ private fun ListsAndQueueSettingsPage(
             onSelect = { id -> onUpdateSettings { it.copy(librarySortOrder = id) } }
         )
         NeoSettingToggle(
-            title = "Reverse Sort Direction",
-            subtitle = "Flip ascending to descending order",
+            title = "Reverse Sort Order",
+            subtitle = "Flip ascending to descending",
             checked = settings.librarySortReversed
         ) { on -> onUpdateSettings { it.copy(librarySortReversed = on) } }
         NeoSettingToggle(
-            title = "Show Category Track Counters",
-            subtitle = "Display live counts on Folders, Albums & Genres",
+            title = "Category Counters",
+            subtitle = "Show live counts on library rows",
             checked = settings.showTrackCounters
         ) { on -> onUpdateSettings { it.copy(showTrackCounters = on) } }
         NeoSettingToggle(
-            title = "Show Hi-Res Codec & Bitrate Badges",
-            subtitle = "Tag FLAC, WAV, 24-bit & bitrate pills directly on rows",
+            title = "Codec & Bitrate Badges",
+            subtitle = "Show FLAC, WAV & 24-bit pills on rows",
             checked = settings.showCodecBadgesInLists
         ) { on -> onUpdateSettings { it.copy(showCodecBadgesInLists = on) } }
         NeoSettingToggle(
-            title = "Show Track Numbers in Albums",
-            subtitle = "Prefix album rows with disc & track numbers",
+            title = "Album Track Numbers",
+            subtitle = "Prefix album rows with track numbers",
             checked = settings.showTrackNumbersInAlbums
         ) { on -> onUpdateSettings { it.copy(showTrackNumbersInAlbums = on) } }
     }
 
-    SettingsGroupCard("Queue & Row Actions", Color(0xFFD2F56F)) {
+    SettingsGroupCard("Queue & Tap Actions", Color(0xFFD2F56F)) {
         NeoSettingChoiceBlock(
             title = "List Item Tap Action",
             options = listOf(
-                "PLAY_AND_GO" to "Play & Open Player",
-                "PLAY_STAY" to "Play & Stay in List",
-                "ENQUEUE" to "Add to Queue"
+                "PLAY_AND_GO" to "Play & Open",
+                "PLAY_STAY" to "Play & Stay",
+                "ENQUEUE" to "Enqueue"
             ),
             selectedId = settings.listClickAction,
             onSelect = { id -> onUpdateSettings { it.copy(listClickAction = id) } }
@@ -2656,16 +2661,16 @@ private fun ListsAndQueueSettingsPage(
             title = "Track Quick Action",
             options = listOf(
                 "PLAY_NEXT" to "Play Next",
-                "ENQUEUE" to "Add to Queue",
+                "ENQUEUE" to "Enqueue",
                 "FAVORITE" to "Favorite",
-                "PLAYLIST" to "Add to Playlist"
+                "PLAYLIST" to "Playlist"
             ),
             selectedId = settings.swipeTrackAction,
             onSelect = { id -> onUpdateSettings { it.copy(swipeTrackAction = id) } }
         )
         NeoSettingToggle(
-            title = "Return to Queue Automatically",
-            subtitle = "Continue remaining queue after playing an album or folder",
+            title = "Return to Queue",
+            subtitle = "Resume queue after playing an album",
             checked = settings.queueAutoAdvance
         ) { on -> onUpdateSettings { it.copy(queueAutoAdvance = on) } }
     }
@@ -2676,36 +2681,36 @@ private fun HeadsetBluetoothSettingsPage(
     settings: OrngSettingsState,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
-    SettingsGroupCard("Wired & Bluetooth Routing", Color(0xFF7AE7DF)) {
+    SettingsGroupCard("Wired & Bluetooth", Color(0xFF7AE7DF)) {
         NeoSettingToggle(
-            title = "Resume on Wired Headset Plug-In",
-            subtitle = "Start playing automatically when headphones connect",
+            title = "Resume on Wired Plug-In",
+            subtitle = "Auto-play when headphones connect",
             checked = settings.headsetResumeOnConnect
         ) { on -> onUpdateSettings { it.copy(headsetResumeOnConnect = on) } }
         NeoSettingToggle(
-            title = "Pause on Headset Disconnect",
-            subtitle = "Instantly pause audio if cable or Bluetooth disconnects",
+            title = "Pause on Disconnect",
+            subtitle = "Pause immediately when unplugged",
             checked = settings.headsetPauseOnDisconnect
         ) { on -> onUpdateSettings { it.copy(headsetPauseOnDisconnect = on) } }
         NeoSettingToggle(
-            title = "Resume on Bluetooth Connect",
-            subtitle = "Auto-resume on paired earbuds, car stereo, or speakers",
+            title = "Resume on Bluetooth",
+            subtitle = "Auto-play on paired earbuds or car",
             checked = settings.bluetoothAutoPlay
         ) { on -> onUpdateSettings { it.copy(bluetoothAutoPlay = on) } }
         NeoSettingChoiceBlock(
-            title = "Headset Double-Press Command",
-            options = listOf("NEXT" to "Next Track", "SEEK_10" to "Seek +10s", "FAVORITE" to "Toggle Favorite"),
+            title = "Double-Press Command",
+            options = listOf("NEXT" to "Next Track", "SEEK_10" to "Seek +10s", "FAVORITE" to "Favorite"),
             selectedId = settings.headsetDoublePressAction,
             onSelect = { id -> onUpdateSettings { it.copy(headsetDoublePressAction = id) } }
         )
         NeoSettingToggle(
-            title = "Beep on Media Button Command",
-            subtitle = "Subtle audio chime confirming inline remote taps",
+            title = "Media Button Beep",
+            subtitle = "Chime confirming inline remote taps",
             checked = settings.headsetBeepOnCommand
         ) { on -> onUpdateSettings { it.copy(headsetBeepOnCommand = on) } }
         NeoSettingToggle(
-            title = "High-Priority Media Session",
-            subtitle = "Respond reliably to Bluetooth & steering wheel buttons",
+            title = "High-Priority Session",
+            subtitle = "Reliable BT & steering wheel response",
             checked = settings.headsetHighPriorityCapture
         ) { on -> onUpdateSettings { it.copy(headsetHighPriorityCapture = on) } }
     }
@@ -2716,30 +2721,30 @@ private fun LockScreenSettingsPage(
     settings: OrngSettingsState,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
-    SettingsGroupCard("Lock Screen & Media Notification", Color(0xFFC9B5FF)) {
+    SettingsGroupCard("Lock Screen & Shade", Color(0xFFC9B5FF)) {
         NeoSettingToggle(
-            title = "Show Album Art on Lock Screen",
-            subtitle = "Publish full-res cover artwork to system MediaSession",
+            title = "Lock Screen Cover Art",
+            subtitle = "Publish full-res artwork to MediaSession",
             checked = settings.lockScreenShowArt
         ) { on -> onUpdateSettings { it.copy(lockScreenShowArt = on) } }
         NeoSettingToggle(
             title = "Blur Lock Screen Cover",
-            subtitle = "Apply frosted depth behind lock screen controls",
+            subtitle = "Frosted depth behind lock controls",
             checked = settings.lockScreenBlurArt
         ) { on -> onUpdateSettings { it.copy(lockScreenBlurArt = on) } }
         NeoSettingToggle(
-            title = "Wake Screen on Track Change",
-            subtitle = "Briefly surface the new track card on lock screen",
+            title = "Wake on Track Change",
+            subtitle = "Briefly show new track on lock screen",
             checked = settings.lockScreenWakeOnTrack
         ) { on -> onUpdateSettings { it.copy(lockScreenWakeOnTrack = on) } }
         NeoSettingToggle(
-            title = "Keep Media Notification Pinned",
-            subtitle = "Retain quick resume controls in notification shade",
+            title = "Pinned Notification",
+            subtitle = "Keep quick resume controls in shade",
             checked = settings.notificationKeepPinned
         ) { on -> onUpdateSettings { it.copy(notificationKeepPinned = on) } }
         NeoSettingToggle(
-            title = "Colored Notification Accent",
-            subtitle = "Tint shade controls using album artwork colors",
+            title = "Colored Shade Accent",
+            subtitle = "Tint controls using album artwork colors",
             checked = settings.notificationColoredAccent
         ) { on -> onUpdateSettings { it.copy(notificationColoredAccent = on) } }
     }
@@ -2748,45 +2753,46 @@ private fun LockScreenSettingsPage(
 @Composable
 private fun LyricsSettingsPage(
     settings: OrngSettingsState,
+    exactLangCount: Int,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
-    SettingsGroupCard("Online Synced Lyrics Providers", Color(0xFFFF85B3)) {
+    SettingsGroupCard("Synced Lyrics", Color(0xFFFF85B3)) {
         NeoSettingToggle(
-            title = "Auto-Fetch Missing Synced Lyrics",
-            subtitle = "Search all 10 online providers automatically when no local .LRC is found",
+            title = "Auto-Fetch Lyrics",
+            subtitle = "Search 10 providers when no local .LRC exists",
             checked = settings.autoFetchOnlineLyrics
         ) { on -> onUpdateSettings { it.copy(autoFetchOnlineLyrics = on) } }
         NeoSettingChoiceBlock(
-            title = "Preferred Lyrics Provider",
+            title = "Preferred Provider",
             options = LyricsProvider.entries.map { it.id to it.label },
             selectedId = settings.preferredLyricsProviderId,
             onSelect = { id -> onUpdateSettings { it.copy(preferredLyricsProviderId = id) } }
         )
         NeoSettingSliderBlock(
-            title = "Lyrics Reader Font Size",
+            title = "Lyrics Font Size",
             valueLabel = "${settings.lyricsFontSizeSp.toInt()} sp",
             value = settings.lyricsFontSizeSp.coerceIn(16f, 34f),
             range = 16f..34f,
             onValueChange = { v -> onUpdateSettings { it.copy(lyricsFontSizeSp = v) } }
         )
         NeoSettingToggle(
-            title = "Show Bilingual Translation Line",
-            subtitle = "Display original script and target language translation simultaneously",
+            title = "Bilingual Translation",
+            subtitle = "Show original & translated lines together",
             checked = settings.lyricsShowTranslation
         ) { on -> onUpdateSettings { it.copy(lyricsShowTranslation = on) } }
         NeoSettingToggle(
-            title = "Show Pronunciation / Baybayin Line",
-            subtitle = "Display phonetic reading guide or Baybayin for Filipino tracks",
+            title = "Pronunciation & Baybayin",
+            subtitle = "Show phonetic reading or Baybayin line",
             checked = settings.lyricsShowPronunciation
         ) { on -> onUpdateSettings { it.copy(lyricsShowPronunciation = on) } }
         NeoSettingToggle(
-            title = "Keep Screen Awake in Lyrics",
-            subtitle = "Prevent timeout during sing-along karaoke playback",
+            title = "Keep Screen Awake",
+            subtitle = "Prevent sleep during karaoke lyrics",
             checked = settings.lyricsKeepScreenOn
         ) { on -> onUpdateSettings { it.copy(lyricsKeepScreenOn = on) } }
     }
 
-    SettingsGroupCard("Global Translation Language (${LyricsTranslator.targetLanguages.size} Languages)", Color(0xFFCCFF00)) {
+    SettingsGroupCard("Translation ($exactLangCount Languages)", Color(0xFFCCFF00)) {
         GlobalTranslationLanguageSelectorBlock(
             selectedLangCode = settings.lyricsTranslationTargetLang,
             onSelectLangCode = { code ->
@@ -2804,30 +2810,30 @@ private fun GesturesSettingsPage(
 ) {
     SettingsGroupCard("Stage & Hardware Gestures", Color(0xFFDAFF52)) {
         NeoSettingToggle(
-            title = "Swipe Cover Art to Change Track",
-            subtitle = "Flick left/right on album art for Next & Previous track",
+            title = "Swipe Cover to Skip",
+            subtitle = "Flick left/right on artwork for Next/Prev",
             checked = settings.gestureSwipeCoverTrack
         ) { on -> onUpdateSettings { it.copy(gestureSwipeCoverTrack = on) } }
         NeoSettingChoiceBlock(
-            title = "Double-Tap Cover Art Action",
+            title = "Double-Tap Cover Action",
             options = listOf(
-                "LYRICS" to "Open Lyrics",
+                "LYRICS" to "Lyrics",
                 "PLAY_PAUSE" to "Play / Pause",
-                "FAVORITE" to "Toggle Favorite",
-                "VISUALIZER" to "Toggle Visualizer",
-                "AUDIO_INFO" to "Track & Signal Info"
+                "FAVORITE" to "Favorite",
+                "VISUALIZER" to "Visualizer",
+                "AUDIO_INFO" to "Track Info"
             ),
             selectedId = settings.gestureDoubleTapCover,
             onSelect = { id -> onUpdateSettings { it.copy(gestureDoubleTapCover = id) } }
         )
         NeoSettingToggle(
-            title = "Volume Key Long-Press Track Skip",
-            subtitle = "Hold Volume Up/Down to skip tracks while screen is off",
+            title = "Volume Key Track Skip",
+            subtitle = "Hold Vol Up/Down to skip while screen off",
             checked = settings.gestureVolumeLongPressSkip
         ) { on -> onUpdateSettings { it.copy(gestureVolumeLongPressSkip = on) } }
         NeoSettingToggle(
             title = "Shake to Shuffle",
-            subtitle = "Gentle wrist flick jumps to a fresh shuffled track",
+            subtitle = "Wrist flick jumps to a random track",
             checked = settings.gestureShakeToShuffle
         ) { on -> onUpdateSettings { it.copy(gestureShakeToShuffle = on) } }
     }
@@ -2838,19 +2844,19 @@ private fun SleepFocusSettingsPage(
     settings: OrngSettingsState,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
-    SettingsGroupCard("Sleep Timer & Study Focus", Color(0xFFA7C7FF)) {
+    SettingsGroupCard("Sleep & Focus Timer", Color(0xFFA7C7FF)) {
         NeoSettingToggle(
-            title = "Wait for Current Track to Finish",
-            subtitle = "Let the final song complete before stopping playback",
+            title = "Wait for Track End",
+            subtitle = "Finish final song before stopping",
             checked = settings.sleepWaitTrackEnd
         ) { on -> onUpdateSettings { it.copy(sleepWaitTrackEnd = on) } }
         NeoSettingToggle(
-            title = "Gentle 10-Second Fade Out",
-            subtitle = "Smoothly ramp volume down before timer ends",
+            title = "10-Second Fade Out",
+            subtitle = "Smoothly ramp volume down at timer end",
             checked = settings.sleepFadeLast10s
         ) { on -> onUpdateSettings { it.copy(sleepFadeLast10s = on) } }
         NeoSettingChoiceBlock(
-            title = "Default Pomodoro Study Session",
+            title = "Pomodoro Session",
             options = listOf("15" to "15 min", "25" to "25 min", "45" to "45 min", "60" to "60 min"),
             selectedId = settings.pomodoroMinutes.toString(),
             onSelect = { id -> onUpdateSettings { it.copy(pomodoroMinutes = id.toIntOrNull() ?: 25) } }
@@ -2872,10 +2878,34 @@ private fun BackupStorageSettingsPage(
     onWipeProfile: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    SettingsGroupCard("Local Storage & Export / Import", Color(0xFFFFB3EB)) {
+    var actionFeedback by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(actionFeedback) {
+        if (actionFeedback != null) {
+            delay(2_000L)
+            actionFeedback = null
+        }
+    }
+
+    SettingsGroupCard("Backup & Storage", Color(0xFFFFB3EB)) {
         NeoBrutalTickerBar(
             items = listOf("INDEXED: $trackCount TRACKS", "STORAGE: $storageMb", "LOCAL VAULT")
         )
+        if (actionFeedback != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF111111))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = actionFeedback.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                    color = Color(0xFFCCFF00)
+                )
+            }
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onExportJson, modifier = Modifier.weight(1f).testTag("export_json_btn")) {
                 Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -2891,15 +2921,27 @@ private fun BackupStorageSettingsPage(
         Button(onClick = onImportBackup, modifier = Modifier.fillMaxWidth().testTag("import_backup_btn")) {
             Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Import Backup (.json or .zip)")
+            Text("Import Backup (.json / .zip)")
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onClearCache, modifier = Modifier.weight(1f)) {
+            OutlinedButton(
+                onClick = {
+                    onClearCache()
+                    actionFeedback = "CLEARED LYRICS & ARTWORK CACHES"
+                },
+                modifier = Modifier.weight(1f)
+            ) {
                 Icon(Icons.Rounded.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Clear Cache")
             }
-            OutlinedButton(onClick = onResetAudio, modifier = Modifier.weight(1f)) {
+            OutlinedButton(
+                onClick = {
+                    onResetAudio()
+                    actionFeedback = "AUDIO ENGINE RESET TO DEFAULTS"
+                },
+                modifier = Modifier.weight(1f)
+            ) {
                 Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Reset Audio")
@@ -2920,7 +2962,7 @@ private fun BackupStorageSettingsPage(
                 colors = ButtonDefaults.buttonColors(containerColor = tokens.palette.danger),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Confirm Wipe & Reset to Defaults")
+                Text("Confirm Wipe & Reset")
             }
         }
     }
@@ -2928,7 +2970,7 @@ private fun BackupStorageSettingsPage(
 }
 
 // =========================================================================
-// FULL-BLEED MODAL 1: STUDIO TRACK INFO, DEDICATED CREDITS, BIO & SIGNAL PATH
+// FULL-BLEED MODAL 1: STUDIO TRACK INFO, CREDITS, BIO & SIGNAL PATH
 // =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -2964,6 +3006,13 @@ fun AudioSignalInfoDialog(
     var isFetchingOnline by remember(track?.id) { mutableStateOf(false) }
     var copiedBanner by remember { mutableStateOf<String?>(null) }
     var activeTab by remember { mutableStateOf("OVERVIEW") }
+
+    LaunchedEffect(copiedBanner) {
+        if (copiedBanner != null) {
+            delay(1_800L)
+            copiedBanner = null
+        }
+    }
 
     val resolvedAlbumArtist = unpacked?.albumArtist?.ifBlank { liveCredits?.albumArtist.orEmpty() }
         ?.ifBlank { track?.artist.orEmpty() }.orEmpty()
@@ -3045,8 +3094,8 @@ fun AudioSignalInfoDialog(
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 BrutalModalTopHeader(
-                    title = "STUDIO TRACK INFO",
-                    subtitle = track?.title?.uppercase(Locale.US) ?: "NO ACTIVE AUDIO STREAM",
+                    title = "TRACK INFO",
+                    subtitle = track?.title?.uppercase(Locale.US) ?: "NO ACTIVE STREAM",
                     headerBg = Color(0xFF7CD4FF),
                     onClose = onDismiss,
                     trailingAction = if (track != null && onEditTags != null) {
@@ -3085,14 +3134,14 @@ fun AudioSignalInfoDialog(
                         modifier = Modifier.weight(1f)
                     )
                     NeoBrutalOptionPill(
-                        label = "CREDITS & BIO",
+                        label = "CREDITS",
                         selected = activeTab == "CREDITS",
                         selectedColor = Color(0xFFFFD84D),
                         onClick = { activeTab = "CREDITS" },
                         modifier = Modifier.weight(1f)
                     )
                     NeoBrutalOptionPill(
-                        label = "SIGNAL PATH",
+                        label = "SIGNAL",
                         selected = activeTab == "SIGNAL",
                         selectedColor = Color(0xFFFF9DE2),
                         onClick = { activeTab = "SIGNAL" },
@@ -3231,7 +3280,7 @@ fun AudioSignalInfoDialog(
                     when (activeTab) {
                         "OVERVIEW" -> {
                             if (track != null) {
-                                SettingsGroupCard("Track Metadata & Technical Specs", Color(0xFFCCFF00)) {
+                                SettingsGroupCard("Metadata & Specs", Color(0xFFCCFF00)) {
                                     InfoKeyValueRow("Title", track.title) {
                                         clipboard.setText(AnnotatedString(track.title))
                                         copiedBanner = "COPIED TITLE: ${track.title}"
@@ -3255,18 +3304,18 @@ fun AudioSignalInfoDialog(
                                     if (track.rating > 0) InfoKeyValueRow("Rating", "${"★".repeat(track.rating)}${"☆".repeat((5 - track.rating).coerceAtLeast(0))} (${track.rating}/5)")
                                 }
 
-                                SettingsGroupCard("Production Credits & Identifiers", Color(0xFFFFD84D)) {
+                                SettingsGroupCard("Credits & IDs", Color(0xFFFFD84D)) {
                                     if (isFetchingOnline) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = tokens.palette.accent)
-                                            Text("Refreshing studio credits...", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = tokens.palette.inkMuted)
+                                            Text("Refreshing credits...", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = tokens.palette.inkMuted)
                                         }
                                     }
-                                    InfoKeyValueRow("Composer / Writer", resolvedComposer.ifBlank { "—" })
+                                    InfoKeyValueRow("Composer", resolvedComposer.ifBlank { "—" })
                                     InfoKeyValueRow("Producer", resolvedProducer.ifBlank { "—" })
-                                    InfoKeyValueRow("Label / Distributor", resolvedDistributor.ifBlank { "—" })
+                                    InfoKeyValueRow("Label", resolvedDistributor.ifBlank { "—" })
                                     InfoKeyValueRow(
-                                        label = "ISRC Identifier",
+                                        label = "ISRC",
                                         value = resolvedIsrc.ifBlank { "—" },
                                         onCopy = resolvedIsrc.takeIf { it.isNotBlank() }?.let { code ->
                                             {
@@ -3277,7 +3326,7 @@ fun AudioSignalInfoDialog(
                                     )
                                     InfoKeyValueRow("Copyright", resolvedCopyright.ifBlank { "—" })
                                     if (cleanUserNotes.isNotBlank()) {
-                                        InfoKeyValueRow("Personal Notes", cleanUserNotes)
+                                        InfoKeyValueRow("Notes", cleanUserNotes)
                                     }
                                 }
 
@@ -3313,7 +3362,7 @@ fun AudioSignalInfoDialog(
                                                 if (resolvedDistributor.isNotBlank()) appendLine("Label: $resolvedDistributor")
                                             }
                                             clipboard.setText(AnnotatedString(summary.trim()))
-                                            copiedBanner = "COPIED FULL TRACK METADATA TO CLIPBOARD"
+                                            copiedBanner = "COPIED TRACK METADATA"
                                         },
                                         containerColor = Color(0xFF7CD4FF),
                                         modifier = Modifier.weight(1f),
@@ -3332,7 +3381,7 @@ fun AudioSignalInfoDialog(
                             } else {
                                 OrngCard(containerColor = tokens.palette.surface) {
                                     Text(
-                                        "No active track loaded. Play any local or streamed track to inspect its full studio metadata.",
+                                        "No active track loaded. Play any local or streamed track to inspect its metadata.",
                                         modifier = Modifier.padding(16.dp),
                                         color = tokens.palette.inkMuted
                                     )
@@ -3341,7 +3390,7 @@ fun AudioSignalInfoDialog(
                         }
 
                         "CREDITS" -> {
-                            SettingsGroupCard("Structured Production Credits & IDs", Color(0xFFFFD84D)) {
+                            SettingsGroupCard("Studio Credits", Color(0xFFFFD84D)) {
                                 if (isFetchingOnline) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -3349,18 +3398,18 @@ fun AudioSignalInfoDialog(
                                     ) {
                                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = tokens.palette.accent)
                                         Text(
-                                            "Querying Apple Music, Deezer & MusicBrainz...",
+                                            "Querying Apple, Deezer & MusicBrainz...",
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                             color = tokens.palette.inkMuted
                                         )
                                     }
                                 }
                                 InfoKeyValueRow("Album Artist", resolvedAlbumArtist.ifBlank { "—" })
-                                InfoKeyValueRow("Composer / Writer", resolvedComposer.ifBlank { "Not listed" })
+                                InfoKeyValueRow("Composer", resolvedComposer.ifBlank { "Not listed" })
                                 InfoKeyValueRow("Producer", resolvedProducer.ifBlank { "Not listed" })
-                                InfoKeyValueRow("Label / Distributor", resolvedDistributor.ifBlank { "Independent / Unknown" })
+                                InfoKeyValueRow("Label", resolvedDistributor.ifBlank { "Independent" })
                                 InfoKeyValueRow(
-                                    label = "ISRC Identifier",
+                                    label = "ISRC",
                                     value = resolvedIsrc.ifBlank { "Not assigned" },
                                     onCopy = resolvedIsrc.takeIf { it.isNotBlank() }?.let { code ->
                                         {
@@ -3373,7 +3422,7 @@ fun AudioSignalInfoDialog(
                                 InfoKeyValueRow("Copyright", resolvedCopyright.ifBlank { "—" })
                             }
 
-                            SettingsGroupCard("Artist Profile & Biography", Color(0xFFC7B8FF)) {
+                            SettingsGroupCard("Artist Bio", Color(0xFFC7B8FF)) {
                                 val bio = artistBio
                                 if (bio != null) {
                                     Row(
@@ -3425,7 +3474,7 @@ fun AudioSignalInfoDialog(
                                     Text("Loading artist biography...", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
                                 } else {
                                     Text(
-                                        "No online biography found for ${track?.artist ?: "this artist"}. Tap Sync Credits in Overview to retry.",
+                                        "No online biography found for ${track?.artist ?: "this artist"}.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = tokens.palette.inkMuted
                                     )
@@ -3435,19 +3484,19 @@ fun AudioSignalInfoDialog(
 
                         "SIGNAL" -> {
                             SignalStageBlock(
-                                step = "01 · SOURCE FILE",
+                                step = "01 · SOURCE",
                                 detail = if (track != null) {
                                     "${track.codec} · ${track.bitDepth}-bit · ${track.sampleRateHz / 1000f} kHz · ${track.bitrateKbps} kbps · ${track.channels}ch"
                                 } else "Standby — import or play a local file",
                                 badgeBg = Color(0xFFCCFF00)
                             )
                             SignalStageBlock(
-                                step = "02 · DECODER & RESAMPLER",
+                                step = "02 · RESAMPLER",
                                 detail = "${settings.resamplerQuality.replace('_', ' ')} · $sampleOut",
                                 badgeBg = Color(0xFF7CD4FF)
                             )
                             SignalStageBlock(
-                                step = "03 · ${settings.bitDepth}-BIT FLOAT DSP",
+                                step = "03 · ${settings.bitDepth}-BIT DSP",
                                 detail = buildString {
                                     append(if (settings.eqEnabled) "EQ ${settings.eqMode.replace('_', ' ')} (${settings.eqPresetName})" else "EQ Bypass")
                                     append(" · Tone ")
@@ -3461,12 +3510,12 @@ fun AudioSignalInfoDialog(
                                 badgeBg = Color(0xFFC7B8FF)
                             )
                             SignalStageBlock(
-                                step = "04 · GAIN & DYNAMICS",
+                                step = "04 · GAIN & DVC",
                                 detail = "RG: ${settings.replayGainMode} (${String.format(Locale.US, "%+.1f", settings.replayGainPreampDb)} dB) · DVC: ${if (settings.directVolumeControl) "ON (${String.format(Locale.US, "%.1f", settings.dvcHeadroomDb)} dB)" else "OFF"}",
                                 badgeBg = Color(0xFFFFD84D)
                             )
                             SignalStageBlock(
-                                step = "05 · HARDWARE OUTPUT",
+                                step = "05 · OUTPUT",
                                 detail = "${settings.audioOutputPlugin} · ${settings.volumeSteps} Vol Steps · ${if (settings.gaplessPlayback) "Gapless" else "Standard"}",
                                 badgeBg = Color(0xFFFF9DE2)
                             )
@@ -3486,7 +3535,7 @@ fun AudioSignalInfoDialog(
                                 ) {
                                     Icon(Icons.Rounded.Tune, contentDescription = null, tint = Color(0xFF111111))
                                     Text(
-                                        text = "OPEN AUDIO ENGINE SETTINGS",
+                                        text = "AUDIO ENGINE SETTINGS",
                                         style = MaterialTheme.typography.labelLarge.copy(
                                             fontFamily = tokens.displayFont,
                                             fontWeight = FontWeight.Black
@@ -3712,9 +3761,11 @@ fun QueueManagerFullScreen(
                             color = Color(0xFF111111)
                         )
                         Text(
-                            text = "${playback.queue.size} tracks · ${formatDurationMs(remainingMs)} left (${formatDurationMs(totalMs)} total)",
+                            text = "${playback.queue.size} tracks · ${formatDurationMs(remainingMs)} left (${formatDurationMs(totalMs)})",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
-                            color = Color(0xFF282433)
+                            color = Color(0xFF282433),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -3788,7 +3839,7 @@ fun QueueManagerFullScreen(
                                     color = AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), tokens.palette.cardHighlight)
                                 )
                                 Text(
-                                    "Tap any track in Library or Search to build your listening queue.",
+                                    "Tap any track in Library or Search to build your queue.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF282433), tokens.palette.cardHighlight)
                                 )
@@ -3919,7 +3970,7 @@ fun QueueManagerFullScreen(
                 Column(modifier = Modifier.fillMaxSize().imePadding()) {
                     BrutalModalTopHeader(
                         title = "SAVE QUEUE",
-                        subtitle = "CREATE A NEW PLAYLIST FROM ${playback.queue.size} TRACKS",
+                        subtitle = "${playback.queue.size} TRACKS IN QUEUE",
                         headerBg = Color(0xFFCCFF00),
                         onClose = { showSaveDialog = false }
                     )
@@ -4041,7 +4092,7 @@ fun TrackTagEditorDialog(
                     .imePadding()
             ) {
                 BrutalModalTopHeader(
-                    title = "EDIT TRACK TAGS",
+                    title = "EDIT TAGS",
                     subtitle = "${track.codec.uppercase(Locale.US)} · ${track.bitDepth}-BIT · ${track.bitrateKbps} KBPS",
                     headerBg = Color(0xFFFFD84D),
                     onClose = onDismiss,
@@ -4082,7 +4133,7 @@ fun TrackTagEditorDialog(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    SettingsGroupCard("Cover Art & Online Master Match", Color(0xFFCCFF00)) {
+                    SettingsGroupCard("Cover Art & Match", Color(0xFFCCFF00)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -4180,9 +4231,9 @@ fun TrackTagEditorDialog(
                                             if (credits.releaseDate.length >= 4 && yearStr.isBlank()) yearStr = credits.releaseDate.take(4)
                                             onlineMatches = results
                                             onlineStatus = if (results.isEmpty()) {
-                                                "Filled structured credits from Apple/Deezer/MusicBrainz"
+                                                "Filled studio credits from online databases"
                                             } else {
-                                                "Found ${results.size} max-res covers + filled studio credits"
+                                                "Found ${results.size} covers + filled studio credits"
                                             }
                                             onlineSearching = false
                                         }
@@ -4207,7 +4258,7 @@ fun TrackTagEditorDialog(
                                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                                         }
                                         Text(
-                                            text = if (onlineSearching) "SEARCHING..." else "AUTO-FILL ONLINE",
+                                            text = if (onlineSearching) "SEARCHING..." else "AUTO-FILL",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = tokens.monoFont,
                                                 fontWeight = FontWeight.Black
@@ -4257,7 +4308,7 @@ fun TrackTagEditorDialog(
                                                 genre = match.genre
                                                 yearStr = match.year.toString()
                                                 artUri = BounzeOnlineService.upgradeToMaxResArtwork(match.artworkUrl)
-                                                onlineStatus = "Applied max-res cover & metadata!"
+                                                onlineStatus = "Applied cover & metadata!"
                                                 onlineMatches = emptyList()
                                             }
                                             .padding(8.dp),
@@ -4296,14 +4347,14 @@ fun TrackTagEditorDialog(
                         }
                     }
 
-                    SettingsGroupCard("Core Track Info & Smart Cleaners", Color(0xFF7CD4FF)) {
+                    SettingsGroupCard("Core Info & Cleaners", Color(0xFF7CD4FF)) {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             NeoBrutalOptionPill(
-                                label = "SWAP ARTIST ↔ TITLE",
+                                label = "SWAP",
                                 selected = false,
                                 leadingIcon = Icons.Rounded.SwapHoriz,
                                 onClick = {
@@ -4313,7 +4364,7 @@ fun TrackTagEditorDialog(
                                 }
                             )
                             NeoBrutalOptionPill(
-                                label = "CLEAN NOISE TAGS",
+                                label = "CLEAN TAGS",
                                 selected = false,
                                 leadingIcon = Icons.Rounded.AutoFixHigh,
                                 onClick = {
@@ -4377,18 +4428,18 @@ fun TrackTagEditorDialog(
                         }
                     }
 
-                    SettingsGroupCard("Studio Credits & Label", Color(0xFFC7B8FF)) {
-                        BrutalTagInputField(label = "COMPOSER / SONGWRITER", value = composer, onValueChange = { composer = it })
+                    SettingsGroupCard("Credits & Label", Color(0xFFC7B8FF)) {
+                        BrutalTagInputField(label = "COMPOSER", value = composer, onValueChange = { composer = it })
                         BrutalTagInputField(label = "PRODUCER", value = producer, onValueChange = { producer = it })
-                        BrutalTagInputField(label = "RECORD LABEL / DISTRIBUTOR", value = distributor, onValueChange = { distributor = it })
+                        BrutalTagInputField(label = "LABEL / DISTRIBUTOR", value = distributor, onValueChange = { distributor = it })
                         BrutalTagInputField(label = "ISRC CODE", value = isrc, onValueChange = { isrc = it.uppercase(Locale.US) })
                         BrutalTagInputField(label = "COPYRIGHT", value = copyright, onValueChange = { copyright = it })
                     }
 
-                    SettingsGroupCard("Rating, Mood & Personal Notes", Color(0xFFFFD84D)) {
+                    SettingsGroupCard("Rating, Mood & Notes", Color(0xFFFFD84D)) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "TRACK RATING ($rating/5)",
+                                text = "RATING ($rating/5)",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black
@@ -4423,7 +4474,7 @@ fun TrackTagEditorDialog(
                         }
 
                         BrutalTagInputField(
-                            label = "MOOD TAGS (COMMA-SEPARATED)",
+                            label = "MOOD TAGS",
                             value = moodTags,
                             onValueChange = { moodTags = it }
                         )
@@ -4454,7 +4505,7 @@ fun TrackTagEditorDialog(
                         }
 
                         BrutalTagInputField(
-                            label = "PERSONAL LINER NOTES",
+                            label = "LINER NOTES",
                             value = notes,
                             onValueChange = { notes = it },
                             singleLine = false,
@@ -4565,11 +4616,11 @@ fun QuickJumpPaletteDialog(
         OrngThemes.allBuiltIn.filter { query.isBlank() || it.name.contains(query, true) }.take(8)
     }
     val tabs = listOf(
-        -1 to "Now Playing Deck & Synced Lyrics",
-        0 to "Library (Folders, Albums, Artists, Playlists)",
-        1 to "Equalizer (10-Band, Tone, Study Timer)",
-        2 to "Search (Songs, Albums, Artists, Lyrics)",
-        3 to "Studio Hub (Themes, Widgets, Arcade, Settings)"
+        -1 to "Now Playing & Lyrics",
+        0 to "Library (Albums, Artists, Folders)",
+        1 to "Equalizer & Study Timer",
+        2 to "Search & Stream",
+        3 to "Studio Hub & Themes"
     ).filter { query.isBlank() || it.second.contains(query, true) }
 
     BounzeFullBleedDialog(onDismissRequest = onDismiss) {
@@ -4577,7 +4628,7 @@ fun QuickJumpPaletteDialog(
             Column(modifier = Modifier.fillMaxSize().imePadding()) {
                 BrutalModalTopHeader(
                     title = "QUICK JUMP",
-                    subtitle = "INSTANT TRACK, THEME & STUDIO NAVIGATION",
+                    subtitle = "TRACKS · THEMES · TABS",
                     headerBg = Color(0xFFCCFF00),
                     onClose = onDismiss
                 )
@@ -4808,7 +4859,7 @@ fun LyricsSourceFullScreen(
             Column(modifier = Modifier.fillMaxSize().imePadding()) {
                 BrutalModalTopHeader(
                     title = "LYRICS SOURCE",
-                    subtitle = "MANUAL SEARCH & 10 LIVE SYNCED PROVIDERS",
+                    subtitle = "10 LIVE SYNCED PROVIDERS",
                     headerBg = Color(0xFF7CD4FF),
                     onClose = onDismiss
                 )
@@ -4821,14 +4872,14 @@ fun LyricsSourceFullScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    SettingsGroupCard("Manual Query Override", Color(0xFFFFD84D)) {
+                    SettingsGroupCard("Manual Query", Color(0xFFFFD84D)) {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             NeoBrutalOptionPill(
-                                label = "STRIP FEAT / REMIX",
+                                label = "STRIP FEAT",
                                 selected = false,
                                 leadingIcon = Icons.Rounded.AutoFixHigh,
                                 onClick = {
@@ -4844,7 +4895,7 @@ fun LyricsSourceFullScreen(
                                 }
                             )
                             NeoBrutalOptionPill(
-                                label = "SWAP TITLE / ARTIST",
+                                label = "SWAP",
                                 selected = false,
                                 leadingIcon = Icons.Rounded.SwapHoriz,
                                 onClick = {
@@ -4858,7 +4909,7 @@ fun LyricsSourceFullScreen(
                         BrutalTagInputField(label = "ARTIST NAME", value = customArtist, onValueChange = { customArtist = it })
                     }
 
-                    SettingsGroupCard("Select Lyrics Provider", Color(0xFFCCFF00)) {
+                    SettingsGroupCard("Lyrics Providers", Color(0xFFCCFF00)) {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -4888,7 +4939,7 @@ fun LyricsSourceFullScreen(
                         modifier = Modifier.fillMaxWidth().height(52.dp)
                     ) {
                         Text(
-                            text = "SEARCH SYNCED LYRICS NOW",
+                            text = "SEARCH SYNCED LYRICS",
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontFamily = tokens.displayFont,
                                 fontWeight = FontWeight.Black
@@ -4935,7 +4986,7 @@ fun ExportWavClipFullScreen(
             Column(modifier = Modifier.fillMaxSize()) {
                 BrutalModalTopHeader(
                     title = "EXPORT WAV CLIP",
-                    subtitle = "${track.title.uppercase(Locale.US)} · 24-BIT PCM TRIMMER",
+                    subtitle = "${track.title.uppercase(Locale.US)} · 24-BIT PCM",
                     headerBg = Color(0xFFFF9DE2),
                     onClose = onDismiss
                 )
@@ -4948,7 +4999,7 @@ fun ExportWavClipFullScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    SettingsGroupCard("Real Waveform Trim Preview", Color(0xFFFFD84D)) {
+                    SettingsGroupCard("Waveform Trimmer", Color(0xFFFFD84D)) {
                         val inFrac = (startMs.toFloat() / safeDur).coerceIn(0f, 1f)
                         val outFrac = (endMs.toFloat() / safeDur).coerceIn(inFrac, 1f)
                         Canvas(
@@ -4983,7 +5034,7 @@ fun ExportWavClipFullScreen(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             OrngPillBadge(text = "IN ${formatDurationMs(startMs)}", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
                             OrngPillBadge(
-                                text = "LEN ${formatDurationMs((endMs - startMs).coerceAtLeast(0L))} (~${String.format(Locale.US, "%.1f", estWavMb)}MB)",
+                                text = "${formatDurationMs((endMs - startMs).coerceAtLeast(0L))} · ${String.format(Locale.US, "%.1f", estWavMb)}MB",
                                 bgColor = Color(0xFFFFD84D),
                                 contentColor = Color(0xFF111111),
                                 useMono = true
@@ -5012,7 +5063,7 @@ fun ExportWavClipFullScreen(
                                 onClick = { endMs = minOf(safeDur, startMs + 60_000L) }
                             )
                             NeoBrutalOptionPill(
-                                label = "FULL TRACK",
+                                label = "FULL",
                                 selected = startMs == 0L && endMs == safeDur,
                                 onClick = { startMs = 0L; endMs = safeDur }
                             )
@@ -5109,7 +5160,7 @@ fun ExportWavClipFullScreen(
                         ) {
                             Icon(Icons.Rounded.ContentCut, contentDescription = null, tint = Color(0xFF111111))
                             Text(
-                                text = "EXPORT 24-BIT WAV CLIP",
+                                text = "EXPORT WAV CLIP",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontFamily = tokens.displayFont,
                                     fontWeight = FontWeight.Black
