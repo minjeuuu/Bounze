@@ -15,6 +15,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -151,10 +152,6 @@ object BounzeOnlineService {
         "https://de2.api.radio-browser.info"
     )
 
-    /**
-     * Publicly maintained global FAST & IPTV M3U8 playlist aggregators.
-     * Provides thousands of verified, working live HLS (.m3u8) TV channels worldwide.
-     */
     private val globalIptvPlaylistSources = listOf(
         "IPTV-ORG" to "https://iptv-org.github.io/iptv/index.m3u",
         "FREE-TV" to "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
@@ -167,7 +164,7 @@ object BounzeOnlineService {
     )
 
     private val titleCleanupRegex = Regex(
-        """(?i)\s*[\[(]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer|mv|m/v)|lyric\s*video|lyrics|audio|hd|4k|hq|full\s*audio|remastered(?:\s*\d{4})?|live|explicit|clean)\s*[\])]"""
+        """(?i)\s*[\[(]\s*(?:official\s*(?:music\s*)?(?:video\vert{}audio\vert{}lyric\s*video\vert{}visualizer\vert{}mv\vert{}m/v)\vert{}lyric\s*video\vert{}lyrics\vert{}audio\vert{}hd\vert{}4k\vert{}hq\vert{}full\s*audio\vert{}remastered(?:\s*\d{4})?\vert{}live\vert{}explicit\vert{}clean)\s*[\])]"""
     )
     private val featCleanupRegex = Regex("""(?i)\s+(?:feat\.?|ft\.?|featuring)\s+.*$""")
     private val artistCleanupRegex = Regex("""(?i)\s*(?:-\s*topic|vevo|official\s*channel|official)$""")
@@ -194,13 +191,18 @@ object BounzeOnlineService {
         RadioGenrePack("news", "World News & Talk", "LIVE", 0xFFD9F99D)
     )
 
+    private fun normalizeSortKey(name: String): String =
+        Normalizer.normalize(name, Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase(Locale.US)
+
+    /**
+     * Complete global directory: Worldwide first, followed by every country & territory
+     * strictly sorted A–Z (accent-normalized).
+     */
     val allCountriesAndDependencies: List<RadioCountryOption> = listOf(
-        RadioCountryOption("ALL", "Worldwide"),
-        RadioCountryOption("PH", "Philippines"),
-        RadioCountryOption("US", "United States"),
-        RadioCountryOption("GB", "United Kingdom"),
-        RadioCountryOption("JP", "Japan"),
-        RadioCountryOption("KR", "South Korea"),
+        RadioCountryOption("ALL", "Worldwide")
+    ) + listOf(
         RadioCountryOption("AF", "Afghanistan"),
         RadioCountryOption("AX", "Åland Islands"),
         RadioCountryOption("AL", "Albania"),
@@ -304,6 +306,7 @@ object BounzeOnlineService {
         RadioCountryOption("IL", "Israel"),
         RadioCountryOption("IT", "Italy"),
         RadioCountryOption("JM", "Jamaica"),
+        RadioCountryOption("JP", "Japan"),
         RadioCountryOption("JE", "Jersey"),
         RadioCountryOption("JO", "Jordan"),
         RadioCountryOption("KZ", "Kazakhstan"),
@@ -360,6 +363,7 @@ object BounzeOnlineService {
         RadioCountryOption("PG", "Papua New Guinea"),
         RadioCountryOption("PY", "Paraguay"),
         RadioCountryOption("PE", "Peru"),
+        RadioCountryOption("PH", "Philippines"),
         RadioCountryOption("PL", "Poland"),
         RadioCountryOption("PT", "Portugal"),
         RadioCountryOption("PR", "Puerto Rico"),
@@ -386,6 +390,7 @@ object BounzeOnlineService {
         RadioCountryOption("SB", "Solomon Islands"),
         RadioCountryOption("SO", "Somalia"),
         RadioCountryOption("ZA", "South Africa"),
+        RadioCountryOption("KR", "South Korea"),
         RadioCountryOption("SS", "South Sudan"),
         RadioCountryOption("ES", "Spain"),
         RadioCountryOption("LK", "Sri Lanka"),
@@ -409,6 +414,8 @@ object BounzeOnlineService {
         RadioCountryOption("UG", "Uganda"),
         RadioCountryOption("UA", "Ukraine"),
         RadioCountryOption("AE", "United Arab Emirates"),
+        RadioCountryOption("GB", "United Kingdom"),
+        RadioCountryOption("US", "United States"),
         RadioCountryOption("VI", "US Virgin Islands"),
         RadioCountryOption("UY", "Uruguay"),
         RadioCountryOption("UZ", "Uzbekistan"),
@@ -419,7 +426,7 @@ object BounzeOnlineService {
         RadioCountryOption("YE", "Yemen"),
         RadioCountryOption("ZM", "Zambia"),
         RadioCountryOption("ZW", "Zimbabwe")
-    )
+    ).sortedBy { normalizeSortKey(it.name) }
 
     val featuredCountries: List<RadioCountryOption>
         get() = allCountriesAndDependencies
@@ -571,10 +578,6 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_bbc_world", "BBC World Service", "https://stream.live.vc.bbcmedia.co.uk/bbc_world_service", "news", "GB", 96, BBC_LOGO, "https://www.bbc.co.uk/worldserviceradio")
     )
 
-    /**
-     * Only verified, globally accessible, non-geo-blocked official HLS (.m3u8) fallback streams.
-     * Dead/geo-blocked private streams are never hardcoded here.
-     */
     private val verifiedFallbackIptvChannels: List<IptvChannel> = listOf(
         IptvChannel("tv_france24_en", "France 24 English", "https://static.france24.com/live/F24_EN_HI_HLS/live_web.m3u8", "https://www.google.com/s2/favicons?domain=france24.com&sz=128", "NEWS", "FR", "OFFICIAL"),
         IptvChannel("tv_dw_en", "DW News English", "https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/index.m3u8", "https://www.google.com/s2/favicons?domain=dw.com&sz=128", "NEWS", "DE", "OFFICIAL"),
@@ -672,10 +675,6 @@ object BounzeOnlineService {
         }
     }
 
-    /**
-     * Parallel 4-source online metadata & maximum-resolution artwork search:
-     * Apple Music (3000x3000), Deezer (1400x1400), TheAudioDB, and MusicBrainz Cover Art Archive.
-     */
     suspend fun searchOnlineArtworkAndTags(
         title: String,
         artist: String
@@ -860,9 +859,6 @@ object BounzeOnlineService {
         ranked
     }
 
-    /**
-     * Fetches the full official tracklist of an album via Apple Music / iTunes Lookup API.
-     */
     suspend fun fetchAlbumTracklist(
         album: String,
         artist: String
@@ -910,10 +906,6 @@ object BounzeOnlineService {
         list
     }
 
-    /**
-     * Fetches comprehensive global Radio-Browser stations using concurrent multi-mirror race
-     * with large pagination support (up to 5000 per page + offset paging).
-     */
     suspend fun fetchLiveRadioStations(
         tag: String = "all",
         query: String = "",
@@ -1039,10 +1031,6 @@ object BounzeOnlineService {
         fallback
     }
 
-    /**
-     * Loads the complete worldwide IPTV master index across 8 public M3U8 aggregators
-     * (iptv-org, Free-TV, Samsung TV Plus, Pluto TV, Plex Live, DistroTV, Rakuten TV).
-     */
     suspend fun fetchAllGlobalIptvChannels(): List<IptvChannel> = withContext(Dispatchers.IO) {
         val cacheKey = "iptv_all_worldwide_v3"
         iptvCache[cacheKey]?.let { (ts, cached) ->
@@ -1071,10 +1059,6 @@ object BounzeOnlineService {
         verifiedFallbackIptvChannels
     }
 
-    /**
-     * Fetches live public IPTV channels for any country from iptv-org + jsDelivr mirrors
-     * without injecting dead hardcoded streams.
-     */
     suspend fun fetchIptvChannelsByCountry(countryCode: String): List<IptvChannel> = withContext(Dispatchers.IO) {
         val cc = countryCode.trim().lowercase(Locale.US)
         if (cc.isBlank() || cc == "all") {
@@ -1178,9 +1162,6 @@ object BounzeOnlineService {
         }
     }
 
-    /**
-     * Quickly verifies that an HLS (.m3u8) manifest returns HTTP 2xx and valid `#EXTM3U` content.
-     */
     suspend fun verifyHlsStreamQuick(streamUrl: String): Boolean = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
@@ -1354,11 +1335,6 @@ object BounzeOnlineService {
         }
     }
 
-    /**
-     * Parallel 4-source extended track credits & technical attributes:
-     * Apple Music, Deezer (ISRC, BPM, Release Date), MusicBrainz (Composer, Producer, Lyricist),
-     * and TheAudioDB (Mood, Genre).
-     */
     suspend fun fetchExtendedTrackCredits(
         title: String,
         artist: String
@@ -1539,9 +1515,6 @@ object BounzeOnlineService {
         result
     }
 
-    /**
-     * Parallel 3-source Artist Biography, Portrait, Discography & Stats Finder.
-     */
     suspend fun fetchArtistBio(artist: String): ArtistBioInfo? = withContext(Dispatchers.IO) {
         val clean = artist
             .replace(artistCleanupRegex, "")
