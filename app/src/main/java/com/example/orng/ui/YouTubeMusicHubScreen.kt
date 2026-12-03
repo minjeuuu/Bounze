@@ -1,5 +1,7 @@
 package com.example.orng.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -151,6 +153,21 @@ fun YouTubeMusicHubScreen(
         offlineDownloads.filter { it.isVideo }.map { it.videoId }.toSet()
     }
 
+    fun launchYouTubeScopeOAuth() {
+        val oauthUrl = YouTubePersonalLibraryClient.buildSupabaseYouTubeOAuthUrl(
+            supabaseUrl = "https://ufqtebcxewldpchxrhsl.supabase.co",
+            redirectUri = "com.anmnso.bounze://login-callback"
+        )
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(oauthUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            onSignInGoogle()
+        }
+    }
+
     fun syncPersonalLibrary(showFeedback: Boolean = false) {
         scope.launch {
             isSyncingPersonalLib = true
@@ -161,7 +178,7 @@ fun YouTubeMusicHubScreen(
                 if (snap.connected) {
                     onShowToast("Synced ${snap.likedTracks.size} liked songs & ${snap.playlists.size} playlists!")
                 } else {
-                    onShowToast(snap.errorMessage ?: "Connect Google YouTube access to sync your library")
+                    onShowToast(snap.errorMessage ?: "Tap LINK YT to authorize YouTube Music library access")
                 }
             }
         }
@@ -401,7 +418,7 @@ fun YouTubeMusicHubScreen(
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = when (section) {
-                                    "MY_YT" -> if (personalLib.channelTitle.isNotBlank()) personalLib.channelTitle.uppercase(Locale.US) else "MY YOUTUBE MUSIC"
+                                    "MY_YT" -> "MY HUB"
                                     "FOR_YOU" -> if (googleAccount.isSignedIn) "FOR ${googleAccount.displayName.uppercase(Locale.US)}" else "FOR YOU MIX"
                                     "CHARTS" -> "TOP CHARTS"
                                     "CURATED" -> "CURATED LAB"
@@ -463,7 +480,7 @@ fun YouTubeMusicHubScreen(
                     }
 
                     val tabs = listOf(
-                        Quad("MY_YT", Icons.Rounded.LibraryMusic, "MY YT", Color(0xFFCCFF00)),
+                        Quad("MY_YT", Icons.Rounded.LibraryMusic, "MY HUB", Color(0xFFCCFF00)),
                         Quad("FOR_YOU", Icons.Rounded.AutoAwesome, "FOR YOU", Color(0xFF8CFF9B)),
                         Quad("HOME", Icons.Rounded.Home, "MOODS", Color(0xFFFFD84D)),
                         Quad("CHARTS", Icons.Rounded.Leaderboard, "CHARTS", Color(0xFFFF9DE2)),
@@ -560,10 +577,10 @@ fun YouTubeMusicHubScreen(
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
-                                            text = if (personalLib.connected) {
-                                                "LIVE YOUTUBE MUSIC LIBRARY"
-                                            } else {
-                                                "CONNECT YOUR YOUTUBE MUSIC"
+                                            text = when {
+                                                personalLib.connected -> "LIVE YOUTUBE MUSIC LIBRARY"
+                                                googleAccount.isSignedIn -> "GRANT YOUTUBE READ ACCESS"
+                                                else -> "CONNECT YOUR YOUTUBE MUSIC"
                                             },
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = tokens.monoFont,
@@ -573,10 +590,13 @@ fun YouTubeMusicHubScreen(
                                             color = if (personalLib.connected) Color(0xFFCCFF00) else Color(0xFFFFD84D)
                                         )
                                         Text(
-                                            text = if (personalLib.connected) {
-                                                "${personalLib.likedTracks.size} Liked · ${personalLib.playlists.size} Playlists · ${personalLib.subscribedArtists.size} Artists"
-                                            } else {
-                                                personalLib.errorMessage ?: "Sign in with Google YouTube access to load your real playlists & likes."
+                                            text = when {
+                                                personalLib.connected ->
+                                                    "${personalLib.likedTracks.size} Liked · ${personalLib.playlists.size} Playlists · ${personalLib.subscribedArtists.size} Artists"
+                                                googleAccount.isSignedIn ->
+                                                    "Signed in as ${googleAccount.displayName}. Tap LINK YT once to sync your real playlists & likes."
+                                                else ->
+                                                    personalLib.errorMessage ?: "Sign in with Google YouTube access to load your real playlists & likes."
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color.White,
@@ -588,18 +608,25 @@ fun YouTubeMusicHubScreen(
 
                                 Spacer(Modifier.width(8.dp))
                                 OrngPillBadge(
-                                    text = if (personalLib.connected) "SYNC" else "CONNECT",
+                                    text = when {
+                                        personalLib.connected -> "SYNC"
+                                        googleAccount.isSignedIn -> "LINK YT"
+                                        else -> "CONNECT"
+                                    },
                                     bgColor = if (personalLib.connected) Color(0xFFCCFF00) else Color(0xFFFFD84D),
                                     contentColor = Color(0xFF111111),
                                     useMono = true,
                                     modifier = Modifier.bouncyClick {
-                                        if (personalLib.connected) syncPersonalLibrary(showFeedback = true)
-                                        else onSignInGoogle()
+                                        when {
+                                            personalLib.connected -> syncPersonalLibrary(showFeedback = true)
+                                            googleAccount.isSignedIn -> launchYouTubeScopeOAuth()
+                                            else -> launchYouTubeScopeOAuth()
+                                        }
                                     }
                                 )
                             }
 
-                            // My YouTube Music Sub-Tabs (LIKED / PLAYLISTS / ARTISTS / SAVED)
+                            // My Hub Sub-Tabs (LIKED / PLAYLISTS / ARTISTS / SAVED)
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(
                                     Quad("LIKED", Icons.Rounded.Favorite, "LIKED", Color(0xFFCCFF00)),
@@ -1058,18 +1085,18 @@ fun YouTubeMusicHubScreen(
                                             text = if (personalLib.connected) {
                                                 "Like songs in YouTube Music and tap SYNC to see them here."
                                             } else {
-                                                "Sign in with Google and grant YouTube read access to load your real Liked Songs, Playlists, and Subscribed Artists."
+                                                "Tap LINK YOUTUBE MUSIC below to grant read-only YouTube permission so your real Liked Songs, Playlists, and Subscribed Artists appear here."
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = tokens.palette.inkMuted
                                         )
                                         BrutalMechanicalButton(
-                                            onClick = { if (personalLib.connected) syncPersonalLibrary(true) else onSignInGoogle() },
+                                            onClick = { if (personalLib.connected) syncPersonalLibrary(true) else launchYouTubeScopeOAuth() },
                                             containerColor = Color(0xFFCCFF00),
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
                                         ) {
                                             Text(
-                                                text = if (personalLib.connected) "REFRESH LIKED MUSIC" else "SIGN IN WITH GOOGLE",
+                                                text = if (personalLib.connected) "REFRESH LIKED MUSIC" else "LINK YOUTUBE MUSIC",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                                 color = Color(0xFF111111)
                                             )
@@ -1153,17 +1180,30 @@ fun YouTubeMusicHubScreen(
                         } else if (personalLib.playlists.isEmpty()) {
                             item {
                                 OrngCard(containerColor = tokens.palette.surface) {
-                                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text(
-                                            text = if (personalLib.connected) "NO PLAYLISTS YET" else "CONNECT TO VIEW PLAYLISTS",
+                                            text = if (personalLib.connected) "NO PLAYLISTS YET" else "LINK YOUTUBE TO VIEW PLAYLISTS",
                                             style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                                             color = tokens.palette.ink
                                         )
                                         Text(
-                                            text = "Your YouTube Music playlists appear here as soon as your Google account is connected.",
+                                            text = "Your YouTube Music playlists appear here as soon as YouTube read access is linked.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = tokens.palette.inkMuted
                                         )
+                                        if (!personalLib.connected) {
+                                            BrutalMechanicalButton(
+                                                onClick = { launchYouTubeScopeOAuth() },
+                                                containerColor = Color(0xFF7CD4FF),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                                            ) {
+                                                Text(
+                                                    text = "LINK YOUTUBE MUSIC",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                    color = Color(0xFF111111)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1196,7 +1236,7 @@ fun YouTubeMusicHubScreen(
                                             color = tokens.palette.ink
                                         )
                                         Text(
-                                            text = "Connect Google YouTube access to browse your subscribed artists and channels.",
+                                            text = "Link Google YouTube access to browse your subscribed artists and channels.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = tokens.palette.inkMuted
                                         )
