@@ -61,12 +61,7 @@ import com.example.orng.lyrics.VoiceSyncGranularity
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import java.util.Locale
 
-/**
- * Composable helper that runs the 60 FPS Voice-Sync tracker against `AudioAnalysisBus.telemetry`
- * for the currently active lyric line.
- */
 @Composable
 fun rememberLiveVocalSyncState(
     activeLineIndex: Int,
@@ -103,7 +98,6 @@ fun rememberLiveVocalSyncState(
         }
     }
 
-    // Immediate update when positionMs jumps (e.g., user scrubs or taps a line)
     LaunchedEffect(positionMs, telemetry.midEnergy) {
         if (plan != null) {
             snapshot = tracker.step(
@@ -119,11 +113,6 @@ fun rememberLiveVocalSyncState(
     return plan to snapshot
 }
 
-/**
- * Compact Neo-Brutalist Voice-Sync Control Strip:
- * Shows live vocal formant activity bars, auto-calibrated vocal drift in ms,
- * Voice-Sync toggle, and SYLLABLE / WORD / LINE mode switcher.
- */
 @Composable
 fun VocalSyncStatusStrip(
     voiceSyncEnabled: Boolean,
@@ -151,7 +140,6 @@ fun VocalSyncStatusStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Voice-Lock Toggle Pill
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
@@ -182,7 +170,6 @@ fun VocalSyncStatusStrip(
             )
         }
 
-        // Live Vocal Formant Meter (5 bars reacting to 300Hz–3.4kHz singing voice energy)
         Canvas(
             modifier = Modifier
                 .width(34.dp)
@@ -204,7 +191,6 @@ fun VocalSyncStatusStrip(
             }
         }
 
-        // Live Auto-Drift Telemetry
         Text(
             text = if (voiceSyncEnabled) {
                 val sign = if (snapshot.autoDriftMs >= 0L) "+" else ""
@@ -221,7 +207,6 @@ fun VocalSyncStatusStrip(
             modifier = Modifier.weight(1f)
         )
 
-        // Granularity Cycle Button (SYLLABLE -> WORD -> LINE)
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
@@ -254,12 +239,6 @@ fun VocalSyncStatusStrip(
     }
 }
 
-/**
- * Word-by-Word & Syllable-by-Syllable Voice-Synced Karaoke Line Renderer.
- * - In `SYLLABLE` mode: highlights each individual syllable with a live glow pill & spring bounce.
- * - In `WORD` mode: highlights each word cleanly as the singer moves through the phrase.
- * - In `LINE` mode: renders standard crisp full-line typography.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VoiceSyncedSyllableLine(
@@ -351,7 +330,6 @@ fun VoiceSyncedSyllableLine(
                     )
                 }
             } else {
-                // SYLLABLE-BY-SYLLABLE KARAOKE RENDERING
                 val styledWord = buildAnnotatedString {
                     word.syllables.forEach { syl ->
                         val sylSung = progress >= syl.endFrac
