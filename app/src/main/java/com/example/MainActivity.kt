@@ -89,6 +89,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -124,6 +125,7 @@ import com.example.orng.auth.GoogleAuthManager
 import com.example.orng.data.TrackEntity
 import com.example.orng.data.TrackSanitizer
 import com.example.orng.lyrics.LrcParser
+import com.example.orng.online.YouTubeMusicService
 import com.example.orng.ui.AudioSignalInfoDialog
 import com.example.orng.ui.AuthSignInDialog
 import com.example.orng.ui.BounzeAppIconManager
@@ -171,6 +173,7 @@ private data class NavDest(val label: String, val icon: ImageVector, val testTag
 class MainActivity : ComponentActivity() {
     private val viewModel: OrngViewModel by viewModels()
     private val volumePulseTrigger = mutableStateOf<Pair<Long, Boolean>?>(null)
+    private val commandPaletteTrigger = mutableStateOf(0L)
     private val deviceVolumeState = mutableFloatStateOf(0.5f)
     private val deviceMutedState = mutableStateOf(false)
     private val isInPipModeState = mutableStateOf(false)
@@ -232,12 +235,28 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Unified incoming intent router:
-     * 1. Handles OAuth deep-link callbacks (`bounze://auth/callback`, `bounze://login-callback`,
+     * 1. OAuth deep-link callbacks (`bounze://auth/callback`, `bounze://login-callback`,
      *    `com.anmnso.bounze://login-callback`).
-     * 2. Handles external `audio/*` files opened directly in BOUNZE! from any file manager.
+     * 2. Shared YouTube / YouTube Music URLs via `Intent.ACTION_SEND`.
+     * 3. External `audio/*` files opened directly in BOUNZE! from any file manager.
      */
     private fun handleIncomingIntent(incoming: Intent?) {
-        val uri = incoming?.data ?: return
+        if (incoming == null) return
+
+        // Handle shared YouTube / stream links from other apps
+        if (incoming.action == Intent.ACTION_SEND && incoming.type == "text/plain") {
+            val sharedText = incoming.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+            if (sharedText.isNotBlank() && YouTubeMusicService.extractYouTubeVideoId(sharedText) != null) {
+                runCatching {
+                    viewModel.playYouTubeUrl(sharedText, openVideo = false) { _ ->
+                        viewModel.showToast("Loaded shared stream!")
+                    }
+                }
+                return
+            }
+        }
+
+        val uri = incoming.data ?: return
         val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
 
         if (scheme == "bounze" || scheme == "com.anmnso.bounze") {
@@ -300,23 +319,54 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            val isUp = keyCode == KeyEvent.KEYCODE_VOLUME_UP
-            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            if (am != null) {
-                val direction = if (isUp) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
-                runCatching {
-                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
+        when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                val isUp = keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                if (am != null) {
+                    val direction = if (isUp) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+                    runCatching {
+                        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
+                    }
+                    syncDeviceVolumeFromSystem()
+                    if (viewModel.playback.value.isMuted && !deviceMutedState.value) {
+                        viewModel.toggleMute()
+                    }
+                    if (viewModel.playback.value.volume < 0.99f) {
+                        viewModel.setVolume(1f)
+                    }
+                    volumePulseTrigger.value = System.nanoTime() to isUp
+                    return true
                 }
-                syncDeviceVolumeFromSystem()
-                if (viewModel.playback.value.isMuted && !deviceMutedState.value) {
-                    viewModel.toggleMute()
-                }
-                if (viewModel.playback.value.volume < 0.99f) {
-                    viewModel.setVolume(1f)
-                }
-                volumePulseTrigger.value = System.nanoTime() to isUp
+            }
+
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+                runCatching { viewModel.togglePlayPause() }
                 return true
+            }
+
+            KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                runCatching { viewModel.skipNext() }
+                return true
+            }
+
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                runCatching { viewModel.skipPrevious() }
+                return true
+            }
+
+            KeyEvent.KEYCODE_MEDIA_STOP -> {
+                if (runCatching { viewModel.playback.value.isPlaying }.getOrDefault(false)) {
+                    runCatching { viewModel.togglePlayPause() }
+                }
+                return true
+            }
+
+            KeyEvent.KEYCODE_K -> {
+                if (event?.isCtrlPressed == true) {
+                    commandPaletteTrigger.value = System.nanoTime()
+                    return true
+                }
             }
         }
         return super.onKeyDown(keyCode, event)
@@ -328,7 +378,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         syncDeviceVolumeFromSystem()
 
-        // Ensure Android 13–16 Now Playing notification permission is requested on startup
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED
@@ -364,6 +413,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 val windowSizeClass = calculateWindowSizeClass(this)
                 val pulse by volumePulseTrigger
+                val paletteTrigger by commandPaletteTrigger
                 val deviceVol by deviceVolumeState
                 val deviceMuted by deviceMutedState
                 val inPip by isInPipModeState
@@ -391,6 +441,7 @@ class MainActivity : ComponentActivity() {
                     vm = vm,
                     widthSizeClass = windowSizeClass.widthSizeClass,
                     volumePulse = pulse,
+                    commandPaletteTrigger = paletteTrigger,
                     deviceVolume = deviceVol,
                     deviceMuted = deviceMuted,
                     onDeviceVolumeChange = { setSystemMusicVolume(it) },
@@ -409,6 +460,7 @@ private fun RetroMuseRootApp(
     vm: OrngViewModel,
     widthSizeClass: WindowWidthSizeClass,
     volumePulse: Pair<Long, Boolean>? = null,
+    commandPaletteTrigger: Long = 0L,
     deviceVolume: Float = 0.5f,
     deviceMuted: Boolean = false,
     onDeviceVolumeChange: (Float) -> Unit = {},
@@ -531,12 +583,19 @@ private fun RetroMuseRootApp(
     var editingTrack by remember { mutableStateOf<TrackEntity?>(null) }
     var isNavBarVisible by remember { mutableStateOf(true) }
     var showSplash by remember { mutableStateOf(true) }
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(commandPaletteTrigger) {
+        if (commandPaletteTrigger > 0L) {
+            showCommandPalette = !showCommandPalette
+        }
+    }
 
     var showCenteredVolumeHud by remember { mutableStateOf(false) }
     LaunchedEffect(volumePulse?.first) {
         if (volumePulse != null) {
             showCenteredVolumeHud = true
-            delay(1650L)
+            delay(1800L)
             showCenteredVolumeHud = false
         }
     }
@@ -732,6 +791,14 @@ private fun RetroMuseRootApp(
         isNavBarVisible = true
     }
 
+    val noOverlayOpen = !isVideoTheaterVisible &&
+        !isNowPlayingOpen &&
+        !showSettingsDialog &&
+        !showQueueManager &&
+        !showCommandPalette &&
+        !showCreativeStudio &&
+        !showAuthDialog
+
     BackHandler(enabled = !settings.walkthroughCompleted) {
         // Unskippable first-launch walkthrough
     }
@@ -750,19 +817,18 @@ private fun RetroMuseRootApp(
     ) {
         isNowPlayingOpen = false
     }
-    BackHandler(
-        enabled = settings.walkthroughCompleted &&
-            !isVideoTheaterVisible &&
-            !isNowPlayingOpen &&
-            !showSettingsDialog &&
-            !showQueueManager &&
-            !showCommandPalette &&
-            !showCreativeStudio &&
-            !showAuthDialog &&
-            selectedTab != 0
-    ) {
+    BackHandler(enabled = settings.walkthroughCompleted && noOverlayOpen && selectedTab != 0) {
         selectedTab = 0
         isNavBarVisible = true
+    }
+    BackHandler(enabled = settings.walkthroughCompleted && noOverlayOpen && selectedTab == 0) {
+        val now = System.currentTimeMillis()
+        if (now - lastBackPressMs < 2_000L) {
+            hostActivity?.moveTaskToBack(true)
+        } else {
+            lastBackPressMs = now
+            vm.showToast("Press back again to minimize BOUNZE!")
+        }
     }
 
     OrngTheme(
@@ -1890,13 +1956,13 @@ private fun CenteredVolumeHud(
         )
         Column(
             modifier = Modifier
-                .widthIn(min = 240.dp, max = 286.dp)
+                .widthIn(min = 248.dp, max = 294.dp)
                 .clip(cardShape)
                 .background(Color(0xFF14151D))
                 .border(3.dp, levelAccent, cardShape)
                 .padding(horizontal = 18.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1988,6 +2054,35 @@ private fun CenteredVolumeHud(
                             .clip(RoundedCornerShape(3.dp))
                             .background(segColor)
                     )
+                }
+            }
+
+            // Quick-tap volume presets
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(25 to 0.25f, 50 to 0.50f, 75 to 0.75f, 100 to 1.0f).forEach { (labelPct, frac) ->
+                    val isNear = !isMuted && kotlin.math.abs(pct - labelPct) <= 6
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (isNear) levelAccent else Color(0xFF232533))
+                            .clickable { onVolumeChange(frac) }
+                            .padding(vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "$labelPct%",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 9.sp
+                            ),
+                            color = if (isNear) Color(0xFF111111) else Color.White
+                        )
+                    }
                 }
             }
         }
