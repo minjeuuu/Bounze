@@ -37,7 +37,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
@@ -87,10 +86,12 @@ import com.example.orng.lyrics.LrcParser
 import com.example.orng.lyrics.LyricLine
 import com.example.orng.lyrics.LyricsFetchStatus
 import com.example.orng.lyrics.LyricsProvider
+import com.example.orng.lyrics.LyricsTranslator
 import com.example.orng.lyrics.ParsedLyrics
+import com.example.orng.lyrics.TimedLyricLinePlan
 import com.example.orng.lyrics.VocalFrameState
-import com.example.orng.lyrics.VocalSyncGranularity
 import com.example.orng.lyrics.VocalSyncLyricsEngine
+import com.example.orng.lyrics.VoiceSyncGranularity
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -101,7 +102,8 @@ import java.util.Locale
  * - Solid opaque status-bar-padded header (zero scroll-cropping behind top buttons).
  * - Zero-delay active line sync wired directly to `LiveVocalSyncTracker.recommendedGlobalOffsetMs`
  *   and `LrcParser.activeLineIndex(...)` so delayed LRCs and soft ballad entries lock immediately.
- * - High-contrast Acid Lime active karaoke cards with syllable/word sweep & translation pills.
+ * - High-contrast Acid Lime active karaoke cards with syllable/word sweep & tri-line badges
+ *   (Original Script / Baybayin / Pronunciation + Translation).
  * - Built-in live vocal detector (SpeechRecognizer) to transcribe & timestamp lyrics directly from audio.
  * - Full-bleed edge-to-edge Manual Search modal (zero floating dialogs).
  */
@@ -261,7 +263,7 @@ fun LyricsAndStudioScreen(
         }
     }
 
-    // High-cadence real-time sync loop (~30 Hz) feeding 2-stage AutoLrcOffsetCalibrator + activeLineIndex
+    // Immediate reactive sync pass
     LaunchedEffect(parsed, linePlans, positionMs, offsetMs, isPlaying, voiceSyncEnabled, audioTelemetry, track?.id) {
         val currentIdx = LrcParser.activeLineIndex(
             parsed = parsed,
@@ -287,6 +289,7 @@ fun LyricsAndStudioScreen(
         )
     }
 
+    // High-cadence 30 Hz live vocal tracker loop
     LaunchedEffect(track?.id, parsed, linePlans, isPlaying, voiceSyncEnabled, offsetMs) {
         while (isActive) {
             if (isPlaying && parsed.isSynced && parsed.lines.isNotEmpty()) {
@@ -514,6 +517,7 @@ fun LyricsAndStudioScreen(
                             NeoBrutalKaraokeLyricsViewer(
                                 track = track,
                                 parsed = parsed,
+                                linePlans = linePlans,
                                 activeIdx = activeIdx,
                                 positionMs = positionMs,
                                 offsetMs = offsetMs,
@@ -595,6 +599,7 @@ fun LyricsAndStudioScreen(
 private fun NeoBrutalKaraokeLyricsViewer(
     track: TrackEntity,
     parsed: ParsedLyrics,
+    linePlans: List<TimedLyricLinePlan>,
     activeIdx: Int,
     positionMs: Long,
     offsetMs: Long,
@@ -662,14 +667,16 @@ private fun NeoBrutalKaraokeLyricsViewer(
                     onClick = onCycleGranularity
                 )
             }
-            NeoBrutalOptionPill(label = "-250ms", selected = false, onClick = { onNudgeOffset(-250L) })
+            NeoBrutalOptionPill(label = "-500ms", selected = false, onClick = { onNudgeOffset(-500L) })
+            NeoBrutalOptionPill(label = "-100ms", selected = false, onClick = { onNudgeOffset(-100L) })
             OrngPillBadge(
                 text = "${if (effectiveTotalOffsetMs >= 0) "+" else ""}${effectiveTotalOffsetMs}ms",
                 bgColor = Color(0xFF111111),
                 contentColor = Color(0xFFCCFF00),
                 useMono = true
             )
-            NeoBrutalOptionPill(label = "+250ms", selected = false, onClick = { onNudgeOffset(250L) })
+            NeoBrutalOptionPill(label = "+100ms", selected = false, onClick = { onNudgeOffset(100L) })
+            NeoBrutalOptionPill(label = "+500ms", selected = false, onClick = { onNudgeOffset(500L) })
             if (voiceSyncEnabled && syncSnapshot.recommendedGlobalOffsetMs != 0L) {
                 NeoBrutalOptionPill(
                     label = "LOCK OFFSET",
@@ -751,6 +758,7 @@ private fun NeoBrutalKaraokeLyricsViewer(
                 )
                 val shadowDp = if (isActive) 5.dp else 2.dp
                 val cardBg = if (isActive) Color(0xFFCCFF00) else tokens.palette.surface
+                val plan = linePlans.getOrNull(idx)
 
                 Box(
                     modifier = Modifier
@@ -784,7 +792,47 @@ private fun NeoBrutalKaraokeLyricsViewer(
                             .padding(horizontal = 14.dp, vertical = if (isActive) 14.dp else 10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (isActive && line.words.isNotEmpty()) {
+                        if (isActive && voiceSyncEnabled && plan != null && plan.syllables.isNotEmpty() && syncGranularity != VoiceSyncGranularity.LINE) {
+                            val activeSylIdx = syncSnapshot.activeSyllableIndex
+                            val activeWordIdx = syncSnapshot.activeWordIndex
+                            val annotated = buildAnnotatedString {
+                                plan.words.forEach { word ->
+                                    if (syncGranularity == VoiceSyncGranularity.SYLLABLE) {
+                                        word.syllables.forEach { syl ->
+                                            val flatIdx = plan.syllables.indexOf(syl)
+                                            val spoken = flatIdx <= activeSylIdx
+                                            withStyle(
+                                                SpanStyle(
+                                                    color = if (spoken) Color(0xFF111111) else Color(0xFF111111).copy(alpha = 0.34f),
+                                                    fontWeight = FontWeight.Black
+                                                )
+                                            ) {
+                                                append(syl.text)
+                                            }
+                                        }
+                                    } else {
+                                        val spoken = word.wordIndex <= activeWordIdx
+                                        withStyle(
+                                            SpanStyle(
+                                                color = if (spoken) Color(0xFF111111) else Color(0xFF111111).copy(alpha = 0.34f),
+                                                fontWeight = FontWeight.Black
+                                            )
+                                        ) {
+                                            append(word.text)
+                                        }
+                                    }
+                                    if (word.trailingSpace.isNotEmpty()) append(word.trailingSpace)
+                                }
+                            }
+                            Text(
+                                text = annotated,
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontSize = 24.sp,
+                                    lineHeight = 30.sp
+                                )
+                            )
+                        } else if (isActive && line.words.isNotEmpty()) {
                             val adjPos = positionMs + parsed.embeddedOffsetMs + effectiveTotalOffsetMs
                             val annotated = buildAnnotatedString {
                                 line.words.forEach { w ->
@@ -821,18 +869,38 @@ private fun NeoBrutalKaraokeLyricsViewer(
                         }
 
                         if (showTranslation && line.translation.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isActive) Color(0xFFFFD84D) else tokens.palette.surface2)
-                                    .border(1.6.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 9.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = line.translation,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isActive) Color(0xFF111111) else tokens.palette.ink
-                                )
+                            val (secondaryScript, translatedLine) = remember(line.translation) {
+                                LyricsTranslator.splitDualTranslation(line.translation)
+                            }
+                            if (secondaryScript.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isActive) Color(0xFF7CD4FF) else Color(0xFF7CD4FF).copy(alpha = 0.25f))
+                                        .border(1.5.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = secondaryScript,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Black),
+                                        color = if (isActive) Color(0xFF111111) else tokens.palette.ink
+                                    )
+                                }
+                            }
+                            if (translatedLine.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isActive) Color(0xFFFFD84D) else tokens.palette.surface2)
+                                        .border(1.6.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = translatedLine,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isActive) Color(0xFF111111) else tokens.palette.ink
+                                    )
+                                }
                             }
                         }
                     }
@@ -890,6 +958,39 @@ private fun LrcStudioPane(
                     Icon(Icons.Rounded.Timer, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                     Text("STAMP ${LrcParser.formatTimestamp(positionMs)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
                 }
+            }
+        }
+
+        if (stamped.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OrngPillBadge(
+                    text = "STAMPED ${stamped.size}/${lines.size}",
+                    bgColor = Color(0xFF111111),
+                    contentColor = Color(0xFFCCFF00),
+                    useMono = true
+                )
+                NeoBrutalOptionPill(
+                    label = "UNDO",
+                    selected = false,
+                    onClick = {
+                        if (stamped.isNotEmpty()) {
+                            stamped.removeAt(stamped.lastIndex)
+                            stampIndex = (stampIndex - 1).coerceAtLeast(0)
+                        }
+                    }
+                )
+                NeoBrutalOptionPill(
+                    label = "RESET",
+                    selected = false,
+                    onClick = {
+                        stamped.clear()
+                        stampIndex = 0
+                    }
+                )
             }
         }
 
