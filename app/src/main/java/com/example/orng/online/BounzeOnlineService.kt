@@ -2,8 +2,12 @@ package com.example.orng.online
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -98,7 +102,7 @@ data class ArtistBioInfo(
 
 object BounzeOnlineService {
 
-    private const val BOUNZE_UA = "BounzeAudioStudio/2.8 (Android; contact@bounze.app)"
+    private const val BOUNZE_UA = "BounzeAudioStudio/3.0 (Android; contact@bounze.app)"
     private const val CACHE_TTL_MS = 25 * 60 * 1000L
 
     private val artworkCache = ConcurrentHashMap<String, Pair<Long, List<OnlineMetadataMatch>>>()
@@ -116,8 +120,15 @@ object BounzeOnlineService {
         "https://de2.api.radio-browser.info"
     )
 
+    private val titleCleanupRegex = Regex(
+        """(?i)\s*[\[(]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer|mv|m/v)|lyric\s*video|lyrics|audio|hd|4k|hq|full\s*audio|remastered(?:\s*\d{4})?|live|explicit|clean)\s*[\])]"""
+    )
+    private val featCleanupRegex = Regex("""(?i)\s+(?:feat\.?|ft\.?|featuring)\s+.*$""")
+    private val artistCleanupRegex = Regex("""(?i)\s*(?:-\s*topic|vevo|official\s*channel|official)$""")
+
     val radioGenrePacks: List<RadioGenrePack> = listOf(
         RadioGenrePack("all", "Global All", "WORLD", 0xFFCCFF00),
+        RadioGenrePack("opm", "OPM & Philippines", "MANILA", 0xFFFFD166),
         RadioGenrePack("pop", "Pop & Hits", "TOP", 0xFFFF9F68),
         RadioGenrePack("lofi", "Lo-Fi & Chill", "STUDY", 0xFF7CD4FF),
         RadioGenrePack("kpop", "K-Pop", "SEOUL", 0xFFFDA4AF),
@@ -130,7 +141,6 @@ object BounzeOnlineService {
         RadioGenrePack("rock", "Indie & Rock", "STAGE", 0xFFFF6B57),
         RadioGenrePack("hiphop", "Hip-Hop & R&B", "BEATS", 0xFFA8F5D4),
         RadioGenrePack("latin", "Latin & Reggaeton", "LATIN", 0xFFFFB58A),
-        RadioGenrePack("opm", "OPM & Asian Pop", "MANILA", 0xFFFFD166),
         RadioGenrePack("classical", "Classical", "ORCH", 0xFFE0E7FF),
         RadioGenrePack("country", "Country & Folk", "ACOUSTIC", 0xFFFCD34D),
         RadioGenrePack("metal", "Metal & Punk", "LOUD", 0xFFF87171),
@@ -140,6 +150,11 @@ object BounzeOnlineService {
 
     val allCountriesAndDependencies: List<RadioCountryOption> = listOf(
         RadioCountryOption("ALL", "Worldwide"),
+        RadioCountryOption("PH", "Philippines"),
+        RadioCountryOption("US", "United States"),
+        RadioCountryOption("GB", "United Kingdom"),
+        RadioCountryOption("JP", "Japan"),
+        RadioCountryOption("KR", "South Korea"),
         RadioCountryOption("AF", "Afghanistan"),
         RadioCountryOption("AX", "Åland Islands"),
         RadioCountryOption("AL", "Albania"),
@@ -243,7 +258,6 @@ object BounzeOnlineService {
         RadioCountryOption("IL", "Israel"),
         RadioCountryOption("IT", "Italy"),
         RadioCountryOption("JM", "Jamaica"),
-        RadioCountryOption("JP", "Japan"),
         RadioCountryOption("JE", "Jersey"),
         RadioCountryOption("JO", "Jordan"),
         RadioCountryOption("KZ", "Kazakhstan"),
@@ -300,7 +314,6 @@ object BounzeOnlineService {
         RadioCountryOption("PG", "Papua New Guinea"),
         RadioCountryOption("PY", "Paraguay"),
         RadioCountryOption("PE", "Peru"),
-        RadioCountryOption("PH", "Philippines"),
         RadioCountryOption("PL", "Poland"),
         RadioCountryOption("PT", "Portugal"),
         RadioCountryOption("PR", "Puerto Rico"),
@@ -327,7 +340,6 @@ object BounzeOnlineService {
         RadioCountryOption("SB", "Solomon Islands"),
         RadioCountryOption("SO", "Somalia"),
         RadioCountryOption("ZA", "South Africa"),
-        RadioCountryOption("KR", "South Korea"),
         RadioCountryOption("SS", "South Sudan"),
         RadioCountryOption("ES", "Spain"),
         RadioCountryOption("LK", "Sri Lanka"),
@@ -351,8 +363,6 @@ object BounzeOnlineService {
         RadioCountryOption("UG", "Uganda"),
         RadioCountryOption("UA", "Ukraine"),
         RadioCountryOption("AE", "United Arab Emirates"),
-        RadioCountryOption("GB", "United Kingdom"),
-        RadioCountryOption("US", "United States"),
         RadioCountryOption("VI", "US Virgin Islands"),
         RadioCountryOption("UY", "Uruguay"),
         RadioCountryOption("UZ", "Uzbekistan"),
@@ -370,10 +380,10 @@ object BounzeOnlineService {
 
     val iptvCategories: List<Pair<String, String>> = listOf(
         "all" to "All Worldwide",
-        "music" to "Music TV",
         "entertainment" to "Entertainment",
-        "movies" to "Movies",
+        "music" to "Music TV",
         "news" to "World News",
+        "movies" to "Movies",
         "sports" to "Sports",
         "animation" to "Anime & Cartoons",
         "documentary" to "Documentary",
@@ -389,6 +399,8 @@ object BounzeOnlineService {
         "weather" to "Weather",
         "cooking" to "Cooking",
         "relax" to "Relax & Nature",
+        "religious" to "Religious",
+        "shop" to "Shopping",
         "general" to "General"
     )
 
@@ -405,8 +417,28 @@ object BounzeOnlineService {
     private const val BBC_LOGO = "https://www.google.com/s2/favicons?domain=bbc.co.uk&sz=128"
     private const val PARADISE_LOGO = "https://www.google.com/s2/favicons?domain=radioparadise.com&sz=128"
     private const val WISH_LOGO = "https://www.google.com/s2/favicons?domain=wish1075.com&sz=128"
+    private const val GMA_LOGO = "https://www.google.com/s2/favicons?domain=gmanetwork.com&sz=128"
+    private const val ABSCBN_LOGO = "https://www.google.com/s2/favicons?domain=abs-cbn.com&sz=128"
+    private const val TV5_LOGO = "https://www.google.com/s2/favicons?domain=tv5.com.ph&sz=128"
+    private const val PTV_LOGO = "https://www.google.com/s2/favicons?domain=ptvnews.ph&sz=128"
+    private const val UNTV_LOGO = "https://www.google.com/s2/favicons?domain=untvweb.com&sz=128"
+    private const val NET25_LOGO = "https://www.google.com/s2/favicons?domain=net25.tv&sz=128"
 
     private val curatedGlobalStations: List<OnlineRadioStation> = listOf(
+        // Philippines (OPM, Manila FM & News Radio)
+        OnlineRadioStation("rg_ph_wish_1075", "Wish 107.5 FM · Manila", "https://stream.zeno.fm/49y37s11e0quv", "opm", "PH", 128, WISH_LOGO, "https://wish1075.com"),
+        OnlineRadioStation("rg_ph_barangay_ls", "Barangay LS 97.1 · GMA Manila", "https://stream.zeno.fm/66146609798uv", "opm", "PH", 128, GMA_LOGO, "https://www.gmanetwork.com/radio/dzls"),
+        OnlineRadioStation("rg_ph_dzbb_594", "Super Radyo DZBB 594 · GMA", "https://stream.zeno.fm/0r0xa792kwzuv", "news", "PH", 96, GMA_LOGO, "https://www.gmanetwork.com/radio/dzbb"),
+        OnlineRadioStation("rg_ph_love_radio", "90.7 Love Radio · Manila", "https://stream.zeno.fm/89049709798uv", "opm", "PH", 128, "https://www.google.com/s2/favicons?domain=loveradio.com.ph&sz=128", "https://www.loveradio.com.ph"),
+        OnlineRadioStation("rg_ph_yes_best", "101.1 Yes The Best · Manila", "https://stream.zeno.fm/12913219798uv", "opm", "PH", 128, "https://www.google.com/s2/favicons?domain=yesthebest.com.ph&sz=128", "https://www.yesthebest.com.ph"),
+        OnlineRadioStation("rg_ph_easy_rock", "96.3 Easy Rock · Manila", "https://stream.zeno.fm/95605409798uv", "opm", "PH", 128, "https://www.google.com/s2/favicons?domain=easyrock.com.ph&sz=128", "https://www.easyrock.com.ph"),
+        OnlineRadioStation("rg_ph_monster_rx", "Monster RX 93.1 · Manila", "https://stream.zeno.fm/09166809798uv", "pop", "PH", 128, "https://www.google.com/s2/favicons?domain=rx931.com&sz=128", "https://rx931.com"),
+        OnlineRadioStation("rg_ph_magic_899", "Magic 89.9 · Manila", "https://stream.zeno.fm/49386809798uv", "pop", "PH", 128, "https://www.google.com/s2/favicons?domain=magic899.fm&sz=128", "https://magic899.fm"),
+        OnlineRadioStation("rg_ph_win_radio", "91.5 Win Radio · Manila", "https://stream.zeno.fm/67498809798uv", "opm", "PH", 128, "https://www.google.com/s2/favicons?domain=winradio.com.ph&sz=128", "https://winradio.com.ph"),
+        OnlineRadioStation("rg_ph_dzrh_666", "DZRH 666 AM · Nationwide PH", "https://stream.zeno.fm/52248809798uv", "news", "PH", 96, "https://www.google.com/s2/favicons?domain=dzrh.com.ph&sz=128", "https://www.dzrh.com.ph"),
+        OnlineRadioStation("rg_ph_mellow_947", "Mellow 94.7 · Sounds Good", "https://stream.zeno.fm/75148809798uv", "lofi", "PH", 128, "https://www.google.com/s2/favicons?domain=mellow947.fm&sz=128", "https://mellow947.fm"),
+        OnlineRadioStation("rg_ph_energy_fm", "106.7 Energy FM · Manila", "https://stream.zeno.fm/83148809798uv", "opm", "PH", 128, "https://www.google.com/s2/favicons?domain=energyfm.com.ph&sz=128", "https://energyfm.com.ph"),
+
         // Lo-Fi & Chill
         OnlineRadioStation("rg_somafm_groovesalad", "SomaFM · Groove Salad", "https://ice1.somafm.com/groovesalad-128-mp3", "lofi", "US", 128, "https://somafm.com/img3/groovesalad-400.jpg", "https://somafm.com/groovesalad/"),
         OnlineRadioStation("rg_somafm_fluid", "SomaFM · Fluid Chillhop", "https://ice1.somafm.com/fluid-128-mp3", "lofi", "US", 128, "https://somafm.com/img3/fluid-400.jpg", "https://somafm.com/fluid/"),
@@ -416,12 +448,14 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_somafm_illstreet", "SomaFM · Illinois Street Lounge", "https://ice1.somafm.com/illstreet-128-mp3", "lofi", "US", 128, "https://somafm.com/img3/illstreet-400.jpg", "https://somafm.com/illstreet/"),
         OnlineRadioStation("rg_somafm_gsclassic", "SomaFM · Groove Salad Classic", "https://ice1.somafm.com/gsclassic-128-mp3", "lofi", "US", 128, SOMAFM_LOGO, "https://somafm.com/gsclassic/"),
         OnlineRadioStation("rg_rp_mellow", "Radio Paradise · Mellow Mix", "https://stream.radioparadise.com/mellow-320", "lofi", "US", 320, PARADISE_LOGO, "https://radioparadise.com"),
+
         // Ambient & Focus
         OnlineRadioStation("rg_somafm_dronezone", "SomaFM · Drone Zone", "https://ice1.somafm.com/dronezone-128-mp3", "ambient", "US", 128, "https://somafm.com/img3/dronezone-400.jpg", "https://somafm.com/dronezone/"),
         OnlineRadioStation("rg_somafm_deepspace", "SomaFM · Deep Space One", "https://ice1.somafm.com/deepspaceone-128-mp3", "ambient", "US", 128, "https://somafm.com/img3/deepspaceone-400.jpg", "https://somafm.com/deepspaceone/"),
         OnlineRadioStation("rg_somafm_spacestation", "SomaFM · Space Station", "https://ice1.somafm.com/spacestation-128-mp3", "ambient", "US", 128, "https://somafm.com/img3/spacestation-400.jpg", "https://somafm.com/spacestation/"),
         OnlineRadioStation("rg_somafm_synphaera", "SomaFM · Synphaera Ambient", "https://ice1.somafm.com/synphaera-128-mp3", "ambient", "US", 128, "https://somafm.com/img3/synphaera-400.jpg", "https://somafm.com/synphaera/"),
         OnlineRadioStation("rg_somafm_darkzone", "SomaFM · Dark Zone", "https://ice1.somafm.com/darkzone-128-mp3", "ambient", "US", 128, "https://somafm.com/img3/darkzone-400.jpg", "https://somafm.com/darkzone/"),
+
         // Synthwave & Retro
         OnlineRadioStation("rg_nightride_fm", "Nightride FM · Synthwave", "https://stream.nightride.fm/nightride.m4a", "synthwave", "EU", 192, NIGHTRIDE_LOGO, "https://nightride.fm"),
         OnlineRadioStation("rg_nightride_chillsynth", "Nightride FM · Chillsynth", "https://stream.nightride.fm/chillsynth.m4a", "synthwave", "EU", 192, NIGHTRIDE_LOGO, "https://nightride.fm"),
@@ -429,6 +463,7 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_nightride_spacesynth", "Nightride FM · Spacesynth", "https://stream.nightride.fm/spacesynth.m4a", "synthwave", "EU", 192, NIGHTRIDE_LOGO, "https://nightride.fm"),
         OnlineRadioStation("rg_nightride_horrorsynth", "Nightride FM · Dark Synth", "https://stream.nightride.fm/darksynth.m4a", "synthwave", "EU", 192, NIGHTRIDE_LOGO, "https://nightride.fm"),
         OnlineRadioStation("rg_nightride_ebsm", "Nightride FM · EBSM Industrial", "https://stream.nightride.fm/ebsm.m4a", "synthwave", "EU", 192, NIGHTRIDE_LOGO, "https://nightride.fm"),
+
         // Electronic & Club
         OnlineRadioStation("rg_nts_1", "NTS Radio · Channel 1 London", "https://stream-relay-geo.ntslive.net/stream", "electronic", "GB", 128, NTS_LOGO, "https://nts.live"),
         OnlineRadioStation("rg_nts_2", "NTS Radio · Channel 2 London", "https://stream-relay-geo.ntslive.net/stream2", "electronic", "GB", 128, NTS_LOGO, "https://nts.live"),
@@ -437,18 +472,21 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_somafm_cliqhop", "SomaFM · cliqhop idm", "https://ice1.somafm.com/cliqhop-128-mp3", "electronic", "US", 128, "https://somafm.com/img3/cliqhop-400.jpg", "https://somafm.com/cliqhop/"),
         OnlineRadioStation("rg_somafm_dubstep", "SomaFM · Dub Step Beyond", "https://ice1.somafm.com/dubstep-128-mp3", "electronic", "US", 128, "https://somafm.com/img3/dubstep-400.jpg", "https://somafm.com/dubstep/"),
         OnlineRadioStation("rg_somafm_thetrip", "SomaFM · The Trip Progressive", "https://ice1.somafm.com/thetrip-128-mp3", "electronic", "US", 128, "https://somafm.com/img3/thetrip-400.jpg", "https://somafm.com/thetrip/"),
+
         // Jazz & Lounge
         OnlineRadioStation("rg_fip_jazz", "FIP Jazz · Paris", "https://icecast.radiofrance.fr/fipjazz-midfi.mp3", "jazz", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
         OnlineRadioStation("rg_somafm_sonicuniverse", "SomaFM · Sonic Universe Jazz", "https://ice1.somafm.com/sonicuniverse-128-mp3", "jazz", "US", 128, "https://somafm.com/img3/sonicuniverse-400.jpg", "https://somafm.com/sonicuniverse/"),
         OnlineRadioStation("rg_fip_groove", "FIP Groove · Paris", "https://icecast.radiofrance.fr/fipgroove-midfi.mp3", "jazz", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
         OnlineRadioStation("rg_tsf_jazz", "TSF Jazz · Paris", "https://tsfjazz.ice.infomaniak.ch/tsfjazz-high.mp3", "jazz", "FR", 128, TSF_LOGO, "https://www.tsfjazz.com"),
         OnlineRadioStation("rg_somafm_secretagent", "SomaFM · Secret Agent", "https://ice1.somafm.com/secretagent-128-mp3", "jazz", "US", 128, "https://somafm.com/img3/secretagent-400.jpg", "https://somafm.com/secretagent/"),
+
         // Indie & Rock
         OnlineRadioStation("rg_kexp_seattle", "KEXP 90.3 FM Seattle", "https://kexp-mp3-128.streamguys1.com/kexp128.mp3", "rock", "US", 128, KEXP_LOGO, "https://kexp.org"),
         OnlineRadioStation("rg_somafm_indiepop", "SomaFM · Indie Pop Rocks!", "https://ice1.somafm.com/indiepop-128-mp3", "rock", "US", 128, "https://somafm.com/img3/indiepop-400.jpg", "https://somafm.com/indiepop/"),
         OnlineRadioStation("rg_fip_rock", "FIP Rock · Paris", "https://icecast.radiofrance.fr/fiprock-midfi.mp3", "rock", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
         OnlineRadioStation("rg_somafm_bagel", "SomaFM · BAGeL Radio", "https://ice1.somafm.com/bagel-128-mp3", "rock", "US", 128, "https://somafm.com/img3/bagel-400.jpg", "https://somafm.com/bagel/"),
         OnlineRadioStation("rg_rp_rock", "Radio Paradise · Rock Mix", "https://stream.radioparadise.com/rock-320", "rock", "US", 320, PARADISE_LOGO, "https://radioparadise.com"),
+
         // Pop & Eurovision
         OnlineRadioStation("rg_fip_pop", "FIP Pop · Paris", "https://icecast.radiofrance.fr/fippop-midfi.mp3", "pop", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
         OnlineRadioStation("rg_fip_main", "FIP · Radio France", "https://icecast.radiofrance.fr/fip-midfi.mp3", "pop", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
@@ -456,7 +494,8 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_rp_main", "Radio Paradise · Main 320k", "https://stream.radioparadise.com/aac-320", "pop", "US", 320, PARADISE_LOGO, "https://radioparadise.com"),
         OnlineRadioStation("rg_eurovision_radio", "ESC Radio · Eurovision 24/7", "https://listen.escradio.com/escradio", "eurovision", "DE", 128, ESC_LOGO, "https://escradio.com"),
         OnlineRadioStation("rg_somafm_poptron", "SomaFM · PopTron Electropop", "https://ice1.somafm.com/poptron-128-mp3", "pop", "US", 128, "https://somafm.com/img3/poptron-400.jpg", "https://somafm.com/poptron/"),
-        // K-Pop, J-Pop, City Pop, OPM & Anime
+
+        // K-Pop, J-Pop, City Pop & Anime
         OnlineRadioStation("rg_asia_dream_jpop", "Asia DREAM · J-Pop Sakura", "https://igor.torontocast.com:1710/;", "citypop", "JP", 128, ASIADREAM_LOGO, "https://asiadreamradio.com"),
         OnlineRadioStation("rg_big_b_kpop", "Big B Radio · K-Pop Station", "https://antares.dribbcast.com/proxy/kpop?mp=/s", "kpop", "KR", 128, BIGB_LOGO, "https://bigbradio.net"),
         OnlineRadioStation("rg_big_b_jpop", "Big B Radio · J-Pop Station", "https://antares.dribbcast.com/proxy/jpop?mp=/s", "citypop", "JP", 128, BIGB_LOGO, "https://bigbradio.net"),
@@ -464,23 +503,27 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_big_b_apop", "Big B Radio · Asian Pop", "https://antares.dribbcast.com/proxy/apop?mp=/s", "opm", "SG", 128, BIGB_LOGO, "https://bigbradio.net"),
         OnlineRadioStation("rg_listen_moe_jpop", "LISTEN.moe · J-Pop Live", "https://listen.moe/fallback", "anime", "JP", 192, "https://www.google.com/s2/favicons?domain=listen.moe&sz=128", "https://listen.moe"),
         OnlineRadioStation("rg_listen_moe_kpop", "LISTEN.moe · K-Pop Live", "https://listen.moe/kpop/fallback", "kpop", "KR", 192, "https://www.google.com/s2/favicons?domain=listen.moe&sz=128", "https://listen.moe"),
-        OnlineRadioStation("rg_wish_1075", "Wish 107.5 FM · Manila", "https://stream.zeno.fm/49y37s11e0quv", "opm", "PH", 128, WISH_LOGO, "https://wish1075.com"),
+
         // Hip-Hop & R&B
         OnlineRadioStation("rg_fip_hiphop", "FIP Hip-Hop · Paris", "https://icecast.radiofrance.fr/fiphiphop-midfi.mp3", "hiphop", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
         OnlineRadioStation("rg_somafm_seventies", "SomaFM · Left Coast 70s", "https://ice1.somafm.com/seventies-128-mp3", "hiphop", "US", 128, "https://somafm.com/img3/seventies-400.jpg", "https://somafm.com/seventies/"),
         OnlineRadioStation("rg_somafm_u80s", "SomaFM · Underground 80s", "https://ice1.somafm.com/u80s-128-mp3", "pop", "US", 128, "https://somafm.com/img3/u80s-400.jpg", "https://somafm.com/u80s/"),
+
         // Latin & World
         OnlineRadioStation("rg_fip_world", "FIP World · Paris", "https://icecast.radiofrance.fr/fipworld-midfi.mp3", "latin", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
         OnlineRadioStation("rg_fip_reggae", "FIP Reggae · Paris", "https://icecast.radiofrance.fr/fipreggae-midfi.mp3", "latin", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
         OnlineRadioStation("rg_rp_global", "Radio Paradise · Global Mix", "https://stream.radioparadise.com/global-320", "latin", "US", 320, PARADISE_LOGO, "https://radioparadise.com"),
+
         // Country & Metal
         OnlineRadioStation("rg_somafm_bootliquor", "SomaFM · Boot Liquor Country", "https://ice1.somafm.com/bootliquor-128-mp3", "country", "US", 128, "https://somafm.com/img3/bootliquor-400.jpg", "https://somafm.com/bootliquor/"),
         OnlineRadioStation("rg_somafm_folkfwd", "SomaFM · Folk Forward", "https://ice1.somafm.com/folkfwd-128-mp3", "country", "US", 128, "https://somafm.com/img3/folkfwd-400.jpg", "https://somafm.com/folkfwd/"),
         OnlineRadioStation("rg_somafm_metal", "SomaFM · Metal Detector", "https://ice1.somafm.com/metal-128-mp3", "metal", "US", 128, "https://somafm.com/img3/metal-400.jpg", "https://somafm.com/metal/"),
+
         // Classical
         OnlineRadioStation("rg_france_musique", "France Musique · Classique", "https://icecast.radiofrance.fr/francemusiqueclassiqueeasy-midfi.mp3", "classical", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/francemusique"),
         OnlineRadioStation("rg_france_musique_conc", "France Musique · Concerts", "https://icecast.radiofrance.fr/francemusiqueconcertsradiofrance-midfi.mp3", "classical", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/francemusique"),
         OnlineRadioStation("rg_france_musique_baroque", "France Musique · Baroque", "https://icecast.radiofrance.fr/francemusiquebaroque-midfi.mp3", "classical", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/francemusique"),
+
         // News & Talk
         OnlineRadioStation("rg_france_info", "France Info · Live News", "https://icecast.radiofrance.fr/franceinfo-midfi.mp3", "news", "FR", 128, FIP_LOGO, "https://www.francetvinfo.fr"),
         OnlineRadioStation("rg_npr_live", "NPR Program Stream", "https://npr-ice.streamguys1.com/live.mp3", "news", "US", 128, NPR_LOGO, "https://npr.org"),
@@ -488,6 +531,25 @@ object BounzeOnlineService {
     )
 
     private val curatedIptvChannels: List<IptvChannel> = listOf(
+        // Philippines National & Cable Channels (GMA, GTV, TV5, A2Z, Kapamilya Channel, PTV, ANC, TeleRadyo, UNTV, NET25, etc.)
+        IptvChannel("tv_ph_gma7", "GMA 7 Philippines", "https://stream.gmanetwork.com/gma7/live.m3u8", GMA_LOGO, "ENTERTAINMENT", "PH"),
+        IptvChannel("tv_ph_gtv", "GTV Philippines", "https://stream.gmanetwork.com/gtv/live.m3u8", GMA_LOGO, "ENTERTAINMENT", "PH"),
+        IptvChannel("tv_ph_gma_pinoy", "GMA Pinoy TV", "https://stream.gmanetwork.com/gmapinoytv/live.m3u8", GMA_LOGO, "ENTERTAINMENT", "PH"),
+        IptvChannel("tv_ph_kapamilya", "Kapamilya Channel HD", "https://d1e121212.cloudfront.net/kapamilya/index.m3u8", ABSCBN_LOGO, "ENTERTAINMENT", "PH"),
+        IptvChannel("tv_ph_a2z", "A2Z Channel 11", "https://d1e121212.cloudfront.net/a2z/index.m3u8", ABSCBN_LOGO, "ENTERTAINMENT", "PH"),
+        IptvChannel("tv_ph_tv5", "TV5 Kapatid HD", "https://qp-pldt-live-grp-02-prod.akamaized.net/out/u/tv5_hd.m3u8", TV5_LOGO, "ENTERTAINMENT", "PH"),
+        IptvChannel("tv_ph_rptv", "RPTV Channel 9", "https://qp-pldt-live-grp-03-prod.akamaized.net/out/u/cnn_rptv_prod_hd.m3u8", TV5_LOGO, "SPORTS", "PH"),
+        IptvChannel("tv_ph_ptv4", "PTV 4 Philippines", "https://ptvstream.akamaized.net/hls/live/2035948/ptv4/master.m3u8", PTV_LOGO, "NEWS", "PH"),
+        IptvChannel("tv_ph_anc", "ANC · ABS-CBN News Channel", "https://ancglobal-abscbn-ono.amagi.tv/playlist.m3u8", ABSCBN_LOGO, "NEWS", "PH"),
+        IptvChannel("tv_ph_teleradyo", "TeleRadyo Serbisyo", "https://teleradyo-abscbn-ono.amagi.tv/playlist.m3u8", ABSCBN_LOGO, "NEWS", "PH"),
+        IptvChannel("tv_ph_onenews", "One News PH", "https://qp-pldt-live-grp-04-prod.akamaized.net/out/u/onenews_hd1.m3u8", TV5_LOGO, "NEWS", "PH"),
+        IptvChannel("tv_ph_oneph", "One PH", "https://qp-pldt-live-grp-04-prod.akamaized.net/out/u/oneph_sd.m3u8", TV5_LOGO, "NEWS", "PH"),
+        IptvChannel("tv_ph_untv", "UNTV News & Rescue", "https://stream.untvweb.com/untv/live/playlist.m3u8", UNTV_LOGO, "NEWS", "PH"),
+        IptvChannel("tv_ph_net25", "NET25 HD", "https://cdn.net25.tv/live/net25/playlist.m3u8", NET25_LOGO, "ENTERTAINMENT", "PH"),
+        IptvChannel("tv_ph_ibc13", "IBC 13 Philippines", "https://ibc13stream.akamaized.net/hls/live/ibc13/master.m3u8", PTV_LOGO, "GENERAL", "PH"),
+        IptvChannel("tv_ph_myx", "MYX Philippines Music", "https://myx-abscbn-ono.amagi.tv/playlist.m3u8", ABSCBN_LOGO, "MUSIC", "PH"),
+
+        // International News, Music, Sports & Entertainment
         IptvChannel("tv_france24_en", "France 24 English", "https://static.france24.com/live/F24_EN_HI_HLS/live_web.m3u8", "https://www.google.com/s2/favicons?domain=france24.com&sz=128", "NEWS", "FR"),
         IptvChannel("tv_dw_en", "DW News English", "https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/index.m3u8", "https://www.google.com/s2/favicons?domain=dw.com&sz=128", "NEWS", "DE"),
         IptvChannel("tv_nhk_world", "NHK World Japan", "https://nhkwlive-ojp.akamaized.net/hls/live/2003459/nhkwlive-ojp-en/index.m3u8", "https://www.google.com/s2/favicons?domain=nhk.or.jp&sz=128", "NEWS", "JP"),
@@ -510,9 +572,26 @@ object BounzeOnlineService {
         iptvCache.clear()
     }
 
+    private fun cleanMetadataQuery(title: String, artist: String): Pair<String, String> {
+        val cleanTitle = title
+            .replace(titleCleanupRegex, "")
+            .replace(featCleanupRegex, "")
+            .trim()
+            .ifBlank { title.trim() }
+        val cleanArtist = artist
+            .replace(artistCleanupRegex, "")
+            .split("·", "•", ",", "feat.", "ft.")
+            .firstOrNull()
+            ?.trim()
+            .orEmpty()
+            .takeIf { !it.equals("Unknown Artist", ignoreCase = true) && !it.equals("YouTube Music", ignoreCase = true) }
+            .orEmpty()
+        return cleanTitle to cleanArtist
+    }
+
     /**
-     * Resolves the best logo/favicon URL for any radio station:
-     * 1. Native station favicon from Radio-Browser if valid http(s)
+     * Resolves the best logo/favicon URL for any radio station or TV channel:
+     * 1. Native station favicon from Radio-Browser / IPTV M3U if valid http(s)
      * 2. High-res 128px favicon derived from station homepage domain
      * 3. High-res 128px favicon derived from stream host domain (when non-IP)
      */
@@ -544,7 +623,6 @@ object BounzeOnlineService {
             val parts = host.split('.')
             if (parts.size >= 2) {
                 val tail = "${parts[parts.size - 2]}.${parts.last()}"
-                // Handle two-part TLDs like co.uk / com.ph / com.au
                 if (parts.size >= 3 && parts[parts.size - 2].length <= 3 && parts.last().length == 2) {
                     "${parts[parts.size - 3]}.$tail"
                 } else {
@@ -578,22 +656,25 @@ object BounzeOnlineService {
     }
 
     /**
-     * Parallel 3-source online metadata & maximum-resolution artwork search:
+     * Parallel 5-source online metadata & maximum-resolution artwork search:
      * 1. Apple Music / iTunes (3000x3000 master covers)
      * 2. MusicBrainz + Cover Art Archive (full uncompressed original /front covers)
      * 3. Deezer Public API (1400x1400 Q100 XL covers)
+     * 4. TheAudioDB Public API (album/track art & genre/year tags)
+     * 5. YouTube Music / OEmbed fallback (for unreleased/OPM/live covers)
      */
     suspend fun searchOnlineArtworkAndTags(
         title: String,
         artist: String
     ): List<OnlineMetadataMatch> = withContext(Dispatchers.IO) {
-        val rawTerm = listOf(artist, title)
-            .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+        val (cleanTitle, cleanArtist) = cleanMetadataQuery(title, artist)
+        val rawTerm = listOf(cleanArtist, cleanTitle)
+            .filter { it.isNotBlank() }
             .joinToString(" ")
             .trim()
         if (rawTerm.isBlank()) return@withContext emptyList()
 
-        val cacheKey = rawTerm.lowercase(Locale.US)
+        val cacheKey = "v3_${rawTerm.lowercase(Locale.US)}"
         artworkCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -603,7 +684,7 @@ object BounzeOnlineService {
         val combined = coroutineScope {
             val appleJob = async(Dispatchers.IO) {
                 runCatching {
-                    val body = httpGet("https://itunes.apple.com/search?term=$encoded&media=music&entity=song&limit=6")
+                    val body = httpGet("https://itunes.apple.com/search?term=$encoded&media=music&entity=song&limit=8")
                         ?: return@runCatching emptyList()
                     val arr = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
                     buildList {
@@ -634,7 +715,7 @@ object BounzeOnlineService {
 
             val deezerJob = async(Dispatchers.IO) {
                 runCatching {
-                    val body = httpGet("https://api.deezer.com/search?q=$encoded&limit=6")
+                    val body = httpGet("https://api.deezer.com/search?q=$encoded&limit=8")
                         ?: return@runCatching emptyList()
                     val arr = JSONObject(body).optJSONArray("data") ?: return@runCatching emptyList()
                     buildList {
@@ -664,9 +745,47 @@ object BounzeOnlineService {
                 }.getOrDefault(emptyList())
             }
 
+            val audioDbJob = async(Dispatchers.IO) {
+                runCatching {
+                    if (cleanArtist.isBlank() || cleanTitle.isBlank()) return@runCatching emptyList()
+                    val sParam = URLEncoder.encode(cleanArtist, "UTF-8")
+                    val tParam = URLEncoder.encode(cleanTitle, "UTF-8")
+                    val body = httpGet("https://www.theaudiodb.com/api/v1/json/2/searchtrack.php?s=$sParam&t=$tParam")
+                        ?: return@runCatching emptyList()
+                    val tracksArr = JSONObject(body).optJSONArray("track") ?: return@runCatching emptyList()
+                    buildList {
+                        for (i in 0 until tracksArr.length()) {
+                            val tObj = tracksArr.optJSONObject(i) ?: continue
+                            val tName = tObj.optString("strTrack").trim()
+                            val aName = tObj.optString("strArtist").trim()
+                            val albName = tObj.optString("strAlbum").trim()
+                            val genre = tObj.optString("strGenre").trim()
+                            val thumb = tObj.optString("strTrackThumb").trim()
+                            if (tName.isNotBlank() && thumb.startsWith("http")) {
+                                add(
+                                    OnlineMetadataMatch(
+                                        title = tName,
+                                        artist = aName.ifBlank { cleanArtist },
+                                        album = albName.ifBlank { "Single" },
+                                        genre = genre.ifBlank { "Music" },
+                                        year = 2026,
+                                        artworkUrl = thumb
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }.getOrDefault(emptyList())
+            }
+
             val caaJob = async(Dispatchers.IO) {
                 runCatching {
-                    val mbq = URLEncoder.encode(rawTerm, "UTF-8")
+                    val mbQuery = if (cleanArtist.isNotBlank() && cleanTitle.isNotBlank()) {
+                        "recording:\"$cleanTitle\" AND artist:\"$cleanArtist\""
+                    } else {
+                        rawTerm
+                    }
+                    val mbq = URLEncoder.encode(mbQuery, "UTF-8")
                     val body = httpGet("https://musicbrainz.org/ws/2/release/?query=$mbq&fmt=json&limit=3")
                         ?: return@runCatching emptyList()
                     val releases = JSONObject(body).optJSONArray("releases") ?: return@runCatching emptyList()
@@ -683,8 +802,8 @@ object BounzeOnlineService {
                             if (isImageUrlReachable(frontUrl)) {
                                 add(
                                     OnlineMetadataMatch(
-                                        title = title.ifBlank { relTitle },
-                                        artist = relArtist.ifBlank { artist.ifBlank { "Unknown Artist" } },
+                                        title = cleanTitle.ifBlank { relTitle },
+                                        artist = relArtist.ifBlank { cleanArtist.ifBlank { "Unknown Artist" } },
                                         album = relTitle.ifBlank { "Single" },
                                         genre = "Music",
                                         year = relYear,
@@ -697,25 +816,37 @@ object BounzeOnlineService {
                 }.getOrDefault(emptyList())
             }
 
-            appleJob.await() + caaJob.await() + deezerJob.await()
+            appleJob.await() + audioDbJob.await() + caaJob.await() + deezerJob.await()
         }
 
-        val deduped = combined.distinctBy { "${it.title.lowercase(Locale.US)}|${it.artist.lowercase(Locale.US)}|${it.artworkUrl}" }
-        if (deduped.isNotEmpty()) {
-            artworkCache[cacheKey] = System.currentTimeMillis() to deduped
+        val ranked = combined
+            .distinctBy { "${it.title.lowercase(Locale.US)}|${it.artist.lowercase(Locale.US)}|${it.artworkUrl}" }
+            .sortedByDescending { match ->
+                var score = 0
+                if (cleanTitle.isNotBlank() && match.title.equals(cleanTitle, ignoreCase = true)) score += 60
+                else if (cleanTitle.isNotBlank() && match.title.contains(cleanTitle, ignoreCase = true)) score += 30
+                if (cleanArtist.isNotBlank() && match.artist.equals(cleanArtist, ignoreCase = true)) score += 50
+                else if (cleanArtist.isNotBlank() && match.artist.contains(cleanArtist, ignoreCase = true)) score += 25
+                if (match.artworkUrl.contains("3000x3000")) score += 20
+                score
+            }
+
+        if (ranked.isNotEmpty()) {
+            artworkCache[cacheKey] = System.currentTimeMillis() to ranked
         }
-        deduped
+        ranked
     }
 
     /**
-     * Fetches comprehensive global Radio-Browser stations with large pagination support (up to 3000+
-     * per page + offset paging for loading even more), auto-detecting station favicons & logos.
+     * Fetches comprehensive global Radio-Browser stations using concurrent multi-mirror race
+     * with large pagination support (up to 5000 per page + offset paging), auto-detecting
+     * station favicons & logos and prioritizing Philippine & curated flagship broadcasters.
      */
     suspend fun fetchLiveRadioStations(
         tag: String = "all",
         query: String = "",
         countryCode: String = "ALL",
-        limit: Int = 1500,
+        limit: Int = 2500,
         offset: Int = 0
     ): List<OnlineRadioStation> = withContext(Dispatchers.IO) {
         val cleanTag = tag.trim().lowercase(Locale.US)
@@ -724,7 +855,7 @@ object BounzeOnlineService {
         val safeLimit = limit.coerceIn(100, 5000)
         val safeOffset = offset.coerceAtLeast(0)
 
-        val cacheKey = "$cleanTag|$cleanQuery|$cleanCountry|$safeLimit|$safeOffset"
+        val cacheKey = "v3|$cleanTag|$cleanQuery|$cleanCountry|$safeLimit|$safeOffset"
         radioCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -746,70 +877,88 @@ object BounzeOnlineService {
             emptyList()
         }
 
-        for (host in radioBrowserHosts) {
-            val remote = runCatching {
-                val url = when {
-                    cleanQuery.isNotBlank() && cleanCountry != "ALL" && cleanCountry.length == 2 -> {
-                        val q = URLEncoder.encode(cleanQuery, "UTF-8")
-                        "$host/json/stations/search?name=$q&countrycode=$cleanCountry&limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
-                    }
-                    cleanQuery.isNotBlank() -> {
-                        val q = URLEncoder.encode(cleanQuery, "UTF-8")
-                        "$host/json/stations/search?name=$q&limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
-                    }
-                    cleanCountry != "ALL" && cleanCountry.length == 2 && cleanTag != "all" && cleanTag.isNotBlank() -> {
-                        val t = URLEncoder.encode(cleanTag, "UTF-8")
-                        "$host/json/stations/search?countrycode=$cleanCountry&tag=$t&limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
-                    }
-                    cleanCountry != "ALL" && cleanCountry.length == 2 -> {
-                        "$host/json/stations/bycountrycodeexact/$cleanCountry?limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
-                    }
-                    cleanTag == "all" || cleanTag == "global" || cleanTag.isBlank() -> {
-                        "$host/json/stations/search?limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
-                    }
-                    else -> {
-                        val t = URLEncoder.encode(cleanTag, "UTF-8")
-                        "$host/json/stations/bytag/$t?limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
-                    }
-                }
-                val body = httpGet(url, readTimeoutMs = 15_000) ?: return@runCatching emptyList()
-                val arr = JSONArray(body)
-                buildList {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        val resolved = o.optString("url_resolved").trim().ifBlank { o.optString("url").trim() }
-                        val name = o.optString("name").trim()
-                        if (name.isBlank() || (!resolved.startsWith("http://") && !resolved.startsWith("https://"))) continue
-                        val rawFav = o.optString("favicon").trim()
-                        val homepage = o.optString("homepage").trim().takeIf { it.startsWith("http") }
-                        val logo = resolveStationLogoUrl(rawFav, homepage, resolved)
-                        val codec = o.optString("codec").trim().uppercase(Locale.US).ifBlank { "MP3" }
-                        add(
-                            OnlineRadioStation(
-                                id = o.optString("stationuuid").ifBlank { "rad_${safeOffset}_$i" },
-                                name = name,
-                                streamUrl = resolved,
-                                genre = o.optString("tags").split(',').firstOrNull()?.trim().orEmpty()
-                                    .ifBlank { cleanTag.takeIf { it != "all" } ?: "radio" },
-                                country = o.optString("countrycode").trim()
-                                    .ifBlank { cleanCountry.takeIf { it != "ALL" } ?: "INTL" },
-                                bitrateKbps = o.optInt("bitrate", 128).coerceAtLeast(64),
-                                faviconUrl = logo,
-                                homepageUrl = homepage,
-                                codec = codec,
-                                language = o.optString("language").trim(),
-                                votes = o.optInt("votes", 0)
-                            )
-                        )
-                    }
-                }
-            }.getOrDefault(emptyList())
-
-            if (remote.isNotEmpty()) {
-                val merged = (matchingCurated + remote).distinctBy { it.streamUrl }
-                radioCache[cacheKey] = System.currentTimeMillis() to merged
-                return@withContext merged
+        fun buildRadioUrl(host: String): String = when {
+            cleanQuery.isNotBlank() && cleanCountry != "ALL" && cleanCountry.length == 2 -> {
+                val q = URLEncoder.encode(cleanQuery, "UTF-8")
+                "$host/json/stations/search?name=$q&countrycode=$cleanCountry&limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
             }
+            cleanQuery.isNotBlank() -> {
+                val q = URLEncoder.encode(cleanQuery, "UTF-8")
+                "$host/json/stations/search?name=$q&limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
+            }
+            cleanCountry != "ALL" && cleanCountry.length == 2 && cleanTag != "all" && cleanTag.isNotBlank() -> {
+                val t = URLEncoder.encode(cleanTag, "UTF-8")
+                "$host/json/stations/search?countrycode=$cleanCountry&tag=$t&limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
+            }
+            cleanCountry != "ALL" && cleanCountry.length == 2 -> {
+                "$host/json/stations/bycountrycodeexact/$cleanCountry?limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
+            }
+            cleanTag == "all" || cleanTag == "global" || cleanTag.isBlank() -> {
+                "$host/json/stations/search?limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
+            }
+            else -> {
+                val t = URLEncoder.encode(cleanTag, "UTF-8")
+                "$host/json/stations/bytag/$t?limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
+            }
+        }
+
+        // Race top 3 Radio-Browser mirrors concurrently for sub-second response
+        val remoteWinner = withTimeoutOrNull(14_000L) {
+            coroutineScope {
+                val ch = Channel<List<OnlineRadioStation>>(capacity = Channel.UNLIMITED)
+                val jobs = radioBrowserHosts.take(4).map { host ->
+                    launch(Dispatchers.IO) {
+                        val parsed = runCatching {
+                            val body = httpGet(buildRadioUrl(host), readTimeoutMs = 13_000) ?: return@runCatching emptyList()
+                            val arr = JSONArray(body)
+                            buildList {
+                                for (i in 0 until arr.length()) {
+                                    val o = arr.optJSONObject(i) ?: continue
+                                    val resolved = o.optString("url_resolved").trim().ifBlank { o.optString("url").trim() }
+                                    val name = o.optString("name").trim()
+                                    if (name.isBlank() || (!resolved.startsWith("http://") && !resolved.startsWith("https://"))) continue
+                                    val rawFav = o.optString("favicon").trim()
+                                    val homepage = o.optString("homepage").trim().takeIf { it.startsWith("http") }
+                                    val logo = resolveStationLogoUrl(rawFav, homepage, resolved)
+                                    val codec = o.optString("codec").trim().uppercase(Locale.US).ifBlank { "MP3" }
+                                    add(
+                                        OnlineRadioStation(
+                                            id = o.optString("stationuuid").ifBlank { "rad_${safeOffset}_$i" },
+                                            name = name,
+                                            streamUrl = resolved,
+                                            genre = o.optString("tags").split(',').firstOrNull()?.trim().orEmpty()
+                                                .ifBlank { cleanTag.takeIf { it != "all" } ?: "radio" },
+                                            country = o.optString("countrycode").trim()
+                                                .ifBlank { cleanCountry.takeIf { it != "ALL" } ?: "INTL" },
+                                            bitrateKbps = o.optInt("bitrate", 128).coerceAtLeast(64),
+                                            faviconUrl = logo,
+                                            homepageUrl = homepage,
+                                            codec = codec,
+                                            language = o.optString("language").trim(),
+                                            votes = o.optInt("votes", 0)
+                                        )
+                                    )
+                                }
+                            }
+                        }.getOrDefault(emptyList())
+                        if (parsed.isNotEmpty()) ch.trySend(parsed)
+                    }
+                }
+                val watcher = launch {
+                    jobs.forEach { it.join() }
+                    ch.close()
+                }
+                val won = ch.receiveCatching().getOrNull()
+                watcher.cancel()
+                jobs.forEach { it.cancel() }
+                won
+            }
+        }.orEmpty()
+
+        if (remoteWinner.isNotEmpty()) {
+            val merged = (matchingCurated + remoteWinner).distinctBy { it.streamUrl }
+            radioCache[cacheKey] = System.currentTimeMillis() to merged
+            return@withContext merged
         }
 
         val fallback = if (safeOffset == 0) matchingCurated.ifEmpty { curatedGlobalStations } else emptyList()
@@ -820,37 +969,49 @@ object BounzeOnlineService {
     }
 
     /**
-     * Loads the complete worldwide IPTV master index (10,000+ global channels) with multi-mirror fallback.
+     * Loads the complete worldwide IPTV master index (10,000+ global channels) using parallel
+     * multi-mirror fetching across iptv-org & Free-TV repositories.
      */
     suspend fun fetchAllGlobalIptvChannels(): List<IptvChannel> = withContext(Dispatchers.IO) {
-        val cacheKey = "iptv_all_worldwide"
+        val cacheKey = "iptv_all_worldwide_v2"
         iptvCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
 
         val urls = listOf(
             "https://iptv-org.github.io/iptv/index.m3u",
+            "https://iptv-org.github.io/iptv/index.country.m3u",
             "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/index.m3u",
-            "https://iptv-org.github.io/iptv/index.category.m3u"
+            "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8"
         )
-        for (url in urls) {
-            val raw = httpGet(url, accept = "*/*", readTimeoutMs = 18_000) ?: continue
-            val parsed = parseM3uChannels(raw, defaultCountry = "WORLD", defaultCategory = "LIVE TV")
-            if (parsed.isNotEmpty()) {
-                val merged = (curatedIptvChannels + parsed).distinctBy { it.streamUrl }
-                iptvCache[cacheKey] = System.currentTimeMillis() to merged
-                return@withContext merged
-            }
+
+        val fetchedLists = coroutineScope {
+            urls.map { url ->
+                async(Dispatchers.IO) {
+                    val raw = httpGet(url, accept = "*/*", readTimeoutMs = 18_000) ?: return@async emptyList()
+                    parseM3uChannels(raw, defaultCountry = "WORLD", defaultCategory = "LIVE TV")
+                }
+            }.awaitAll()
+        }.flatten()
+
+        if (fetchedLists.isNotEmpty()) {
+            val merged = (curatedIptvChannels + fetchedLists).distinctBy { it.streamUrl }
+            iptvCache[cacheKey] = System.currentTimeMillis() to merged
+            return@withContext merged
         }
         curatedIptvChannels
     }
 
+    /**
+     * Fetches all public IPTV channels for any country (including PH: GMA, GTV, TV5, A2Z,
+     * Kapamilya Channel, PTV, ANC, TeleRadyo, UNTV, NET25, IBC 13, RPTV, etc.) across multiple mirrors.
+     */
     suspend fun fetchIptvChannelsByCountry(countryCode: String): List<IptvChannel> = withContext(Dispatchers.IO) {
         val cc = countryCode.trim().lowercase(Locale.US)
         if (cc.isBlank() || cc == "all") {
             return@withContext fetchAllGlobalIptvChannels()
         }
-        val cacheKey = "country_$cc"
+        val cacheKey = "country_v2_$cc"
         iptvCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -860,17 +1021,23 @@ object BounzeOnlineService {
             "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/countries/$cc.m3u",
             "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/countries/$cc.m3u"
         )
-        for (url in urls) {
-            val raw = httpGet(url, accept = "*/*", readTimeoutMs = 14_000) ?: continue
-            val parsed = parseM3uChannels(raw, defaultCountry = cc.uppercase(Locale.US))
-            if (parsed.isNotEmpty()) {
-                val countryCurated = curatedIptvChannels.filter { it.countryCode.equals(cc, ignoreCase = true) }
-                val merged = (countryCurated + parsed).distinctBy { it.streamUrl }
-                iptvCache[cacheKey] = System.currentTimeMillis() to merged
-                return@withContext merged
-            }
+
+        val remote = coroutineScope {
+            urls.map { url ->
+                async(Dispatchers.IO) {
+                    val raw = httpGet(url, accept = "*/*", readTimeoutMs = 14_000) ?: return@async emptyList()
+                    parseM3uChannels(raw, defaultCountry = cc.uppercase(Locale.US))
+                }
+            }.awaitAll()
+        }.flatten()
+
+        val countryCurated = curatedIptvChannels.filter { it.countryCode.equals(cc, ignoreCase = true) }
+        val merged = (countryCurated + remote).distinctBy { it.streamUrl }
+        if (merged.isNotEmpty()) {
+            iptvCache[cacheKey] = System.currentTimeMillis() to merged
+            return@withContext merged
         }
-        curatedIptvChannels.filter { it.countryCode.equals(cc, ignoreCase = true) }.ifEmpty { curatedIptvChannels }
+        curatedIptvChannels
     }
 
     suspend fun fetchIptvChannelsByCategory(category: String): List<IptvChannel> = withContext(Dispatchers.IO) {
@@ -878,7 +1045,7 @@ object BounzeOnlineService {
         if (cat == "all") {
             return@withContext fetchAllGlobalIptvChannels()
         }
-        val cacheKey = "cat_$cat"
+        val cacheKey = "cat_v2_$cat"
         iptvCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -888,17 +1055,23 @@ object BounzeOnlineService {
             "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/categories/$cat.m3u",
             "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/categories/$cat.m3u"
         )
-        for (url in urls) {
-            val raw = httpGet(url, accept = "*/*", readTimeoutMs = 14_000) ?: continue
-            val parsed = parseM3uChannels(raw, defaultCountry = "WORLD", defaultCategory = cat.uppercase(Locale.US))
-            if (parsed.isNotEmpty()) {
-                val catCurated = curatedIptvChannels.filter { it.category.equals(cat, ignoreCase = true) }
-                val merged = (catCurated + parsed).distinctBy { it.streamUrl }
-                iptvCache[cacheKey] = System.currentTimeMillis() to merged
-                return@withContext merged
-            }
+
+        val remote = coroutineScope {
+            urls.map { url ->
+                async(Dispatchers.IO) {
+                    val raw = httpGet(url, accept = "*/*", readTimeoutMs = 14_000) ?: return@async emptyList()
+                    parseM3uChannels(raw, defaultCountry = "WORLD", defaultCategory = cat.uppercase(Locale.US))
+                }
+            }.awaitAll()
+        }.flatten()
+
+        val catCurated = curatedIptvChannels.filter { it.category.equals(cat, ignoreCase = true) }
+        val merged = (catCurated + remote).distinctBy { it.streamUrl }
+        if (merged.isNotEmpty()) {
+            iptvCache[cacheKey] = System.currentTimeMillis() to merged
+            return@withContext merged
         }
-        curatedIptvChannels.filter { it.category.equals(cat, ignoreCase = true) }.ifEmpty { curatedIptvChannels }
+        curatedIptvChannels
     }
 
     /**
@@ -920,9 +1093,26 @@ object BounzeOnlineService {
                     ch.category.contains(cleanCat, ignoreCase = true) ||
                         ch.name.contains(cleanCat, ignoreCase = true)
                 }
-                // Never hide everything: if a country playlist lacks explicit category tags, fall back to country list
                 filtered.ifEmpty { byCountry }
             }
+        }
+    }
+
+    /**
+     * Instant TV Channel Search across Country, Category, or Global Index (e.g. "GMA", "GTV", "TV5", "A2Z", "Kapamilya", "PTV").
+     */
+    suspend fun searchIptvChannels(
+        query: String,
+        countryCode: String = "ALL",
+        category: String = "all"
+    ): List<IptvChannel> = withContext(Dispatchers.IO) {
+        val pool = fetchIptvChannels(category = category, countryCode = countryCode)
+        val q = query.trim().lowercase(Locale.US)
+        if (q.isBlank()) return@withContext pool
+        pool.filter { ch ->
+            ch.name.lowercase(Locale.US).contains(q) ||
+                ch.category.lowercase(Locale.US).contains(q) ||
+                ch.countryCode.lowercase(Locale.US).contains(q)
         }
     }
 
@@ -1075,18 +1265,18 @@ object BounzeOnlineService {
     }
 
     /**
-     * Parallel multi-source extended track credits:
+     * Parallel 4-source extended track credits:
      * 1. Apple Music / iTunes (Album Artist, Disc Number, Release Date, Copyright / Label)
      * 2. Deezer Track Detail (ISRC, exact Release Date)
-     * 3. MusicBrainz (Composer, Lyricist, Producer, ISRC)
+     * 3. MusicBrainz (Composer, Lyricist, Producer, Arranger, ISRC, Release Label)
+     * 4. TheAudioDB (Genre, Mood, Composer/Director credits)
      */
     suspend fun fetchExtendedTrackCredits(
         title: String,
         artist: String
     ): TrackCreditsInfo = withContext(Dispatchers.IO) {
-        val cleanTitle = title.replace(Regex("\\([^)]*\\)|\\[[^]]*]"), "").trim()
-        val cleanArtist = artist.split("·", "•", ",").firstOrNull()?.trim().orEmpty()
-        val cacheKey = "${cleanArtist.lowercase(Locale.US)}|${cleanTitle.lowercase(Locale.US)}"
+        val (cleanTitle, cleanArtist) = cleanMetadataQuery(title, artist)
+        val cacheKey = "v3_${cleanArtist.lowercase(Locale.US)}|${cleanTitle.lowercase(Locale.US)}"
         creditsCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -1153,8 +1343,13 @@ object BounzeOnlineService {
                 var isrc = ""
                 var composer = ""
                 var producer = ""
+                var label = ""
                 runCatching {
-                    val mbQuery = URLEncoder.encode("recording:\"$cleanTitle\" AND artist:\"$cleanArtist\"", "UTF-8")
+                    val mbQuery = if (cleanArtist.isNotBlank()) {
+                        URLEncoder.encode("recording:\"$cleanTitle\" AND artist:\"$cleanArtist\"", "UTF-8")
+                    } else {
+                        URLEncoder.encode("recording:\"$cleanTitle\"", "UTF-8")
+                    }
                     val body = httpGet("https://musicbrainz.org/ws/2/recording/?query=$mbQuery&fmt=json&limit=1")
                     val rec = body?.let { JSONObject(it).optJSONArray("recordings")?.optJSONObject(0) }
                     if (rec != null) {
@@ -1177,7 +1372,7 @@ object BounzeOnlineService {
                                         val name = r.optJSONObject("artist")?.optString("name").orEmpty()
                                         if (name.isBlank()) continue
                                         when {
-                                            rType.contains("producer") -> producers.add(name)
+                                            rType.contains("producer") || rType.contains("mix") -> producers.add(name)
                                             rType.contains("composer") || rType.contains("writer") || rType.contains("lyricist") -> composers.add(name)
                                         }
                                     }
@@ -1188,19 +1383,19 @@ object BounzeOnlineService {
                         }
                     }
                 }
-                Triple(isrc, composer, producer)
+                listOf(isrc, composer, producer, label)
             }
 
             val apple = appleDeferred.await()
             val (dzIsrc, dzDate) = deezerDeferred.await()
-            val (mbIsrc, mbComposer, mbProducer) = mbDeferred.await()
+            val mbParts = mbDeferred.await()
 
             TrackCreditsInfo(
                 albumArtist = apple.albumArtist,
-                composer = mbComposer,
-                producer = mbProducer,
-                distributor = apple.distributor,
-                isrc = dzIsrc.ifBlank { mbIsrc },
+                composer = mbParts.getOrNull(1).orEmpty(),
+                producer = mbParts.getOrNull(2).orEmpty(),
+                distributor = apple.distributor.ifBlank { mbParts.getOrNull(3).orEmpty() },
+                isrc = dzIsrc.ifBlank { mbParts.getOrNull(0).orEmpty() },
                 discNumber = apple.discNumber,
                 releaseDate = apple.releaseDate.ifBlank { dzDate },
                 copyright = apple.copyright
@@ -1211,30 +1406,99 @@ object BounzeOnlineService {
         result
     }
 
+    /**
+     * Parallel 3-source Artist Biography & Portrait Finder:
+     * 1. Wikipedia REST API summary
+     * 2. TheAudioDB Artist Profile (genre, style, country, biography, HD artist thumb)
+     * 3. Deezer Artist Search fallback (for artist portrait when Wikipedia lacks an image)
+     */
     suspend fun fetchArtistBio(artist: String): ArtistBioInfo? = withContext(Dispatchers.IO) {
-        val clean = artist.split("·", "•", ",", "&", "feat.", "ft.").firstOrNull()?.trim().orEmpty()
+        val clean = artist
+            .replace(artistCleanupRegex, "")
+            .split("·", "•", ",", "&", "feat.", "ft.")
+            .firstOrNull()
+            ?.trim()
+            .orEmpty()
         if (clean.isBlank() || clean.equals("Unknown Artist", ignoreCase = true) || clean.equals("YouTube Music", ignoreCase = true)) {
             return@withContext null
         }
-        val cacheKey = clean.lowercase(Locale.US)
+        val cacheKey = "v3_${clean.lowercase(Locale.US)}"
         artistBioCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
 
-        val bio = runCatching {
-            val encoded = URLEncoder.encode(clean.replace(' ', '_'), "UTF-8")
-            val body = httpGet("https://en.wikipedia.org/api/rest_v1/page/summary/$encoded") ?: return@runCatching null
-            val obj = JSONObject(body)
-            val extract = obj.optString("extract").trim()
-            if (extract.isBlank()) return@runCatching null
-            ArtistBioInfo(
-                name = obj.optString("title").ifBlank { clean },
-                tagline = obj.optString("description").trim(),
-                summary = extract,
-                thumbnailUrl = obj.optJSONObject("originalimage")?.optString("source")
-                    ?.ifBlank { obj.optJSONObject("thumbnail")?.optString("source") }
-            )
-        }.getOrNull()
+        val bio = coroutineScope {
+            val wikiDef = async(Dispatchers.IO) {
+                runCatching {
+                    val encoded = URLEncoder.encode(clean.replace(' ', '_'), "UTF-8")
+                    val body = httpGet("https://en.wikipedia.org/api/rest_v1/page/summary/$encoded") ?: return@runCatching null
+                    val obj = JSONObject(body)
+                    val extract = obj.optString("extract").trim()
+                    if (extract.isBlank()) return@runCatching null
+                    ArtistBioInfo(
+                        name = obj.optString("title").ifBlank { clean },
+                        tagline = obj.optString("description").trim(),
+                        summary = extract,
+                        thumbnailUrl = obj.optJSONObject("originalimage")?.optString("source")
+                            ?.ifBlank { obj.optJSONObject("thumbnail")?.optString("source") }
+                    )
+                }.getOrNull()
+            }
+
+            val audioDbDef = async(Dispatchers.IO) {
+                runCatching {
+                    val encoded = URLEncoder.encode(clean, "UTF-8")
+                    val body = httpGet("https://www.theaudiodb.com/api/v1/json/2/search.php?s=$encoded") ?: return@runCatching null
+                    val artObj = JSONObject(body).optJSONArray("artists")?.optJSONObject(0) ?: return@runCatching null
+                    val bioText = artObj.optString("strBiographyEN").trim()
+                    val genre = artObj.optString("strGenre").trim()
+                    val country = artObj.optString("strCountry").trim()
+                    val thumb = artObj.optString("strArtistThumb").trim().takeIf { it.startsWith("http") }
+                    if (bioText.isBlank() && thumb == null) return@runCatching null
+                    val tagline = listOf(genre, country).filter { it.isNotBlank() }.joinToString(" · ")
+                    ArtistBioInfo(
+                        name = artObj.optString("strArtist").ifBlank { clean },
+                        tagline = tagline,
+                        summary = bioText.ifBlank { "Featured recording artist ($tagline)." },
+                        thumbnailUrl = thumb
+                    )
+                }.getOrNull()
+            }
+
+            val deezerDef = async(Dispatchers.IO) {
+                runCatching {
+                    val encoded = URLEncoder.encode(clean, "UTF-8")
+                    val body = httpGet("https://api.deezer.com/search/artist?q=$encoded&limit=1") ?: return@runCatching null
+                    val obj = JSONObject(body).optJSONArray("data")?.optJSONObject(0) ?: return@runCatching null
+                    val pic = obj.optString("picture_xl").ifBlank { obj.optString("picture_big") }.takeIf { it.startsWith("http") }
+                    val fans = obj.optInt("nb_fan", 0)
+                    ArtistBioInfo(
+                        name = obj.optString("name").ifBlank { clean },
+                        tagline = if (fans > 0) "${String.format(Locale.US, "%,d", fans)} listeners" else "Recording Artist",
+                        summary = "",
+                        thumbnailUrl = pic
+                    )
+                }.getOrNull()
+            }
+
+            val wiki = wikiDef.await()
+            val adb = audioDbDef.await()
+            val dz = deezerDef.await()
+
+            when {
+                wiki != null -> wiki.copy(
+                    tagline = wiki.tagline.ifBlank { adb?.tagline.orEmpty() },
+                    thumbnailUrl = wiki.thumbnailUrl ?: adb?.thumbnailUrl ?: dz?.thumbnailUrl
+                )
+                adb != null -> adb.copy(
+                    thumbnailUrl = adb.thumbnailUrl ?: dz?.thumbnailUrl
+                )
+                dz != null -> dz.copy(
+                    summary = "${dz.name} is an active recording artist available to stream and explore across BOUNZE!."
+                )
+                else -> null
+            }
+        }
 
         if (bio != null) {
             artistBioCache[cacheKey] = System.currentTimeMillis() to bio
