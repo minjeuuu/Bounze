@@ -61,15 +61,6 @@ data class LiveVocalSyncSnapshot(
     val syllableSnapCount: Int = 0
 )
 
-/**
- * Real-Time Voice-Synced Word-by-Word & Syllable-by-Syllable Karaoke Engine:
- * - Works on Standard Synced LRC, Enhanced LRC (`<mm:ss.xx>`), and Unsynced lyrics.
- * - Splits any language (English, Filipino, Irish, Spanish, Hangul, Kana, CJK, Cyrillic, Greek, etc.)
- *   into phonetically-weighted syllables & words.
- * - Uses live `AudioAnalysisBus.telemetry` vocal formants (300Hz–3.4kHz) with an adaptive noise floor
- *   to detect real syllable attacks, hold during singer breath pauses, and auto-calibrate global LRC
- *   drift up to ±1,800 ms so unreliable LRC timestamps stay locked to the actual voice.
- */
 object VocalSyncLyricsEngine {
 
     private val latinVowelChars = setOf(
@@ -103,15 +94,11 @@ object VocalSyncLyricsEngine {
 
     private fun isCjkOrHangulOrKana(ch: Char): Boolean {
         val c = ch.code
-        return c in 0xAC00..0xD7AF || // Hangul Syllables
-            c in 0x3040..0x30FF ||    // Hiragana & Katakana
-            c in 0x4E00..0x9FFF       // CJK Unified Ideographs
+        return c in 0xAC00..0xD7AF ||
+            c in 0x3040..0x30FF ||
+            c in 0x4E00..0x9FFF
     }
 
-    /**
-     * Splits a single word into phonetic syllables across Latin, Filipino, Irish, Cyrillic,
-     * Greek, Hangul, Kana, and CJK scripts without losing punctuation or apostrophes.
-     */
     fun splitWordIntoSyllables(word: String): List<String> {
         if (word.isBlank()) return emptyList()
         if (word.length <= 2) return listOf(word)
@@ -155,7 +142,6 @@ object VocalSyncLyricsEngine {
             i++
         }
 
-        // Silent trailing 'e' in English words (e.g., "love", "time", "shine")
         if (nuclei.size >= 2) {
             val last = nuclei.last()
             val trailingPart = word.substring(last.first).lowercase()
@@ -226,9 +212,6 @@ object VocalSyncLyricsEngine {
         return w.coerceIn(0.65f, 3.2f)
     }
 
-    /**
-     * Builds a complete syllable-by-syllable and word-by-word timing plan for a lyric line.
-     */
     fun buildLinePlan(
         lineIndex: Int,
         line: LyricLine,
@@ -236,7 +219,6 @@ object VocalSyncLyricsEngine {
     ): TimedLyricLinePlan {
         val startMs = line.timestampMs.coerceAtLeast(0L)
         val rawSpan = (nextLineStartMs - startMs).coerceAtLeast(650L)
-        // Compress long instrumental tails so syllables finish when the singer finishes
         val vocalSpanMs = when {
             rawSpan > 7_500L -> (rawSpan * 0.74f).toLong().coerceAtLeast(2_200L)
             rawSpan > 4_500L -> (rawSpan * 0.85f).toLong().coerceAtLeast(1_500L)
@@ -244,7 +226,6 @@ object VocalSyncLyricsEngine {
         }
         val endMs = startMs + vocalSpanMs
 
-        // Case 1: Native Enhanced LRC (`<mm:ss.xx>word`)
         if (line.words.isNotEmpty()) {
             val timedWords = mutableListOf<TimedLyricWord>()
             val allSyllables = mutableListOf<TimedLyricSyllable>()
@@ -310,7 +291,6 @@ object VocalSyncLyricsEngine {
             )
         }
 
-        // Case 2: Standard Synced LRC -> Phonetic Word & Syllable Timing Plan
         val rawText = line.text.trim()
         if (rawText.isEmpty()) {
             return TimedLyricLinePlan(lineIndex, startMs, endMs, emptyList(), emptyList(), false)
@@ -392,17 +372,12 @@ object VocalSyncLyricsEngine {
         )
     }
 
-    /**
-     * Extracts human singing-voice formant energy (0f..1f) from `AudioAnalysisBus.telemetry`.
-     * Focuses on 300Hz–3.4kHz vocal presence bins while subtracting sub-bass kick-drum bleed.
-     */
     fun computeVocalFormantEnergy(telemetry: AudioTelemetry): Float {
         val bins = telemetry.fftBins
         val fftVocalBand = if (bins.size >= 20) {
             var weightedSum = 0f
             var weightTotal = 0f
             for (i in 4..18) {
-                // Peak sensitivity around 800Hz–2.4kHz (human vocal 1st/2nd formants)
                 val w = if (i in 7..14) 1.4f else 0.9f
                 weightedSum += bins[i] * w
                 weightTotal += w
@@ -420,14 +395,6 @@ object VocalSyncLyricsEngine {
     }
 }
 
-/**
- * Stateful Real-Time Syllable-Onset & Auto-Drift Voice-Lock Tracker:
- * - Active on BOTH Standard Synced LRC and Enhanced LRC (never bypassed on unreliable LRCs).
- * - Maintains an adaptive vocal noise floor so ballads and loud tracks both track accurately.
- * - Detects discrete vocal syllable attacks (spectral flux peaks with 115ms refractory debounce)
- *   and magnetically snaps the syllable cursor to the singer's real articulation.
- * - Auto-calibrates global LRC drift up to ±1,800ms using a median-filtered rolling window.
- */
 class LiveVocalSyncTracker {
     private var lastLineIndex: Int = -1
     private var lastUpdateWallMs: Long = 0L
@@ -474,7 +441,6 @@ class LiveVocalSyncTracker {
         prevVocalEnergy = rawVocal
         smoothedVocalEnergy = smoothedVocalEnergy * 0.68f + rawVocal * 0.32f
 
-        // Adaptive noise floor: tracks quiet background slowly upward, drops faster on silence
         if (isPlaying) {
             val floorRate = if (smoothedVocalEnergy < adaptiveNoiseFloor) 0.10f else 0.012f
             adaptiveNoiseFloor = (adaptiveNoiseFloor + (smoothedVocalEnergy - adaptiveNoiseFloor) * floorRate)
@@ -508,7 +474,6 @@ class LiveVocalSyncTracker {
         val effectivePosMs = positionMs + if (voiceSyncEnabled) calibratedDriftMs.toLong() else 0L
         val linearFrac = ((effectivePosMs - plan.startMs).toFloat() / spanMs.toFloat()).coerceIn(0f, 1f)
 
-        // New line transition -> reset line state & watch for real vocal entry
         if (plan.lineIndex != lastLineIndex) {
             lastLineIndex = plan.lineIndex
             voiceCursorFrac = if (voiceSyncEnabled && !isVoiceActive && linearFrac < 0.22f) 0f else linearFrac
@@ -519,7 +484,6 @@ class LiveVocalSyncTracker {
         if (!voiceSyncEnabled || !isPlaying) {
             voiceCursorFrac = linearFrac
         } else {
-            // 1. Wide-Range Auto-Drift Calibration (±1,800ms) for unreliable LRC files
             if (!lineVocalEntered && isVoiceActive) {
                 lineVocalEntered = true
                 val entryDeltaMs = (plan.startMs - positionMs).toFloat()
@@ -533,7 +497,6 @@ class LiveVocalSyncTracker {
                 }
             }
 
-            // 2. Syllable-Onset Magnetic Snapping (115ms refractory debounce)
             val currentSylIdx = plan.syllables.indexOfLast { voiceCursorFrac >= it.startFrac }
                 .coerceIn(0, plan.syllables.lastIndex)
             val isSyllableAttack = flux > onsetThreshold && (nowWall - lastSyllableSnapWallMs) >= 115L
@@ -541,7 +504,6 @@ class LiveVocalSyncTracker {
             if (isSyllableAttack && currentSylIdx < plan.syllables.lastIndex) {
                 val nextSyl = plan.syllables[currentSylIdx + 1]
                 val distToNext = nextSyl.startFrac - voiceCursorFrac
-                // Snap cleanly to the next syllable if the singer articulates it within ±16% of linear clock
                 if (distToNext in 0.005f..0.18f && nextSyl.startFrac <= linearFrac + 0.16f) {
                     voiceCursorFrac = nextSyl.startFrac + 0.004f
                     lastSyllableSnapWallMs = nowWall
@@ -549,19 +511,14 @@ class LiveVocalSyncTracker {
                 }
             }
 
-            // 3. Voice-Elastic Pacing (holds during breaths, glides smoothly on vocal sustain)
             val maxLead = if (plan.usesEnhancedTimestamps) 0.08f else 0.16f
             val maxLag = if (plan.usesEnhancedTimestamps) 0.10f else 0.18f
 
             val targetFrac = when {
-                // Singer hasn't started the line yet -> hold at start briefly instead of racing ahead
                 !lineVocalEntered && linearFrac < 0.20f -> (linearFrac * 0.25f)
-                // Singer paused mid-line for a breath -> ease gently behind linear clock
                 !isVoiceActive && silenceHoldMs in 140L..650L && linearFrac < 0.85f ->
                     (linearFrac - 0.07f).coerceAtLeast(voiceCursorFrac)
-                // Active singing -> track vocal energy & onset momentum slightly ahead
                 isVoiceActive -> (linearFrac + (smoothedVocalEnergy * 0.05f + flux * 0.08f).coerceAtMost(maxLead))
-                // Long instrumental tail after singing ended -> finish cleanly with linear clock
                 else -> linearFrac
             }.coerceIn((linearFrac - maxLag).coerceAtLeast(0f), min(1f, linearFrac + maxLead))
 
@@ -569,7 +526,6 @@ class LiveVocalSyncTracker {
             val alpha = (dtSec * catchupRate).coerceIn(0.08f, 0.72f)
             val nextFrac = voiceCursorFrac + (targetFrac - voiceCursorFrac) * alpha
 
-            // Keep monotonic forward progress unless the user scrubbed backward
             voiceCursorFrac = if (linearFrac + 0.10f < voiceCursorFrac) {
                 linearFrac
             } else {
