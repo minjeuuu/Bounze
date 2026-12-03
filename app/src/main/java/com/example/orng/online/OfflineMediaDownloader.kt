@@ -16,16 +16,20 @@ import com.example.orng.lyrics.OnlineLyricsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
@@ -35,6 +39,7 @@ import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
 
 data class OfflineDownloadItem(
@@ -66,34 +71,52 @@ data class DownloadTaskProgress(
     val status: String,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = -1L,
-    val speedKbps: Int = 0
+    val speedKbps: Int = 0,
+    val etaSeconds: Int = -1
+)
+
+data class OfflineVaultStats(
+    val totalFiles: Int = 0,
+    val audioCount: Int = 0,
+    val videoCount: Int = 0,
+    val syncedLyricsCount: Int = 0,
+    val totalSizeBytes: Long = 0L,
+    val availableStorageBytes: Long = 0L
 )
 
 /**
- * Pure Native Offline Media Downloader for BOUNZE!:
- * - Resolves official square 1000x1000 album artwork & clean studio metadata (title, artist, album,
+ * High-Speed Native Offline Media Downloader for BOUNZE!:
+ * - Resolves official square 1000x1000+ album artwork & studio metadata (title, artist, album,
  *   genre, release year) via `YouTubeOfficialMetadataResolver`.
- * - Routes Audio downloads to the Official Audio / Topic version and Video downloads to the
- *   Official Music Video / Performance Video via `YouTubeStreamVersionRouter`.
- * - Fetches & saves complete synced `.lrc` lyrics + 3-line translations alongside offline audio.
- * - Uses 2 MB chunked Range requests with exponential backoff, byte-offset resume, and automatic
- *   stream URL refresh on HTTP 403/410 CDN expiration.
- * - Supports true 1080p/720p HD offline video by natively muxing adaptive MP4 video + M4A audio
- *   via Android MediaExtractor + MediaMuxer with orientation preservation & strictly monotonic PTS.
- * - Verifies available disk space (`StatFs`) before downloading and validates final file integrity
- *   (`MediaExtractor`) before atomically committing into app-private storage.
+ * - Routes Audio downloads to Official Audio / Topic and Video downloads to Official Music Video
+ *   via `YouTubeStreamVersionRouter`.
+ * - Downloads adaptive HD Video + HQ Audio **concurrently** in parallel coroutines, then natively
+ *   muxes them into a single MP4 via Android `MediaExtractor` + `MediaMuxer` with orientation
+ *   preservation and strictly monotonic PTS normalization.
+ * - Uses anti-throttle 512 KB chunked slices for `googlevideo.com` (with automatic `?range=` to
+ *   HTTP `Range:` header fallback) and 1 MB chunks for other CDNs, plus automatic URL refresh on
+ *   HTTP 403/410 CDN expiration.
+ * - Fetches & saves complete synced `.lrc` lyrics + translations in the user's active target
+ *   language (`LyricsTranslator.activeTargetLanguageCode`).
+ * - Verifies available disk space (`StatFs`), enforces bounded concurrency (`Semaphore`), and
+ *   validates final file integrity (`MediaExtractor`) before atomically committing to storage.
  */
 object OfflineMediaDownloader {
 
-    private const val CHUNK_SIZE_BYTES = 2L * 1024L * 1024L // 2 MB chunks to prevent CDN throttling
+    private const val GOOGLE_VIDEO_CHUNK_BYTES = 512L * 1024L // 512 KB anti-throttle sweet spot
+    private const val GENERIC_CDN_CHUNK_BYTES = 1024L * 1024L // 1 MB for non-GoogleVideo CDNs
     private const val MAX_CHUNK_RETRIES = 4
     private const val MUX_BUFFER_BYTES = 2 * 1024 * 1024 // 2 MB sample buffer for 1080p keyframes
     private const val PROGRESS_EMIT_INTERVAL_MS = 120L
     private const val MIN_FREE_SPACE_BYTES = 48L * 1024L * 1024L // 48 MB safety floor
     private const val MIN_VALID_MEDIA_BYTES = 4096L
 
+    private val downloadSemaphore = Semaphore(3)
+    private val muxSemaphore = Semaphore(1)
+
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .protocols(listOf(Protocol.HTTP_1_1, Protocol.HTTP_2))
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
@@ -101,7 +124,7 @@ object OfflineMediaDownloader {
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
-            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
             .build()
     }
 
@@ -126,7 +149,11 @@ object OfflineMediaDownloader {
     fun cancelDownload(videoId: String, isVideo: Boolean) {
         val key = taskKeyFor(videoId, isVideo)
         cancelledKeys.add(key)
-        activeCalls.remove(key)?.cancel()
+        activeCalls.entries
+            .filter { it.key == key || it.key.startsWith("${key}_") }
+            .forEach { entry ->
+                activeCalls.remove(entry.key)?.cancel()
+            }
         _activeTasks.value = _activeTasks.value - key
     }
 
@@ -160,7 +187,7 @@ object OfflineMediaDownloader {
             dir.listFiles()
                 ?.filter {
                     it.isFile &&
-                        it.length() > 1024L &&
+                        it.length() > MIN_VALID_MEDIA_BYTES &&
                         !it.name.endsWith(".meta") &&
                         !it.name.endsWith(".meta.json") &&
                         !it.name.endsWith(".lrc") &&
@@ -228,6 +255,25 @@ object OfflineMediaDownloader {
         stat.availableBlocksLong * stat.blockSizeLong
     }.getOrDefault(Long.MAX_VALUE)
 
+    fun getVaultStats(context: Context): OfflineVaultStats {
+        val items = _downloads.value
+        return OfflineVaultStats(
+            totalFiles = items.size,
+            audioCount = items.count { !it.isVideo },
+            videoCount = items.count { it.isVideo },
+            syncedLyricsCount = items.count { it.hasSyncedLyrics },
+            totalSizeBytes = getTotalVaultSizeBytes(context),
+            availableStorageBytes = getAvailableStorageBytes(context)
+        )
+    }
+
+    fun formatBytes(bytes: Long): String = when {
+        bytes >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+        bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L -> String.format(Locale.US, "%d KB", bytes / 1024L)
+        else -> "$bytes B"
+    }
+
     fun cleanupStalePartFiles(context: Context) {
         val root = File(context.filesDir, "bounze_downloads")
         if (!root.exists()) return
@@ -235,6 +281,22 @@ object OfflineMediaDownloader {
         root.walkTopDown()
             .filter { it.isFile && (it.name.endsWith(".part") || it.name.endsWith(".tmp")) && it.lastModified() < cutoffMs }
             .forEach { runCatching { it.delete() } }
+    }
+
+    /**
+     * Scans the offline vault and removes any corrupted or zero-byte media files.
+     */
+    suspend fun pruneCorruptedDownloads(context: Context): Int = withContext(Dispatchers.IO) {
+        refreshDownloads(context)
+        var removed = 0
+        _downloads.value.forEach { item ->
+            val file = File(item.localPath)
+            if (!verifyMediaIntegrity(file, expectVideo = item.isVideo)) {
+                deleteDownload(context, item)
+                removed++
+            }
+        }
+        removed
     }
 
     fun deleteDownload(context: Context, item: OfflineDownloadItem) {
@@ -259,6 +321,33 @@ object OfflineMediaDownloader {
             File(context.filesDir, "bounze_downloads").deleteRecursively()
         }
         refreshDownloads(context)
+    }
+
+    /**
+     * Downloads a batch of tracks/videos (e.g., an album or playlist) using bounded concurrency.
+     */
+    suspend fun downloadBatch(
+        context: Context,
+        items: List<YtMusicItem>,
+        downloadVideo: Boolean = false,
+        preferredMaxHeight: Int = 1080
+    ): List<Result<OfflineDownloadItem>> = coroutineScope {
+        items.map { item ->
+            async(Dispatchers.IO) {
+                if (isDownloaded(context, item.videoId, downloadVideo)) {
+                    val existing = _downloads.value.firstOrNull {
+                        it.videoId == item.videoId && it.isVideo == downloadVideo
+                    }
+                    if (existing != null) return@async Result.success(existing)
+                }
+                downloadMedia(
+                    context = context,
+                    item = item,
+                    downloadVideo = downloadVideo,
+                    preferredMaxHeight = preferredMaxHeight
+                )
+            }
+        }.awaitAll()
     }
 
     /**
@@ -332,7 +421,6 @@ object OfflineMediaDownloader {
                 ) ?: return@runCatching false
                 val outDir = File(baseDir, "BOUNZE").apply { mkdirs() }
                 src.copyTo(File(outDir, "$safeName.$ext"), overwrite = true)
-                // Also copy .lrc sidecar on legacy external storage if available
                 item.lrcLocalPath?.let { lrcPath ->
                     val lrcSrc = File(lrcPath)
                     if (lrcSrc.exists()) {
@@ -370,7 +458,8 @@ object OfflineMediaDownloader {
             status: String,
             downloadedBytes: Long = 0L,
             totalBytes: Long = -1L,
-            speedKbps: Int = 0
+            speedKbps: Int = 0,
+            etaSeconds: Int = -1
         ) {
             if (cancelledKeys.contains(taskKey)) return
             _activeTasks.value = _activeTasks.value + (
@@ -382,307 +471,384 @@ object OfflineMediaDownloader {
                     status = status,
                     downloadedBytes = downloadedBytes,
                     totalBytes = totalBytes,
-                    speedKbps = speedKbps
+                    speedKbps = speedKbps,
+                    etaSeconds = etaSeconds
                 )
             )
         }
 
-        val root = File(context.filesDir, "bounze_downloads").apply { mkdirs() }
-        val subDir = File(root, if (downloadVideo) "video" else "audio").apply { mkdirs() }
-        val coverDir = File(root, "covers").apply { mkdirs() }
-        val cleanupFiles = mutableListOf<File>()
+        updateTask(-1f, "Queued...")
 
-        try {
-            cleanupStalePartFiles(context)
+        downloadSemaphore.withPermit {
+            val root = File(context.filesDir, "bounze_downloads").apply { mkdirs() }
+            val subDir = File(root, if (downloadVideo) "video" else "audio").apply { mkdirs() }
+            val coverDir = File(root, "covers").apply { mkdirs() }
+            val cleanupFiles = mutableListOf<File>()
 
-            val (ytTitle, ytArtist) = YouTubeMusicService.cleanTrackMetadata(item.title, item.artist)
-            updateTask(-1f, "Resolving official metadata & best version...")
+            try {
+                cleanupStalePartFiles(context)
 
-            // 1. Resolve official studio metadata (title, artist, album, genre, year, 1000x1000 square art)
-            val officialMeta = withTimeoutOrNull(3_500L) {
-                YouTubeOfficialMetadataResolver.resolve(
-                    videoId = rawVideoId,
-                    rawTitle = ytTitle,
-                    rawChannel = ytArtist,
-                    fallbackThumbnailUrl = item.thumbnailUrl
-                )
-            }
-            val finalTitle = officialMeta?.title?.takeIf { it.isNotBlank() } ?: ytTitle
-            val finalArtist = officialMeta?.artist?.takeIf { it.isNotBlank() } ?: ytArtist
-            val finalAlbum = officialMeta?.album?.takeIf { it.isNotBlank() } ?: item.album.ifBlank { "Offline Downloads" }
-            val finalGenre = officialMeta?.genre?.takeIf { it.isNotBlank() }
-                ?: if (downloadVideo) "Music Video" else "Audio"
-            val finalYear = officialMeta?.releaseYear.orEmpty()
+                val (ytTitle, ytArtist) = YouTubeMusicService.cleanTrackMetadata(item.title, item.artist)
+                updateTask(-1f, "Resolving official metadata & best version...")
 
-            // 2. Route to the best Official Audio (Topic) or Official Music/Performance Video
-            val routedItem = withTimeoutOrNull(4_000L) {
-                if (downloadVideo) {
-                    YouTubeStreamVersionRouter.resolveBestOfficialVideoItem(item, officialMeta)
-                } else {
-                    YouTubeStreamVersionRouter.resolveBestOfficialAudioItem(item, officialMeta)
+                // 1. Resolve official studio metadata (title, artist, album, genre, year, high-res square art)
+                val officialMeta = withTimeoutOrNull(3_500L) {
+                    YouTubeOfficialMetadataResolver.resolve(
+                        videoId = rawVideoId,
+                        rawTitle = ytTitle,
+                        rawChannel = ytArtist,
+                        fallbackThumbnailUrl = item.thumbnailUrl
+                    )
                 }
-            } ?: item
-            val effectiveVideoId = routedItem.videoId.trim().replace(Regex("[^A-Za-z0-9_\\-]"), "").ifBlank { rawVideoId }
+                val finalTitle = officialMeta?.title?.takeIf { it.isNotBlank() } ?: ytTitle
+                val finalArtist = officialMeta?.artist?.takeIf { it.isNotBlank() } ?: ytArtist
+                val finalAlbum = officialMeta?.album?.takeIf { it.isNotBlank() } ?: item.album.ifBlank { "Offline Downloads" }
+                val finalGenre = officialMeta?.genre?.takeIf { it.isNotBlank() }
+                    ?: if (downloadVideo) "Music Video" else "Audio"
+                val finalYear = officialMeta?.releaseYear.orEmpty()
 
-            // 3. Concurrently resolve streams AND fetch synced lyrics + 3-line translation for audio downloads
-            val (resolvedPrimary, fetchedLyricsPair) = coroutineScope {
-                val streamDef = async(Dispatchers.IO) {
-                    YouTubeMusicService.resolveStreams(effectiveVideoId)
-                        ?: YouTubeMusicService.resolveStreams(effectiveVideoId, forceRefresh = true)
-                        ?: if (effectiveVideoId != rawVideoId) {
-                            YouTubeMusicService.resolveStreams(rawVideoId, forceRefresh = true)
+                // 2. Route to the best Official Audio (Topic) or Official Music/Performance Video
+                val routedItem = withTimeoutOrNull(4_000L) {
+                    if (downloadVideo) {
+                        YouTubeStreamVersionRouter.resolveBestOfficialVideoItem(item, officialMeta)
+                    } else {
+                        YouTubeStreamVersionRouter.resolveBestOfficialAudioItem(item, officialMeta)
+                    }
+                } ?: item
+                val effectiveVideoId = routedItem.videoId.trim().replace(Regex("[^A-Za-z0-9_\\-]"), "").ifBlank { rawVideoId }
+
+                // 3. Concurrently resolve streams AND fetch synced lyrics + translation for audio downloads
+                val (resolvedPrimary, fetchedLyricsPair) = coroutineScope {
+                    val streamDef = async(Dispatchers.IO) {
+                        YouTubeMusicService.resolveStreams(effectiveVideoId, requireVideo = downloadVideo)
+                            ?: YouTubeMusicService.resolveStreams(effectiveVideoId, forceRefresh = true, requireVideo = downloadVideo)
+                            ?: if (effectiveVideoId != rawVideoId) {
+                                YouTubeMusicService.resolveStreams(rawVideoId, forceRefresh = true, requireVideo = downloadVideo)
+                            } else null
+                    }
+                    val lyricsDef = async(Dispatchers.IO) {
+                        if (!downloadVideo) {
+                            fetchAndTranslateOfflineLyrics(
+                                title = finalTitle,
+                                artist = finalArtist,
+                                album = finalAlbum,
+                                durationMs = item.durationSec.coerceAtLeast(180L) * 1000L
+                            )
                         } else null
+                    }
+                    streamDef.await() to lyricsDef.await()
                 }
-                val lyricsDef = async(Dispatchers.IO) {
-                    if (!downloadVideo) {
-                        fetchAndTranslateOfflineLyrics(
-                            title = finalTitle,
-                            artist = finalArtist,
-                            album = finalAlbum,
-                            durationMs = item.durationSec.coerceAtLeast(180L) * 1000L
-                        )
-                    } else null
-                }
-                streamDef.await() to lyricsDef.await()
-            }
 
-            val resolved = resolvedPrimary
-                ?: return@withContext Result.failure(IllegalStateException("Stream resolver busy — try again in a moment"))
-            val activeUserAgent = resolved.userAgent.ifBlank { YouTubeMusicService.DEFAULT_PLAYBACK_UA }
+                val resolved = resolvedPrimary
+                    ?: return@withPermit Result.failure(IllegalStateException("Stream resolver busy — try again in a moment"))
+                val activeUserAgent = resolved.userAgent.ifBlank { YouTubeMusicService.DEFAULT_PLAYBACK_UA }
 
-            // 4. Download official 1000x1000 square cover art with YouTube thumbnail fallback
-            val coverUrl = officialMeta?.artworkUrl?.takeIf { it.isNotBlank() }
-                ?: resolved.thumbnailUrl.ifBlank { item.thumbnailUrl }
-            val coverFile = File(coverDir, "$rawVideoId.jpg")
-            if (coverUrl.isNotBlank()) {
-                runCatching {
-                    val cReq = Request.Builder()
-                        .url(coverUrl)
-                        .header("User-Agent", activeUserAgent)
-                        .build()
-                    client.newCall(cReq).execute().use { cResp ->
-                        if (cResp.isSuccessful) {
-                            val tmpCover = File(coverDir, "$rawVideoId.jpg.tmp").also { cleanupFiles.add(it) }
-                            cResp.body?.byteStream()?.use { inp ->
-                                FileOutputStream(tmpCover).use { out -> inp.copyTo(out) }
-                            }
-                            if (tmpCover.length() > 1024L) {
-                                moveAtomically(tmpCover, coverFile)
+                // 4. Download official square cover art with YouTube thumbnail fallback
+                val coverUrl = officialMeta?.artworkUrl?.takeIf { it.isNotBlank() }
+                    ?: resolved.thumbnailUrl.ifBlank { item.thumbnailUrl }
+                val coverFile = File(coverDir, "$rawVideoId.jpg")
+                if (coverUrl.isNotBlank()) {
+                    runCatching {
+                        val cReq = Request.Builder()
+                            .url(coverUrl)
+                            .header("User-Agent", activeUserAgent)
+                            .build()
+                        client.newCall(cReq).execute().use { cResp ->
+                            if (cResp.isSuccessful) {
+                                val tmpCover = File(coverDir, "$rawVideoId.jpg.tmp").also { cleanupFiles.add(it) }
+                                cResp.body?.byteStream()?.use { inp ->
+                                    FileOutputStream(tmpCover).use { out -> inp.copyTo(out) }
+                                }
+                                if (tmpCover.length() > 1024L) {
+                                    moveAtomically(tmpCover, coverFile)
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            val ext = if (downloadVideo) "mp4" else "m4a"
-            val outFile = File(subDir, "$rawVideoId.$ext")
-            var resolvedQualityLabel = if (downloadVideo) "HD MP4" else "M4A HQ"
+                val ext = if (downloadVideo) "mp4" else "m4a"
+                val outFile = File(subDir, "$rawVideoId.$ext")
+                var resolvedQualityLabel = if (downloadVideo) "HD MP4" else "M4A HQ"
 
-            if (downloadVideo) {
-                val variants = resolved.videoVariants
-                val bestAdaptiveMp4 = variants.firstOrNull {
-                    !it.isMuxed &&
-                        !it.audioUrl.isNullOrBlank() &&
-                        it.height <= preferredMaxHeight &&
-                        it.id.contains("mp4", ignoreCase = true)
-                }
-                val bestMuxed = variants.firstOrNull { it.isMuxed && it.height <= preferredMaxHeight }
-                    ?: variants.firstOrNull { it.isMuxed }
-
-                var savedViaNativeMux = false
-
-                if (bestAdaptiveMp4 != null && !bestAdaptiveMp4.audioUrl.isNullOrBlank()) {
-                    val tmpVid = File(subDir, "${rawVideoId}_vid.mp4.part").also { cleanupFiles.add(it) }
-                    val tmpAud = File(subDir, "${rawVideoId}_aud.m4a.part").also { cleanupFiles.add(it) }
-                    val tmpMux = File(subDir, "${rawVideoId}_mux.mp4.part").also { cleanupFiles.add(it) }
-
-                    val videoOk = runCatching {
-                        downloadFileChunked(
-                            taskKey = taskKey,
-                            initialUrl = bestAdaptiveMp4.videoUrl,
-                            userAgent = bestAdaptiveMp4.userAgent,
-                            destFile = tmpVid,
-                            progressStart = 0.04f,
-                            progressEnd = 0.72f,
-                            phaseLabel = "HD ${bestAdaptiveMp4.label} video",
-                            onRefreshUrl = {
-                                YouTubeMusicService.resolveStreams(effectiveVideoId, forceRefresh = true)
-                                    ?.videoVariants
-                                    ?.firstOrNull { !it.isMuxed && it.height <= preferredMaxHeight && it.id.contains("mp4", true) }
-                                    ?.videoUrl
-                            },
-                            onProgress = ::updateTask
-                        )
-                    }.isSuccess
-
-                    val audioOk = videoOk && runCatching {
-                        downloadFileChunked(
-                            taskKey = taskKey,
-                            initialUrl = bestAdaptiveMp4.audioUrl,
-                            userAgent = bestAdaptiveMp4.userAgent,
-                            destFile = tmpAud,
-                            progressStart = 0.72f,
-                            progressEnd = 0.90f,
-                            phaseLabel = "HQ audio track",
-                            onRefreshUrl = {
-                                YouTubeMusicService.resolveStreams(effectiveVideoId, forceRefresh = true)?.audioStreamUrl
-                            },
-                            onProgress = ::updateTask
-                        )
-                    }.isSuccess
-
-                    if (audioOk) {
-                        updateTask(0.93f, "Muxing ${bestAdaptiveMp4.label} MP4...")
-                        val muxedOk = runCatching {
-                            muxMp4AudioVideo(videoFile = tmpVid, audioFile = tmpAud, outFile = tmpMux)
-                        }.getOrDefault(false)
-
-                        if (muxedOk && verifyMediaIntegrity(tmpMux, expectVideo = true)) {
-                            moveAtomically(tmpMux, outFile)
-                            resolvedQualityLabel = bestAdaptiveMp4.label
-                            savedViaNativeMux = true
-                        }
+                if (downloadVideo) {
+                    val variants = resolved.videoVariants
+                    val bestAdaptiveMp4 = variants.firstOrNull {
+                        !it.isMuxed &&
+                            !it.audioUrl.isNullOrBlank() &&
+                            it.height <= preferredMaxHeight &&
+                            it.id.contains("mp4", ignoreCase = true)
                     }
-                    tmpVid.delete()
-                    tmpAud.delete()
-                    if (!savedViaNativeMux) tmpMux.delete()
-                }
+                    val bestMuxed = variants.firstOrNull { it.isMuxed && !it.isHls && it.height <= preferredMaxHeight }
+                        ?: variants.firstOrNull { it.isMuxed && !it.isHls }
 
-                if (!savedViaNativeMux) {
-                    val directUrl = bestMuxed?.videoUrl
-                        ?: resolved.videoStreamUrl?.takeIf { !it.contains(".m3u8", ignoreCase = true) }
-                        ?: resolved.audioStreamUrl
-                    val ua = bestMuxed?.userAgent ?: activeUserAgent
-                    if (directUrl.isNullOrBlank()) {
-                        return@withContext Result.failure(IllegalStateException("No downloadable progressive video stream available"))
+                    var savedViaNativeMux = false
+
+                    if (bestAdaptiveMp4 != null && !bestAdaptiveMp4.audioUrl.isNullOrBlank()) {
+                        val tmpVid = File(subDir, "${rawVideoId}_vid.mp4.part").also { cleanupFiles.add(it) }
+                        val tmpAud = File(subDir, "${rawVideoId}_aud.m4a.part").also { cleanupFiles.add(it) }
+                        val tmpMux = File(subDir, "${rawVideoId}_mux.mp4.part").also { cleanupFiles.add(it) }
+
+                        val vidBytes = AtomicLong(0L)
+                        val audBytes = AtomicLong(0L)
+                        val vidTotal = AtomicLong(-1L)
+                        val audTotal = AtomicLong(-1L)
+                        val parallelStartMs = System.currentTimeMillis()
+                        val lastCombinedEmit = AtomicLong(0L)
+
+                        fun emitCombined(force: Boolean = false) {
+                            val now = System.currentTimeMillis()
+                            if (!force && now - lastCombinedEmit.get() < PROGRESS_EMIT_INTERVAL_MS) return
+                            lastCombinedEmit.set(now)
+                            val done = vidBytes.get() + audBytes.get()
+                            val vt = vidTotal.get()
+                            val at = audTotal.get()
+                            val total = if (vt > 0L && at > 0L) vt + at else -1L
+                            val elapsedSec = ((now - parallelStartMs) / 1000.0).coerceAtLeast(0.2)
+                            val speedKbps = ((done / 1024.0) / elapsedSec).toInt().coerceAtLeast(0)
+                            val etaSec = if (total > done && speedKbps > 0) {
+                                (((total - done) / 1024.0) / speedKbps).toInt().coerceAtLeast(1)
+                            } else -1
+                            if (total > 0L) {
+                                val frac = (done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                                val mapped = 0.04f + frac * 0.86f
+                                updateTask(
+                                    mapped,
+                                    String.format(
+                                        Locale.US,
+                                        "HD %s · %.1f/%.1f MB (%d KB/s)",
+                                        bestAdaptiveMp4.label,
+                                        done / (1024f * 1024f),
+                                        total / (1024f * 1024f),
+                                        speedKbps
+                                    ),
+                                    done,
+                                    total,
+                                    speedKbps,
+                                    etaSec
+                                )
+                            } else {
+                                updateTask(
+                                    -1f,
+                                    String.format(Locale.US, "HD %s · %.1f MB (%d KB/s)", bestAdaptiveMp4.label, done / (1024f * 1024f), speedKbps),
+                                    done,
+                                    -1L,
+                                    speedKbps,
+                                    -1
+                                )
+                            }
+                        }
+
+                        // Download Video and Audio streams CONCURRENTLY for maximum speed
+                        val (videoOk, audioOk) = coroutineScope {
+                            val vDef = async(Dispatchers.IO) {
+                                runCatching {
+                                    downloadFileChunked(
+                                        taskKey = "${taskKey}_v",
+                                        parentCancelKey = taskKey,
+                                        initialUrl = bestAdaptiveMp4.videoUrl,
+                                        userAgent = bestAdaptiveMp4.userAgent,
+                                        destFile = tmpVid,
+                                        progressStart = 0f,
+                                        progressEnd = 1f,
+                                        phaseLabel = "HD ${bestAdaptiveMp4.label} video",
+                                        onRefreshUrl = {
+                                            YouTubeMusicService.resolveStreams(effectiveVideoId, forceRefresh = true, requireVideo = true)
+                                                ?.videoVariants
+                                                ?.firstOrNull { !it.isMuxed && it.height <= preferredMaxHeight && it.id.contains("mp4", true) }
+                                                ?.videoUrl
+                                        },
+                                        onProgress = { _, _, done, total, _, _ ->
+                                            vidBytes.set(done)
+                                            if (total > 0L) vidTotal.set(total)
+                                            emitCombined()
+                                        }
+                                    )
+                                }.isSuccess
+                            }
+                            val aDef = async(Dispatchers.IO) {
+                                runCatching {
+                                    downloadFileChunked(
+                                        taskKey = "${taskKey}_a",
+                                        parentCancelKey = taskKey,
+                                        initialUrl = bestAdaptiveMp4.audioUrl,
+                                        userAgent = bestAdaptiveMp4.userAgent,
+                                        destFile = tmpAud,
+                                        progressStart = 0f,
+                                        progressEnd = 1f,
+                                        phaseLabel = "HQ audio track",
+                                        onRefreshUrl = {
+                                            YouTubeMusicService.resolveStreams(effectiveVideoId, forceRefresh = true)?.audioStreamUrl
+                                        },
+                                        onProgress = { _, _, done, total, _, _ ->
+                                            audBytes.set(done)
+                                            if (total > 0L) audTotal.set(total)
+                                            emitCombined()
+                                        }
+                                    )
+                                }.isSuccess
+                            }
+                            vDef.await() to aDef.await()
+                        }
+
+                        if (videoOk && audioOk) {
+                            emitCombined(force = true)
+                            updateTask(0.93f, "Muxing ${bestAdaptiveMp4.label} MP4...")
+                            val muxedOk = muxSemaphore.withPermit {
+                                runCatching {
+                                    muxMp4AudioVideo(videoFile = tmpVid, audioFile = tmpAud, outFile = tmpMux)
+                                }.getOrDefault(false)
+                            }
+
+                            if (muxedOk && verifyMediaIntegrity(tmpMux, expectVideo = true)) {
+                                moveAtomically(tmpMux, outFile)
+                                resolvedQualityLabel = bestAdaptiveMp4.label
+                                savedViaNativeMux = true
+                            }
+                        }
+                        tmpVid.delete()
+                        tmpAud.delete()
+                        if (!savedViaNativeMux) tmpMux.delete()
+                    }
+
+                    if (!savedViaNativeMux) {
+                        val directUrl = bestMuxed?.videoUrl
+                            ?: resolved.videoStreamUrl?.takeIf { !it.contains(".m3u8", ignoreCase = true) }
+                            ?: resolved.audioStreamUrl
+                        val ua = bestMuxed?.userAgent ?: activeUserAgent
+                        if (directUrl.isNullOrBlank()) {
+                            return@withPermit Result.failure(IllegalStateException("No downloadable progressive video stream available"))
+                        }
+                        val tmpFile = File(subDir, "$rawVideoId.$ext.part").also { cleanupFiles.add(it) }
+                        downloadFileChunked(
+                            taskKey = taskKey,
+                            parentCancelKey = taskKey,
+                            initialUrl = directUrl,
+                            userAgent = ua,
+                            destFile = tmpFile,
+                            progressStart = 0.05f,
+                            progressEnd = 0.98f,
+                            phaseLabel = bestMuxed?.label ?: "HD video",
+                            onRefreshUrl = {
+                                val fresh = YouTubeMusicService.resolveStreams(effectiveVideoId, forceRefresh = true, requireVideo = true)
+                                fresh?.videoVariants?.firstOrNull { it.isMuxed && !it.isHls }?.videoUrl
+                                    ?: fresh?.videoStreamUrl
+                                    ?: fresh?.audioStreamUrl
+                            },
+                            onProgress = ::updateTask
+                        )
+                        if (!verifyMediaIntegrity(tmpFile, expectVideo = false)) {
+                            tmpFile.delete()
+                            return@withPermit Result.failure(IllegalStateException("Downloaded video file failed integrity check"))
+                        }
+                        moveAtomically(tmpFile, outFile)
+                        resolvedQualityLabel = bestMuxed?.label ?: "MP4"
+                    }
+                } else {
+                    val audioUrl = resolved.audioStreamUrl
+                        ?: resolved.videoVariants.firstOrNull { it.isMuxed && !it.isHls }?.videoUrl
+                        ?: resolved.videoStreamUrl
+                    if (audioUrl.isNullOrBlank()) {
+                        return@withPermit Result.failure(IllegalStateException("No downloadable audio stream available"))
                     }
                     val tmpFile = File(subDir, "$rawVideoId.$ext.part").also { cleanupFiles.add(it) }
                     downloadFileChunked(
                         taskKey = taskKey,
-                        initialUrl = directUrl,
-                        userAgent = ua,
+                        parentCancelKey = taskKey,
+                        initialUrl = audioUrl,
+                        userAgent = activeUserAgent,
                         destFile = tmpFile,
                         progressStart = 0.05f,
-                        progressEnd = 0.98f,
-                        phaseLabel = bestMuxed?.label ?: "HD video",
+                        progressEnd = 0.96f,
+                        phaseLabel = "Official HQ audio",
                         onRefreshUrl = {
                             val fresh = YouTubeMusicService.resolveStreams(effectiveVideoId, forceRefresh = true)
-                            fresh?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
+                            fresh?.audioStreamUrl
+                                ?: fresh?.videoVariants?.firstOrNull { it.isMuxed && !it.isHls }?.videoUrl
                                 ?: fresh?.videoStreamUrl
-                                ?: fresh?.audioStreamUrl
                         },
                         onProgress = ::updateTask
                     )
                     if (!verifyMediaIntegrity(tmpFile, expectVideo = false)) {
                         tmpFile.delete()
-                        return@withContext Result.failure(IllegalStateException("Downloaded video file failed integrity check"))
+                        return@withPermit Result.failure(IllegalStateException("Downloaded audio file failed integrity check"))
                     }
                     moveAtomically(tmpFile, outFile)
-                    resolvedQualityLabel = bestMuxed?.label ?: "MP4"
+                    resolvedQualityLabel = "M4A 256K"
                 }
-            } else {
-                val audioUrl = resolved.audioStreamUrl
-                    ?: resolved.videoVariants.firstOrNull { it.isMuxed }?.videoUrl
-                    ?: resolved.videoStreamUrl
-                if (audioUrl.isNullOrBlank()) {
-                    return@withContext Result.failure(IllegalStateException("No downloadable audio stream available"))
-                }
-                val tmpFile = File(subDir, "$rawVideoId.$ext.part").also { cleanupFiles.add(it) }
-                downloadFileChunked(
-                    taskKey = taskKey,
-                    initialUrl = audioUrl,
-                    userAgent = activeUserAgent,
-                    destFile = tmpFile,
-                    progressStart = 0.05f,
-                    progressEnd = 0.96f,
-                    phaseLabel = "Official HQ audio",
-                    onRefreshUrl = {
-                        val fresh = YouTubeMusicService.resolveStreams(effectiveVideoId, forceRefresh = true)
-                        fresh?.audioStreamUrl
-                            ?: fresh?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
-                            ?: fresh?.videoStreamUrl
-                    },
-                    onProgress = ::updateTask
-                )
-                if (!verifyMediaIntegrity(tmpFile, expectVideo = false)) {
-                    tmpFile.delete()
-                    return@withContext Result.failure(IllegalStateException("Downloaded audio file failed integrity check"))
-                }
-                moveAtomically(tmpFile, outFile)
-                resolvedQualityLabel = "M4A 256K"
-            }
 
-            if (cancelledKeys.contains(taskKey)) {
-                outFile.delete()
-                throw CancellationException("Download cancelled")
-            }
-
-            // 5. Persist synced .lrc + 3-line translation sidecars for offline audio
-            var savedLrcPath: String? = null
-            var savedTrLrcPath: String? = null
-            if (!downloadVideo && fetchedLyricsPair != null && fetchedLyricsPair.first.isNotBlank()) {
-                val lrcFile = File(subDir, "$rawVideoId.lrc")
-                runCatching {
-                    lrcFile.writeText(fetchedLyricsPair.first)
-                    savedLrcPath = lrcFile.absolutePath
+                if (cancelledKeys.contains(taskKey)) {
+                    outFile.delete()
+                    throw CancellationException("Download cancelled")
                 }
-                if (fetchedLyricsPair.second.isNotBlank()) {
-                    val trFile = File(subDir, "$rawVideoId.tr.lrc")
+
+                // 5. Persist synced .lrc + translation sidecars for offline audio
+                var savedLrcPath: String? = null
+                var savedTrLrcPath: String? = null
+                if (!downloadVideo && fetchedLyricsPair != null && fetchedLyricsPair.first.isNotBlank()) {
+                    val lrcFile = File(subDir, "$rawVideoId.lrc")
                     runCatching {
-                        trFile.writeText(fetchedLyricsPair.second)
-                        savedTrLrcPath = trFile.absolutePath
+                        lrcFile.writeText(fetchedLyricsPair.first)
+                        savedLrcPath = lrcFile.absolutePath
+                    }
+                    if (fetchedLyricsPair.second.isNotBlank()) {
+                        val trFile = File(subDir, "$rawVideoId.tr.lrc")
+                        runCatching {
+                            trFile.writeText(fetchedLyricsPair.second)
+                            savedTrLrcPath = trFile.absolutePath
+                        }
                     }
                 }
-            }
 
-            val dur = (resolved.durationSec.takeIf { it > 0L } ?: item.durationSec).coerceAtLeast(180L)
-            writeMetadata(
-                dir = subDir,
-                baseName = rawVideoId,
-                meta = DownloadMetaRecord(
+                val dur = (resolved.durationSec.takeIf { it > 0L } ?: item.durationSec).coerceAtLeast(180L)
+                writeMetadata(
+                    dir = subDir,
+                    baseName = rawVideoId,
+                    meta = DownloadMetaRecord(
+                        videoId = rawVideoId,
+                        title = finalTitle,
+                        artist = finalArtist,
+                        album = finalAlbum,
+                        genre = finalGenre,
+                        releaseYear = finalYear,
+                        durationSec = dur,
+                        qualityLabel = resolvedQualityLabel
+                    )
+                )
+
+                val savedItem = OfflineDownloadItem(
+                    id = "${if (downloadVideo) "vid" else "aud"}_$rawVideoId",
                     videoId = rawVideoId,
                     title = finalTitle,
                     artist = finalArtist,
+                    localPath = outFile.absolutePath,
+                    coverLocalPath = if (coverFile.exists()) Uri.fromFile(coverFile).toString() else null,
+                    isVideo = downloadVideo,
+                    sizeBytes = outFile.length(),
+                    durationSec = dur,
+                    downloadedAt = System.currentTimeMillis(),
+                    qualityLabel = resolvedQualityLabel,
+                    codec = ext.uppercase(Locale.US),
                     album = finalAlbum,
                     genre = finalGenre,
                     releaseYear = finalYear,
-                    durationSec = dur,
-                    qualityLabel = resolvedQualityLabel
+                    lrcLocalPath = savedLrcPath,
+                    translationLrcLocalPath = savedTrLrcPath,
+                    hasSyncedLyrics = !savedLrcPath.isNullOrBlank()
                 )
-            )
 
-            val savedItem = OfflineDownloadItem(
-                id = "${if (downloadVideo) "vid" else "aud"}_$rawVideoId",
-                videoId = rawVideoId,
-                title = finalTitle,
-                artist = finalArtist,
-                localPath = outFile.absolutePath,
-                coverLocalPath = if (coverFile.exists()) Uri.fromFile(coverFile).toString() else null,
-                isVideo = downloadVideo,
-                sizeBytes = outFile.length(),
-                durationSec = dur,
-                downloadedAt = System.currentTimeMillis(),
-                qualityLabel = resolvedQualityLabel,
-                codec = ext.uppercase(Locale.US),
-                album = finalAlbum,
-                genre = finalGenre,
-                releaseYear = finalYear,
-                lrcLocalPath = savedLrcPath,
-                translationLrcLocalPath = savedTrLrcPath,
-                hasSyncedLyrics = !savedLrcPath.isNullOrBlank()
-            )
-
-            _activeTasks.value = _activeTasks.value - taskKey
-            activeCalls.remove(taskKey)
-            cancelledKeys.remove(taskKey)
-            refreshDownloads(context)
-            Result.success(savedItem)
-        } catch (e: Exception) {
-            cleanupFiles.forEach { runCatching { if (it.exists()) it.delete() } }
-            _activeTasks.value = _activeTasks.value - taskKey
-            activeCalls.remove(taskKey)
-            cancelledKeys.remove(taskKey)
-            Result.failure(e)
+                _activeTasks.value = _activeTasks.value - taskKey
+                activeCalls.remove(taskKey)
+                cancelledKeys.remove(taskKey)
+                refreshDownloads(context)
+                Result.success(savedItem)
+            } catch (e: Exception) {
+                cleanupFiles.forEach { runCatching { if (it.exists()) it.delete() } }
+                _activeTasks.value = _activeTasks.value - taskKey
+                activeCalls.remove(taskKey)
+                cancelledKeys.remove(taskKey)
+                Result.failure(e)
+            }
         }
     }
 
@@ -700,8 +866,9 @@ object OfflineMediaDownloader {
         ) ?: return@withTimeoutOrNull null
         if (fetched.lrcText.isBlank()) return@withTimeoutOrNull null
 
-        val translated = fetched.translationText.takeIf { it.isNotBlank() }
-            ?: runCatching { LyricsTranslator.translateLrc(fetched.lrcText, "en") }.getOrDefault("")
+        val targetLang = LyricsTranslator.activeTargetLanguageCode.ifBlank { "en" }
+        val translated = fetched.translationText.takeIf { it.isNotBlank() && targetLang.equals("en", ignoreCase = true) }
+            ?: runCatching { LyricsTranslator.translateLrc(fetched.lrcText, targetLang) }.getOrDefault("")
         fetched.lrcText to translated
     }
 
@@ -735,6 +902,7 @@ object OfflineMediaDownloader {
 
     private suspend fun downloadFileChunked(
         taskKey: String,
+        parentCancelKey: String,
         initialUrl: String,
         userAgent: String,
         destFile: File,
@@ -742,18 +910,23 @@ object OfflineMediaDownloader {
         progressEnd: Float,
         phaseLabel: String,
         onRefreshUrl: suspend () -> String?,
-        onProgress: (Float, String, Long, Long, Int) -> Unit
+        onProgress: (Float, String, Long, Long, Int, Int) -> Unit
     ) {
         coroutineContext.ensureActive()
-        if (cancelledKeys.contains(taskKey)) throw CancellationException("Download cancelled")
+        if (cancelledKeys.contains(parentCancelKey)) throw CancellationException("Download cancelled")
 
         var activeUrl = initialUrl
-        var totalLength = probeContentLength(taskKey, activeUrl, userAgent)
+        val resolvedUa = StreamUserAgentRegistry.resolveForUrl(activeUrl, userAgent)
+        val isGoogleVideo = activeUrl.contains("googlevideo.com/videoplayback", ignoreCase = true)
+        val chunkSize = if (isGoogleVideo) GOOGLE_VIDEO_CHUNK_BYTES else GENERIC_CDN_CHUNK_BYTES
+        var useQueryRange = isGoogleVideo && !activeUrl.contains("range=", ignoreCase = true)
+
+        var totalLength = probeContentLength(taskKey, activeUrl, resolvedUa)
         if (totalLength == -403L) {
             val refreshed = onRefreshUrl()
             if (!refreshed.isNullOrBlank()) {
                 activeUrl = refreshed
-                totalLength = probeContentLength(taskKey, activeUrl, userAgent)
+                totalLength = probeContentLength(taskKey, activeUrl, StreamUserAgentRegistry.resolveForUrl(activeUrl, resolvedUa))
             }
         }
 
@@ -766,6 +939,10 @@ object OfflineMediaDownloader {
             lastEmitMs = now
             val elapsedSec = ((now - startedAt) / 1000.0).coerceAtLeast(0.2)
             val speedKbps = ((copied / 1024.0) / elapsedSec).toInt().coerceAtLeast(0)
+            val etaSec = if (total > copied && speedKbps > 0) {
+                (((total - copied) / 1024.0) / speedKbps).toInt().coerceAtLeast(1)
+            } else -1
+
             if (total > 0L) {
                 val rawFrac = (copied.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                 val mapped = progressStart + rawFrac * (progressEnd - progressStart)
@@ -776,7 +953,8 @@ object OfflineMediaDownloader {
                     String.format(Locale.US, "%s · %.1f/%.1f MB (%d KB/s)", phaseLabel, mbDone, mbTotal, speedKbps),
                     copied,
                     total,
-                    speedKbps
+                    speedKbps,
+                    etaSec
                 )
             } else {
                 val mbDone = copied / (1024f * 1024f)
@@ -785,7 +963,8 @@ object OfflineMediaDownloader {
                     String.format(Locale.US, "%s · %.1f MB (%d KB/s)", phaseLabel, mbDone, speedKbps),
                     copied,
                     -1L,
-                    speedKbps
+                    speedKbps,
+                    -1
                 )
             }
         }
@@ -794,8 +973,9 @@ object OfflineMediaDownloader {
             if (destFile.exists()) destFile.delete()
             val req = Request.Builder()
                 .url(activeUrl)
-                .header("User-Agent", userAgent)
+                .header("User-Agent", resolvedUa)
                 .header("Accept", "*/*")
+                .header("Accept-Encoding", "identity")
                 .get()
                 .build()
             val call = client.newCall(req)
@@ -811,7 +991,7 @@ object OfflineMediaDownloader {
                         var read: Int
                         while (input.read(buf).also { read = it } != -1) {
                             coroutineContext.ensureActive()
-                            if (cancelledKeys.contains(taskKey)) throw CancellationException("Download cancelled")
+                            if (cancelledKeys.contains(parentCancelKey)) throw CancellationException("Download cancelled")
                             output.write(buf, 0, read)
                             copied += read
                             emitProgress(copied, knownLen)
@@ -831,32 +1011,50 @@ object OfflineMediaDownloader {
         }
 
         val buf = ByteArray(32 * 1024)
+        var chunkIdx = 0
         FileOutputStream(destFile, offset > 0L).use { output ->
             while (offset < totalLength) {
                 coroutineContext.ensureActive()
-                if (cancelledKeys.contains(taskKey)) throw CancellationException("Download cancelled")
-                val endByte = minOf(offset + CHUNK_SIZE_BYTES - 1L, totalLength - 1L)
+                if (cancelledKeys.contains(parentCancelKey)) throw CancellationException("Download cancelled")
+                val endByte = minOf(offset + chunkSize - 1L, totalLength - 1L)
                 var chunkSaved = false
                 var lastErr: Exception? = null
 
                 for (attempt in 1..MAX_CHUNK_RETRIES) {
                     try {
-                        val req = Request.Builder()
-                            .url(activeUrl)
-                            .header("User-Agent", userAgent)
+                        val reqBuilder = if (useQueryRange) {
+                            val sep = if (activeUrl.contains("?")) "&" else "?"
+                            Request.Builder()
+                                .url("$activeUrl${sep}range=$offset-$endByte&rn=$chunkIdx")
+                        } else {
+                            Request.Builder()
+                                .url(activeUrl)
+                                .header("Range", "bytes=$offset-$endByte")
+                        }
+                        val req = reqBuilder
+                            .header("User-Agent", StreamUserAgentRegistry.resolveForUrl(activeUrl, resolvedUa))
                             .header("Accept", "*/*")
-                            .header("Range", "bytes=$offset-$endByte")
+                            .header("Accept-Encoding", "identity")
                             .get()
                             .build()
+
                         val call = client.newCall(req)
                         activeCalls[taskKey] = call
                         call.execute().use { resp ->
+                            if (resp.code == 400 && useQueryRange) {
+                                useQueryRange = false
+                                throw IllegalStateException("Switching to HTTP Range header")
+                            }
                             if (resp.code == 403 || resp.code == 410) {
-                                val refreshed = onRefreshUrl()
-                                if (!refreshed.isNullOrBlank()) {
-                                    activeUrl = refreshed
+                                if (useQueryRange && attempt == 1) {
+                                    useQueryRange = false
+                                } else {
+                                    val refreshed = onRefreshUrl()
+                                    if (!refreshed.isNullOrBlank()) {
+                                        activeUrl = refreshed
+                                    }
                                 }
-                                throw IllegalStateException("HTTP ${resp.code} expired stream URL (refreshed)")
+                                throw IllegalStateException("HTTP ${resp.code} expired stream URL")
                             }
                             if (resp.code != 200 && resp.code != 206) {
                                 throw IllegalStateException("HTTP ${resp.code} on chunk $offset-$endByte")
@@ -866,17 +1064,18 @@ object OfflineMediaDownloader {
                                 var read: Int
                                 while (input.read(buf).also { read = it } != -1) {
                                     coroutineContext.ensureActive()
-                                    if (cancelledKeys.contains(taskKey)) throw CancellationException("Download cancelled")
+                                    if (cancelledKeys.contains(parentCancelKey)) throw CancellationException("Download cancelled")
                                     output.write(buf, 0, read)
                                     offset += read
                                     emitProgress(offset, totalLength)
-                                    if (resp.code == 200 && offset >= totalLength) break
+                                    if (!useQueryRange && resp.code == 200 && offset >= totalLength) break
                                 }
                             }
-                            if (resp.code == 200) {
+                            if (!useQueryRange && resp.code == 200) {
                                 offset = totalLength
                             }
                         }
+                        chunkIdx++
                         chunkSaved = true
                         break
                     } catch (ce: CancellationException) {
@@ -884,7 +1083,7 @@ object OfflineMediaDownloader {
                     } catch (e: Exception) {
                         lastErr = e
                         if (attempt < MAX_CHUNK_RETRIES) {
-                            delay(attempt * 650L)
+                            delay(attempt * 550L)
                         }
                     }
                 }
@@ -897,10 +1096,15 @@ object OfflineMediaDownloader {
     }
 
     private fun probeContentLength(taskKey: String, url: String, userAgent: String): Long = runCatching {
+        // Fast path: extract exact byte length from GoogleVideo `clen=` query parameter if present
+        val clen = runCatching { Uri.parse(url).getQueryParameter("clen")?.toLongOrNull() }.getOrNull()
+        if (clen != null && clen > 0L) return@runCatching clen
+
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", userAgent)
             .header("Range", "bytes=0-1")
+            .header("Accept-Encoding", "identity")
             .get()
             .build()
         val call = client.newCall(req)
