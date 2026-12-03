@@ -126,8 +126,9 @@ class OrngPlaybackService : MediaSessionService() {
         private const val MAX_STREAM_RETRIES = 6
         private const val SEEK_STEP_MS = 10_000L
         private const val STALL_WATCHDOG_MS = 5_000L
-        private const val ARTWORK_TARGET_PX = 512
+        private const val ARTWORK_TARGET_PX = 384
         private const val ARTWORK_LRU_MAX = 6
+        private const val MAX_BINDER_ARTWORK_BYTES = 180_000
         private const val STREAM_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
 
@@ -145,13 +146,6 @@ class OrngPlaybackService : MediaSessionService() {
         val accentArgb: Int?
     )
 
-    /**
-     * MediaSession-level Metadata Decorator:
-     * Android 13–16 SystemUI ignores `NotificationCompat.Builder.setLargeIcon()` and reads
-     * `MediaMetadata` directly from the `MediaSession`'s player. Wrapping `ExoPlayer` in this
-     * `ForwardingPlayer` injects the themed Neo-Brutalist `artworkData` (and live Radio ICY title)
-     * directly into the `MediaSession` without ever restarting or interrupting playback.
-     */
     private inner class StyledMediaSessionPlayer(
         wrapped: ExoPlayer
     ) : ForwardingPlayer(wrapped) {
@@ -172,8 +166,8 @@ class OrngPlaybackService : MediaSessionService() {
         }
 
         fun updateStyledArtworkBytes(bytes: ByteArray?) {
-            styledArtworkJpeg = bytes
-            val updatedMeta = mediaMetadata
+            styledArtworkJpeg = bytes?.takeIf { it.isNotEmpty() && it.size <= MAX_BINDER_ARTWORK_BYTES }
+            val updatedMeta = runCatching { mediaMetadata }.getOrNull() ?: return
             sessionListeners.forEach { listener ->
                 runCatching { listener.onMediaMetadataChanged(updatedMeta) }
             }
@@ -181,7 +175,7 @@ class OrngPlaybackService : MediaSessionService() {
 
         override fun getMediaMetadata(): MediaMetadata {
             val base = super.getMediaMetadata()
-            val isRadio = currentMediaItem?.mediaId?.startsWith("stream_") == true
+            val isRadio = super.getCurrentMediaItem()?.mediaId?.startsWith("stream_") == true
             val baseTitle = base.title?.toString()?.takeIf { it.isNotBlank() } ?: "BOUNZE!"
             val baseArtist = base.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Studio Audio"
 
@@ -204,7 +198,6 @@ class OrngPlaybackService : MediaSessionService() {
             if (lockScreenShowArt) {
                 val bytes = styledArtworkJpeg
                 if (bytes != null && bytes.isNotEmpty()) {
-                    // Clear artworkUri so Android 13–16 SystemUI uses our styled artworkData bytes
                     builder.setArtworkUri(null)
                     builder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                 }
@@ -217,9 +210,9 @@ class OrngPlaybackService : MediaSessionService() {
 
         override fun getCurrentMediaItem(): MediaItem? {
             val item = super.getCurrentMediaItem() ?: return null
-            return item.buildUpon()
-                .setMediaMetadata(mediaMetadata)
-                .build()
+            return runCatching {
+                item.buildUpon().setMediaMetadata(mediaMetadata).build()
+            }.getOrDefault(item)
         }
     }
 
@@ -288,15 +281,11 @@ class OrngPlaybackService : MediaSessionService() {
     private var lastSyncedPlaying: Boolean = false
     private var wasPausedByDisconnect: Boolean = false
 
+    // Safe LRU cache: NEVER call bitmap.recycle() on eviction because Android's NotificationManager
+    // parcels LargeIcon bitmaps asynchronously on a Binder thread.
     private val artLruCache = object : LinkedHashMap<String, CachedArtEntry>(ARTWORK_LRU_MAX + 1, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedArtEntry>?): Boolean {
-            if (size > ARTWORK_LRU_MAX) {
-                eldest?.value?.bitmap?.let { bmp ->
-                    if (!bmp.isRecycled) runCatching { bmp.recycle() }
-                }
-                return true
-            }
-            return false
+            return size > ARTWORK_LRU_MAX
         }
     }
 
@@ -830,11 +819,6 @@ class OrngPlaybackService : MediaSessionService() {
         }
     }
 
-    /**
-     * Renders the active theme's styled cover art, pushes its JPEG bytes directly into
-     * `StyledMediaSessionPlayer` (so Android 13–16 SystemUI Lock Screen & Quick Settings
-     * immediately apply the BOUNZE! Now Playing style), and refreshes the notification.
-     */
     private fun pushStyledArtToSessionAndNotification() {
         if (!::player.isInitialized || !::sessionPlayer.isInitialized) return
         if (player.mediaItemCount == 0) return
@@ -1253,17 +1237,10 @@ class OrngPlaybackService : MediaSessionService() {
             ?: coverFile.takeIf { it.exists() }
                 ?.let { f -> runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() }
 
-        val entry = if (rawBmp != null) {
+        val entry = if (rawBmp != null && !rawBmp.isRecycled) {
             val styled = renderStyledNotificationCover(rawBmp, ARTWORK_TARGET_PX, badgeText)
-            if (styled !== rawBmp && !rawBmp.isRecycled) rawBmp.recycle()
             val accent = extractVibrantAccentArgb(styled)
-            val finalBmp = if (lockScreenBlurArt) {
-                val blurred = fastDownscaleBlur(styled)
-                if (blurred !== styled && !styled.isRecycled) styled.recycle()
-                blurred
-            } else {
-                styled
-            }
+            val finalBmp = if (lockScreenBlurArt) fastDownscaleBlur(styled) else styled
             CachedArtEntry(finalBmp, compressBitmapToJpeg(finalBmp), accent)
         } else {
             val fallback = renderFallbackStudioCover(title, artist, badgeText)
@@ -1276,7 +1253,7 @@ class OrngPlaybackService : MediaSessionService() {
 
     private fun compressBitmapToJpeg(bmp: Bitmap): ByteArray {
         val baos = ByteArrayOutputStream()
-        runCatching { bmp.compress(Bitmap.CompressFormat.JPEG, 90, baos) }
+        runCatching { bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos) }
         return baos.toByteArray()
     }
 
@@ -1296,11 +1273,6 @@ class OrngPlaybackService : MediaSessionService() {
         }.getOrNull()
     }
 
-    /**
-     * Dynamically styles the Now Playing cover art using the user's active BOUNZE! theme palette
-     * (surface backing + hard Neo-Brutalist offset shadow + theme accent border + studio status badge).
-     * Injected directly into `MediaMetadata.artworkData` so Android 13–16 SystemUI renders it!
-     */
     private fun renderStyledNotificationCover(
         src: Bitmap,
         targetSize: Int,
@@ -1320,7 +1292,6 @@ class OrngPlaybackService : MediaSessionService() {
         val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
 
-        // 1. Active Theme Backing
         canvas.drawColor(bgArgb)
 
         val pad = targetSize * 0.055f
@@ -1333,14 +1304,12 @@ class OrngPlaybackService : MediaSessionService() {
             artRect.bottom + shadowOff
         )
 
-        // 2. Hard Neo-Brutalist Offset Shadow
         val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = inkArgb
             style = Paint.Style.FILL
         }
         canvas.drawRect(shadowRect, shadowPaint)
 
-        // 3. Crisp Center-Cropped Album Art
         val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(
             src,
@@ -1349,7 +1318,6 @@ class OrngPlaybackService : MediaSessionService() {
             imgPaint
         )
 
-        // 4. Active Theme Accent Frame
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accentArgb
             style = Paint.Style.STROKE
@@ -1357,7 +1325,6 @@ class OrngPlaybackService : MediaSessionService() {
         }
         canvas.drawRect(artRect, borderPaint)
 
-        // 5. Crisp Bottom-Left Studio Status Pill Stamp
         val cleanBadge = badgeText.take(14).uppercase(Locale.US)
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.rgb(17, 17, 17)
@@ -1390,9 +1357,7 @@ class OrngPlaybackService : MediaSessionService() {
 
     private fun fastDownscaleBlur(src: Bitmap): Bitmap {
         val small = Bitmap.createScaledBitmap(src, 28, 28, true)
-        val restored = Bitmap.createScaledBitmap(small, src.width, src.height, true)
-        small.recycle()
-        return restored
+        return Bitmap.createScaledBitmap(small, src.width, src.height, true)
     }
 
     private fun extractVibrantAccentArgb(bmp: Bitmap): Int {
@@ -1413,7 +1378,6 @@ class OrngPlaybackService : MediaSessionService() {
                 }
             }
         }
-        sample.recycle()
         return bestColor
     }
 
@@ -1456,7 +1420,6 @@ class OrngPlaybackService : MediaSessionService() {
                             decoded.compress(Bitmap.CompressFormat.PNG, 92, fos)
                         }
                     }
-                    decoded.recycle()
                     withContext(Dispatchers.Main) {
                         invalidateArtCache()
                         pushStyledArtToSessionAndNotification()
@@ -1493,15 +1456,10 @@ class OrngPlaybackService : MediaSessionService() {
         c.drawCircle(size * 0.5f, size * 0.5f, size * 0.08f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
         })
-        return renderStyledNotificationCover(bmp, size, badgeText).also {
-            if (it !== bmp) bmp.recycle()
-        }
+        return renderStyledNotificationCover(bmp, size, badgeText)
     }
 
     private fun invalidateArtCache() {
-        artLruCache.values.forEach { entry ->
-            if (!entry.bitmap.isRecycled) runCatching { entry.bitmap.recycle() }
-        }
         artLruCache.clear()
     }
 
