@@ -1,5 +1,6 @@
 package com.example.orng.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,19 +25,25 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Headphones
@@ -73,10 +80,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -85,12 +97,23 @@ import com.example.orng.data.LyricsEntity
 import com.example.orng.data.PlaylistEntity
 import com.example.orng.data.PlaylistTrackCrossRef
 import com.example.orng.data.TrackEntity
+import com.example.orng.data.TrackSanitizer
+import com.example.orng.online.CatalogAlbumCard
+import com.example.orng.online.CatalogArtistChipCard
+import com.example.orng.online.CatalogVideoCard
 import com.example.orng.online.DownloadTaskProgress
 import com.example.orng.online.OfflineDownloadItem
 import com.example.orng.online.OfflineMediaDownloader
+import com.example.orng.online.StreamAlbumDetailScreen
+import com.example.orng.online.StreamArtistDetailScreen
+import com.example.orng.online.YouTubeCatalogService
 import com.example.orng.online.YouTubeMusicService
+import com.example.orng.online.YtAlbumItem
+import com.example.orng.online.YtArtistItem
 import com.example.orng.online.YtMusicItem
 import com.example.ui.theme.LocalOrngTokens
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
@@ -107,6 +130,13 @@ private enum class SearchScope(val label: String, val chipColor: Color) {
     FOLDERS("Folders", Color(0xFF8CFF9B)),
     PLAYLISTS("Playlists", Color(0xFFFF9F68)),
     LYRICS("Lyrics", Color(0xFFFFB3EB))
+}
+
+private enum class LocalSearchSort(val id: String, val label: String) {
+    RELEVANCE("relevance", "RELEVANCE"),
+    TITLE("title", "TITLE A-Z"),
+    MOST_PLAYED("plays", "MOST PLAYED"),
+    DURATION("duration", "DURATION")
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -136,13 +166,46 @@ fun SearchTabScreen(
     onDownloadYouTubeMedia: (YtMusicItem, Boolean) -> Unit = { _, _ -> }
 ) {
     val tokens = LocalOrngTokens.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+
+    val cleanTracks = remember(tracks) { TrackSanitizer.filterCleanTracks(tracks) }
+
     var query by remember { mutableStateOf("") }
     var activeScope by remember { mutableStateOf(SearchScope.ALL) }
+    var localSort by remember { mutableStateOf(LocalSearchSort.RELEVANCE) }
+
     var onlineResults by remember { mutableStateOf<List<YtMusicItem>>(emptyList()) }
+    var onlineAlbums by remember { mutableStateOf<List<YtAlbumItem>>(emptyList()) }
+    var onlineArtists by remember { mutableStateOf<List<YtArtistItem>>(emptyList()) }
     var onlinePlaylistTitle by remember { mutableStateOf<String?>(null) }
     var onlineLoading by remember { mutableStateOf(false) }
+
     var longPressedItem by remember { mutableStateOf<YtMusicItem?>(null) }
+    var activeOnlineAlbum by remember { mutableStateOf<YtAlbumItem?>(null) }
+    var activeOnlineArtist by remember { mutableStateOf<YtArtistItem?>(null) }
+    var albumReturnArtist by remember { mutableStateOf<YtArtistItem?>(null) }
+    var resolvingNavigationLabel by remember { mutableStateOf<String?>(null) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(statusBanner) {
+        if (statusBanner != null) {
+            delay(1_900L)
+            statusBanner = null
+        }
+    }
+
+    BackHandler(enabled = activeOnlineAlbum != null || activeOnlineArtist != null) {
+        if (activeOnlineAlbum != null) {
+            activeOnlineAlbum = null
+            if (albumReturnArtist != null) {
+                activeOnlineArtist = albumReturnArtist
+                albumReturnArtist = null
+            }
+        } else if (activeOnlineArtist != null) {
+            activeOnlineArtist = null
+        }
+    }
 
     val recentSearches = remember(recentSearchesJson) {
         runCatching { Json.decodeFromString<List<String>>(recentSearchesJson) }.getOrDefault(emptyList())
@@ -180,16 +243,58 @@ fun SearchTabScreen(
             ?: activeDownloads[videoId]
     }
 
-    suspend fun fetchOnlineQuery(clean: String, videosOnly: Boolean) {
+    fun openAlbumForTrack(track: YtMusicItem) {
+        scope.launch {
+            resolvingNavigationLabel = "OPENING ALBUM..."
+            val album = runCatching { YouTubeCatalogService.resolveAlbumForTrack(track) }.getOrNull()
+            resolvingNavigationLabel = null
+            if (album != null) {
+                albumReturnArtist = activeOnlineArtist
+                activeOnlineArtist = null
+                activeOnlineAlbum = album
+            }
+        }
+    }
+
+    fun openArtistForTrack(track: YtMusicItem) {
+        scope.launch {
+            resolvingNavigationLabel = "OPENING ARTIST..."
+            val artist = runCatching { YouTubeCatalogService.resolveArtistForTrack(track) }.getOrNull()
+            resolvingNavigationLabel = null
+            if (artist != null) {
+                albumReturnArtist = null
+                activeOnlineAlbum = null
+                activeOnlineArtist = artist
+            }
+        }
+    }
+
+    suspend fun fetchOnlineQuery(clean: String, scopeMode: SearchScope) {
         onlineLoading = true
         val plId = YouTubeMusicService.extractPlaylistId(clean)
         if (plId != null) {
             val (plTitle, plItems) = YouTubeMusicService.fetchYouTubePlaylistItems(clean)
             onlinePlaylistTitle = plTitle
             onlineResults = plItems
+            onlineAlbums = emptyList()
+            onlineArtists = emptyList()
         } else {
             onlinePlaylistTitle = null
-            onlineResults = YouTubeMusicService.searchMusic(clean, videosOnly = videosOnly)
+            coroutineScope {
+                val mediaDef = async {
+                    YouTubeMusicService.searchMusic(clean, videosOnly = scopeMode == SearchScope.VIDEOS)
+                }
+                val albumsDef = if (scopeMode == SearchScope.ALL || scopeMode == SearchScope.ONLINE || scopeMode == SearchScope.ALBUMS) {
+                    async { runCatching { YouTubeCatalogService.searchAlbums(clean) }.getOrDefault(emptyList()) }
+                } else null
+                val artistsDef = if (scopeMode == SearchScope.ALL || scopeMode == SearchScope.ONLINE || scopeMode == SearchScope.ARTISTS) {
+                    async { runCatching { YouTubeCatalogService.searchArtists(clean) }.getOrDefault(emptyList()) }
+                } else null
+
+                onlineResults = mediaDef.await()
+                onlineAlbums = albumsDef?.await().orEmpty()
+                onlineArtists = artistsDef?.await().orEmpty()
+            }
         }
         onlineLoading = false
     }
@@ -198,60 +303,92 @@ fun SearchTabScreen(
         val clean = term.trim()
         if (clean.length < 2) {
             onlineResults = emptyList()
+            onlineAlbums = emptyList()
+            onlineArtists = emptyList()
             onlinePlaylistTitle = null
             return
         }
         scope.launch {
-            fetchOnlineQuery(clean, videosOnly = activeScope == SearchScope.VIDEOS)
+            fetchOnlineQuery(clean, activeScope)
         }
     }
 
     val showOnlineSection = activeScope == SearchScope.ALL ||
         activeScope == SearchScope.ONLINE ||
-        activeScope == SearchScope.VIDEOS
+        activeScope == SearchScope.VIDEOS ||
+        activeScope == SearchScope.ALBUMS ||
+        activeScope == SearchScope.ARTISTS
 
     LaunchedEffect(query, activeScope) {
         val clean = query.trim()
         if (clean.length >= 2 && showOnlineSection) {
-            delay(360L)
-            fetchOnlineQuery(clean, videosOnly = activeScope == SearchScope.VIDEOS)
+            delay(340L)
+            fetchOnlineQuery(clean, activeScope)
         } else if (clean.isEmpty()) {
             onlineResults = emptyList()
+            onlineAlbums = emptyList()
+            onlineArtists = emptyList()
             onlinePlaylistTitle = null
             onlineLoading = false
         }
     }
 
+    // Tracks-first, Videos-after partitioning
+    val onlineTracks = remember(onlineResults, activeScope) {
+        if (activeScope == SearchScope.VIDEOS) emptyList()
+        else onlineResults.filter { !it.isVideo }
+    }
+    val onlineVideos = remember(onlineResults, activeScope) {
+        if (activeScope == SearchScope.VIDEOS) onlineResults
+        else onlineResults.filter { it.isVideo }
+    }
+
     val lyricsByTrack = remember(lyrics) { lyrics.associateBy { it.trackId } }
     val q = query.trim().lowercase(Locale.US)
 
-    val matchingSongs = remember(tracks, q, lyricsByTrack) {
+    val matchingSongs = remember(cleanTracks, q, lyricsByTrack, localSort) {
         if (q.isEmpty()) emptyList()
-        else tracks.filter { t ->
-            t.title.lowercase(Locale.US).contains(q) ||
-                t.artist.lowercase(Locale.US).contains(q) ||
-                t.album.lowercase(Locale.US).contains(q) ||
-                t.genre.lowercase(Locale.US).contains(q) ||
-                t.moodTags.lowercase(Locale.US).contains(q) ||
-                (lyricsByTrack[t.id]?.lrcText?.lowercase(Locale.US)?.contains(q) == true)
+        else {
+            val raw = cleanTracks.filter { t ->
+                t.title.lowercase(Locale.US).contains(q) ||
+                    t.artist.lowercase(Locale.US).contains(q) ||
+                    t.album.lowercase(Locale.US).contains(q) ||
+                    t.genre.lowercase(Locale.US).contains(q) ||
+                    t.moodTags.lowercase(Locale.US).contains(q) ||
+                    (lyricsByTrack[t.id]?.lrcText?.lowercase(Locale.US)?.contains(q) == true)
+            }
+            when (localSort) {
+                LocalSearchSort.RELEVANCE -> raw.sortedByDescending { t ->
+                    var score = 0
+                    if (t.title.equals(q, ignoreCase = true)) score += 100
+                    else if (t.title.startsWith(q, ignoreCase = true)) score += 60
+                    else if (t.title.contains(q, ignoreCase = true)) score += 35
+                    if (t.artist.contains(q, ignoreCase = true)) score += 25
+                    if (t.album.contains(q, ignoreCase = true)) score += 15
+                    score
+                }
+                LocalSearchSort.TITLE -> raw.sortedBy { it.title.lowercase(Locale.US) }
+                LocalSearchSort.MOST_PLAYED -> raw.sortedByDescending { it.playCount }
+                LocalSearchSort.DURATION -> raw.sortedByDescending { it.durationMs }
+            }
         }
     }
 
-    val matchingAlbums = remember(tracks, q) {
+    val matchingAlbums = remember(cleanTracks, q) {
         if (q.isEmpty()) emptyList()
-        else tracks.groupBy { it.album }.entries
+        else cleanTracks.groupBy { it.album }.entries
             .filter { (alb, _) -> alb.lowercase(Locale.US).contains(q) }
             .take(12)
     }
-    val matchingArtists = remember(tracks, q) {
+    val matchingArtists = remember(cleanTracks, q) {
         if (q.isEmpty()) emptyList()
-        else tracks.groupBy { it.artist }.entries
+        else cleanTracks.groupBy { it.artist }.entries
             .filter { (art, _) -> art.lowercase(Locale.US).contains(q) }
             .take(12)
     }
-    val matchingFolders = remember(tracks, q) {
+    val matchingFolders = remember(cleanTracks, q) {
         if (q.isEmpty()) emptyList()
-        else tracks.groupBy { it.folderLabel }.entries
+        else cleanTracks.groupBy { it.folderLabel }.entries
             .filter { (fld, _) -> fld.lowercase(Locale.US).contains(q) }
             .take(12)
     }
@@ -259,9 +396,9 @@ fun SearchTabScreen(
         if (q.isEmpty()) emptyList()
         else playlists.filter { it.name.lowercase(Locale.US).contains(q) }
     }
-    val matchingLyricTracks = remember(tracks, lyricsByTrack, q) {
+    val matchingLyricTracks = remember(cleanTracks, lyricsByTrack, q) {
         if (q.isEmpty()) emptyList()
-        else tracks.mapNotNull { t ->
+        else cleanTracks.mapNotNull { t ->
             val lrc = lyricsByTrack[t.id]?.lrcText ?: return@mapNotNull null
             if (lrc.isBlank()) return@mapNotNull null
             val snippet = lrc.lines()
@@ -271,262 +408,288 @@ fun SearchTabScreen(
         }
     }
 
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // 1. CLEAN HEADER WITH ACCOUNT BUTTON
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "LIBRARY · AUDIO & VIDEO",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = tokens.palette.inkMuted
-                    )
-                    Text(
-                        text = "SEARCH",
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontFamily = tokens.displayFont,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 2.sp
-                        ),
-                        color = tokens.palette.ink
-                    )
-                }
+    Box(modifier = Modifier.fillMaxSize()) {
+        val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .brutalElasticOverscroll(),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 1. CLEAN HEADER WITH ACCOUNT BUTTON
+            item {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
                 ) {
-                    NeoBrutalOptionPill(
-                        label = if (googleAccount.isSignedIn) "ACCOUNT" else "SIGN IN",
-                        selected = true,
-                        selectedColor = if (googleAccount.isSignedIn) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
-                        leadingIcon = if (googleAccount.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
-                        onClick = onSignInGoogle,
-                        modifier = Modifier.testTag("search_header_signin_btn")
-                    )
-                    if (offlineDownloads.isNotEmpty()) {
-                        OrngPillBadge(
-                            text = "${offlineDownloads.size} SAVED",
-                            bgColor = Color(0xFFFFD84D),
-                            contentColor = Color(0xFF111111),
-                            useMono = true
-                        )
-                    }
-                }
-            }
-        }
-
-        // 2. SEARCH BAR
-        item {
-            Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .offset(x = 4.dp, y = 4.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(tokens.palette.ink)
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(tokens.palette.surface)
-                        .border(2.4.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(Color(0xFFCCFF00))
-                            .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (detectedDirectVideoId != null || detectedPlaylistId != null) {
-                                Icons.Rounded.Link
-                            } else {
-                                Icons.Rounded.Search
-                            },
-                            contentDescription = "Search",
-                            tint = Color(0xFF111111),
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        if (query.isEmpty()) {
-                            Text(
-                                text = "Search song, video, lyrics, or paste URL...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.palette.inkMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = tokens.palette.ink,
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "LIBRARY · TRACKS, ALBUMS, ARTISTS & VIDEO",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black
                             ),
-                            cursorBrush = SolidColor(tokens.palette.accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    recordRecent(query)
-                                    runOnlineSearch(query)
-                                }
+                            color = tokens.palette.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "SEARCH",
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 2.sp
                             ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("library_search_input")
+                            color = tokens.palette.ink
                         )
                     }
-                    if (query.isNotEmpty()) {
-                        IconButton(
-                            onClick = { query = "" },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Clear,
-                                contentDescription = "Clear search",
-                                tint = tokens.palette.ink,
-                                modifier = Modifier.size(18.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        NeoBrutalOptionPill(
+                            label = if (googleAccount.isSignedIn) "ACCOUNT" else "SIGN IN",
+                            selected = true,
+                            selectedColor = if (googleAccount.isSignedIn) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
+                            leadingIcon = if (googleAccount.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
+                            onClick = onSignInGoogle,
+                            modifier = Modifier.testTag("search_header_signin_btn")
+                        )
+                        if (offlineDownloads.isNotEmpty()) {
+                            OrngPillBadge(
+                                text = "${offlineDownloads.size} SAVED",
+                                bgColor = Color(0xFFFFD84D),
+                                contentColor = Color(0xFF111111),
+                                useMono = true
                             )
                         }
                     }
                 }
             }
-        }
 
-        // 2B. DIRECT LINK LAUNCHER BANNER
-        if (detectedDirectVideoId != null || detectedPlaylistId != null) {
-            item {
-                val directItem = remember(detectedDirectVideoId) {
-                    detectedDirectVideoId?.let { vid ->
-                        YtMusicItem(
-                            videoId = vid,
-                            title = "Stream ($vid)",
-                            artist = "Online",
-                            thumbnailUrl = "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
-                            isVideo = true
+            if (statusBanner != null) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF111111))
+                            .border(1.8.dp, Color(0xFFCCFF00), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = statusBanner.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFFCCFF00)
                         )
                     }
                 }
+            }
+
+            // 2. SEARCH BAR
+            item {
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()
                             .offset(x = 4.dp, y = 4.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF111111))
+                            .background(tokens.palette.ink)
                     )
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF141620))
-                            .border(2.4.dp, Color(0xFF7CD4FF), RoundedCornerShape(16.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .background(tokens.palette.surface)
+                            .border(2.4.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFFCCFF00))
+                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp)),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (detectedPlaylistId != null) Icons.Rounded.PlaylistPlay else Icons.Rounded.Link,
-                                contentDescription = null,
-                                tint = Color(0xFFCCFF00),
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = if (detectedPlaylistId != null) "PLAYLIST URL DETECTED" else "DIRECT LINK READY",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = Color(0xFFCCFF00)
+                                imageVector = if (detectedDirectVideoId != null || detectedPlaylistId != null) {
+                                    Icons.Rounded.Link
+                                } else {
+                                    Icons.Rounded.Search
+                                },
+                                contentDescription = "Search",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(19.dp)
                             )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
                         ) {
-                            if (directItem != null) {
-                                BrutalMechanicalButton(
-                                    onClick = {
-                                        recordRecent(query)
-                                        onPlayYouTubeAudio(directItem)
-                                    },
-                                    containerColor = Color(0xFFCCFF00),
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(vertical = 9.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                                        Text(
-                                            "AUDIO",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                            color = Color(0xFF111111)
-                                        )
-                                    }
-                                }
-                                BrutalMechanicalButton(
-                                    onClick = {
-                                        recordRecent(query)
-                                        onWatchYouTubeVideo(directItem)
-                                    },
-                                    containerColor = Color(0xFF7CD4FF),
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(vertical = 9.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Icon(Icons.Rounded.OndemandVideo, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                                        Text(
-                                            "VIDEO",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                            color = Color(0xFF111111)
-                                        )
-                                    }
-                                }
-                            } else {
-                                BrutalMechanicalButton(
-                                    onClick = {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = "Search tracks, albums, artists, lyrics, or URL...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = tokens.palette.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = tokens.palette.ink,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                cursorBrush = SolidColor(tokens.palette.accent),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
                                         recordRecent(query)
                                         runOnlineSearch(query)
-                                    },
-                                    containerColor = Color(0xFFCCFF00),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentPadding = PaddingValues(vertical = 10.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Icon(Icons.Rounded.PlaylistPlay, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                                        Text(
-                                            "LOAD PLAYLIST TRACKS",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                            color = Color(0xFF111111)
-                                        )
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("library_search_input")
+                            )
+                        }
+                        if (query.isNotEmpty()) {
+                            IconButton(
+                                onClick = { query = "" },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Clear,
+                                    contentDescription = "Clear search",
+                                    tint = tokens.palette.ink,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2B. DIRECT LINK LAUNCHER BANNER
+            if (detectedDirectVideoId != null || detectedPlaylistId != null) {
+                item {
+                    val directItem = remember(detectedDirectVideoId) {
+                        detectedDirectVideoId?.let { vid ->
+                            YtMusicItem(
+                                videoId = vid,
+                                title = "Stream ($vid)",
+                                artist = "Online",
+                                thumbnailUrl = "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
+                                isVideo = true
+                            )
+                        }
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .offset(x = 4.dp, y = 4.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFF111111))
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFF141620))
+                                .border(2.4.dp, Color(0xFF7CD4FF), RoundedCornerShape(16.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (detectedPlaylistId != null) Icons.Rounded.PlaylistPlay else Icons.Rounded.Link,
+                                    contentDescription = null,
+                                    tint = Color(0xFFCCFF00),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = if (detectedPlaylistId != null) "PLAYLIST URL DETECTED" else "DIRECT LINK READY",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = Color(0xFFCCFF00)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (directItem != null) {
+                                    BrutalMechanicalButton(
+                                        onClick = {
+                                            recordRecent(query)
+                                            onPlayYouTubeAudio(directItem)
+                                        },
+                                        containerColor = Color(0xFFCCFF00),
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(vertical = 9.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                            Text(
+                                                "AUDIO",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                color = Color(0xFF111111)
+                                            )
+                                        }
+                                    }
+                                    BrutalMechanicalButton(
+                                        onClick = {
+                                            recordRecent(query)
+                                            onWatchYouTubeVideo(directItem)
+                                        },
+                                        containerColor = Color(0xFF7CD4FF),
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(vertical = 9.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Icon(Icons.Rounded.OndemandVideo, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                            Text(
+                                                "VIDEO",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                color = Color(0xFF111111)
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    BrutalMechanicalButton(
+                                        onClick = {
+                                            recordRecent(query)
+                                            runOnlineSearch(query)
+                                        },
+                                        containerColor = Color(0xFFCCFF00),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentPadding = PaddingValues(vertical = 10.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Icon(Icons.Rounded.PlaylistPlay, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                                            Text(
+                                                "LOAD PLAYLIST TRACKS",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                color = Color(0xFF111111)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -534,107 +697,101 @@ fun SearchTabScreen(
                     }
                 }
             }
-        }
 
-        // 3. SCOPE PILLS
-        item {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                SearchScope.entries.forEach { sc ->
-                    NeoBrutalOptionPill(
-                        label = sc.label,
-                        selected = activeScope == sc,
-                        selectedColor = sc.chipColor,
-                        onClick = { activeScope = sc },
-                        modifier = Modifier.testTag("search_scope_${sc.name}")
-                    )
+            // 3. SCOPE PILLS
+            item {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SearchScope.entries.forEach { sc ->
+                        NeoBrutalOptionPill(
+                            label = sc.label,
+                            selected = activeScope == sc,
+                            selectedColor = sc.chipColor,
+                            onClick = { activeScope = sc },
+                            modifier = Modifier.testTag("search_scope_${sc.name}")
+                        )
+                    }
                 }
             }
-        }
 
-        // 3B. SIGN-IN PROMPT STRIP (when signed out)
-        if (!googleAccount.isSignedIn && (activeScope == SearchScope.ONLINE || activeScope == SearchScope.VIDEOS)) {
-            item {
-                Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .offset(x = 3.dp, y = 3.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF111111))
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF141620))
-                            .border(2.2.dp, Color(0xFF7CD4FF), RoundedCornerShape(14.dp))
-                            .bouncyClick(onSignInGoogle)
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                            .testTag("search_online_signin_strip"),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AccountCircle,
-                                contentDescription = null,
-                                tint = Color(0xFF7CD4FF),
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "SIGN IN TO SYNC ONLINE STREAMS",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 9.5.sp
-                                ),
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+            // 3B. SIGN-IN PROMPT STRIP (when signed out)
+            if (!googleAccount.isSignedIn && (activeScope == SearchScope.ONLINE || activeScope == SearchScope.VIDEOS)) {
+                item {
+                    Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(Color(0xFFCCFF00))
-                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                .matchParentSize()
+                                .offset(x = 3.dp, y = 3.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF111111))
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF141620))
+                                .border(2.2.dp, Color(0xFF7CD4FF), RoundedCornerShape(14.dp))
+                                .bouncyClick(onSignInGoogle)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .testTag("search_online_signin_strip"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "SIGN IN",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 9.sp
-                                ),
-                                color = Color(0xFF111111),
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AccountCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF7CD4FF),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "SIGN IN TO SYNC ONLINE STREAMS",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.5.sp
+                                    ),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color(0xFFCCFF00))
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "SIGN IN",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.sp
+                                    ),
+                                    color = Color(0xFF111111),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // 4. RECENT SEARCHES OR CLEAN EMPTY STATE
-        if (q.isEmpty()) {
-            if (recentSearches.isNotEmpty()) {
+            // 4. RECENT SEARCHES, MOOD DISCOVERY & OFFLINE VAULT WHEN QUERY IS EMPTY
+            if (q.isEmpty()) {
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "RECENT SEARCHES",
+                            text = "INSTANT MOOD MIXES",
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black,
@@ -642,610 +799,800 @@ fun SearchTabScreen(
                             ),
                             color = tokens.palette.inkMuted
                         )
-                        Text(
-                            text = "CLEAR ALL",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = tokens.palette.accent,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .bouncyClick { onSaveRecentSearches("[]") }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-                items(recentSearches, key = { "rec_$it" }) { term ->
-                    Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .offset(x = 3.dp, y = 3.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(tokens.palette.ink)
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(tokens.palette.surface)
-                                .border(2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
-                                .bouncyClick {
-                                    query = term
-                                    runOnlineSearch(term)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFFFD84D))
-                                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Rounded.History, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                            YouTubeMusicService.moodPresets.take(8).forEachIndexed { idx, (moodLabel, moodQuery) ->
+                                val pillTint = tokens.folderPastels[idx % tokens.folderPastels.size]
+                                NeoBrutalOptionPill(
+                                    label = moodLabel,
+                                    selected = true,
+                                    selectedColor = pillTint,
+                                    onClick = {
+                                        query = moodQuery
+                                        recordRecent(moodLabel)
+                                        runOnlineSearch(moodQuery)
+                                    }
+                                )
                             }
-                            Text(
-                                text = term,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                                color = tokens.palette.ink,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = "Remove recent search",
-                                tint = tokens.palette.inkMuted,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clickable { removeRecent(term) }
-                            )
                         }
                     }
                 }
-            } else {
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .offset(x = 4.dp, y = 4.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(tokens.palette.ink)
-                        )
+
+                if (offlineDownloads.isNotEmpty()) {
+                    item {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(tokens.palette.surface)
-                                .border(2.4.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            NeoBrutalWinkingMascot(size = 68.dp, isWinking = true, beatPulse = 0.25f)
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Text(
+                                text = "SAVED OFFLINE VAULT (${offlineDownloads.size})",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 1.sp
+                                ),
+                                color = tokens.palette.inkMuted
+                            )
+                            OrngPillBadge(
+                                text = "NO INTERNET NEEDED",
+                                bgColor = Color(0xFF8CFF9B),
+                                contentColor = Color(0xFF111111),
+                                useMono = true
+                            )
+                        }
+                    }
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(offlineDownloads.take(10), key = { "off_vault_${it.videoId}_${it.isVideo}" }) { saved ->
+                                val ytStub = YtMusicItem(
+                                    videoId = saved.videoId,
+                                    title = saved.title,
+                                    artist = saved.artist,
+                                    thumbnailUrl = saved.thumbnailUrl,
+                                    isVideo = saved.isVideo
+                                )
+                                OrngCard(
+                                    containerColor = tokens.palette.surface,
+                                    onClick = {
+                                        if (saved.isVideo) onWatchYouTubeVideo(ytStub)
+                                        else onPlayYouTubeAudio(ytStub)
+                                    },
+                                    modifier = Modifier.width(175.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        AsyncImage(
+                                            model = saved.thumbnailUrl,
+                                            contentDescription = saved.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(92.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .border(1.5.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
+                                        )
+                                        Text(
+                                            text = saved.title,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                            color = tokens.palette.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = saved.artist,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = tokens.palette.inkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            OrngPillBadge(
+                                                text = if (saved.isVideo) "MP4" else "M4A",
+                                                bgColor = Color(0xFFCCFF00),
+                                                contentColor = Color(0xFF111111),
+                                                useMono = true
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (recentSearches.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "RECENT SEARCHES",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 1.sp
+                                ),
+                                color = tokens.palette.inkMuted
+                            )
+                            Text(
+                                text = "CLEAR ALL",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = tokens.palette.accent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .bouncyClick { onSaveRecentSearches("[]") }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    items(recentSearches, key = { "rec_$it" }) { term ->
+                        Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .offset(x = 3.dp, y = 3.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tokens.palette.ink)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tokens.palette.surface)
+                                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
+                                    .bouncyClick {
+                                        query = term
+                                        runOnlineSearch(term)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFFFD84D))
+                                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.History, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                                }
+                                Text(
+                                    text = term,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                                    color = tokens.palette.ink,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Remove recent search",
+                                    tint = tokens.palette.inkMuted,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clickable { removeRecent(term) }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .offset(x = 4.dp, y = 4.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(tokens.palette.ink)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(tokens.palette.surface)
+                                    .border(2.4.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                NeoBrutalWinkingMascot(size = 68.dp, isWinking = true, beatPulse = 0.25f)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "READY TO SEARCH",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = tokens.palette.ink
+                                    )
+                                    Text(
+                                        text = "Search local tracks, online albums, artists, lyrics, or stream audio and video.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.palette.inkMuted
+                                    )
+                                    if (cleanTracks.isEmpty()) {
+                                        BrutalMechanicalButton(
+                                            onClick = onPickFiles,
+                                            containerColor = Color(0xFFCCFF00),
+                                            shadowOffset = 3.dp,
+                                            cornerRadius = 10.dp,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = "IMPORT LOCAL AUDIO",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = tokens.monoFont,
+                                                    fontWeight = FontWeight.Black
+                                                ),
+                                                color = Color(0xFF111111)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. ONLINE TRACKS (STRICTLY FIRST), ONLINE ALBUMS & ARTISTS, AND ONLINE VIDEOS (AFTER TRACKS)
+            if (q.length >= 2 && showOnlineSection) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(
+                                imageVector = if (activeScope == SearchScope.VIDEOS) Icons.Rounded.OndemandVideo else Icons.Rounded.Headphones,
+                                contentDescription = null,
+                                tint = tokens.palette.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = onlinePlaylistTitle?.uppercase(Locale.US)
+                                    ?: when (activeScope) {
+                                        SearchScope.VIDEOS -> "MUSIC VIDEOS"
+                                        SearchScope.ALBUMS -> "ONLINE ALBUMS"
+                                        SearchScope.ARTISTS -> "ONLINE ARTISTS"
+                                        else -> "ONLINE TRACKS"
+                                    },
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = tokens.palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
+                        OrngPillBadge(
+                            text = when {
+                                onlineLoading -> "SEARCHING"
+                                activeScope == SearchScope.VIDEOS -> "VIDEO"
+                                else -> "TRACKS FIRST"
+                            },
+                            useMono = true,
+                            bgColor = if (activeScope == SearchScope.VIDEOS) Color(0xFF7CD4FF) else Color(0xFFFF9DE2),
+                            contentColor = Color(0xFF111111)
+                        )
+                    }
+                }
+
+                if (onlineLoading) {
+                    item {
+                        OrngCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = tokens.palette.accent)
+                                Text(
+                                    text = if (detectedPlaylistId != null) "Loading playlist..." else "Searching tracks, albums & artists...",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont),
+                                    color = tokens.palette.inkMuted
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // 5A. ONLINE AUDIO TRACKS (STRICTLY BEFORE VIDEOS)
+                    if (onlineTracks.isNotEmpty() && activeScope != SearchScope.ALBUMS && activeScope != SearchScope.ARTISTS) {
+                        val topHit = onlineTracks.first()
+                        item(key = "top_yt_${topHit.videoId}") {
+                            SearchTopStreamSpotlightCard(
+                                item = topHit,
+                                isSavedOffline = downloadedAudioIds.contains(topHit.videoId) || downloadedVideoIds.contains(topHit.videoId),
+                                activeTask = findActiveDownloadTask(topHit.videoId),
+                                onPlayAudio = {
+                                    recordRecent(query)
+                                    onPlayYouTubeAudio(topHit)
+                                },
+                                onWatchVideo = {
+                                    recordRecent(query)
+                                    onWatchYouTubeVideo(topHit)
+                                },
+                                onLongPress = { longPressedItem = topHit }
+                            )
+                        }
+
+                        val restTracks = onlineTracks.drop(1).take(14)
+                        itemsIndexed(restTracks, key = { idx, item -> "yt_trk_${item.videoId}_$idx" }) { _, item ->
+                            val isAudioSaved = downloadedAudioIds.contains(item.videoId)
+                            val isVideoSaved = downloadedVideoIds.contains(item.videoId)
+                            val activeTask = findActiveDownloadTask(item.videoId)
+
+                            OnlineTrackResultRow(
+                                item = item,
+                                isAudioSaved = isAudioSaved,
+                                isVideoSaved = isVideoSaved,
+                                activeTask = activeTask,
+                                onPlayAudio = {
+                                    recordRecent(query)
+                                    onPlayYouTubeAudio(item)
+                                },
+                                onWatchVideo = {
+                                    recordRecent(query)
+                                    onWatchYouTubeVideo(item)
+                                },
+                                onLongPress = { longPressedItem = item }
+                            )
+                        }
+                    }
+
+                    // 5B. ONLINE ALBUMS CAROUSEL
+                    if (onlineAlbums.isNotEmpty() && (activeScope == SearchScope.ALL || activeScope == SearchScope.ONLINE || activeScope == SearchScope.ALBUMS)) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "READY TO SEARCH",
+                                    text = "ONLINE ALBUMS (${onlineAlbums.size})",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontFamily = tokens.displayFont,
                                         fontWeight = FontWeight.Black
                                     ),
                                     color = tokens.palette.ink
                                 )
+                                OrngPillBadge(text = "TAP TO OPEN", bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111), useMono = true)
+                            }
+                        }
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(onlineAlbums, key = { "on_alb_${it.browseId}_${it.title}" }) { alb ->
+                                    CatalogAlbumCard(
+                                        album = alb,
+                                        onClick = {
+                                            recordRecent(query)
+                                            albumReturnArtist = null
+                                            activeOnlineAlbum = alb
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 5C. ONLINE ARTISTS CAROUSEL
+                    if (onlineArtists.isNotEmpty() && (activeScope == SearchScope.ALL || activeScope == SearchScope.ONLINE || activeScope == SearchScope.ARTISTS)) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = "Search local tracks, albums, lyrics, or stream audio and video.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = tokens.palette.inkMuted
+                                    text = "ONLINE ARTISTS (${onlineArtists.size})",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink
                                 )
-                                if (tracks.isEmpty()) {
-                                    BrutalMechanicalButton(
-                                        onClick = onPickFiles,
-                                        containerColor = Color(0xFFCCFF00),
-                                        shadowOffset = 3.dp,
-                                        cornerRadius = 10.dp,
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                                    ) {
+                                OrngPillBadge(text = "DISCOGRAPHY", bgColor = Color(0xFFC7B8FF), contentColor = Color(0xFF111111), useMono = true)
+                            }
+                        }
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(onlineArtists, key = { "on_art_${it.browseId}_${it.name}" }) { art ->
+                                    CatalogArtistChipCard(
+                                        artist = art,
+                                        onClick = {
+                                            recordRecent(query)
+                                            activeOnlineArtist = art
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 5D. MUSIC VIDEOS (STRICTLY AFTER TRACKS)
+                    if (onlineVideos.isNotEmpty() && activeScope != SearchScope.ALBUMS && activeScope != SearchScope.ARTISTS) {
+                        if (activeScope == SearchScope.VIDEOS) {
+                            itemsIndexed(onlineVideos.take(16), key = { idx, item -> "yt_vid_row_${item.videoId}_$idx" }) { _, item ->
+                                OnlineTrackResultRow(
+                                    item = item,
+                                    isAudioSaved = downloadedAudioIds.contains(item.videoId),
+                                    isVideoSaved = downloadedVideoIds.contains(item.videoId),
+                                    activeTask = findActiveDownloadTask(item.videoId),
+                                    onPlayAudio = {
+                                        recordRecent(query)
+                                        onPlayYouTubeAudio(item)
+                                    },
+                                    onWatchVideo = {
+                                        recordRecent(query)
+                                        onWatchYouTubeVideo(item)
+                                    },
+                                    onLongPress = { longPressedItem = item }
+                                )
+                            }
+                        } else {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "MUSIC VIDEOS (${onlineVideos.size})",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = tokens.palette.ink
+                                    )
+                                    OrngPillBadge(text = "HD VIDEO", bgColor = Color(0xFF7CD4FF), contentColor = Color(0xFF111111), useMono = true)
+                                }
+                            }
+                            item {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    items(onlineVideos.take(10), key = { "on_vid_card_${it.videoId}" }) { video ->
+                                        CatalogVideoCard(
+                                            video = video,
+                                            onClick = {
+                                                recordRecent(query)
+                                                onWatchYouTubeVideo(video)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6. LOCAL LIBRARY RESULTS
+            if (q.isNotEmpty() && activeScope != SearchScope.ONLINE && activeScope != SearchScope.VIDEOS) {
+                if (matchingSongs.isNotEmpty()) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BrutalMechanicalButton(
+                                    onClick = { matchingSongs.firstOrNull()?.let { onPlayTrack(it, matchingSongs) } },
+                                    containerColor = Color(0xFFCCFF00),
+                                    shadowOffset = 3.dp,
+                                    cornerRadius = 10.dp,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play matches", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                                         Text(
-                                            text = "IMPORT LOCAL AUDIO",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = tokens.monoFont,
-                                                fontWeight = FontWeight.Black
-                                            ),
+                                            text = "PLAY (${matchingSongs.size})",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                            color = Color(0xFF111111)
+                                        )
+                                    }
+                                }
+                                BrutalMechanicalButton(
+                                    onClick = {
+                                        matchingSongs.shuffled().let { list ->
+                                            list.firstOrNull()?.let { onPlayTrack(it, list) }
+                                        }
+                                    },
+                                    containerColor = Color(0xFFFFD84D),
+                                    shadowOffset = 3.dp,
+                                    cornerRadius = 10.dp,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle matches", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                        Text(
+                                            text = "SHUFFLE",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                             color = Color(0xFF111111)
                                         )
                                     }
                                 }
                             }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                LocalSearchSort.entries.forEach { sOpt ->
+                                    NeoBrutalOptionPill(
+                                        label = sOpt.label,
+                                        selected = localSort == sOpt,
+                                        selectedColor = Color(0xFFA8F5D4),
+                                        onClick = { localSort = sOpt }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        // 5. ONLINE AUDIO & VIDEO RESULTS
-        if (q.length >= 2 && showOnlineSection) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(
-                            imageVector = if (activeScope == SearchScope.VIDEOS) Icons.Rounded.OndemandVideo else Icons.Rounded.Headphones,
-                            contentDescription = null,
-                            tint = tokens.palette.accent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = onlinePlaylistTitle?.uppercase(Locale.US)
-                                ?: if (activeScope == SearchScope.VIDEOS) "VIDEOS" else "ONLINE",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = tokens.palette.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    }
-                    OrngPillBadge(
-                        text = when {
-                            onlineLoading -> "SEARCHING"
-                            activeScope == SearchScope.VIDEOS -> "VIDEO"
-                            else -> "AUDIO + VIDEO"
-                        },
-                        useMono = true,
-                        bgColor = if (activeScope == SearchScope.VIDEOS) Color(0xFF7CD4FF) else Color(0xFFFF9DE2),
-                        contentColor = Color(0xFF111111)
-                    )
-                }
-            }
-
-            if (onlineLoading) {
-                item {
-                    OrngCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = tokens.palette.accent)
+                if (activeScope == SearchScope.ALL || activeScope == SearchScope.SONGS) {
+                    if (matchingSongs.isNotEmpty()) {
+                        item {
                             Text(
-                                text = if (detectedPlaylistId != null) "Loading playlist..." else "Searching...",
-                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont),
-                                color = tokens.palette.inkMuted
+                                "LOCAL SONGS (${matchingSongs.size})",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.ink
+                            )
+                        }
+                        items(matchingSongs, key = { "s_${it.id}" }) { track ->
+                            TrackRowCard(
+                                track = track,
+                                query = query,
+                                isCurrent = track.id == currentTrackId,
+                                hasSyncedLyrics = lyricsByTrack[track.id]?.lrcText?.isNotBlank() == true,
+                                onPlay = {
+                                    recordRecent(query)
+                                    onPlayTrack(track, matchingSongs)
+                                },
+                                onPlayNext = { onPlayNext(track) },
+                                onAddToQueue = { onAddToQueue(track) },
+                                onToggleFavorite = { onToggleFavorite(track) },
+                                onEditTags = { onEditTags(track) }
                             )
                         }
                     }
                 }
-            } else if (onlineResults.isNotEmpty()) {
-                val topHit = onlineResults.first()
-                item(key = "top_yt_${topHit.videoId}") {
-                    SearchTopStreamSpotlightCard(
-                        item = topHit,
-                        isSavedOffline = downloadedAudioIds.contains(topHit.videoId) || downloadedVideoIds.contains(topHit.videoId),
-                        activeTask = findActiveDownloadTask(topHit.videoId),
-                        onPlayAudio = {
-                            recordRecent(query)
-                            onPlayYouTubeAudio(topHit)
-                        },
-                        onWatchVideo = {
-                            recordRecent(query)
-                            onWatchYouTubeVideo(topHit)
-                        },
-                        onLongPress = { longPressedItem = topHit }
+
+                if (activeScope == SearchScope.ALL || activeScope == SearchScope.ALBUMS) {
+                    if (matchingAlbums.isNotEmpty()) {
+                        item {
+                            Text(
+                                "LOCAL ALBUMS (${matchingAlbums.size})",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.ink
+                            )
+                        }
+                        items(matchingAlbums, key = { "alb_${it.key}" }) { (album, list) ->
+                            OrngCard(onClick = { list.firstOrNull()?.let { onPlayTrack(it, list) } }) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    AlbumMultiCoverArtwork(albumTracks = list, size = 48.dp, cornerRadius = 8.dp)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(album, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${list.first().artist} · ${list.size} tracks", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                                    }
+                                    OrngPillBadge(text = "PLAY", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (activeScope == SearchScope.ALL || activeScope == SearchScope.ARTISTS) {
+                    if (matchingArtists.isNotEmpty()) {
+                        item {
+                            Text(
+                                "LOCAL ARTISTS (${matchingArtists.size})",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.ink
+                            )
+                        }
+                        items(matchingArtists, key = { "art_${it.key}" }) { (artist, list) ->
+                            OrngCard(onClick = { list.firstOrNull()?.let { onPlayTrack(it, list) } }) {
+                                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Rounded.Person, contentDescription = null, tint = tokens.palette.accent)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(artist, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${list.map { it.album }.distinct().size} albums · ${list.size} songs", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                                    }
+                                    OrngPillBadge(text = "PLAY", bgColor = Color(0xFFC7B8FF), contentColor = Color(0xFF111111), useMono = true)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (activeScope == SearchScope.ALL || activeScope == SearchScope.FOLDERS) {
+                    if (matchingFolders.isNotEmpty()) {
+                        item {
+                            Text(
+                                "FOLDERS (${matchingFolders.size})",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.ink
+                            )
+                        }
+                        items(matchingFolders, key = { "fld_${it.key}" }) { (folder, list) ->
+                            OrngCard(onClick = { list.firstOrNull()?.let { onPlayTrack(it, list) } }) {
+                                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Rounded.Folder, contentDescription = null, tint = tokens.palette.accent)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(folder, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${list.size} files", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                                    }
+                                    OrngPillBadge(text = "PLAY", bgColor = Color(0xFF8CFF9B), contentColor = Color(0xFF111111), useMono = true)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (activeScope == SearchScope.ALL || activeScope == SearchScope.PLAYLISTS) {
+                    if (matchingPlaylists.isNotEmpty()) {
+                        item {
+                            Text(
+                                "PLAYLISTS (${matchingPlaylists.size})",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.ink
+                            )
+                        }
+                        items(matchingPlaylists, key = { "pl_${it.id}" }) { pl ->
+                            val ids = playlistRefs.filter { it.playlistId == pl.id }.map { it.trackId }.toSet()
+                            val list = cleanTracks.filter { ids.contains(it.id) }
+                            OrngCard(onClick = { list.firstOrNull()?.let { onPlayTrack(it, list) } }) {
+                                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Rounded.QueueMusic, contentDescription = null, tint = tokens.palette.accent)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(pl.name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
+                                        Text("${list.size} tracks", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                                    }
+                                    OrngPillBadge(text = "PLAY", bgColor = Color(0xFFFF9F68), contentColor = Color(0xFF111111), useMono = true)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (activeScope == SearchScope.ALL || activeScope == SearchScope.LYRICS) {
+                    if (matchingLyricTracks.isNotEmpty()) {
+                        item {
+                            Text(
+                                "LYRICS HITS (${matchingLyricTracks.size})",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.ink
+                            )
+                        }
+                        items(matchingLyricTracks, key = { "lyr_${it.first.id}" }) { (track, snippet) ->
+                            OrngCard(onClick = { onPlayTrack(track, matchingSongs) }) {
+                                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Rounded.Lyrics, contentDescription = null, tint = tokens.palette.accent)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(track.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1)
+                                        SearchHighlightedSnippet(
+                                            snippet = "\"$snippet\"",
+                                            query = query,
+                                            highlightColor = tokens.palette.accent,
+                                            baseColor = tokens.palette.inkMuted
+                                        )
+                                    }
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = tokens.palette.accent)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { Spacer(Modifier.height(12.dp)) }
+        }
+
+        // FULL-BLEED ONLINE ALBUM DETAIL OVERLAY
+        activeOnlineAlbum?.let { album ->
+            StreamAlbumDetailScreen(
+                album = album,
+                onBack = {
+                    activeOnlineAlbum = null
+                    if (albumReturnArtist != null) {
+                        activeOnlineArtist = albumReturnArtist
+                        albumReturnArtist = null
+                    }
+                },
+                onPlayTrack = { track, _ ->
+                    onPlayYouTubeAudio(track)
+                },
+                onPlayVideo = { video ->
+                    onWatchYouTubeVideo(video)
+                },
+                onOpenArtist = { artist ->
+                    albumReturnArtist = null
+                    activeOnlineAlbum = null
+                    activeOnlineArtist = artist
+                },
+                onLongPressTrack = { track ->
+                    longPressedItem = track
+                }
+            )
+        }
+
+        // FULL-BLEED ONLINE ARTIST DETAIL OVERLAY
+        activeOnlineArtist?.let { artist ->
+            StreamArtistDetailScreen(
+                artist = artist,
+                onBack = {
+                    activeOnlineArtist = null
+                },
+                onPlayTrack = { track, _ ->
+                    onPlayYouTubeAudio(track)
+                },
+                onOpenAlbum = { album ->
+                    albumReturnArtist = artist
+                    activeOnlineArtist = null
+                    activeOnlineAlbum = album
+                },
+                onPlayVideo = { video ->
+                    onWatchYouTubeVideo(video)
+                },
+                onLongPressTrack = { track ->
+                    longPressedItem = track
+                }
+            )
+        }
+
+        // LOADING OVERLAY WHILE RESOLVING ALBUM / ARTIST FROM LONG-PRESS
+        if (resolvingNavigationLabel != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xEE111111))
+                    .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.4.dp, color = Color(0xFFCCFF00))
+                    Text(
+                        text = resolvingNavigationLabel.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = Color(0xFFCCFF00)
                     )
                 }
-
-                val restOnline = onlineResults.drop(1).take(15)
-                itemsIndexed(restOnline, key = { idx, item -> "yt_${item.videoId}_$idx" }) { _, item ->
-                    val isAudioSaved = downloadedAudioIds.contains(item.videoId)
-                    val isVideoSaved = downloadedVideoIds.contains(item.videoId)
-                    val activeTask = findActiveDownloadTask(item.videoId)
-
-                    Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .offset(x = 3.dp, y = 3.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(tokens.palette.ink)
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(tokens.palette.surface)
-                                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
-                                .combinedClickable(
-                                    onClick = {
-                                        recordRecent(query)
-                                        if (activeScope == SearchScope.VIDEOS) onWatchYouTubeVideo(item)
-                                        else onPlayYouTubeAudio(item)
-                                    },
-                                    onLongClick = { longPressedItem = item }
-                                )
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(9.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF14151C))
-                                        .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
-                                ) {
-                                    AsyncImage(
-                                        model = item.thumbnailUrl,
-                                        contentDescription = item.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                    if (isAudioSaved || isVideoSaved) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .background(Color(0xFFCCFF00))
-                                                .padding(2.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.OfflinePin,
-                                                contentDescription = "Saved offline",
-                                                tint = Color(0xFF111111),
-                                                modifier = Modifier.size(11.dp)
-                                            )
-                                        }
-                                    }
-                                    if (item.durationSec > 0L) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.BottomStart)
-                                                .background(Color(0xD9111111))
-                                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                                        ) {
-                                            Text(
-                                                text = formatDurationMs(item.durationSec * 1000L),
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = tokens.monoFont,
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 8.sp
-                                                ),
-                                                color = Color.White
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                                        color = tokens.palette.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = item.artist,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = tokens.palette.inkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (item.viewsText.isNotBlank()) {
-                                        Text(
-                                            text = item.viewsText,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = tokens.monoFont,
-                                                fontSize = 9.sp
-                                            ),
-                                            color = tokens.palette.accent,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(Color(0xFFCCFF00))
-                                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
-                                        .bouncyClick {
-                                            recordRecent(query)
-                                            onPlayYouTubeAudio(item)
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = "Play Audio",
-                                        tint = Color(0xFF111111),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(Color(0xFF7CD4FF))
-                                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
-                                        .bouncyClick {
-                                            recordRecent(query)
-                                            onWatchYouTubeVideo(item)
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.OndemandVideo,
-                                        contentDescription = "Watch Video",
-                                        tint = Color(0xFF111111),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-
-                            if (activeTask != null) {
-                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(
-                                        text = activeTask.status.uppercase(Locale.US),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = tokens.monoFont,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 8.5.sp
-                                        ),
-                                        color = tokens.palette.accent,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(tokens.palette.surface2)
-                                            .border(1.dp, tokens.palette.ink, RoundedCornerShape(3.dp))
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxHeight()
-                                                .fillMaxWidth(
-                                                    if (activeTask.progress >= 0f) activeTask.progress.coerceIn(0.05f, 1f) else 0.45f
-                                                )
-                                                .background(Color(0xFFCCFF00))
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
-
-        // 6. LOCAL LIBRARY RESULTS
-        if (q.isNotEmpty() && activeScope != SearchScope.ONLINE && activeScope != SearchScope.VIDEOS) {
-            if (matchingSongs.isNotEmpty()) {
-                item {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        BrutalMechanicalButton(
-                            onClick = { matchingSongs.firstOrNull()?.let { onPlayTrack(it, matchingSongs) } },
-                            containerColor = Color(0xFFCCFF00),
-                            shadowOffset = 3.dp,
-                            cornerRadius = 10.dp,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play matches", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = "PLAY (${matchingSongs.size})",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                    color = Color(0xFF111111)
-                                )
-                            }
-                        }
-                        BrutalMechanicalButton(
-                            onClick = {
-                                matchingSongs.shuffled().let { list ->
-                                    list.firstOrNull()?.let { onPlayTrack(it, list) }
-                                }
-                            },
-                            containerColor = Color(0xFFFFD84D),
-                            shadowOffset = 3.dp,
-                            cornerRadius = 10.dp,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle matches", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = "SHUFFLE",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                    color = Color(0xFF111111)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (activeScope == SearchScope.ALL || activeScope == SearchScope.SONGS) {
-                if (matchingSongs.isNotEmpty()) {
-                    item {
-                        Text(
-                            "LOCAL SONGS (${matchingSongs.size})",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                            color = tokens.palette.ink
-                        )
-                    }
-                    items(matchingSongs, key = { "s_${it.id}" }) { track ->
-                        TrackRowCard(
-                            track = track,
-                            query = query,
-                            isCurrent = track.id == currentTrackId,
-                            hasSyncedLyrics = lyricsByTrack[track.id]?.lrcText?.isNotBlank() == true,
-                            onPlay = {
-                                recordRecent(query)
-                                onPlayTrack(track, matchingSongs)
-                            },
-                            onPlayNext = { onPlayNext(track) },
-                            onAddToQueue = { onAddToQueue(track) },
-                            onToggleFavorite = { onToggleFavorite(track) },
-                            onEditTags = { onEditTags(track) }
-                        )
-                    }
-                }
-            }
-
-            if (activeScope == SearchScope.ALL || activeScope == SearchScope.ALBUMS) {
-                if (matchingAlbums.isNotEmpty()) {
-                    item {
-                        Text(
-                            "ALBUMS (${matchingAlbums.size})",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                            color = tokens.palette.ink
-                        )
-                    }
-                    items(matchingAlbums, key = { "alb_${it.key}" }) { (album, list) ->
-                        OrngCard(onClick = { list.firstOrNull()?.let { onPlayTrack(it, list) } }) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                AlbumMultiCoverArtwork(albumTracks = list, size = 48.dp, cornerRadius = 8.dp)
-                                Column(Modifier.weight(1f)) {
-                                    Text(album, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${list.first().artist} · ${list.size} tracks", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
-                                }
-                                OrngPillBadge(text = "PLAY", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (activeScope == SearchScope.ALL || activeScope == SearchScope.ARTISTS) {
-                if (matchingArtists.isNotEmpty()) {
-                    item {
-                        Text(
-                            "ARTISTS (${matchingArtists.size})",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                            color = tokens.palette.ink
-                        )
-                    }
-                    items(matchingArtists, key = { "art_${it.key}" }) { (artist, list) ->
-                        OrngCard(onClick = { list.firstOrNull()?.let { onPlayTrack(it, list) } }) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Rounded.Person, contentDescription = null, tint = tokens.palette.accent)
-                                Column(Modifier.weight(1f)) {
-                                    Text(artist, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${list.map { it.album }.distinct().size} albums · ${list.size} songs", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
-                                }
-                                OrngPillBadge(text = "PLAY", bgColor = Color(0xFFC7B8FF), contentColor = Color(0xFF111111), useMono = true)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (activeScope == SearchScope.ALL || activeScope == SearchScope.FOLDERS) {
-                if (matchingFolders.isNotEmpty()) {
-                    item {
-                        Text(
-                            "FOLDERS (${matchingFolders.size})",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                            color = tokens.palette.ink
-                        )
-                    }
-                    items(matchingFolders, key = { "fld_${it.key}" }) { (folder, list) ->
-                        OrngCard(onClick = { list.firstOrNull()?.let { onPlayTrack(it, list) } }) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Rounded.Folder, contentDescription = null, tint = tokens.palette.accent)
-                                Column(Modifier.weight(1f)) {
-                                    Text(folder, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${list.size} files", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
-                                }
-                                OrngPillBadge(text = "PLAY", bgColor = Color(0xFF8CFF9B), contentColor = Color(0xFF111111), useMono = true)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (activeScope == SearchScope.ALL || activeScope == SearchScope.PLAYLISTS) {
-                if (matchingPlaylists.isNotEmpty()) {
-                    item {
-                        Text(
-                            "PLAYLISTS (${matchingPlaylists.size})",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                            color = tokens.palette.ink
-                        )
-                    }
-                    items(matchingPlaylists, key = { "pl_${it.id}" }) { pl ->
-                        val ids = playlistRefs.filter { it.playlistId == pl.id }.map { it.trackId }.toSet()
-                        val list = tracks.filter { ids.contains(it.id) }
-                        OrngCard(onClick = { list.firstOrNull()?.let { onPlayTrack(it, list) } }) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Rounded.QueueMusic, contentDescription = null, tint = tokens.palette.accent)
-                                Column(Modifier.weight(1f)) {
-                                    Text(pl.name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
-                                    Text("${list.size} tracks", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
-                                }
-                                OrngPillBadge(text = "PLAY", bgColor = Color(0xFFFF9F68), contentColor = Color(0xFF111111), useMono = true)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (activeScope == SearchScope.ALL || activeScope == SearchScope.LYRICS) {
-                if (matchingLyricTracks.isNotEmpty()) {
-                    item {
-                        Text(
-                            "LYRICS HITS (${matchingLyricTracks.size})",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                            color = tokens.palette.ink
-                        )
-                    }
-                    items(matchingLyricTracks, key = { "lyr_${it.first.id}" }) { (track, snippet) ->
-                        OrngCard(onClick = { onPlayTrack(track, matchingSongs) }) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Rounded.Lyrics, contentDescription = null, tint = tokens.palette.accent)
-                                Column(Modifier.weight(1f)) {
-                                    Text(track.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1)
-                                    Text("\"$snippet\"", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = tokens.palette.accent)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item { Spacer(Modifier.height(12.dp)) }
     }
 
-    // LONG-PRESS ACTION SHEET
+    // LONG-PRESS ACTION SHEET (PLAY, WATCH VIDEO, GO TO ALBUM, GO TO ARTIST, SAVE OFFLINE, COPY LINK)
     longPressedItem?.let { item ->
         val audioSaved = downloadedAudioIds.contains(item.videoId)
         val videoSaved = downloadedVideoIds.contains(item.videoId)
@@ -1286,10 +1633,11 @@ fun SearchTabScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = item.artist,
+                            text = "${item.artist} · ${item.album}",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                             color = tokens.palette.inkMuted,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1333,6 +1681,50 @@ fun SearchTabScreen(
                             Text(
                                 "VIDEO",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = Color(0xFF111111)
+                            )
+                        }
+                    }
+                }
+
+                // GO TO ALBUM & GO TO ARTIST
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BrutalMechanicalButton(
+                        onClick = {
+                            longPressedItem = null
+                            openAlbumForTrack(item)
+                        },
+                        containerColor = Color(0xFFFFD84D),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(vertical = 11.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Rounded.Album, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                            Text(
+                                "GO TO ALBUM",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                                color = Color(0xFF111111)
+                            )
+                        }
+                    }
+
+                    BrutalMechanicalButton(
+                        onClick = {
+                            longPressedItem = null
+                            openArtistForTrack(item)
+                        },
+                        containerColor = Color(0xFFFF9DE2),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(vertical = 11.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Rounded.Person, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                            Text(
+                                "GO TO ARTIST",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
                                 color = Color(0xFF111111)
                             )
                         }
@@ -1392,23 +1784,49 @@ fun SearchTabScreen(
                     }
                 }
 
-                BrutalMechanicalButton(
-                    onClick = {
-                        longPressedItem = null
-                        recordRecent(query)
-                        onSaveYouTubeTrack(item)
-                    },
-                    containerColor = Color(0xFFFFD84D),
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(vertical = 11.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.BookmarkAdd, null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                        Text(
-                            "SAVE TO LIBRARY",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                            color = Color(0xFF111111)
-                        )
+                    BrutalMechanicalButton(
+                        onClick = {
+                            longPressedItem = null
+                            recordRecent(query)
+                            onSaveYouTubeTrack(item)
+                        },
+                        containerColor = Color(0xFFC7B8FF),
+                        modifier = Modifier.weight(1.4f),
+                        contentPadding = PaddingValues(vertical = 11.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.BookmarkAdd, null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
+                            Text(
+                                "SAVE TO LIBRARY",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = Color(0xFF111111)
+                            )
+                        }
+                    }
+
+                    BrutalMechanicalButton(
+                        onClick = {
+                            val link = "https://music.youtube.com/watch?v=${item.videoId}"
+                            clipboard.setText(AnnotatedString(link))
+                            longPressedItem = null
+                            statusBanner = "COPIED STREAM LINK TO CLIPBOARD"
+                        },
+                        containerColor = tokens.palette.surface,
+                        modifier = Modifier.weight(0.8f),
+                        contentPadding = PaddingValues(vertical = 11.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Rounded.ContentCopy, null, tint = tokens.palette.ink, modifier = Modifier.size(15.dp))
+                            Text(
+                                "LINK",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.ink
+                            )
+                        }
                     }
                 }
 
@@ -1416,6 +1834,230 @@ fun SearchTabScreen(
             }
         }
     }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun OnlineTrackResultRow(
+    item: YtMusicItem,
+    isAudioSaved: Boolean,
+    isVideoSaved: Boolean,
+    activeTask: DownloadTaskProgress?,
+    onPlayAudio: () -> Unit,
+    onWatchVideo: () -> Unit,
+    onLongPress: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 3.dp, y = 3.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(tokens.palette.ink)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(tokens.palette.surface)
+                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
+                .combinedClickable(
+                    onClick = if (item.isVideo) onWatchVideo else onPlayAudio,
+                    onLongClick = onLongPress
+                )
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF14151C))
+                        .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                ) {
+                    AsyncImage(
+                        model = item.thumbnailUrl,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (isAudioSaved || isVideoSaved) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .background(Color(0xFFCCFF00))
+                                .padding(2.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.OfflinePin,
+                                contentDescription = "Saved offline",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                    }
+                    if (item.durationSec > 0L) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .background(Color(0xD9111111))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = formatDurationMs(item.durationSec * 1000L),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 8.sp
+                                ),
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                        color = tokens.palette.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (item.album.isNotBlank() && !item.album.equals("Official Audio", ignoreCase = true)) {
+                            "${item.artist} · ${item.album}"
+                        } else {
+                            item.artist
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = tokens.palette.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (item.viewsText.isNotBlank()) {
+                        Text(
+                            text = item.viewsText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontSize = 9.sp
+                            ),
+                            color = tokens.palette.accent,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color(0xFFCCFF00))
+                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                        .bouncyClick(onPlayAudio),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Play Audio",
+                        tint = Color(0xFF111111),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color(0xFF7CD4FF))
+                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                        .bouncyClick(onWatchVideo),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OndemandVideo,
+                        contentDescription = "Watch Video",
+                        tint = Color(0xFF111111),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            if (activeTask != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = activeTask.status.uppercase(Locale.US),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 8.5.sp
+                        ),
+                        color = tokens.palette.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(tokens.palette.surface2)
+                            .border(1.dp, tokens.palette.ink, RoundedCornerShape(3.dp))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(
+                                    if (activeTask.progress >= 0f) activeTask.progress.coerceIn(0.05f, 1f) else 0.45f
+                                )
+                                .background(Color(0xFFCCFF00))
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchHighlightedSnippet(
+    snippet: String,
+    query: String,
+    highlightColor: Color,
+    baseColor: Color
+) {
+    val q = query.trim()
+    val idx = if (q.isEmpty()) -1 else snippet.indexOf(q, ignoreCase = true)
+    if (idx < 0) {
+        Text(
+            text = snippet,
+            style = MaterialTheme.typography.labelSmall,
+            color = baseColor,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        return
+    }
+    val annotated = buildAnnotatedString {
+        append(snippet.substring(0, idx))
+        withStyle(SpanStyle(color = highlightColor, fontWeight = FontWeight.Black)) {
+            append(snippet.substring(idx, idx + q.length))
+        }
+        append(snippet.substring(idx + q.length))
+    }
+    Text(
+        text = annotated,
+        style = MaterialTheme.typography.labelSmall,
+        color = baseColor,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1480,7 +2122,7 @@ private fun SearchTopStreamSpotlightCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OrngPillBadge(
-                        text = "TOP RESULT",
+                        text = "TOP TRACK",
                         bgColor = Color(0xFFCCFF00),
                         contentColor = Color(0xFF111111),
                         useMono = true
@@ -1521,6 +2163,9 @@ private fun SearchTopStreamSpotlightCard(
                     Text(
                         text = buildString {
                             append(item.artist)
+                            if (item.album.isNotBlank() && !item.album.equals("Official Audio", ignoreCase = true)) {
+                                append(" · ${item.album}")
+                            }
                             if (item.viewsText.isNotBlank()) append(" · ${item.viewsText}")
                         },
                         style = MaterialTheme.typography.labelSmall.copy(
