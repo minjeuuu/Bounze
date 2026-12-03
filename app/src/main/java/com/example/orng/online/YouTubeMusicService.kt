@@ -128,14 +128,14 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.TransferListener
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import coil.compose.AsyncImage
-import com.example.orng.ui.rememberSafeEdgeTopPadding
+import com.example.orng.audio.StreamPlaybackModeController
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -308,8 +308,7 @@ data class YtResolvedStreams(
 
 /**
  * Self-contained HTTP/2-capable Media3 [BaseDataSource] backed by OkHttp's multiplexed
- * connection pool. Eliminates `HttpURLConnection` keep-alive hangs during chunked YouTube
- * playback and supports instant reconnect on transient socket drops.
+ * connection pool with automatic reconnect on transient socket drops.
  */
 @UnstableApi
 internal class OkHttpStreamDataSource(
@@ -388,17 +387,17 @@ internal class OkHttpStreamDataSource(
     @Throws(IOException::class)
     private fun executeWithRetry(request: Request): Response {
         var lastErr: IOException? = null
-        for (attempt in 0..1) {
+        for (attempt in 0..2) {
             try {
                 val resp = httpClient.newCall(request).execute()
-                if (resp.code in 500..599 && attempt == 0) {
+                if (resp.code in 500..599 && attempt < 2) {
                     resp.close()
                     continue
                 }
                 return resp
             } catch (ioe: IOException) {
                 lastErr = ioe
-                if (attempt == 1) throw ioe
+                if (attempt == 2) throw ioe
             }
         }
         throw lastErr ?: IOException("Network call failed")
@@ -457,186 +456,6 @@ internal class OkHttpStreamDataSource(
     }
 }
 
-/**
- * Adaptive Anti-Throttle Chunked DataSource for `googlevideo.com/videoplayback`:
- * - Opening slice is 512 KB for instant sub-second video/audio start.
- * - Subsequent slices step up to 1.5 MB bounded byte-range requests so YouTube's CDN never
- *   throttles progressive delivery or resets connections mid-stream.
- * - HLS `.m3u8` manifests and third-party Live TV / Radio URLs pass straight through untouched.
- */
-@UnstableApi
-internal class YouTubeChunkedDataSource(
-    private val upstream: DataSource,
-    private val firstChunkBytes: Long = 512L * 1024L,
-    private val steadyChunkBytes: Long = 1536L * 1024L
-) : DataSource {
-
-    private var activeSpec: DataSpec? = null
-    private var chunkingEnabled = false
-    private var currentPos = 0L
-    private var requestedEndPos = C.LENGTH_UNSET.toLong()
-    private var totalResourceLength = C.LENGTH_UNSET.toLong()
-    private var currentChunkExpected = C.LENGTH_UNSET.toLong()
-    private var currentChunkRead = 0L
-    private var chunkIndex = 0
-    private var reachedEof = false
-
-    override fun addTransferListener(transferListener: TransferListener) {
-        upstream.addTransferListener(transferListener)
-    }
-
-    @Throws(IOException::class)
-    override fun open(dataSpec: DataSpec): Long {
-        activeSpec = dataSpec
-        currentPos = dataSpec.position.coerceAtLeast(0L)
-        requestedEndPos = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
-            currentPos + dataSpec.length
-        } else {
-            C.LENGTH_UNSET.toLong()
-        }
-        totalResourceLength = C.LENGTH_UNSET.toLong()
-        chunkIndex = 0
-        reachedEof = false
-
-        val urlStr = dataSpec.uri.toString().lowercase(Locale.US)
-        val isGoogleVideoProgressive = urlStr.contains("googlevideo.com/videoplayback") &&
-            !urlStr.contains(".m3u8") &&
-            !urlStr.contains("manifest/hls") &&
-            !urlStr.contains("manifest/dash")
-
-        chunkingEnabled = isGoogleVideoProgressive
-        if (!chunkingEnabled) {
-            return upstream.open(dataSpec)
-        }
-
-        // Extract `clen=` total content length from URL if present for exact seeking before first header
-        val clenFromUrl = dataSpec.uri.getQueryParameter("clen")?.toLongOrNull()
-        if (clenFromUrl != null && clenFromUrl > 0L) {
-            totalResourceLength = clenFromUrl
-        }
-
-        val firstLen = openNextChunk()
-        if (firstLen == 0L) {
-            reachedEof = true
-            return 0L
-        }
-
-        val contentRange = upstream.responseHeaders.entries
-            .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
-            ?.value?.firstOrNull()
-        val parsedTotal = contentRange?.substringAfter('/', "")?.trim()?.toLongOrNull()
-        if (parsedTotal != null && parsedTotal > 0L) {
-            totalResourceLength = parsedTotal
-        }
-
-        return when {
-            dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
-            totalResourceLength != C.LENGTH_UNSET.toLong() -> (totalResourceLength - currentPos).coerceAtLeast(0L)
-            else -> C.LENGTH_UNSET.toLong()
-        }
-    }
-
-    @Throws(IOException::class)
-    private fun openNextChunk(): Long {
-        val base = activeSpec ?: throw IOException("DataSpec not initialized")
-        var len = if (chunkIndex == 0) firstChunkBytes else steadyChunkBytes
-        if (requestedEndPos != C.LENGTH_UNSET.toLong()) {
-            val rem = requestedEndPos - currentPos
-            if (rem <= 0L) return 0L
-            len = min(len, rem)
-        }
-        if (totalResourceLength != C.LENGTH_UNSET.toLong()) {
-            val rem = totalResourceLength - currentPos
-            if (rem <= 0L) return 0L
-            len = min(len, rem)
-        }
-
-        val chunkSpec = base.buildUpon()
-            .setPosition(currentPos)
-            .setLength(len)
-            .build()
-
-        val openedLen = upstream.open(chunkSpec)
-        chunkIndex++
-        currentChunkExpected = if (openedLen != C.LENGTH_UNSET.toLong()) openedLen else len
-        currentChunkRead = 0L
-        return currentChunkExpected
-    }
-
-    @Throws(IOException::class)
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        if (length == 0) return 0
-        if (!chunkingEnabled) {
-            return upstream.read(buffer, offset, length)
-        }
-        if (reachedEof) return C.RESULT_END_OF_INPUT
-
-        val read = try {
-            upstream.read(buffer, offset, length)
-        } catch (ioe: IOException) {
-            // Re-open the current byte position seamlessly once on transient mid-chunk drop
-            runCatching { upstream.close() }
-            val reopened = openNextChunk()
-            if (reopened <= 0L) {
-                reachedEof = true
-                return C.RESULT_END_OF_INPUT
-            }
-            upstream.read(buffer, offset, length)
-        }
-
-        if (read != C.RESULT_END_OF_INPUT) {
-            currentPos += read
-            currentChunkRead += read
-            return read
-        }
-
-        val hitRequestedEnd = requestedEndPos != C.LENGTH_UNSET.toLong() && currentPos >= requestedEndPos
-        val hitResourceEnd = totalResourceLength != C.LENGTH_UNSET.toLong() && currentPos >= totalResourceLength
-        val shortChunkEof = currentChunkExpected > 0L && currentChunkRead < currentChunkExpected
-
-        if (hitRequestedEnd || hitResourceEnd || shortChunkEof || currentChunkRead == 0L) {
-            reachedEof = true
-            return C.RESULT_END_OF_INPUT
-        }
-
-        runCatching { upstream.close() }
-        val nextLen = openNextChunk()
-        if (nextLen <= 0L) {
-            reachedEof = true
-            return C.RESULT_END_OF_INPUT
-        }
-        val nextRead = upstream.read(buffer, offset, length)
-        if (nextRead == C.RESULT_END_OF_INPUT) {
-            reachedEof = true
-            return C.RESULT_END_OF_INPUT
-        }
-        currentPos += nextRead
-        currentChunkRead += nextRead
-        return nextRead
-    }
-
-    override fun getUri(): Uri? = upstream.uri ?: activeSpec?.uri
-
-    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
-
-    @Throws(IOException::class)
-    override fun close() {
-        activeSpec = null
-        chunkingEnabled = false
-        reachedEof = false
-        upstream.close()
-    }
-
-    class Factory(
-        private val upstreamFactory: DataSource.Factory,
-        private val firstChunkBytes: Long = 512L * 1024L,
-        private val steadyChunkBytes: Long = 1536L * 1024L
-    ) : DataSource.Factory {
-        override fun createDataSource(): DataSource =
-            YouTubeChunkedDataSource(upstreamFactory.createDataSource(), firstChunkBytes, steadyChunkBytes)
-    }
-}
-
 object YouTubeMusicService {
 
     internal const val DEFAULT_PLAYBACK_UA =
@@ -671,14 +490,15 @@ object YouTubeMusicService {
     private val relatedCache = ConcurrentHashMap<String, Pair<Long, List<YtMusicItem>>>()
 
     /**
-     * Dedicated HTTP/2 multiplexed OkHttpClient for ExoPlayer media streaming.
+     * Dedicated HTTP/2 multiplexed OkHttpClient with keep-alive pingInterval for zero mid-song drops.
      */
     internal val mediaStreamHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .writeTimeout(8, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .pingInterval(18, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -1293,12 +1113,6 @@ object YouTubeMusicService {
         return searchMusic("$genre official songs mix", videosOnly = false)
     }
 
-    /**
-     * Fast First-Verified-Winner Stream Resolver with Client Cooldown & Real-Byte Probe:
-     * Races healthy InnerTube clients (IOS HLS first, ANDROID_VR, TVHTML5, WEB_EMBEDDED, VISIONOS),
-     * Piped, and Invidious in parallel, verifying actual payload bytes so 403/stalled endpoints
-     * never win the race. Supports `excludeClients` so stall recovery rotates to a genuinely fresh client!
-     */
     suspend fun resolveStreams(
         videoId: String,
         forceRefresh: Boolean = false,
@@ -1341,7 +1155,6 @@ object YouTubeMusicService {
                 }
                 if (vidOk && vAudioOk) {
                     verifiedVariants.add(v)
-                    // First verified HLS or Muxed stream is enough to win immediately!
                     if (v.isHls || v.isMuxed) break
                 }
             }
@@ -1424,11 +1237,6 @@ object YouTubeMusicService {
         finalStreams
     }
 
-    /**
-     * Real-payload throughput probe (2.4s cap):
-     * - For HLS: verifies HTTP 200 and `#EXTM3U` manifest header.
-     * - For Progressive: requests `bytes=0-4095` and verifies real non-HTML media bytes actually arrive!
-     */
     private fun quickVerifyStreamUrl(url: String, userAgent: String): Boolean = runCatching {
         if (!url.startsWith("http")) return false
         val isHls = url.contains(".m3u8", ignoreCase = true) || url.contains("manifest/hls", ignoreCase = true)
@@ -1597,7 +1405,6 @@ object YouTubeMusicService {
         val thirdPartyEmbedUrl: String? = null
     )
 
-    // IOS returns unthrottled HLS manifests; ANDROID_VR / TVHTML5 / WEB_EMBEDDED return zero-PO-token progressive streams
     private val playerProfiles = listOf(
         InnerTubeClientProfile(
             profileKey = "IOS",
@@ -1859,10 +1666,6 @@ object YouTubeMusicService {
             emptyList()
         }
 
-        // Order for ZERO-BUFFERING + GUARANTEED STEREO AUDIO:
-        // 1. Unthrottled HLS Adaptive HD (zero progressive CDN throttle, native stereo AAC)
-        // 2. Muxed MP4 (single HTTP/2 chunked stream, guaranteed audio+video)
-        // 3. Adaptive HD (paired with verified stereo AAC-LC/Opus)
         val allVariants = (hlsVariant + sortedMuxed + mergedAdaptive)
             .distinctBy { "${it.height}_${it.isMuxed}_${it.isHls}" }
             .take(6)
@@ -2221,7 +2024,6 @@ fun AdFreeYouTubeVideoStage(
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
     val hostActivity = remember(context) { context.findHostActivity() }
-    val safeTop = rememberSafeEdgeTopPadding()
 
     val cleanInputId = videoId?.takeIf { it.isNotBlank() && !it.startsWith("search_") }
     val (cleanTitle, cleanArtist) = remember(trackTitle, trackArtist) {
@@ -2240,6 +2042,7 @@ fun AdFreeYouTubeVideoStage(
     var resolving by remember(streamKey) { mutableStateOf(true) }
     var reloadNonce by remember(streamKey) { mutableIntStateOf(0) }
     var autoHttpRetryCount by remember(streamKey) { mutableIntStateOf(0) }
+    var prematureEndRetryCount by remember(streamKey) { mutableIntStateOf(0) }
     var silentAudioFallbackCount by remember(streamKey) { mutableIntStateOf(0) }
     var excludedClients by remember(streamKey) { mutableStateOf(emptySet<String>()) }
 
@@ -2283,19 +2086,22 @@ fun AdFreeYouTubeVideoStage(
         )
     }
 
-    // Ultra-fast startup LoadControl (350 ms initial playback threshold -> zero endless buffering!)
+    val resilientPolicy = remember {
+        object : DefaultLoadErrorHandlingPolicy(5) {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                val base = super.getRetryDelayMsFor(loadErrorInfo)
+                if (base == C.TIME_UNSET) {
+                    return (loadErrorInfo.errorCount * 600L).coerceAtMost(3_500L)
+                }
+                return base.coerceAtMost(3_500L)
+            }
+        }
+    }
+
+    // Deep 25s–75s anti-buffering LoadControl + WAKE_MODE_NETWORK so HD video never stalls or stops
     val exoPlayer = remember(context) {
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                /* minBufferMs = */ 2_500,
-                /* maxBufferMs = */ 30_000,
-                /* bufferForPlaybackMs = */ 350,
-                /* bufferForPlaybackAfterRebufferMs = */ 900
-            )
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
         ExoPlayer.Builder(context)
-            .setLoadControl(loadControl)
+            .setLoadControl(StreamPlaybackModeController.buildSmoothVideoLoadControl())
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -2304,6 +2110,7 @@ fun AdFreeYouTubeVideoStage(
                 true
             )
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .apply {
                 trackSelectionParameters = trackSelectionParameters
@@ -2339,7 +2146,8 @@ fun AdFreeYouTubeVideoStage(
     }
 
     fun prepareNativeMedia(preservePosition: Boolean) {
-        val resumePos = if (preservePosition) exoPlayer.currentPosition.coerceAtLeast(0L) else 0L
+        val handoffMs = if (!preservePosition) StreamPlaybackModeController.consumePendingResumePositionMs() else 0L
+        val resumePos = if (preservePosition) exoPlayer.currentPosition.coerceAtLeast(0L) else handoffMs
         errorMessage = null
         isBuffering = true
 
@@ -2362,6 +2170,7 @@ fun AdFreeYouTubeVideoStage(
         if (offlineFile != null && offlineFile.exists()) {
             val dataSourceFactory = DefaultDataSource.Factory(context)
             val source = ProgressiveMediaSource.Factory(dataSourceFactory)
+                .setLoadErrorHandlingPolicy(resilientPolicy)
                 .createMediaSource(MediaItem.fromUri(Uri.fromFile(offlineFile)))
             exoPlayer.setMediaSource(source, resumePos)
             exoPlayer.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -2383,6 +2192,7 @@ fun AdFreeYouTubeVideoStage(
                 return
             }
             val source = DefaultMediaSourceFactory(chunkedFactory)
+                .setLoadErrorHandlingPolicy(resilientPolicy)
                 .createMediaSource(buildSmartMediaItem(audioUrl))
             exoPlayer.setMediaSource(source, resumePos)
             exoPlayer.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -2400,8 +2210,10 @@ fun AdFreeYouTubeVideoStage(
             chosenVariant != null && !chosenVariant.isMuxed && !chosenVariant.audioUrl.isNullOrBlank() -> {
                 val variantFactory = buildChunkedOkHttpFactory(chosenVariant.userAgent)
                 val videoSource = ProgressiveMediaSource.Factory(variantFactory)
+                    .setLoadErrorHandlingPolicy(resilientPolicy)
                     .createMediaSource(MediaItem.fromUri(Uri.parse(chosenVariant.videoUrl)))
                 val audioSource = ProgressiveMediaSource.Factory(variantFactory)
+                    .setLoadErrorHandlingPolicy(resilientPolicy)
                     .createMediaSource(MediaItem.fromUri(Uri.parse(chosenVariant.audioUrl)))
                 val merged = MergingMediaSource(videoSource, audioSource)
                 exoPlayer.setMediaSource(merged, resumePos)
@@ -2409,17 +2221,20 @@ fun AdFreeYouTubeVideoStage(
             chosenVariant != null -> {
                 val variantFactory = buildChunkedOkHttpFactory(chosenVariant.userAgent)
                 val source = DefaultMediaSourceFactory(variantFactory)
+                    .setLoadErrorHandlingPolicy(resilientPolicy)
                     .createMediaSource(buildSmartMediaItem(chosenVariant.videoUrl))
                 exoPlayer.setMediaSource(source, resumePos)
             }
             !fallbackDirect.isNullOrBlank() -> {
                 val source = DefaultMediaSourceFactory(chunkedFactory)
+                    .setLoadErrorHandlingPolicy(resilientPolicy)
                     .createMediaSource(buildSmartMediaItem(fallbackDirect))
                 exoPlayer.setMediaSource(source, resumePos)
             }
             !streams?.audioStreamUrl.isNullOrBlank() -> {
                 audioOnlyMode = true
                 val source = DefaultMediaSourceFactory(chunkedFactory)
+                    .setLoadErrorHandlingPolicy(resilientPolicy)
                     .createMediaSource(buildSmartMediaItem(streams!!.audioStreamUrl!!))
                 exoPlayer.setMediaSource(source, resumePos)
             }
@@ -2445,7 +2260,6 @@ fun AdFreeYouTubeVideoStage(
             showGestureFeedback("SWITCHING TO ${variants[selectedVariantIndex].label}", Icons.Rounded.HighQuality)
             prepareNativeMedia(preservePosition = true)
         } else if (autoHttpRetryCount < 3 && !resolvedVideoId.isNullOrBlank()) {
-            // Exclude the stalled client so retry switches to a genuinely different source!
             if (failedClient.isNotBlank()) {
                 StreamClientReliabilityTracker.recordFailure(failedClient)
                 excludedClients = excludedClients + failedClient
@@ -2482,8 +2296,19 @@ fun AdFreeYouTubeVideoStage(
                 if (playbackState == Player.STATE_READY) {
                     errorMessage = null
                     autoHttpRetryCount = 0
+                    prematureEndRetryCount = 0
                     exoPlayer.volume = if (isMuted) 0f else 1f
                     durationMs = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
+                } else if (playbackState == Player.STATE_ENDED && localOfflineFile == null) {
+                    // Premature-EOF Guard: catch CDN dropping a video stream mid-song
+                    val dur = exoPlayer.duration
+                    val pos = exoPlayer.currentPosition
+                    if (dur > 20_000L && pos in 3_000L..(dur - 6_500L) && prematureEndRetryCount < 3) {
+                        prematureEndRetryCount += 1
+                        exoPlayer.seekTo(pos)
+                        exoPlayer.prepare()
+                        exoPlayer.playWhenReady = true
+                    }
                 }
             }
 
@@ -2528,12 +2353,12 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
-    // Tight 4.5-second Anti-Endless-Buffering Watchdog (auto-rotates variants & clients on stall)
+    // 5-second Anti-Endless-Buffering Watchdog (rotates variants & clients automatically on stall)
     LaunchedEffect(isBuffering, isPlaying, resolving, selectedVariantIndex, reloadNonce, errorMessage, streamKey) {
         if (!resolving && errorMessage == null && isBuffering && !isPlaying) {
             val startPos = exoPlayer.currentPosition
             val startBuf = exoPlayer.bufferedPosition
-            delay(4_500L)
+            delay(5_000L)
             if (isBuffering && !isPlaying && errorMessage == null) {
                 val moved = exoPlayer.currentPosition > startPos + 350L || exoPlayer.bufferedPosition > startBuf + 1_200L
                 if (!moved) {
@@ -2556,6 +2381,7 @@ fun AdFreeYouTubeVideoStage(
         errorMessage = null
         selectedVariantIndex = 0
         silentAudioFallbackCount = 0
+        prematureEndRetryCount = 0
         isMuted = false
         exoPlayer.volume = 1f
         positionMs = 0L
@@ -2941,7 +2767,7 @@ fun AdFreeYouTubeVideoStage(
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(top = (if (inFullscreen) safeTop + 48.dp else 48.dp), start = 10.dp)
+                    .padding(top = 46.dp, start = 12.dp)
             ) {
                 val activeVar = variants.getOrNull(selectedVariantIndex)
                 Column(
@@ -3048,15 +2874,16 @@ fun AdFreeYouTubeVideoStage(
                             )
                         }
                     } else {
+                        // Tight top-edge HUD bar in both inline & fullscreen (never pushed down!)
                         Row(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .fillMaxWidth()
                                 .padding(
-                                    start = if (inFullscreen) safeTop + 8.dp else 8.dp,
-                                    end = if (inFullscreen) safeTop + 8.dp else 8.dp,
-                                    top = if (inFullscreen) safeTop + 10.dp else 8.dp,
-                                    bottom = if (inFullscreen) 14.dp else 8.dp
+                                    start = if (inFullscreen) 14.dp else 8.dp,
+                                    end = if (inFullscreen) 14.dp else 8.dp,
+                                    top = if (inFullscreen) 6.dp else 6.dp,
+                                    bottom = 8.dp
                                 ),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -3273,8 +3100,8 @@ fun AdFreeYouTubeVideoStage(
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .padding(
-                                    horizontal = if (inFullscreen) safeTop + 8.dp else 10.dp,
-                                    vertical = if (inFullscreen) 14.dp else 8.dp
+                                    horizontal = if (inFullscreen) 14.dp else 10.dp,
+                                    vertical = if (inFullscreen) 10.dp else 8.dp
                                 ),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -3452,7 +3279,7 @@ fun AdFreeYouTubeVideoStage(
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(top = (if (inFullscreen) safeTop + 44.dp else 48.dp), start = 12.dp)
+                    .padding(top = 42.dp, start = 12.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -3512,7 +3339,7 @@ fun AdFreeYouTubeVideoStage(
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(top = (if (inFullscreen) safeTop + 44.dp else 48.dp), start = 104.dp)
+                    .padding(top = 42.dp, start = 104.dp)
             ) {
                 val speedSteps = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
                 Column(
