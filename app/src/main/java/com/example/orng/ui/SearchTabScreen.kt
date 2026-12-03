@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -56,6 +55,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
@@ -139,6 +139,12 @@ private enum class LocalSearchSort(val id: String, val label: String) {
     DURATION("duration", "DURATION")
 }
 
+private enum class OfflineVaultFilter(val label: String) {
+    ALL("ALL"),
+    AUDIO("M4A"),
+    VIDEO("MP4")
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SearchTabScreen(
@@ -174,6 +180,8 @@ fun SearchTabScreen(
     var query by remember { mutableStateOf("") }
     var activeScope by remember { mutableStateOf(SearchScope.ALL) }
     var localSort by remember { mutableStateOf(LocalSearchSort.RELEVANCE) }
+    var hiResLocalOnly by remember { mutableStateOf(false) }
+    var offlineVaultFilter by remember { mutableStateOf(OfflineVaultFilter.ALL) }
 
     var onlineResults by remember { mutableStateOf<List<YtMusicItem>>(emptyList()) }
     var onlineAlbums by remember { mutableStateOf<List<YtAlbumItem>>(emptyList()) }
@@ -216,6 +224,13 @@ fun SearchTabScreen(
     }
     val downloadedVideoIds = remember(offlineDownloads) {
         offlineDownloads.filter { it.isVideo }.map { it.videoId }.toSet()
+    }
+    val filteredOfflineVault = remember(offlineDownloads, offlineVaultFilter) {
+        when (offlineVaultFilter) {
+            OfflineVaultFilter.ALL -> offlineDownloads
+            OfflineVaultFilter.AUDIO -> offlineDownloads.filter { !it.isVideo }
+            OfflineVaultFilter.VIDEO -> offlineDownloads.filter { it.isVideo }
+        }
     }
 
     val detectedDirectVideoId = remember(query) {
@@ -280,20 +295,33 @@ fun SearchTabScreen(
             onlineArtists = emptyList()
         } else {
             onlinePlaylistTitle = null
+            val wantAlbums = scopeMode == SearchScope.ALL || scopeMode == SearchScope.ONLINE || scopeMode == SearchScope.ALBUMS
+            val wantArtists = scopeMode == SearchScope.ALL || scopeMode == SearchScope.ONLINE || scopeMode == SearchScope.ARTISTS
+
             coroutineScope {
-                val mediaDef = async {
-                    YouTubeMusicService.searchMusic(clean, videosOnly = scopeMode == SearchScope.VIDEOS)
+                val mediaDef = async<List<YtMusicItem>> {
+                    runCatching {
+                        YouTubeMusicService.searchMusic(clean, videosOnly = scopeMode == SearchScope.VIDEOS)
+                    }.getOrDefault(emptyList())
                 }
-                val albumsDef = if (scopeMode == SearchScope.ALL || scopeMode == SearchScope.ONLINE || scopeMode == SearchScope.ALBUMS) {
-                    async { runCatching { YouTubeCatalogService.searchAlbums(clean) }.getOrDefault(emptyList()) }
-                } else null
-                val artistsDef = if (scopeMode == SearchScope.ALL || scopeMode == SearchScope.ONLINE || scopeMode == SearchScope.ARTISTS) {
-                    async { runCatching { YouTubeCatalogService.searchArtists(clean) }.getOrDefault(emptyList()) }
-                } else null
+                val albumsDef = async<List<YtAlbumItem>> {
+                    if (wantAlbums) {
+                        runCatching { YouTubeCatalogService.searchAlbums(clean) }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
+                }
+                val artistsDef = async<List<YtArtistItem>> {
+                    if (wantArtists) {
+                        runCatching { YouTubeCatalogService.searchArtists(clean) }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
+                }
 
                 onlineResults = mediaDef.await()
-                onlineAlbums = albumsDef?.await().orEmpty()
-                onlineArtists = artistsDef?.await().orEmpty()
+                onlineAlbums = albumsDef.await()
+                onlineArtists = artistsDef.await()
             }
         }
         onlineLoading = false
@@ -346,16 +374,37 @@ fun SearchTabScreen(
     val lyricsByTrack = remember(lyrics) { lyrics.associateBy { it.trackId } }
     val q = query.trim().lowercase(Locale.US)
 
-    val matchingSongs = remember(cleanTracks, q, lyricsByTrack, localSort) {
+    // Instant autocomplete suggestions from local library artists, albums, and recent searches
+    val quickSuggestions = remember(q, cleanTracks, recentSearches) {
+        if (q.length !in 1..24) emptyList()
+        else {
+            val pool = buildList {
+                recentSearches.forEach { add(it) }
+                cleanTracks.forEach { t ->
+                    if (t.artist.isNotBlank() && !t.artist.equals("Unknown Artist", ignoreCase = true)) add(t.artist)
+                    if (t.album.isNotBlank() && !t.album.equals("Single", ignoreCase = true)) add(t.album)
+                }
+            }
+            pool.distinctBy { it.lowercase(Locale.US) }
+                .filter { cand ->
+                    val low = cand.lowercase(Locale.US)
+                    low.contains(q) && !low.equals(q)
+                }
+                .take(5)
+        }
+    }
+
+    val matchingSongs = remember(cleanTracks, q, lyricsByTrack, localSort, hiResLocalOnly) {
         if (q.isEmpty()) emptyList()
         else {
             val raw = cleanTracks.filter { t ->
-                t.title.lowercase(Locale.US).contains(q) ||
+                val matchesText = t.title.lowercase(Locale.US).contains(q) ||
                     t.artist.lowercase(Locale.US).contains(q) ||
                     t.album.lowercase(Locale.US).contains(q) ||
                     t.genre.lowercase(Locale.US).contains(q) ||
                     t.moodTags.lowercase(Locale.US).contains(q) ||
                     (lyricsByTrack[t.id]?.lrcText?.lowercase(Locale.US)?.contains(q) == true)
+                matchesText && (!hiResLocalOnly || t.isHiRes)
             }
             when (localSort) {
                 LocalSearchSort.RELEVANCE -> raw.sortedByDescending { t ->
@@ -365,6 +414,7 @@ fun SearchTabScreen(
                     else if (t.title.contains(q, ignoreCase = true)) score += 35
                     if (t.artist.contains(q, ignoreCase = true)) score += 25
                     if (t.album.contains(q, ignoreCase = true)) score += 15
+                    if (t.isHiRes) score += 8
                     score
                 }
                 LocalSearchSort.TITLE -> raw.sortedBy { it.title.lowercase(Locale.US) }
@@ -407,6 +457,17 @@ fun SearchTabScreen(
             if (snippet != null || t.title.lowercase(Locale.US).contains(q)) t to (snippet ?: "Synced lyrics ready") else null
         }
     }
+
+    val hasAnyResults = onlineTracks.isNotEmpty() ||
+        onlineAlbums.isNotEmpty() ||
+        onlineArtists.isNotEmpty() ||
+        onlineVideos.isNotEmpty() ||
+        matchingSongs.isNotEmpty() ||
+        matchingAlbums.isNotEmpty() ||
+        matchingArtists.isNotEmpty() ||
+        matchingFolders.isNotEmpty() ||
+        matchingPlaylists.isNotEmpty() ||
+        matchingLyricTracks.isNotEmpty()
 
     Box(modifier = Modifier.fillMaxSize()) {
         val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -581,6 +642,26 @@ fun SearchTabScreen(
                 }
             }
 
+            // 2A. LIVE AUTOCOMPLETE SUGGESTION CHIPS
+            if (quickSuggestions.isNotEmpty()) {
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(quickSuggestions, key = { "sug_$it" }) { suggestion ->
+                            OrngPillBadge(
+                                text = suggestion,
+                                bgColor = tokens.palette.surface2,
+                                contentColor = tokens.palette.ink,
+                                modifier = Modifier.bouncyClick {
+                                    query = suggestion
+                                    recordRecent(suggestion)
+                                    runOnlineSearch(suggestion)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
             // 2B. DIRECT LINK LAUNCHER BANNER
             if (detectedDirectVideoId != null || detectedPlaylistId != null) {
                 item {
@@ -717,6 +798,22 @@ fun SearchTabScreen(
                 }
             }
 
+            // 3A. LIVE RESULT COUNT TELEMETRY TICKER WHEN SEARCHING
+            if (q.length >= 2 && !onlineLoading && hasAnyResults) {
+                item {
+                    NeoBrutalTickerBar(
+                        items = buildList {
+                            if (onlineTracks.isNotEmpty()) add("${onlineTracks.size} ONLINE TRACKS")
+                            if (onlineAlbums.isNotEmpty()) add("${onlineAlbums.size} ALBUMS")
+                            if (onlineArtists.isNotEmpty()) add("${onlineArtists.size} ARTISTS")
+                            if (onlineVideos.isNotEmpty()) add("${onlineVideos.size} VIDEOS")
+                            if (matchingSongs.isNotEmpty()) add("${matchingSongs.size} LOCAL SONGS")
+                            if (matchingLyricTracks.isNotEmpty()) add("${matchingLyricTracks.size} LYRIC HITS")
+                        }
+                    )
+                }
+            }
+
             // 3B. SIGN-IN PROMPT STRIP (when signed out)
             if (!googleAccount.isSignedIn && (activeScope == SearchScope.ONLINE || activeScope == SearchScope.VIDEOS)) {
                 item {
@@ -829,7 +926,7 @@ fun SearchTabScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "SAVED OFFLINE VAULT (${offlineDownloads.size})",
+                                text = "SAVED OFFLINE VAULT (${filteredOfflineVault.size})",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black,
@@ -837,38 +934,48 @@ fun SearchTabScreen(
                                 ),
                                 color = tokens.palette.inkMuted
                             )
-                            OrngPillBadge(
-                                text = "NO INTERNET NEEDED",
-                                bgColor = Color(0xFF8CFF9B),
-                                contentColor = Color(0xFF111111),
-                                useMono = true
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OfflineVaultFilter.entries.forEach { vf ->
+                                    OrngPillBadge(
+                                        text = vf.label,
+                                        bgColor = if (offlineVaultFilter == vf) Color(0xFFCCFF00) else tokens.palette.surface2,
+                                        contentColor = if (offlineVaultFilter == vf) Color(0xFF111111) else tokens.palette.ink,
+                                        useMono = true,
+                                        modifier = Modifier.bouncyClick { offlineVaultFilter = vf }
+                                    )
+                                }
+                            }
                         }
                     }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(offlineDownloads.take(10), key = { "off_vault_${it.videoId}_${it.isVideo}" }) { saved ->
+                            items(filteredOfflineVault.take(12), key = { "off_vault_${it.videoId}_${it.isVideo}" }) { saved ->
+                                val savedThumbUrl = "https://i.ytimg.com/vi/${saved.videoId}/hqdefault.jpg"
                                 val ytStub = YtMusicItem(
                                     videoId = saved.videoId,
                                     title = saved.title,
                                     artist = saved.artist,
-                                    thumbnailUrl = saved.thumbnailUrl,
+                                    thumbnailUrl = savedThumbUrl,
                                     isVideo = saved.isVideo
                                 )
                                 OrngCard(
                                     containerColor = tokens.palette.surface,
-                                    onClick = {
-                                        if (saved.isVideo) onWatchYouTubeVideo(ytStub)
-                                        else onPlayYouTubeAudio(ytStub)
-                                    },
-                                    modifier = Modifier.width(175.dp)
+                                    modifier = Modifier
+                                        .width(175.dp)
+                                        .combinedClickable(
+                                            onClick = {
+                                                if (saved.isVideo) onWatchYouTubeVideo(ytStub)
+                                                else onPlayYouTubeAudio(ytStub)
+                                            },
+                                            onLongClick = { longPressedItem = ytStub }
+                                        )
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
                                         AsyncImage(
-                                            model = saved.thumbnailUrl,
+                                            model = savedThumbUrl,
                                             contentDescription = saved.title,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier
@@ -1347,6 +1454,12 @@ fun SearchTabScreen(
                                         onClick = { localSort = sOpt }
                                     )
                                 }
+                                NeoBrutalOptionPill(
+                                    label = "HI-RES ONLY",
+                                    selected = hiResLocalOnly,
+                                    selectedColor = Color(0xFFFFD84D),
+                                    onClick = { hiResLocalOnly = !hiResLocalOnly }
+                                )
                             }
                         }
                     }
@@ -1505,6 +1618,65 @@ fun SearchTabScreen(
                                         )
                                     }
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = tokens.palette.accent)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 7. NO-RESULTS RECOVERY CARD
+            if (q.length >= 2 && !onlineLoading && !hasAnyResults) {
+                item {
+                    OrngCard(containerColor = tokens.palette.surface) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "NO MATCHES FOR \"${query.trim().uppercase(Locale.US)}\"",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = tokens.palette.ink
+                            )
+                            Text(
+                                text = "Try switching scope to All, clearing Hi-Res Only, or retrying online search.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.palette.inkMuted
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                BrutalMechanicalButton(
+                                    onClick = {
+                                        activeScope = SearchScope.ALL
+                                        hiResLocalOnly = false
+                                        runOnlineSearch(query)
+                                    },
+                                    containerColor = Color(0xFFCCFF00),
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(vertical = 9.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(15.dp))
+                                        Text(
+                                            "RETRY ALL",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                            color = Color(0xFF111111)
+                                        )
+                                    }
+                                }
+                                BrutalMechanicalButton(
+                                    onClick = onPickFiles,
+                                    containerColor = Color(0xFF7CD4FF),
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        "IMPORT LOCAL",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                        color = Color(0xFF111111)
+                                    )
                                 }
                             }
                         }
