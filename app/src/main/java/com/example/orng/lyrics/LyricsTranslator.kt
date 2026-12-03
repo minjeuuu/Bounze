@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,6 +20,8 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.math.max
+import kotlin.math.min
 
 data class TranslationLanguage(
     val code: String,
@@ -41,6 +44,57 @@ data class PolyglotTokenEntry(
     val englishGloss: String
 )
 
+data class ScriptProfile(
+    val hangul: Int = 0,
+    val kana: Int = 0,
+    val cjk: Int = 0,
+    val greek: Int = 0,
+    val armenian: Int = 0,
+    val georgian: Int = 0,
+    val cyrillic: Int = 0,
+    val ukrainianSpecific: Int = 0,
+    val belarusianSpecific: Int = 0,
+    val bulgarianSpecific: Int = 0,
+    val serbianSpecific: Int = 0,
+    val macedonianSpecific: Int = 0,
+    val kazakhSpecific: Int = 0,
+    val chechenSpecific: Int = 0,
+    val kyrgyzSpecific: Int = 0,
+    val thai: Int = 0,
+    val lao: Int = 0,
+    val khmer: Int = 0,
+    val myanmar: Int = 0,
+    val arabic: Int = 0,
+    val persianSpecific: Int = 0,
+    val urduSpecific: Int = 0,
+    val hebrew: Int = 0,
+    val yiddishSpecific: Int = 0,
+    val syriac: Int = 0,
+    val devanagari: Int = 0,
+    val bengali: Int = 0,
+    val tamil: Int = 0,
+    val telugu: Int = 0,
+    val kannada: Int = 0,
+    val malayalam: Int = 0,
+    val gurmukhi: Int = 0,
+    val gujarati: Int = 0,
+    val oriya: Int = 0,
+    val sinhala: Int = 0,
+    val ethiopic: Int = 0,
+    val thaana: Int = 0,
+    val tibetan: Int = 0,
+    val tifinagh: Int = 0,
+    val cherokee: Int = 0,
+    val canadianSyllabics: Int = 0,
+    val latin: Int = 0
+) {
+    val totalNonLatin: Int
+        get() = hangul + kana + cjk + greek + armenian + georgian + cyrillic + thai + lao +
+            khmer + myanmar + arabic + hebrew + syriac + devanagari + bengali + tamil + telugu +
+            kannada + malayalam + gurmukhi + gujarati + oriya + sinhala + ethiopic + thaana +
+            tibetan + tifinagh + cherokee + canadianSyllabics
+}
+
 enum class LyricDisplayRule {
     ENGLISH_ONLY,
     LATIN_BILINGUAL,
@@ -54,6 +108,43 @@ private data class LinePlan(
     val detectedLang: String,
     val rule: LyricDisplayRule
 )
+
+/**
+ * Real-time endpoint health & circuit-breaker tracker for translation providers.
+ * Any host that returns 429/5xx or times out enters a 90-second cooldown so healthy
+ * endpoints win immediately without wasting latency.
+ */
+private object TranslationEndpointTracker {
+    private const val COOLDOWN_MS = 90_000L
+    private val cooldownUntil = ConcurrentHashMap<String, Long>()
+    private val scores = ConcurrentHashMap<String, Int>()
+
+    fun recordSuccess(endpointId: String) {
+        cooldownUntil.remove(endpointId)
+        scores.compute(endpointId) { _, cur -> ((cur ?: 0) + 1).coerceAtMost(20) }
+    }
+
+    fun recordFailure(endpointId: String) {
+        cooldownUntil[endpointId] = System.currentTimeMillis() + COOLDOWN_MS
+        scores.compute(endpointId) { _, cur -> ((cur ?: 0) - 2).coerceAtLeast(-10) }
+    }
+
+    fun isCoolingDown(endpointId: String): Boolean {
+        val until = cooldownUntil[endpointId] ?: return false
+        if (System.currentTimeMillis() >= until) {
+            cooldownUntil.remove(endpointId)
+            return false
+        }
+        return true
+    }
+
+    fun score(endpointId: String): Int = scores[endpointId] ?: 0
+
+    fun clear() {
+        cooldownUntil.clear()
+        scores.clear()
+    }
+}
 
 object LyricsTranslator {
 
@@ -105,11 +196,13 @@ object LyricsTranslator {
     }
 
     /**
-     * Complete 500+ language global directory ordered with ALL 32 Global Major Languages FIRST,
+     * Complete 650+ language global directory ordered with ALL 32 Global Major Languages FIRST,
      * followed by cleanly grouped geographic regions.
      */
     val targetLanguages: List<TranslationLanguage> = listOf(
+        // =========================================================================
         // TOP 32 GLOBAL MAJOR LANGUAGES
+        // =========================================================================
         TranslationLanguage("en", "English", "English", REGION_EUROPE, isGlobalMajor = true),
         TranslationLanguage("es", "Spanish", "Español", REGION_EUROPE, isGlobalMajor = true),
         TranslationLanguage("fr", "French", "Français", REGION_EUROPE, isGlobalMajor = true),
@@ -143,13 +236,20 @@ object LyricsTranslator {
         TranslationLanguage("ur", "Urdu", "اردو", REGION_SOUTH_ASIA, isGlobalMajor = true),
         TranslationLanguage("sw", "Swahili", "Kiswahili", REGION_AFRICA, isGlobalMajor = true),
 
+        // =========================================================================
         // EUROPE
+        // =========================================================================
         TranslationLanguage("no", "Norwegian", "Norsk", REGION_EUROPE),
+        TranslationLanguage("nb", "Norwegian Bokmål", "Bokmål", REGION_EUROPE),
         TranslationLanguage("nn", "Norwegian Nynorsk", "Nynorsk", REGION_EUROPE),
         TranslationLanguage("da", "Danish", "Dansk", REGION_EUROPE),
         TranslationLanguage("fi", "Finnish", "Suomi", REGION_EUROPE),
         TranslationLanguage("krl", "Karelian", "Karjala", REGION_EUROPE),
+        TranslationLanguage("olo", "Livvi-Karelian", "Livvin kieli", REGION_EUROPE),
+        TranslationLanguage("lud", "Ludic", "Lüüdin kiel'", REGION_EUROPE),
         TranslationLanguage("vep", "Veps", "Vepsän kel'", REGION_EUROPE),
+        TranslationLanguage("vot", "Votic", "Vaďďa tšeeli", REGION_EUROPE),
+        TranslationLanguage("izh", "Ingrian", "Ižoran keeli", REGION_EUROPE),
         TranslationLanguage("liv", "Livonian", "Līvõ kēļ", REGION_EUROPE),
         TranslationLanguage("fit", "Meänkieli", "Meänkieli", REGION_EUROPE),
         TranslationLanguage("fkv", "Kven", "Kainun kieli", REGION_EUROPE),
@@ -160,6 +260,9 @@ object LyricsTranslator {
         TranslationLanguage("sms", "Skolt Sami", "Sääʹmǩiõll", REGION_EUROPE),
         TranslationLanguage("smj", "Lule Sami", "Julevsámegiella", REGION_EUROPE),
         TranslationLanguage("sma", "Southern Sami", "Åarjelsaemien", REGION_EUROPE),
+        TranslationLanguage("sju", "Ume Sami", "Ubmejesámiengiälla", REGION_EUROPE),
+        TranslationLanguage("sje", "Pite Sami", "Bidumsámegiella", REGION_EUROPE),
+        TranslationLanguage("sjd", "Kildin Sami", "Кӣллт са̄мь кӣлл", REGION_EUROPE),
         TranslationLanguage("kl", "Greenlandic", "Kalaallisut", REGION_EUROPE),
         TranslationLanguage("sk", "Slovak", "Slovenčina", REGION_EUROPE),
         TranslationLanguage("bg", "Bulgarian", "Български", REGION_EUROPE),
@@ -174,6 +277,7 @@ object LyricsTranslator {
         TranslationLanguage("sq", "Albanian", "Shqip", REGION_EUROPE),
         TranslationLanguage("rup", "Aromanian", "Armãneashti", REGION_EUROPE),
         TranslationLanguage("ruq", "Megleno-Romanian", "Vlăhește", REGION_EUROPE),
+        TranslationLanguage("ruo", "Istro-Romanian", "Vlășește", REGION_EUROPE),
         TranslationLanguage("et", "Estonian", "Eesti", REGION_EUROPE),
         TranslationLanguage("vro", "Võro", "Võro", REGION_EUROPE),
         TranslationLanguage("lv", "Latvian", "Latviešu", REGION_EUROPE),
@@ -247,8 +351,32 @@ object LyricsTranslator {
         TranslationLanguage("aln", "Gheg Albanian", "Gegnisht", REGION_EUROPE),
         TranslationLanguage("als", "Tosk Albanian", "Toskërisht", REGION_EUROPE),
         TranslationLanguage("aae", "Arbëresh", "Arbërisht", REGION_EUROPE),
+        TranslationLanguage("cim", "Cimbrian", "Zimbrisch", REGION_EUROPE),
+        TranslationLanguage("mhn", "Mòcheno", "Bersntolerisch", REGION_EUROPE),
+        TranslationLanguage("sli", "Lower Silesian", "Schläsch", REGION_EUROPE),
+        TranslationLanguage("gos", "Gronings", "Grönnegs", REGION_EUROPE),
+        TranslationLanguage("drt", "Drents", "Drèents", REGION_EUROPE),
+        TranslationLanguage("twd", "Twents", "Twents", REGION_EUROPE),
+        TranslationLanguage("act", "Achterhoeks", "Achterhooks", REGION_EUROPE),
+        TranslationLanguage("wep", "Westphalian", "Westfäölsk", REGION_EUROPE),
+        TranslationLanguage("sxu", "Upper Saxon", "Sächsisch", REGION_EUROPE),
+        TranslationLanguage("vmf", "Main-Franconian", "Fränggisch", REGION_EUROPE),
+        TranslationLanguage("rgn", "Romagnol", "Rumagnôl", REGION_EUROPE),
+        TranslationLanguage("egl", "Emilian", "Emiliàn", REGION_EUROPE),
+        TranslationLanguage("sdc", "Sassarese", "Sassaresu", REGION_EUROPE),
+        TranslationLanguage("sdn", "Gallurese", "Gaddhuresu", REGION_EUROPE),
+        TranslationLanguage("sro", "Campidanese Sardinian", "Sardu campidanesu", REGION_EUROPE),
+        TranslationLanguage("src", "Logudorese Sardinian", "Sardu logudoresu", REGION_EUROPE),
+        TranslationLanguage("ist", "Istriot", "Istrioto", REGION_EUROPE),
+        TranslationLanguage("jut", "Jutish", "Jysk", REGION_EUROPE),
+        TranslationLanguage("ovd", "Elfdalian", "Övdalsk", REGION_EUROPE),
+        TranslationLanguage("gmq-osw", "Gutnish", "Gutamål", REGION_EUROPE),
+        TranslationLanguage("wym", "Vilamovian", "Wymysiöeryś", REGION_EUROPE),
+        TranslationLanguage("prg", "Old Prussian", "Prūsiskan", REGION_EUROPE),
 
+        // =========================================================================
         // CAUCASUS, TURKIC & CENTRAL ASIA
+        // =========================================================================
         TranslationLanguage("ka", "Georgian", "ქართული", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("xmf", "Mingrelian", "მარგალური", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("sva", "Svan", "ლუშნუ ნინ", REGION_CAUCASUS_TURKIC),
@@ -307,8 +435,23 @@ object LyricsTranslator {
         TranslationLanguage("sgh", "Shughni", "Хуғну̊н", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("wbl", "Wakhi", "وخی", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("udi", "Udi", "Удин муз", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("rut", "Rutul", "МыхаӀбишды", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("tkr", "Tsakhur", "ЦӀаӀхна миз", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("agx", "Aghul", "Агъул чӀал", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("abq", "Abaza", "Абаза бызшва", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("dlg", "Dolgan", "Долган тыла", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("slr", "Salar", "Salırça", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("ybe", "Western Yugur", "Sarïg Yogïr", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("qxq", "Qashqai", "قشقایی", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("klj", "Khalaj", "خلجی", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("kpy", "Koryak", "Нымылан", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("niv", "Nivkh", "Нивхгу диф", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("ket", "Ket", "Остыганна ӄа'", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("sel", "Selkup", "Шӧльӄумыт әты", REGION_CAUCASUS_TURKIC),
 
+        // =========================================================================
         // EAST & SOUTHEAST ASIA
+        // =========================================================================
         TranslationLanguage("yue", "Cantonese", "粵語", REGION_EAST_ASIA),
         TranslationLanguage("nan", "Hokkien / Min Nan", "閩南語", REGION_EAST_ASIA),
         TranslationLanguage("hak", "Hakka", "客家語", REGION_EAST_ASIA),
@@ -363,8 +506,25 @@ object LyricsTranslator {
         TranslationLanguage("ksw", "S'gaw Karen", "စှီၤ", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("tdd", "Tai Nüa", "ᥖᥭᥰᥖᥬᥳᥑᥨᥒᥰ", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("blt", "Tai Dam", "ꪼꪕꪒꪾ", REGION_SOUTHEAST_ASIA),
+        TranslationLanguage("lhu", "Lahu", "Lâhu", REGION_SOUTHEAST_ASIA),
+        TranslationLanguage("lis", "Lisu", "ꓡꓲ-ꓢꓴ", REGION_EAST_ASIA),
+        TranslationLanguage("nxq", "Naxi", "Naqxi", REGION_EAST_ASIA),
+        TranslationLanguage("bca", "Bai", "Baip", REGION_EAST_ASIA),
+        TranslationLanguage("pcc", "Bouyei", "Haausqyaix", REGION_EAST_ASIA),
+        TranslationLanguage("kmc", "Southern Dong", "Gaeml", REGION_EAST_ASIA),
+        TranslationLanguage("ami", "Amis", "Pangcah", REGION_EAST_ASIA),
+        TranslationLanguage("tay", "Atayal", "Tayal", REGION_EAST_ASIA),
+        TranslationLanguage("pwn", "Paiwan", "Pinayuanan", REGION_EAST_ASIA),
+        TranslationLanguage("bnn", "Bunun", "Bunun", REGION_EAST_ASIA),
+        TranslationLanguage("trv", "Seediq / Truku", "Seediq", REGION_EAST_ASIA),
+        TranslationLanguage("kzg", "Kikai", "しまゆみた", REGION_EAST_ASIA),
+        TranslationLanguage("mvi", "Miyako", "ミャークフツ", REGION_EAST_ASIA),
+        TranslationLanguage("rys", "Yaeyama", "ヤイマムニ", REGION_EAST_ASIA),
+        TranslationLanguage("yoi", "Yonaguni", "どぅなんむぬい", REGION_EAST_ASIA),
 
+        // =========================================================================
         // MIDDLE EAST & SOUTH ASIA
+        // =========================================================================
         TranslationLanguage("he", "Hebrew (ISO)", "עברית", REGION_MIDDLE_EAST),
         TranslationLanguage("arz", "Egyptian Arabic", "مصري", REGION_MIDDLE_EAST),
         TranslationLanguage("ary", "Moroccan Arabic (Darija)", "الدارجة", REGION_MIDDLE_EAST),
@@ -436,8 +596,20 @@ object LyricsTranslator {
         TranslationLanguage("kfr", "Kachchi", "કચ્છી", REGION_SOUTH_ASIA),
         TranslationLanguage("gbm", "Garhwali", "गढ़वळि", REGION_SOUTH_ASIA),
         TranslationLanguage("kfy", "Kumaoni", "कुमाऊँनी", REGION_SOUTH_ASIA),
+        TranslationLanguage("scl", "Shina", "ݜینا", REGION_SOUTH_ASIA),
+        TranslationLanguage("khw", "Khowar", "کھوار", REGION_SOUTH_ASIA),
+        TranslationLanguage("bft", "Balti", "بلتی", REGION_SOUTH_ASIA),
+        TranslationLanguage("bsk", "Burushaski", "بروشسکی", REGION_SOUTH_ASIA),
+        TranslationLanguage("rhg", "Rohingya", "𐴌𐴟𐴇𐴥𐴝𐴚𐴒𐴙𐴝", REGION_SOUTH_ASIA),
+        TranslationLanguage("unr", "Mundari", "मुंडारी", REGION_SOUTH_ASIA),
+        TranslationLanguage("hoc", "Ho", "𑢹𑣉𑣉", REGION_SOUTH_ASIA),
+        TranslationLanguage("kru", "Kurukh", "कुड़ुख़", REGION_SOUTH_ASIA),
+        TranslationLanguage("gon", "Gondi", "गोंडी", REGION_SOUTH_ASIA),
+        TranslationLanguage("bhb", "Bhili", "भीली", REGION_SOUTH_ASIA),
 
+        // =========================================================================
         // PHILIPPINES
+        // =========================================================================
         TranslationLanguage("ilo", "Ilocano", "Ilokano", REGION_PHILIPPINES),
         TranslationLanguage("ceb", "Cebuano / Bisaya", "Binisaya", REGION_PHILIPPINES),
         TranslationLanguage("hil", "Hiligaynon / Ilonggo", "Hiligaynon", REGION_PHILIPPINES),
@@ -483,8 +655,15 @@ object LyricsTranslator {
         TranslationLanguage("hnn", "Hanunoo", "Hanunó'o", REGION_PHILIPPINES),
         TranslationLanguage("tbw", "Tagbanwa", "Tagbanwa", REGION_PHILIPPINES),
         TranslationLanguage("plw", "Palawano", "Palawano", REGION_PHILIPPINES),
+        TranslationLanguage("bku", "Buhid", "ᝊᝓᝑᝒ", REGION_PHILIPPINES),
+        TranslationLanguage("kyk", "Kamayo", "Kinamayo", REGION_PHILIPPINES),
+        TranslationLanguage("mry", "Mandaya", "Mandaya", REGION_PHILIPPINES),
+        TranslationLanguage("msk", "Mansaka", "Mansaka", REGION_PHILIPPINES),
+        TranslationLanguage("tiy", "Teduray", "Teduray", REGION_PHILIPPINES),
 
+        // =========================================================================
         // AFRICA
+        // =========================================================================
         TranslationLanguage("am", "Amharic", "አማርኛ", REGION_AFRICA),
         TranslationLanguage("ti", "Tigrinya", "ትግርኛ", REGION_AFRICA),
         TranslationLanguage("om", "Oromo", "Afaan Oromoo", REGION_AFRICA),
@@ -556,8 +735,25 @@ object LyricsTranslator {
         TranslationLanguage("ber", "Tamazight / Berber", "ⵜⴰⵎⴰⵣⵉⵖⵜ", REGION_AFRICA),
         TranslationLanguage("tzm", "Central Atlas Tamazight", "ⵜⴰⵎⴰⵣⵉⵖⵜ", REGION_AFRICA),
         TranslationLanguage("shi", "Tachelhit", "ⵜⴰⵛⵍⵃⵉⵜ", REGION_AFRICA),
+        TranslationLanguage("rif", "Riffian", "Tarifit", REGION_AFRICA),
+        TranslationLanguage("taq", "Tamasheq", "ⵜⴰⵎⴰⵌⴰⵆ", REGION_AFRICA),
+        TranslationLanguage("kmb", "Kimbundu", "Kimbundu", REGION_AFRICA),
+        TranslationLanguage("umb", "Umbundu", "Umbundu", REGION_AFRICA),
+        TranslationLanguage("srr", "Serer", "Seereer", REGION_AFRICA),
+        TranslationLanguage("snk", "Soninke", "Sooninkanxanne", REGION_AFRICA),
+        TranslationLanguage("mnk", "Mandinka", "Mandinkakango", REGION_AFRICA),
+        TranslationLanguage("bci", "Baoulé", "Wawle", REGION_AFRICA),
+        TranslationLanguage("dua", "Duala", "Duálá", REGION_AFRICA),
+        TranslationLanguage("ewo", "Ewondo", "Ewondo", REGION_AFRICA),
+        TranslationLanguage("bas", "Basaa", "ɓasaá", REGION_AFRICA),
+        TranslationLanguage("yao", "Yao", "Chiyao", REGION_AFRICA),
+        TranslationLanguage("vmw", "Makhuwa", "Emakhuwa", REGION_AFRICA),
+        TranslationLanguage("seh", "Sena", "Cisena", REGION_AFRICA),
+        TranslationLanguage("ndc", "Ndau", "ChiNdau", REGION_AFRICA),
 
+        // =========================================================================
         // AMERICAS & PACIFIC
+        // =========================================================================
         TranslationLanguage("ht", "Haitian Creole", "Kreyòl Ayisyen", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("pap", "Papiamento", "Papiamentu", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("jam", "Jamaican Patois", "Patwa", REGION_AMERICAS_PACIFIC),
@@ -572,18 +768,29 @@ object LyricsTranslator {
         TranslationLanguage("kek", "Q'eqchi'", "Q'eqchi'", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("quc", "K'iche'", "K'iche'", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("mam", "Mam", "Qyol Mam", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("tzj", "Tz'utujil", "Tz'utujil", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("cak", "Kaqchikel", "Kaqchikel", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("tzo", "Tzotzil", "Bats'i k'op", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("tzh", "Tzeltal", "Bats'il k'op", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("zap", "Zapotec", "Diidxazá", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("mix", "Mixtec", "Tu'un Savi", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("otm", "Otomi", "Hñähñu", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("tar", "Tarahumara", "Rarámuri", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("chr", "Cherokee", "ᏣᎳᎩ", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("nv", "Navajo", "Diné bizaad", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("iu", "Inuktitut", "ᐃᓄᒃᑎᑐᑦ", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("ik", "Inupiaq", "Iñupiatun", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("esu", "Central Yup'ik", "Yugtun", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("cr", "Cree", "ᓀᐦᐃᔭᐍᐏᐣ", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("oj", "Ojibwe", "Anishinaabemowin", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("lkt", "Lakota", "Lakȟótiyapi", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("dak", "Dakota", "Dakhótiyapi", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("cho", "Choctaw", "Chahta'", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("cic", "Chickasaw", "Chikashshanompa'", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("mus", "Muscogee / Creek", "Mvskoke", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("moh", "Mohawk", "Kanien’kéha", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("chy", "Cheyenne", "Tsėhésenėstsestȯtse", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("bla-na", "Blackfoot", "Siksiká", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("mi", "Maori", "Te Reo Māori", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("sm", "Samoan", "Gagana Sāmoa", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("haw", "Hawaiian", "ʻŌlelo Hawaiʻi", REGION_AMERICAS_PACIFIC),
@@ -596,11 +803,18 @@ object LyricsTranslator {
         TranslationLanguage("ch", "Chamorro", "Finu' Chamoru", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("tpi", "Tok Pisin", "Tok Pisin", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("bi", "Bislama", "Bislama", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("pis", "Pijin", "Pijin", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("mh", "Marshallese", "Kajin M̧ajeļ", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("gil", "Gilbertese", "Taetae ni Kiribati", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("pau", "Palauan", "Tekoi er a Belau", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("tvl", "Tuvaluan", "Te Ggana Tuvalu", REGION_AMERICAS_PACIFIC),
-        TranslationLanguage("na", "Nauruan", "Dorerin Naoero", REGION_AMERICAS_PACIFIC)
+        TranslationLanguage("na", "Nauruan", "Dorerin Naoero", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("chk", "Chuukese", "Fosun Chuuk", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("pon", "Pohnpeian", "Lokaiahn Pohnpei", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("yap", "Yapese", "Thin nu Wa'ab", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("wls", "Wallisian", "Fakaʻuvea", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("fud", "Futunan", "Fakafutuna", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("frc", "Cajun French", "Français cadien", REGION_AMERICAS_PACIFIC)
     )
 
     val globalMajorLanguages: List<TranslationLanguage> by lazy {
@@ -634,7 +848,7 @@ object LyricsTranslator {
         "cbk", "kne", "ibl", "krj", "mdh", "akl", "ivv", "ibg", "ifb", "kqe", "yka",
         "cps", "msb", "sgd", "bno", "rol", "sbl", "itw", "gad", "ksc", "bto", "xsb",
         "mbb", "bla", "tbl", "sub", "cyo", "agz", "bnc", "isd", "yog", "mta", "sja",
-        "hnn", "tbw", "plw"
+        "hnn", "tbw", "plw", "bku", "kyk", "mry", "msk", "tiy"
     )
 
     private val nonLatinScriptLangCodes = setOf(
@@ -650,7 +864,8 @@ object LyricsTranslator {
         "bua", "xal", "udm", "kv", "koi", "mhr", "mrj", "myv", "mdf", "bho", "mai", "awa", "mag",
         "hne", "raj", "mwr", "bgc", "doi", "kok", "ks", "brx", "syr", "ber", "tzm", "shi", "sat",
         "mni-Mtei", "krc", "kum", "nog", "pi", "sa", "sd", "bal", "brh", "ckb", "sdh", "evn",
-        "eve", "ckt", "yrk", "kca", "mns", "cjm", "khb", "kjp", "ksw", "tdd", "blt", "sgh", "wbl"
+        "eve", "ckt", "yrk", "kca", "mns", "cjm", "khb", "kjp", "ksw", "tdd", "blt", "sgh", "wbl",
+        "rut", "tkr", "agx", "abq", "dlg", "kpy", "niv", "ket", "sel", "lis", "rhg", "hoc", "taq"
     )
 
     private val polyglotSegmentLexicon: Map<String, PolyglotTokenEntry> = mapOf(
@@ -693,7 +908,13 @@ object LyricsTranslator {
         "noor" to PolyglotTokenEntry("ar", "نور", "Light"),
         "nur" to PolyglotTokenEntry("ar", "نور", "Light"),
         "or" to PolyglotTokenEntry("iw", "אור", "Light"),
-        "osher" to PolyglotTokenEntry("iw", "אושר", "Happiness")
+        "osher" to PolyglotTokenEntry("iw", "אושר", "Happiness"),
+        "sinatle" to PolyglotTokenEntry("ka", "სინათლე", "Light"),
+        "sikharuli" to PolyglotTokenEntry("ka", "სიხარული", "Joy"),
+        "luys" to PolyglotTokenEntry("hy", "լույս", "Light"),
+        "urakhutyun" to PolyglotTokenEntry("hy", "ուրախություն", "Joy"),
+        "svitlo" to PolyglotTokenEntry("uk", "світло", "Light"),
+        "radist" to PolyglotTokenEntry("uk", "радість", "Joy")
     )
 
     private val latinExclusiveDiacritics = setOf(
@@ -749,7 +970,8 @@ object LyricsTranslator {
     private val lingvaHosts = listOf(
         "https://lingva.ml",
         "https://lingva.lunar.icu",
-        "https://translate.plausibility.cloud"
+        "https://translate.plausibility.cloud",
+        "https://lingva.garudalinux.org"
     )
 
     private val translationCache = ConcurrentHashMap<String, String>()
@@ -760,12 +982,14 @@ object LyricsTranslator {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(3500, TimeUnit.MILLISECONDS)
-            .readTimeout(5000, TimeUnit.MILLISECONDS)
-            .callTimeout(7000, TimeUnit.MILLISECONDS)
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .connectTimeout(3200, TimeUnit.MILLISECONDS)
+            .readTimeout(4800, TimeUnit.MILLISECONDS)
+            .callTimeout(6500, TimeUnit.MILLISECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
-            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+            .retryOnConnectionFailure(true)
+            .connectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES))
             .build()
     }
 
@@ -810,43 +1034,21 @@ object LyricsTranslator {
         "boom", "bam", "pow", "dum", "bum", "cha", "ay", "ayy", "aye", "ey", "mama", "papa"
     )
 
-    private val armenianEjectiveRegex = Regex("""(?i)\b[a-z]*(?:ch'|ts'|p'|k')[a-z]+\b""")
-    private val kazakhPhoneticRegex = Regex("""(?i)\b(?:zh[a-z]+|[a-z]*q[aeiuyo][a-z]*|[a-z]+(?:gh[ae]|yng|ing|day|dey|may|mey))\b""")
-
     private val nativeLatinLangHints: List<Pair<String, Set<String>>> = listOf(
-        "ga" to setOf(
-            "agus", "tá", "ta", "bhí", "bhi", "agam", "agat", "aige", "aici", "againn", "agaibh",
-            "acu", "liom", "leat", "leis", "léi", "linn", "libh", "leo", "dom", "duit", "dó",
-            "di", "dúinn", "daoibh", "dóibh", "grá", "gra", "croí", "croi", "oíche", "oiche",
-            "lá", "laethanta", "abhaile", "éire", "eire", "éirinn", "eirinn", "amhrán", "amhran",
-            "chugham", "chugat", "anois", "ansin", "anseo", "go", "dtí", "dti", "níl", "nil",
-            "nach", "mar", "ach", "fhéin", "fhein", "mhaith", "maith", "beidh", "raibh", "bhfuil",
-            "cé", "cad", "cá", "cathain", "conas", "tusa", "mise", "sinne", "sibhse", "siadsan",
-            "mo", "do", "ár", "bhur", "sí", "sé", "siad", "mé", "tú", "fada", "gealach", "grian",
-            "farraige", "spéir", "speir", "réaltaí", "realtai", "súile", "suile", "lámh", "lamh",
-            "bóthar", "bothar", "slán", "slan", "cailín", "cailin", "buachaill", "ceol", "damhsa"
-        ),
-        "gd" to setOf(
-            "agus", "tha", "bha", "agam", "agad", "aige", "aice", "againn", "agaibh", "aca",
-            "leam", "leat", "leis", "leatha", "gaol", "cridhe", "oidhche", "latha", "dhachaigh",
-            "alba", "albainn", "òran", "oran", "chan", "eil", "nach", "ach", "fhèin", "math",
-            "bidh", "robh", "mise", "thusa", "sinne", "sibhse", "aig", "air", "anns", "gu"
-        ),
-        "cy" to setOf(
-            "ac", "mae", "roedd", "bydd", "bod", "fy", "dy", "ein", "eich", "eu", "ydw", "wyt",
-            "ydy", "ydyn", "ydych", "ddim", "ond", "fel", "pan", "ble", "sut", "pam", "pwy",
-            "beth", "cariad", "calon", "nos", "dydd", "byd", "bywyd", "gwlad", "cymru", "cân"
-        ),
         "tl" to setOf(
             "ang", "mga", "nang", "ako", "ikaw", "mahal", "hindi", "lang", "naman", "sana",
             "bakit", "paano", "puso", "tayo", "lahat", "walang", "hanggan", "araw", "gabi",
-            "sinta", "giliw", "ngayon", "bukas", "kahit", "saan", "dito", "doon", "iyon",
-            "kailangan", "kita", "mutya", "tadhana", "pangarap", "bituin", "langit", "mundo",
-            "buhay", "salamat", "sayo", "akin", "iyong", "ating", "natin", "kung", "dahil",
-            "habang", "pwede", "puede", "huwag", "wag", "kasi", "talaga", "parang", "tulad",
-            "hanggang", "nakikita", "nadarama", "damdamin", "pagibig", "pag-ibig", "iniibig",
-            "minamahal", "sinisinta", "sa'yo", "kayo", "siya", "nila", "namin", "atin",
-            "liwanag", "ligaya", "nagmumula", "ikakalat"
+            "sinta", "giliw", "ngayon", "ngayong", "bukas", "kahit", "saan", "dito", "doon",
+            "iyon", "kailangan", "kailangang", "kita", "mutya", "tadhana", "pangarap", "bituin",
+            "langit", "mundo", "buhay", "salamat", "sayo", "akin", "iyong", "ating", "natin",
+            "kung", "dahil", "habang", "pwede", "puede", "huwag", "wag", "kasi", "talaga",
+            "parang", "tulad", "hanggang", "nakikita", "nadarama", "damdamin", "pagibig",
+            "pag-ibig", "iniibig", "minamahal", "sinisinta", "sa'yo", "kayo", "siya", "nila",
+            "namin", "atin", "liwanag", "ligaya", "nagmumula", "ikakalat", "sa", "ng", "na",
+            "at", "ay", "ko", "mo", "ka", "para", "gawin", "kaming", "lilim", "nagningning",
+            "mas", "isa't", "isa", "pasko", "pamilya", "kapwa", "pag-asang", "pag-asa",
+            "sumisinag", "magdiriwang", "himala", "panibagong", "hinahanap", "kahapon",
+            "dumaan", "dilim", "napuno", "mahigpit", "yakap", "pakawalan", "gabay", "landas"
         ),
         "ilo" to setOf(
             "siak", "sika", "ayat", "ayaten", "puso", "saan", "ngem", "ken", "iti", "dagiti",
@@ -888,222 +1090,126 @@ object LyricsTranslator {
             "amin", "angapo", "agew", "labi", "natan", "nabuas", "anggano", "iner", "dia",
             "bilay", "mundo", "bitewen", "tawen", "liwawa", "liket"
         ),
+        "ga" to setOf(
+            "agus", "tá", "ta", "bhí", "bhi", "agam", "agat", "aige", "aici", "againn", "agaibh",
+            "acu", "liom", "leat", "leis", "léi", "linn", "libh", "leo", "dom", "duit", "dó",
+            "di", "dúinn", "daoibh", "dóibh", "grá", "gra", "croí", "croi", "oíche", "oiche",
+            "lá", "laethanta", "abhaile", "éire", "eire", "éirinn", "eirinn", "amhrán", "amhran"
+        ),
+        "gd" to setOf(
+            "agus", "tha", "bha", "agam", "agad", "aige", "aice", "againn", "agaibh", "aca",
+            "leam", "leat", "leis", "leatha", "gaol", "cridhe", "oidhche", "latha", "dhachaigh"
+        ),
+        "cy" to setOf(
+            "ac", "mae", "roedd", "bydd", "bod", "fy", "dy", "ein", "eich", "eu", "ydw", "wyt",
+            "ydy", "ydyn", "ydych", "ddim", "ond", "fel", "pan", "ble", "sut", "pam", "pwy"
+        ),
         "es" to setOf(
             "que", "para", "con", "por", "amor", "corazon", "corazón", "quiero", "tengo", "noche",
             "siempre", "nunca", "todo", "nada", "como", "cuando", "donde", "vida", "solo",
             "eres", "estoy", "contigo", "sin", "mas", "más", "pero", "sueno", "sueño", "cielo",
             "estrellas", "porque", "ahora", "tiempo", "ojos", "alma", "beso", "besos", "bailar",
-            "cantar", "llorar", "sentir", "volver", "dime", "mira", "aqui", "aquí", "tambien",
             "claridad", "alegria", "alegría", "luz"
         ),
         "fr" to setOf(
             "je", "tu", "nous", "vous", "coeur", "cœur", "amour", "pour", "avec", "dans",
             "toujours", "jamais", "monde", "nuit", "jour", "rien", "tout", "mais",
             "suis", "veux", "pas", "plus", "sans", "reve", "rêve", "etoile", "étoile", "ciel",
-            "vie", "ame", "âme", "elle", "moi", "toi", "comme", "quand", "encore", "demain",
-            "hier", "yeux", "mains", "chanson", "danser", "pleurer", "rester", "partir", "merci",
             "lumiere", "lumière", "joie"
         ),
         "pt" to setOf(
             "voce", "você", "nao", "não", "meu", "teu", "coracao", "coração", "saudade", "sempre",
-            "noite", "tudo", "nada", "quero", "agora", "aqui", "comigo", "contigo", "sou", "esta",
-            "está", "porque", "quando", "onde", "vida", "olhos", "sonho", "ceu", "céu", "estrelas",
-            "entao", "então", "tambem", "também", "assim", "muito", "mais", "beijo", "amar"
+            "noite", "tudo", "nada", "quero", "agora", "aqui", "comigo", "contigo", "sou", "esta"
         ),
         "it" to setOf(
             "che", "non", "sono", "per", "amore", "cuore", "sempre", "notte", "tutto",
             "niente", "quando", "dove", "vita", "senza", "come", "voglio", "sei", "mio",
-            "mia", "tuo", "tua", "ancora", "adesso", "occhi", "sogno", "cielo", "stelle",
-            "perche", "perché", "anche", "solo", "bacio", "canzone", "ballare", "restare",
             "illumina", "gioia"
         ),
         "de" to setOf(
             "ich", "und", "nicht", "das", "ist", "dich", "mich", "liebe", "herz",
-            "nacht", "immer", "wenn", "alles", "welt", "mein", "dein", "wir", "bist", "bin",
-            "oder", "aber", "auch", "noch", "schon", "wieder", "heute", "morgen", "traum",
-            "himmel", "sterne", "augen", "leben", "zeit", "ohne", "durch", "unter", "über"
+            "nacht", "immer", "wenn", "alles", "welt", "mein", "dein", "wir", "bist", "bin"
         ),
         "nl" to setOf(
             "ik", "jij", "wij", "niet", "het", "een", "hart", "liefde", "nacht",
-            "altijd", "nooit", "alles", "niets", "met", "zonder", "voor", "maar", "droom",
-            "hemel", "sterren", "ogen", "leven", "tijd", "vandaag", "morgen", "samen", "alleen"
+            "altijd", "nooit", "alles", "niets", "met", "zonder", "voor", "maar", "droom"
         ),
-        "sv" to setOf(
-            "jag", "du", "och", "inte", "det", "dig", "mig", "hjarta", "hjärta", "karlek", "kärlek",
-            "natt", "dag", "alltid", "aldrig", "nar", "när", "var", "fran", "från", "med", "utan"
-        ),
-        "no" to setOf(
-            "jeg", "deg", "meg", "og", "ikke", "hjerte", "kjaerlighet", "kjærlighet", "natt", "alltid",
-            "aldri", "nar", "når", "hvor", "med", "uten", "som", "til", "for", "drom", "drøm"
-        ),
-        "da" to setOf(
-            "jeg", "dig", "mig", "og", "ikke", "hjerte", "kaerlighed", "kærlighed", "nat", "altid",
-            "aldrig", "nar", "når", "hvor", "med", "uden", "som", "til", "for", "drom", "drøm"
-        ),
-        "fi" to setOf(
-            "mina", "minä", "sina", "sinä", "rakas", "rakkaus", "sydan", "sydän", "paiva", "päivä",
-            "aina", "ei", "ole", "kun", "jos", "mutta", "niin", "nyt", "tassa", "tässä"
-        ),
-        "pl" to setOf(
-            "ja", "ty", "nie", "jest", "serce", "milosc", "miłość", "noc", "dzien", "dzień",
-            "zawsze", "nigdy", "wszystko", "nic", "ciebie", "mnie", "tylko", "bez", "ale", "sen"
-        ),
-        "cs" to setOf(
-            "jsem", "jsi", "jsme", "není", "srdce", "láska", "noc", "den", "vždy", "nikdy",
-            "všechno", "nic", "tebe", "mě", "jen", "bez", "ale", "sen", "nebe", "hvězdy"
-        ),
-        "hu" to setOf(
-            "vagy", "vagyok", "nem", "szív", "szerelem", "éjjel", "nap", "mindig", "soha",
-            "minden", "semmi", "csak", "nélkül", "de", "és", "álom", "ég", "csillag", "szem"
-        ),
-        "ca" to setOf(
-            "amb", "sense", "sempre", "mai", "tot", "res", "només", "però", "perquè", "quan",
-            "on", "cor", "amor", "nit", "dia", "vida", "ulls", "somni", "cel", "estrelles"
-        ),
-        "eu" to setOf(
-            "eta", "baina", "ere", "beti", "inoiz", "dena", "ezer", "bakarrik", "gabe", "bihotz",
-            "maitasun", "maite", "gau", "egun", "bizitza", "begiak", "amets", "zeru", "izarrak"
-        ),
-        "tr" to setOf(
-            "ben", "sen", "biz", "ask", "aşk", "kalp", "gece", "gun", "gün", "her", "hic", "hiç",
-            "degil", "değil", "icin", "için", "gibi", "ama", "ve", "bir", "seni", "beni"
-        ),
-        "az" to setOf(
-            "urek", "ürək", "sevgi", "gece", "gecə", "her", "hər", "hec", "heç", "deyil",
-            "ucun", "üçün", "kimi", "amma", "və", "bir", "seni", "səni", "meni", "məni"
-        ),
-        "sq" to setOf(
-            "une", "unë", "zemer", "zemër", "dashuri", "nate", "natë", "dite", "ditë",
-            "gjithmone", "gjithmonë", "kurre", "kurrë", "gjithcka", "asgje", "asgjë"
-        ),
-        "ro" to setOf(
-            "eu", "noi", "inima", "inimă", "iubire", "noapte", "zi", "mereu", "niciodata",
-            "niciodată", "totul", "nimic", "doar", "fara", "fără", "dar", "si", "și", "vreau"
-        ),
-        "vi" to setOf(
-            "anh", "em", "yeu", "yêu", "thuong", "thương", "nho", "nhớ", "khong", "không",
-            "cua", "của", "cho", "voi", "với", "trong", "dem", "đêm", "ngay", "ngày"
-        ),
-        "id" to setOf(
-            "aku", "kamu", "cinta", "hati", "tidak", "jangan", "selalu", "malam",
-            "rindu", "kita", "semua", "hanya", "untuk", "dalam", "bersama", "bisa", "pernah"
-        ),
-        "ms" to setOf(
-            "aku", "awak", "kau", "cinta", "hati", "tidak", "jangan", "sentiasa", "malam",
-            "rindu", "kita", "semua", "hanya", "untuk", "bersama", "boleh", "kerana", "tetapi"
-        ),
-        "sw" to setOf(
-            "mimi", "wewe", "sisi", "moyo", "upendo", "usiku", "siku", "daima", "kamwe",
-            "yote", "hakuna", "lini", "wapi", "bila", "lakini", "kwa", "nakupenda"
-        )
+        "sv" to setOf("jag", "du", "och", "inte", "det", "dig", "mig", "hjarta", "hjärta", "karlek", "kärlek"),
+        "no" to setOf("jeg", "deg", "meg", "og", "ikke", "hjerte", "kjaerlighet", "kjærlighet", "natt", "alltid"),
+        "da" to setOf("jeg", "dig", "mig", "og", "ikke", "hjerte", "kaerlighed", "kærlighed", "nat", "altid"),
+        "fi" to setOf("mina", "minä", "sina", "sinä", "rakas", "rakkaus", "sydan", "sydän", "paiva", "päivä"),
+        "pl" to setOf("ja", "ty", "nie", "jest", "serce", "milosc", "miłość", "noc", "dzien", "dzień"),
+        "cs" to setOf("jsem", "jsi", "jsme", "není", "srdce", "láska", "noc", "den", "vždy", "nikdy"),
+        "hu" to setOf("vagy", "vagyok", "nem", "szív", "szerelem", "éjjel", "nap", "mindig", "soha"),
+        "ca" to setOf("amb", "sense", "sempre", "mai", "tot", "res", "només", "però", "perquè", "quan"),
+        "eu" to setOf("eta", "baina", "ere", "beti", "inoiz", "dena", "ezer", "bakarrik", "gabe", "bihotz"),
+        "tr" to setOf("ben", "sen", "biz", "ask", "aşk", "kalp", "gece", "gun", "gün", "her", "hic", "hiç"),
+        "az" to setOf("urek", "ürək", "sevgi", "gece", "gecə", "her", "hər", "hec", "heç", "deyil"),
+        "sq" to setOf("une", "unë", "zemer", "zemër", "dashuri", "nate", "natë", "dite", "ditë"),
+        "ro" to setOf("eu", "noi", "inima", "inimă", "iubire", "noapte", "zi", "mereu", "niciodata"),
+        "vi" to setOf("anh", "em", "yeu", "yêu", "thuong", "thương", "nho", "nhớ", "khong", "không"),
+        "id" to setOf("aku", "kamu", "cinta", "hati", "tidak", "jangan", "selalu", "malam", "rindu"),
+        "ms" to setOf("aku", "awak", "kau", "cinta", "hati", "tidak", "jangan", "sentiasa", "malam"),
+        "sw" to setOf("mimi", "wewe", "sisi", "moyo", "upendo", "usiku", "siku", "daima", "nakupenda")
     )
 
     private val romanizedNonLatinLangHints: List<Pair<String, Set<String>>> = listOf(
+        "ka" to setOf(
+            "chven", "tkven", "isini", "guli", "gulis", "gulshi", "siyvaruli", "miyvarxar",
+            "miyvarhar", "miyvarkhar", "ghame", "dghe", "dghes", "zghva", "varskvlavi", "rotsa",
+            "chemi", "sheni", "shenta", "shents", "shenshi", "chveni", "tvali", "tvalebi",
+            "simgera", "simghera", "simgheras", "tsvima", "ocneba", "otsneba", "kvela", "yvela",
+            "aravin", "rogor", "ratom", "minda", "vitsi", "kidev", "akhla", "usmen", "usmine",
+            "khedav", "maghla", "sinatlit", "savse", "tsas", "zghapars", "zghapris", "hgavs",
+            "ubralod", "samqaro", "samqaros", "tsignis", "gmiri", "khar", "amitom", "ahqevi",
+            "skhmas", "khmas", "usasrulod", "usasrulo", "grdznobit", "dedamitsis", "movlis",
+            "dadga", "dro", "sitbos", "moitkhovs", "radgan", "suntkavs"
+        ),
         "hy" to setOf(
             "sirts", "sirty", "sirum", "sirel", "sirelis", "sirov", "menq", "menk", "duq", "nranq",
             "qez", "kez", "indz", "dzez", "irar", "kianq", "kyanq", "kyank", "kyanqs", "luys",
             "luysy", "luysery", "gisher", "arev", "ashxarh", "ashkharh", "chka", "chkar", "chuni",
             "hogi", "hogis", "achqer", "achqery", "achker", "yeraz", "misht", "inchu", "barev",
-            "gnum", "uzum", "karot", "hayastan", "qami", "tkhur", "urakh", "miayn", "astgh",
-            "lusin", "lusiny", "tsov", "havet", "bayts", "ankeghts", "imast", "karmir", "ynkav",
-            "yekav", "senyak", "senyakum", "katakum", "khaghanq", "khaghal", "batsir", "batsel",
-            "lsem", "lsir", "nayir", "nayum", "gitem", "chigitem", "karotum", "dzayn", "dzayny",
-            "anuny", "kaghak", "yerkir", "yerkinq", "andzrev", "tsurt", "havata"
+            "gnum", "uzum", "karot", "hayastan", "qami", "tkhur", "urakh", "miayn", "astgh"
         ),
         "el" to setOf(
             "thelo", "thelw", "agapi", "agaph", "kardia", "nyxta", "nichta", "nyhta", "panta",
-            "twra", "einai", "poso", "sagapo", "ksero", "psichi", "psihi", "thalassa", "egw",
-            "eimai", "polla", "fovos", "afise", "oneirefto", "oneiro", "dromos", "diarkos",
-            "thymizeis", "thymamai", "ochi", "prepei", "irthe", "irthes", "akouseis", "akouse",
-            "fevgo", "niotho", "niwtho", "ksana", "giati", "choris", "xoris", "mazi", "tipota"
-        ),
-        "ka" to setOf(
-            "chven", "tkven", "isini", "guli", "gulshi", "siyvaruli", "miyvarxar", "miyvarhar",
-            "miyvarkhar", "ghame", "dghe", "zghva", "varskvlavi", "rotsa", "chemi", "sheni",
-            "chveni", "tvali", "tvalebi", "simgera", "simghera", "tsvima", "ocneba", "otsneba",
-            "kvela", "yvela", "aravin", "rogor", "ratom", "minda", "vitsi", "kidev", "akhla"
+            "twra", "einai", "poso", "sagapo", "ksero", "psichi", "psihi", "thalassa", "egw"
         ),
         "kk" to setOf(
             "sender", "zhurek", "jurek", "zhuregim", "juregim", "arman", "armanym", "armanyng",
             "armanynnan", "alem", "alemdi", "mahabbat", "suyemin", "suiemin", "zhuldyz", "juldyz",
             "aspan", "omirim", "bakytty", "bakyt", "zhanym", "janym", "zhandy", "mening", "sening",
             "bolady", "bolsyn", "bolsa", "bolmay", "kerek", "zhok", "zhoq", "birge", "alga", "algha",
-            "zharq", "zharqyn", "zharyq", "qazaq", "kazak", "dostarym", "erkin", "qanat", "samga",
-            "sagyndym", "sagynysh", "kozin", "kozing", "sezim", "zherim", "tughan", "zholdar",
-            "zholyn", "mangilik", "sulu", "korkem", "shyrqap", "qazir", "qalai", "qalaisyn", "rahmet",
-            "otany", "ashyq", "ashar", "zhylu", "koktem", "zhanbyr", "samal", "teniz", "tungi",
-            "qalma", "qalmay", "saghan", "maghan", "atqan", "tangday", "tauday", "talabyng"
+            "zharq", "zharqyn", "zharyq", "qazaq", "kazak", "dostarym", "erkin", "qanat", "samga"
         ),
-        "ce" to setOf(
-            "hwo", "hwan", "bezam", "noxchi", "nokhchi", "noxchiycho", "marshalla", "barkalla",
-            "buysa", "malkh", "sedarsh", "lamnash", "khaza", "dagah", "masso", "daymokhk"
-        ),
-        "uk" to setOf(
-            "kokhayu", "kohayu", "tebe", "sertse", "serce", "zavzhdy", "nikoly", "zori", "misto",
-            "svitlo", "tvoya", "koly", "chomu", "dyakuyu", "shcho", "mriya", "mriyi", "sontse"
-        ),
-        "be" to setOf(
-            "kakhayu", "kahayu", "cyabe", "tsyabe", "myane", "zaysyody", "nikoli", "zorki",
-            "horad", "svyatlo", "tvaya", "chamu", "dzyakuy", "shto", "sontsa", "razam", "pesnya"
-        ),
-        "bg" to setOf(
-            "obicham", "sartse", "surce", "nosht", "vinagi", "nikoga", "zvezdi", "svetlina",
-            "tvoya", "kogato", "zashto", "blagodarya", "kakvo", "mechta", "zhivot", "lyubov"
-        ),
-        "sr" to setOf(
-            "volim", "tebe", "srce", "ljubav", "uvek", "nikad", "zvezde", "svetlo", "tvoja",
-            "ovde", "kada", "zasto", "hvala", "kako", "zivot", "nema", "zajedno"
-        ),
-        "mk" to setOf(
-            "sakam", "tebe", "srce", "ljubov", "nokj", "sekogash", "nikogash", "zvezdi",
-            "svetlina", "tvoja", "tuka", "koga", "zoshto", "blagodaram", "shto", "zhivot"
-        ),
-        "ru" to setOf(
-            "lyublyu", "tebya", "menya", "serdtse", "vsegda", "nikogda", "zvezdy", "gorod",
-            "svet", "tvoya", "zdes", "kogda", "pochemu", "spasibo", "privet", "proshchai"
-        ),
+        "ce" to setOf("hwo", "hwan", "bezam", "noxchi", "nokhchi", "noxchiycho", "marshalla", "barkalla"),
+        "uk" to setOf("kokhayu", "kohayu", "tebe", "sertse", "serce", "zavzhdy", "nikoly", "zori", "misto"),
+        "be" to setOf("kakhayu", "kahayu", "cyabe", "tsyabe", "myane", "zaysyody", "nikoli", "zorki"),
+        "bg" to setOf("obicham", "sartse", "surce", "nosht", "vinagi", "nikoga", "zvezdi", "svetlina"),
+        "sr" to setOf("volim", "tebe", "srce", "ljubav", "uvek", "nikad", "zvezde", "svetlo", "tvoja"),
+        "mk" to setOf("sakam", "tebe", "srce", "ljubov", "nokj", "sekogash", "nikogash", "zvezdi"),
+        "ru" to setOf("lyublyu", "tebya", "menya", "serdtse", "vsegda", "nikogda", "zvezdy", "gorod"),
         "ko" to setOf(
             "sarang", "saranghae", "neoreul", "naega", "neoga", "geudae", "jigeum", "bogo",
-            "sipeo", "hajima", "gwaenchana", "michyeo", "yeogi", "jeogi", "haru", "maeum",
-            "naneun", "neoneun", "eodiseo", "geurae", "johahae", "modeun", "sigan", "byeol",
-            "kkum", "chingu", "oppa", "eonni", "yaegi", "neomu", "dasi", "gachi", "geunyang",
-            "aljana", "mianhae", "gomawo", "nunmul", "geuttae", "ireoke", "jeongmal", "hoksi",
-            "molla", "isseo", "eopseo", "jeulgeoum"
+            "sipeo", "hajima", "gwaenchana", "michyeo", "yeogi", "jeogi", "haru", "maeum"
         ),
         "ja" to setOf(
             "kimi", "boku", "watashi", "anata", "kokoro", "daisuki", "suki", "arigatou",
-            "sekai", "yume", "sora", "kaze", "hikari", "zutto", "dake", "koto", "nani",
-            "itsumo", "ashita", "namida", "egao", "hitori", "futari", "dakara", "kedo",
-            "janai", "deshou", "yoake", "yoru", "hoshi", "aishiteru", "sayonara", "wakaranai",
-            "shinjite", "negai", "omoi", "mirai", "kibou", "yorokobi"
+            "sekai", "yume", "sora", "kaze", "hikari", "zutto", "dake", "koto", "nani"
         ),
         "zh-CN" to setOf(
             "women", "nimen", "aini", "xiang", "shuo", "zhege", "nage", "meiyou", "keyi",
-            "zenme", "weishenme", "meng", "shijian", "yige", "suoyi", "yinwei", "danshi",
-            "ruguo", "ziji", "kuaile", "yangguang", "xiyue"
+            "zenme", "weishenme", "meng", "shijian", "yige", "suoyi", "yinwei", "danshi"
         ),
         "ar" to setOf(
             "habibi", "habibti", "qalbi", "albi", "enta", "enti", "bahebak", "bahibak",
-            "qamar", "shams", "rouhi", "omri", "hayati", "yalla", "wallah", "dunya",
-            "donya", "shoukran", "hawa", "adwaa", "farah"
+            "qamar", "shams", "rouhi", "omri", "hayati", "yalla", "wallah", "dunya"
         ),
-        "fa" to setOf(
-            "delam", "eshgh", "ashegh", "shab", "rooz", "khoda", "hame", "hich", "baraye",
-            "cheshm", "setareh", "aseman", "baroon", "darya"
-        ),
-        "hi" to setOf(
-            "tum", "pyar", "pyaar", "ishq", "mohabbat", "raat", "zindagi", "sapna", "duniya",
-            "saath", "bina", "nahi", "nahin", "kuch", "kyun", "kaise", "tera", "mera", "meri"
-        ),
-        "th" to setOf(
-            "chan", "thoe", "khun", "chai", "laeo", "khuen", "khit", "thueng", "phleng"
-        ),
-        "iw" to setOf(
-            "ohev", "ohevet", "ahava", "laila", "sheli", "shelcha", "shelach", "olam", "shemesh",
-            "yareach", "kochav", "kochavim", "shamayim", "chaim", "chayim", "tamid", "achshav",
-            "machar", "etmol", "todah", "shalom", "boker", "erev", "einayim", "chalom", "chalomot",
-            "lev", "libi", "neshama", "bichlal", "rak", "otach", "otcha", "anachnu", "yachad", "osher"
-        )
+        "fa" to setOf("delam", "eshgh", "ashegh", "shab", "rooz", "khoda", "hame", "hich", "baraye"),
+        "hi" to setOf("tum", "pyar", "pyaar", "ishq", "mohabbat", "raat", "zindagi", "sapna", "duniya"),
+        "th" to setOf("chan", "thoe", "khun", "chai", "laeo", "khuen", "khit", "thueng", "phleng"),
+        "iw" to setOf("ohev", "ohevet", "ahava", "laila", "sheli", "shelcha", "shelach", "olam", "shemesh")
     )
 
     fun clearCaches() {
@@ -1112,6 +1218,7 @@ object LyricsTranslator {
         romanizationCache.clear()
         nativeScriptCache.clear()
         onlineLangDetectCache.clear()
+        TranslationEndpointTracker.clear()
     }
 
     fun languageLabelForCode(code: String): String =
@@ -1145,7 +1252,6 @@ object LyricsTranslator {
 
     fun isPureEnglishLine(line: String): Boolean {
         if (hasNonLatinScript(line)) return false
-        if (armenianEjectiveRegex.containsMatchIn(line)) return false
         if (isUniversalVocalOrOnomatopoeiaLine(line)) return true
 
         val rawTokens = line.lowercase(Locale.US)
@@ -1169,9 +1275,92 @@ object LyricsTranslator {
         }
     }
 
+    fun profileScripts(text: String): ScriptProfile {
+        var hangul = 0; var kana = 0; var cjk = 0; var greek = 0; var armenian = 0
+        var georgian = 0; var cyrillic = 0; var ukrainianSpecific = 0; var belarusianSpecific = 0
+        var bulgarianSpecific = 0; var serbianSpecific = 0; var macedonianSpecific = 0
+        var kazakhSpecific = 0; var chechenSpecific = 0; var kyrgyzSpecific = 0
+        var thai = 0; var lao = 0; var khmer = 0; var myanmar = 0; var arabic = 0
+        var persianSpecific = 0; var urduSpecific = 0; var hebrew = 0; var yiddishSpecific = 0
+        var syriac = 0; var devanagari = 0; var bengali = 0; var tamil = 0; var telugu = 0
+        var kannada = 0; var malayalam = 0; var gurmukhi = 0; var gujarati = 0; var oriya = 0
+        var sinhala = 0; var ethiopic = 0; var thaana = 0; var tibetan = 0; var tifinagh = 0
+        var cherokee = 0; var canadianSyllabics = 0; var latin = 0
+
+        for (ch in text) {
+            val c = ch.code
+            when {
+                c in 0x0041..0x024F -> latin++
+                c in 0xAC00..0xD7AF -> hangul++
+                c in 0x3040..0x30FF -> kana++
+                c in 0x4E00..0x9FFF -> cjk++
+                c in 0x0370..0x03FF || c in 0x1F00..0x1FFF -> greek++
+                c in 0x0530..0x058F -> armenian++
+                c in 0x10A0..0x10FF || c in 0x2D00..0x2D2F || c in 0x1C90..0x1CBF -> georgian++
+                c in 0x0400..0x04FF -> {
+                    cyrillic++
+                    when (ch.lowercaseChar()) {
+                        'є', 'ї', 'ґ' -> ukrainianSpecific++
+                        'ў' -> belarusianSpecific++
+                        'ъ' -> bulgarianSpecific++
+                        'ђ', 'ћ' -> serbianSpecific++
+                        'ѓ', 'ќ', 'ѕ' -> macedonianSpecific++
+                        'ә', 'ғ', 'қ', 'ұ', 'һ', 'і' -> kazakhSpecific++
+                        'ӏ', 'Ӏ' -> chechenSpecific++
+                        'ң', 'ө', 'ү' -> { kazakhSpecific++; kyrgyzSpecific++ }
+                    }
+                }
+                c in 0x0E00..0x0E7F -> thai++
+                c in 0x0E80..0x0EFF -> lao++
+                c in 0x1780..0x17FF -> khmer++
+                c in 0x1000..0x109F -> myanmar++
+                c in 0x0600..0x06FF -> {
+                    arabic++
+                    when (ch) {
+                        'پ', 'چ', 'ژ', 'گ', 'ی', 'ک' -> persianSpecific++
+                        'ٹ', 'ڈ', 'ڑ', 'ں', 'ے', 'ھ' -> urduSpecific++
+                    }
+                }
+                c in 0x0590..0x05FF -> {
+                    hebrew++
+                    if (ch == 'װ' || ch == 'ױ' || ch == 'ײ') yiddishSpecific++
+                }
+                c in 0x0700..0x074F -> syriac++
+                c in 0x0900..0x097F -> devanagari++
+                c in 0x0980..0x09FF -> bengali++
+                c in 0x0A00..0x0A7F -> gurmukhi++
+                c in 0x0A80..0x0AFF -> gujarati++
+                c in 0x0B00..0x0B7F -> oriya++
+                c in 0x0B80..0x0BFF -> tamil++
+                c in 0x0C00..0x0C7F -> telugu++
+                c in 0x0C80..0x0CFF -> kannada++
+                c in 0x0D00..0x0D7F -> malayalam++
+                c in 0x0D80..0x0DFF -> sinhala++
+                c in 0x1200..0x137F -> ethiopic++
+                c in 0x0780..0x07BF -> thaana++
+                c in 0x0F00..0x0FFF -> tibetan++
+                c in 0x2D30..0x2D7F -> tifinagh++
+                c in 0x13A0..0x13FF -> cherokee++
+                c in 0x1400..0x167F -> canadianSyllabics++
+            }
+        }
+        return ScriptProfile(
+            hangul, kana, cjk, greek, armenian, georgian, cyrillic, ukrainianSpecific,
+            belarusianSpecific, bulgarianSpecific, serbianSpecific, macedonianSpecific,
+            kazakhSpecific, chechenSpecific, kyrgyzSpecific, thai, lao, khmer, myanmar,
+            arabic, persianSpecific, urduSpecific, hebrew, yiddishSpecific, syriac,
+            devanagari, bengali, tamil, telugu, kannada, malayalam, gurmukhi, gujarati,
+            oriya, sinhala, ethiopic, thaana, tibetan, tifinagh, cherokee, canadianSyllabics, latin
+        )
+    }
+
     /**
-     * Per-Line Language Detector for 3+ Language Polyglot Songs:
-     * Detects the exact language of a SINGLE lyric line (script -> local lexicon -> song fallback).
+     * Song-Script-Guarded Per-Line Language Detector:
+     * - Native non-Latin script on a line always wins immediately.
+     * - Pure English lines stay English.
+     * - If the song is a Latin-script language (e.g., Tagalog `tl`, Spanish `es`), NO line can
+     *   accidentally flip to Romanized Cyrillic/Armenian/Kazakh unless it has 3+ exclusive
+     *   Romanized lexicon hits AND 0 Latin hits.
      */
     private fun detectSingleLineLanguage(line: String, songDefaultLang: String): String {
         val clean = line.trim()
@@ -1196,38 +1385,39 @@ object LyricsTranslator {
         val normTokens = rawTokens.map { normalizeLatinToken(it) }.filter { it.length >= 2 }
         val normSet = normTokens.toSet()
 
-        // Check Latin-script languages on this line
+        val songIsRomanizedNonLatin = nonLatinScriptLangCodes.contains(songDefaultLang)
+        val songIsLatinLanguage = songDefaultLang != "auto" && songDefaultLang != "en" && !songIsRomanizedNonLatin
+
         var bestLatin = "auto"
         var bestLatinScore = 0
         for ((lang, hints) in nativeLatinLangHints) {
             val hits = rawTokens.count { hints.contains(it) || hints.contains(normalizeLatinToken(it)) }
-            if (hits > bestLatinScore && (hits >= 2 || (hits == 1 && rawTokens.size <= 3))) {
+            val threshold = if (songIsRomanizedNonLatin) 3 else if (rawTokens.size <= 3) 1 else 2
+            if (hits > bestLatinScore && hits >= threshold) {
                 bestLatinScore = hits
                 bestLatin = lang
             }
         }
 
-        // Check Romanized non-Latin languages on this line
         var bestRom = "auto"
         var bestRomScore = 0
-        val hyBonus = if (armenianEjectiveRegex.containsMatchIn(clean)) 2 else 0
-        val kkBonus = if (kazakhPhoneticRegex.containsMatchIn(clean)) 2 else 0
         for ((lang, hints) in romanizedNonLatinLangHints) {
-            val hits = normSet.count { hints.contains(it) } +
-                when (lang) {
-                    "hy" -> hyBonus
-                    "kk" -> kkBonus
-                    else -> 0
-                }
-            if (hits > bestRomScore && (hits >= 2 || (hits == 1 && rawTokens.size <= 3))) {
+            val hits = normSet.count { hints.contains(it) }
+            val threshold = when {
+                songIsLatinLanguage -> 3
+                songIsRomanizedNonLatin && lang != songDefaultLang -> 3
+                rawTokens.size <= 3 -> 1
+                else -> 2
+            }
+            if (hits > bestRomScore && hits >= threshold) {
                 bestRomScore = hits
                 bestRom = lang
             }
         }
 
         return when {
-            bestRom != "auto" && bestRomScore >= bestLatinScore -> bestRom
-            bestLatin != "auto" -> bestLatin
+            bestLatin != "auto" && (songIsLatinLanguage || bestLatinScore >= bestRomScore) -> bestLatin
+            bestRom != "auto" && bestLatinScore == 0 -> bestRom
             songDefaultLang != "en" && songDefaultLang != "auto" -> songDefaultLang
             else -> "auto"
         }
@@ -1385,119 +1575,52 @@ object LyricsTranslator {
         val plain = stripTimestamps(lrcText)
         if (plain.length < 2) return "auto"
 
-        var hangul = 0; var kana = 0; var cjk = 0; var greek = 0; var armenian = 0
-        var georgian = 0; var cyrillic = 0; var ukrainianSpecific = 0; var belarusianSpecific = 0
-        var bulgarianSpecific = 0; var serbianSpecific = 0; var macedonianSpecific = 0
-        var kazakhSpecific = 0; var chechenSpecific = 0; var kyrgyzSpecific = 0
-        var thai = 0; var lao = 0; var khmer = 0; var myanmar = 0; var arabic = 0
-        var persianSpecific = 0; var urduSpecific = 0; var hebrew = 0; var yiddishSpecific = 0
-        var syriac = 0; var devanagari = 0; var bengali = 0; var tamil = 0; var telugu = 0
-        var kannada = 0; var malayalam = 0; var gurmukhi = 0; var gujarati = 0; var oriya = 0
-        var sinhala = 0; var ethiopic = 0; var thaana = 0; var tibetan = 0; var tifinagh = 0
-        var cherokee = 0; var canadianSyllabics = 0
-
-        for (ch in plain) {
-            val c = ch.code
-            when {
-                c in 0xAC00..0xD7AF -> hangul++
-                c in 0x3040..0x30FF -> kana++
-                c in 0x4E00..0x9FFF -> cjk++
-                c in 0x0370..0x03FF || c in 0x1F00..0x1FFF -> greek++
-                c in 0x0530..0x058F -> armenian++
-                c in 0x10A0..0x10FF || c in 0x2D00..0x2D2F || c in 0x1C90..0x1CBF -> georgian++
-                c in 0x0400..0x04FF -> {
-                    cyrillic++
-                    when (ch.lowercaseChar()) {
-                        'є', 'ї', 'ґ' -> ukrainianSpecific++
-                        'ў' -> belarusianSpecific++
-                        'ъ' -> bulgarianSpecific++
-                        'ђ', 'ћ' -> serbianSpecific++
-                        'ѓ', 'ќ', 'ѕ' -> macedonianSpecific++
-                        'ә', 'ғ', 'қ', 'ұ', 'һ', 'і' -> kazakhSpecific++
-                        'ӏ', 'Ӏ' -> chechenSpecific++
-                        'ң', 'ө', 'ү' -> { kazakhSpecific++; kyrgyzSpecific++ }
-                    }
-                }
-                c in 0x0E00..0x0E7F -> thai++
-                c in 0x0E80..0x0EFF -> lao++
-                c in 0x1780..0x17FF -> khmer++
-                c in 0x1000..0x109F -> myanmar++
-                c in 0x0600..0x06FF -> {
-                    arabic++
-                    when (ch) {
-                        'پ', 'چ', 'ژ', 'گ', 'ی', 'ک' -> persianSpecific++
-                        'ٹ', 'ڈ', 'ڑ', 'ں', 'ے', 'ھ' -> urduSpecific++
-                    }
-                }
-                c in 0x0590..0x05FF -> {
-                    hebrew++
-                    if (ch == 'װ' || ch == 'ױ' || ch == 'ײ') yiddishSpecific++
-                }
-                c in 0x0700..0x074F -> syriac++
-                c in 0x0900..0x097F -> devanagari++
-                c in 0x0980..0x09FF -> bengali++
-                c in 0x0A00..0x0A7F -> gurmukhi++
-                c in 0x0A80..0x0AFF -> gujarati++
-                c in 0x0B00..0x0B7F -> oriya++
-                c in 0x0B80..0x0BFF -> tamil++
-                c in 0x0C00..0x0C7F -> telugu++
-                c in 0x0C80..0x0CFF -> kannada++
-                c in 0x0D00..0x0D7F -> malayalam++
-                c in 0x0D80..0x0DFF -> sinhala++
-                c in 0x1200..0x137F -> ethiopic++
-                c in 0x0780..0x07BF -> thaana++
-                c in 0x0F00..0x0FFF -> tibetan++
-                c in 0x2D30..0x2D7F -> tifinagh++
-                c in 0x13A0..0x13FF -> cherokee++
-                c in 0x1400..0x167F -> canadianSyllabics++
-            }
-        }
-
+        val p = profileScripts(plain)
         when {
-            hangul >= 1 -> return "ko"
-            kana >= 1 -> return "ja"
-            cjk >= 1 -> return "zh-CN"
-            greek >= 1 -> return "el"
-            armenian >= 1 -> return "hy"
-            georgian >= 1 -> return "ka"
-            cyrillic >= 1 -> return when {
-                chechenSpecific >= 1 -> "ce"
-                belarusianSpecific >= 1 -> "be"
-                ukrainianSpecific >= 1 -> "uk"
-                kazakhSpecific >= 1 -> "kk"
-                kyrgyzSpecific >= 1 -> "ky"
-                macedonianSpecific >= 1 -> "mk"
-                serbianSpecific >= 1 -> "sr"
-                bulgarianSpecific >= 2 && !plain.contains('ы') && !plain.contains('э') -> "bg"
+            p.hangul >= 1 -> return "ko"
+            p.kana >= 1 -> return "ja"
+            p.cjk >= 1 -> return "zh-CN"
+            p.greek >= 1 -> return "el"
+            p.armenian >= 1 -> return "hy"
+            p.georgian >= 1 -> return "ka"
+            p.cyrillic >= 1 -> return when {
+                p.chechenSpecific >= 1 -> "ce"
+                p.belarusianSpecific >= 1 -> "be"
+                p.ukrainianSpecific >= 1 -> "uk"
+                p.kazakhSpecific >= 1 -> "kk"
+                p.kyrgyzSpecific >= 1 -> "ky"
+                p.macedonianSpecific >= 1 -> "mk"
+                p.serbianSpecific >= 1 -> "sr"
+                p.bulgarianSpecific >= 2 && !plain.contains('ы') && !plain.contains('э') -> "bg"
                 else -> "ru"
             }
-            thai >= 1 -> return "th"
-            lao >= 1 -> return "lo"
-            khmer >= 1 -> return "km"
-            myanmar >= 1 -> return "my"
-            arabic >= 1 -> return when {
-                urduSpecific >= 1 -> "ur"
-                persianSpecific >= 1 -> "fa"
+            p.thai >= 1 -> return "th"
+            p.lao >= 1 -> return "lo"
+            p.khmer >= 1 -> return "km"
+            p.myanmar >= 1 -> return "my"
+            p.arabic >= 1 -> return when {
+                p.urduSpecific >= 1 -> "ur"
+                p.persianSpecific >= 1 -> "fa"
                 else -> "ar"
             }
-            hebrew >= 1 -> return if (yiddishSpecific >= 2) "yi" else "iw"
-            syriac >= 1 -> return "syr"
-            devanagari >= 1 -> return "hi"
-            bengali >= 1 -> return "bn"
-            gurmukhi >= 1 -> return "pa"
-            gujarati >= 1 -> return "gu"
-            oriya >= 1 -> return "or"
-            tamil >= 1 -> return "ta"
-            telugu >= 1 -> return "te"
-            kannada >= 1 -> return "kn"
-            malayalam >= 1 -> return "ml"
-            sinhala >= 1 -> return "si"
-            ethiopic >= 1 -> return "am"
-            thaana >= 1 -> return "dv"
-            tibetan >= 1 -> return "bo"
-            tifinagh >= 1 -> return "ber"
-            cherokee >= 1 -> return "chr"
-            canadianSyllabics >= 1 -> return "iu"
+            p.hebrew >= 1 -> return if (p.yiddishSpecific >= 2) "yi" else "iw"
+            p.syriac >= 1 -> return "syr"
+            p.devanagari >= 1 -> return "hi"
+            p.bengali >= 1 -> return "bn"
+            p.gurmukhi >= 1 -> return "pa"
+            p.gujarati >= 1 -> return "gu"
+            p.oriya >= 1 -> return "or"
+            p.tamil >= 1 -> return "ta"
+            p.telugu >= 1 -> return "te"
+            p.kannada >= 1 -> return "kn"
+            p.malayalam >= 1 -> return "ml"
+            p.sinhala >= 1 -> return "si"
+            p.ethiopic >= 1 -> return "am"
+            p.thaana >= 1 -> return "dv"
+            p.tibetan >= 1 -> return "bo"
+            p.tifinagh >= 1 -> return "ber"
+            p.cherokee >= 1 -> return "chr"
+            p.canadianSyllabics >= 1 -> return "iu"
         }
 
         onlineLangDetectCache[plain.hashCode()]?.let { cached ->
@@ -1549,22 +1672,11 @@ object LyricsTranslator {
 
         var bestRomLang = "auto"
         var bestRomScore = 0
-        val hyEjectiveHits = armenianEjectiveRegex.findAll(plain).count()
-        val kkPhoneticHits = kazakhPhoneticRegex.findAll(plain).count()
-
         for ((lang, hints) in romanizedNonLatinLangHints) {
             val totalHits = normalizedTokens.count { hints.contains(it) }
             val distinctHits = normalizedSet.count { hints.contains(it) }
-            val bonus = when (lang) {
-                "hy" -> hyEjectiveHits * 4
-                "kk" -> kkPhoneticHits * 2
-                else -> 0
-            }
-            val score = distinctHits * 4 + totalHits + bonus
-            val qualifies = distinctHits >= 3 ||
-                (lang == "hy" && distinctHits >= 2 && hyEjectiveHits >= 1) ||
-                (lang == "kk" && distinctHits >= 2 && kkPhoneticHits >= 2)
-            if (score > bestRomScore && qualifies) {
+            val score = distinctHits * 5 + totalHits
+            if (score > bestRomScore && distinctHits >= 2) {
                 bestRomScore = score
                 bestRomLang = lang
             }
@@ -1669,19 +1781,12 @@ object LyricsTranslator {
         result
     }
 
-    /**
-     * Multi-Language Per-Line Polyglot LRC Translator:
-     * Supports 1, 2, 3, or 10+ languages inside the SAME song. Each unique line is classified
-     * independently so English lines stay clean 1-line, Filipino lines get Baybayin + Translation,
-     * Non-Latin lines get Pronunciation + Translation, and Romanized Non-Latin lines get
-     * Original Script + Translation!
-     */
     suspend fun translateLrc(
         lrcText: String,
         targetLangCode: String = "en"
     ): String = withContext(Dispatchers.IO) {
         if (lrcText.isBlank()) return@withContext ""
-        val cacheKey = "v15_polyglot_perline|${lrcText.hashCode()}|${lrcText.length}|$targetLangCode"
+        val cacheKey = "v20_master_polyglot|${lrcText.hashCode()}|${lrcText.length}|$targetLangCode"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
@@ -1691,8 +1796,6 @@ object LyricsTranslator {
         val uniqueNonBlank = texts.filter { it.isNotBlank() }.distinct()
         if (uniqueNonBlank.isEmpty()) return@withContext ""
 
-        // Detect song-level default from NON-English lines so mixed-English songs (like "Who I Can Be")
-        // still accurately identify their secondary language!
         val nonEnglishSample = uniqueNonBlank.filterNot { isPureEnglishLine(it) }.joinToString("\n")
         var songDefaultLang = if (nonEnglishSample.isNotBlank()) {
             detectSourceLanguageHint(nonEnglishSample)
@@ -1712,7 +1815,6 @@ object LyricsTranslator {
         val line3Map = ConcurrentHashMap<String, String>()
         val linePlans = mutableListOf<LinePlan>()
 
-        // 1. Resolve comma-separated multi-language lines first & classify every remaining line independently
         coroutineScope {
             uniqueNonBlank.map { orig ->
                 async(Dispatchers.IO) {
@@ -1724,7 +1826,7 @@ object LyricsTranslator {
                         !hasNonLatinScript(orig) &&
                         (isPureEnglishLine(orig) || isUniversalVocalOrOnomatopoeiaLine(orig))
                     ) {
-                        // Pure English / universal vocal hook -> keep clean 1-line!
+                        // Pure English / universal vocal hook -> keep clean 1-line
                     } else {
                         val lineLang = detectSingleLineLanguage(orig, songDefaultLang)
                         val rule = when {
@@ -1742,7 +1844,6 @@ object LyricsTranslator {
             }.awaitAll()
         }
 
-        // 2. Group classified lines by (rule, detectedLang) and process ALL language groups in parallel!
         val grouped = linePlans.groupBy { it.rule to it.detectedLang }
         coroutineScope {
             grouped.map { (key, plans) ->
@@ -1910,7 +2011,7 @@ object LyricsTranslator {
                 val key = "$langCode|${clean.lowercase(Locale.US)}"
                 nativeScriptCache[key]?.let { return@async it }
 
-                val inputToolsQuery = if (langCode == "hy") {
+                val inputToolsQuery = if (langCode == "hy" || langCode == "ka") {
                     clean.replace("'", "").replace("’", "")
                 } else clean
 
@@ -1961,6 +2062,15 @@ object LyricsTranslator {
 
     private fun offlineReverseTransliterate(line: String, langCode: String): String {
         val table: List<Pair<String, String>> = when (langCode) {
+            "ka" -> listOf(
+                "ts'" to "წ", "ch'" to "ჭ", "t'" to "თ", "p'" to "ფ", "k'" to "ქ",
+                "sh" to "შ", "ch" to "ჩ", "zh" to "ჟ", "kh" to "ხ", "gh" to "ღ", "ts" to "ც",
+                "dz" to "ძ", "th" to "თ", "ph" to "ფ",
+                "a" to "ა", "b" to "ბ", "g" to "გ", "d" to "დ", "e" to "ე", "v" to "ვ",
+                "z" to "ზ", "t" to "ტ", "i" to "ი", "k" to "კ", "l" to "ლ", "m" to "მ",
+                "n" to "ნ", "o" to "ო", "p" to "პ", "r" to "რ", "s" to "ს", "u" to "უ",
+                "q" to "ყ", "y" to "ყ", "c" to "ც", "j" to "ჯ", "h" to "ჰ", "x" to "ხ"
+            )
             "iw", "he" -> listOf(
                 "sh" to "ש", "ch" to "ח", "kh" to "ח", "ts" to "צ", "tz" to "צ", "th" to "ת",
                 "a" to "א", "b" to "ב", "v" to "ו", "g" to "ג", "d" to "ד", "h" to "ה",
@@ -1992,14 +2102,6 @@ object LyricsTranslator {
                 "n" to "ն", "o" to "ո", "p" to "պ", "j" to "ջ", "r" to "ր", "s" to "ս",
                 "v" to "վ", "t" to "տ", "u" to "ու", "q" to "ք", "f" to "ֆ", "x" to "խ"
             )
-            "ka" -> listOf(
-                "sh" to "შ", "ch" to "ჩ", "zh" to "ჟ", "kh" to "ხ", "gh" to "ღ", "ts" to "ც",
-                "dz" to "ძ", "th" to "თ", "ph" to "ფ",
-                "a" to "ა", "b" to "ბ", "g" to "გ", "d" to "დ", "e" to "ე", "v" to "ვ",
-                "z" to "ზ", "t" to "ტ", "i" to "ი", "k" to "კ", "l" to "ლ", "m" to "მ",
-                "n" to "ნ", "o" to "ო", "p" to "პ", "r" to "რ", "s" to "ს", "u" to "უ",
-                "q" to "ქ", "y" to "ყ", "c" to "ც", "j" to "ჯ", "h" to "ჰ", "x" to "ხ"
-            )
             "ru", "uk", "be", "bg", "sr", "mk" -> listOf(
                 "shch" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х", "ts" to "ц",
                 "ya" to "я", "yu" to "ю", "yo" to "ё", "ye" to "е", "lj" to "љ", "nj" to "њ",
@@ -2015,6 +2117,14 @@ object LyricsTranslator {
                 "z" to "ζ", "i" to "ι", "k" to "κ", "l" to "λ", "m" to "μ", "n" to "ν",
                 "x" to "ξ", "o" to "ο", "w" to "ω", "p" to "π", "r" to "ρ", "s" to "σ",
                 "t" to "τ", "y" to "υ", "u" to "ου", "f" to "φ", "h" to "η"
+            )
+            "hi" -> listOf(
+                "sh" to "श", "ch" to "च", "kh" to "ख", "gh" to "घ", "th" to "थ", "dh" to "ध",
+                "ph" to "फ", "bh" to "भ", "aa" to "आ", "ee" to "ई", "oo" to "ऊ",
+                "a" to "अ", "i" to "इ", "u" to "उ", "e" to "ए", "o" to "ओ",
+                "k" to "क", "g" to "ग", "j" to "ज", "t" to "त", "d" to "द", "n" to "न",
+                "p" to "प", "b" to "ब", "m" to "म", "y" to "य", "r" to "र", "l" to "ल",
+                "v" to "व", "w" to "व", "s" to "स", "h" to "ह"
             )
             else -> return ""
         }
@@ -2120,19 +2230,33 @@ object LyricsTranslator {
             return true
         }
 
-        val fastWinner = withTimeoutOrNull(4800L) {
+        val fastWinner = withTimeoutOrNull(4500L) {
             coroutineScope {
                 val ch = Channel<String>(capacity = Channel.UNLIMITED)
-                val jobs = listOf(
-                    launch(Dispatchers.IO) {
-                        val res = translateViaGtx(text, sourceLang, targetLang)
-                        if (isAcceptable(res)) ch.trySend(res!!)
-                    },
-                    launch(Dispatchers.IO) {
-                        val res = translateViaClients5(text, sourceLang, targetLang)
-                        if (isAcceptable(res)) ch.trySend(res!!)
+                val jobs = buildList {
+                    if (!TranslationEndpointTracker.isCoolingDown("gtx")) {
+                        add(launch(Dispatchers.IO) {
+                            val res = translateViaGtx(text, sourceLang, targetLang)
+                            if (isAcceptable(res)) {
+                                TranslationEndpointTracker.recordSuccess("gtx")
+                                ch.trySend(res!!)
+                            } else {
+                                TranslationEndpointTracker.recordFailure("gtx")
+                            }
+                        })
                     }
-                )
+                    if (!TranslationEndpointTracker.isCoolingDown("clients5")) {
+                        add(launch(Dispatchers.IO) {
+                            val res = translateViaClients5(text, sourceLang, targetLang)
+                            if (isAcceptable(res)) {
+                                TranslationEndpointTracker.recordSuccess("clients5")
+                                ch.trySend(res!!)
+                            } else {
+                                TranslationEndpointTracker.recordFailure("clients5")
+                            }
+                        })
+                    }
+                }
                 val watcher = launch {
                     jobs.forEach { it.join() }
                     ch.close()
@@ -2227,7 +2351,9 @@ object LyricsTranslator {
     private fun translateViaLingva(text: String, sourceLang: String, targetLang: String): String? {
         val sl = if (sourceLang.isBlank()) "auto" else sourceLang
         val q = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
-        for (host in lingvaHosts) {
+        val orderedHosts = lingvaHosts.sortedByDescending { TranslationEndpointTracker.score(it) }
+        for (host in orderedHosts) {
+            if (TranslationEndpointTracker.isCoolingDown(host)) continue
             val res = runCatching {
                 val url = "$host/api/v1/$sl/$targetLang/$q"
                 val req = Request.Builder()
@@ -2241,7 +2367,12 @@ object LyricsTranslator {
                     JSONObject(body).optString("translation").trim().takeIf { it.isNotBlank() }
                 }
             }.getOrNull()
-            if (!res.isNullOrBlank()) return res
+            if (!res.isNullOrBlank()) {
+                TranslationEndpointTracker.recordSuccess(host)
+                return res
+            } else {
+                TranslationEndpointTracker.recordFailure(host)
+            }
         }
         return null
     }
@@ -2383,6 +2514,9 @@ object LyricsTranslator {
         }
     }.getOrNull()
 
+    /**
+     * Full 27-Script Offline Phonetic Transliteration Engine.
+     */
     fun offlinePhoneticTransliterate(line: String): String {
         if (line.isBlank()) return ""
         val hasKanaContext = line.any { it.code in 0x3040..0x30FF }
