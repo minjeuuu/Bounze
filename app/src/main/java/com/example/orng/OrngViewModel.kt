@@ -85,6 +85,7 @@ import com.example.orng.online.OnlineRadioStation
 import com.example.orng.online.StreamHealthProbeResult
 import com.example.orng.online.YouTubeMusicService
 import com.example.orng.online.YouTubeOfficialMetadataResolver
+import com.example.orng.online.YouTubeStreamVersionRouter
 import com.example.orng.online.YtMusicItem
 import com.example.orng.online.YtResolvedStreams
 import com.example.orng.visualizer.VisualizerConfig
@@ -307,10 +308,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         if (s.albumArtTintEnabled && artTheme != null && artTheme.isDark == base.isDark) artTheme else base
     }.stateIn(viewModelScope, SharingStarted.Eagerly, OrngThemes.AcidLimeBrutal)
 
-    /**
-     * Enforces crisp WCAG contrast ratios across Dark Mode and Light Mode for every text,
-     * icon, muted caption, accent badge, highlight tile, and Neo-Brutalist border.
-     */
     val activePalette: StateFlow<OrngThemePalette> = combine(
         _baseAndArtPalette,
         _forceDarkOverride
@@ -392,7 +389,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
-        // Default strictly to AUDIO_ONLY so YouTube streams never jump into video unexpectedly
         StreamPlaybackModeController.lockAudioOnly()
 
         ActiveNativePlayerCoordinator.registerBackgroundAudioStopper {
@@ -537,10 +533,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Safely stops and clears the background Media3 Audio player on the Main thread
-     * whenever an inline/fullscreen video player takes over playback.
-     */
     fun stopBackgroundPlaybackForVideo() {
         viewModelScope.launch(Dispatchers.Main.immediate) {
             stopIcyMetadataPolling()
@@ -558,10 +550,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Guarantees audible output when starting a newly selected track or stream
-     * (prevents previous muted state or zero volume from silencing new streams).
-     */
     private fun ensureAudibleVolumeState(): Float {
         val cur = _playback.value
         val restoredVol = if (cur.volume <= 0.05f) 1f else cur.volume.coerceIn(0.05f, 1f)
@@ -638,15 +626,59 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Opens Native Video Theater cleanly from Audio mode:
+     * - Captures the current playback position so the video resumes right where audio left off.
+     * - Routes to the Official Music Video / Official Performance Video via `YouTubeStreamVersionRouter`.
+     * - Immediately resolves and populates `resolvedStreams` into `_nativeStreamSession` so the
+     *   video theater NEVER displays a blank black screen.
+     */
     fun openNativeStreamTheater(videoMode: Boolean = true) {
         if (videoMode) {
-            playbackRequestToken.incrementAndGet()
-            ytPlayJob?.cancel()
-            StreamPlaybackModeController.openVideoTheater(mediaController)
+            val resumeMs = _playback.value.positionMs.coerceAtLeast(0L)
+            val currentItem = _nativeStreamSession.value.activeItem
+                ?: _playback.value.currentTrack?.let { trk ->
+                    YtMusicItem(
+                        videoId = trk.id.removePrefix("yt_"),
+                        title = trk.title,
+                        artist = trk.artist,
+                        album = trk.album,
+                        durationSec = (trk.durationMs / 1000L).coerceAtLeast(180L),
+                        thumbnailUrl = trk.artUri.orEmpty(),
+                        isVideo = true
+                    )
+                }
+
+            StreamPlaybackModeController.openVideoTheater(mediaController, resumePositionMs = resumeMs)
             stopBackgroundPlaybackForVideo()
+
+            if (currentItem != null) {
+                _nativeStreamSession.value = _nativeStreamSession.value.copy(
+                    isTheaterOpen = true,
+                    isVideoMode = true,
+                    isResolvingStream = true,
+                    activeItem = currentItem.copy(isVideo = true)
+                )
+                viewModelScope.launch {
+                    val officialMeta = withTimeoutOrNull(2500L) {
+                        YouTubeOfficialMetadataResolver.resolve(
+                            videoId = currentItem.videoId,
+                            rawTitle = currentItem.title,
+                            rawChannel = currentItem.artist,
+                            fallbackThumbnailUrl = currentItem.thumbnailUrl
+                        )
+                    }
+                    val officialVideoItem = withTimeoutOrNull(4500L) {
+                        YouTubeStreamVersionRouter.resolveBestOfficialVideoItem(currentItem, officialMeta)
+                    } ?: currentItem.copy(isVideo = true)
+                    playYouTubeMusicItem(officialVideoItem, openVideo = true)
+                }
+                return
+            }
         } else {
             StreamPlaybackModeController.lockAudioOnly(mediaController)
         }
+
         _nativeStreamSession.value = _nativeStreamSession.value.copy(
             isTheaterOpen = videoMode,
             isVideoMode = videoMode
@@ -669,11 +701,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    /**
-     * Polls live ICY StreamTitle metadata on active Radio streams and persists complete
-     * 3-line lyrics (Original + Pronunciation/Baybayin + English Translation) for every single line
-     * whenever an actual song (never the station name or jingle) is detected.
-     */
     private fun startIcyMetadataPolling(streamUrl: String) {
         icyPollJob?.cancel()
         icyPollJob = viewModelScope.launch {
@@ -797,11 +824,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         _playback.value = _playback.value.copy(isPlaying = isPlaying)
                     }
 
-                    /**
-                     * Anti-Muted-Audio Guard on MediaController:
-                     * If an online `yt_*` audio stream becomes ready with zero selected audio tracks,
-                     * automatically force-refresh a verified stereo AAC/Opus stream while staying strictly in Audio mode.
-                     */
                     override fun onTracksChanged(tracks: Tracks) {
                         val cur = _playback.value.currentTrack ?: return
                         if (!cur.id.startsWith("yt_") || cur.isLocalFile) return
@@ -810,7 +832,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         if (!hasAudio) {
                             val vid = cur.id.removePrefix("yt_")
                             val tries = silentTrackRecoveryIds.getOrDefault(vid, 0)
-                            if (tries < 2) {
+                            if (tries < 3) {
                                 silentTrackRecoveryIds[vid] = tries + 1
                                 streamResolutionCache.remove(vid)
                                 val myToken = playbackRequestToken.get()
@@ -826,7 +848,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                         cacheResolvedStreams(fresh!!)
                                         val refreshedTrack = cur.copy(uriString = fallbackUrl)
                                         _playback.value = _playback.value.copy(currentTrack = refreshedTrack)
-                                        syncControllerQueue(listOf(refreshedTrack), 0, autoPlay = true)
+                                        syncControllerQueue(listOf(refreshedTrack), 0, autoPlay = true, startPositionMs = _playback.value.positionMs)
                                     }
                                 }
                             }
@@ -839,7 +861,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                             val vid = cur.id.removePrefix("yt_")
                             val myToken = playbackRequestToken.get()
                             val attempts = streamErrorRetryIds.getOrDefault(vid, 0)
-                            if (attempts < 2) {
+                            if (attempts < 4) {
                                 streamErrorRetryIds[vid] = attempts + 1
                                 streamResolutionCache.remove(vid)
                                 val resumePos = _playback.value.positionMs.coerceAtLeast(0L)
@@ -848,7 +870,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                         isResolvingStream = true,
                                         autoRecoveryAttempts = attempts + 1
                                     )
-                                    val fresh = withTimeoutOrNull(8500L) {
+                                    delay(attempts * 450L)
+                                    val fresh = withTimeoutOrNull(9000L) {
                                         YouTubeMusicService.resolveStreams(vid, forceRefresh = true)
                                     }
                                     if (myToken != playbackRequestToken.get()) return@launch
@@ -864,13 +887,11 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                         val refreshedTrack = cur.copy(uriString = freshUrl)
                                         _playback.value = _playback.value.copy(currentTrack = refreshedTrack)
                                         syncControllerQueue(listOf(refreshedTrack), 0, autoPlay = true, startPositionMs = resumePos)
-                                        showToast("Refreshed native audio stream seamlessly")
                                     } else if (StreamPlaybackModeController.isVideoTheaterActive) {
                                         stopBackgroundPlaybackForVideo()
                                         _youtubeFallbackEvent.value = System.nanoTime() to vid
                                     } else {
-                                        // Stay strictly in Audio mode — never hijack the screen into Video!
-                                        showToast("Audio stream interrupted — tap Play to retry or Video to watch")
+                                        showToast("Audio stream interrupted — tap Play to retry")
                                     }
                                 }
                             } else if (StreamPlaybackModeController.isVideoTheaterActive) {
@@ -1681,13 +1702,12 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Strictly serialized YouTube Audio/Video switcher with Official Track Metadata & Audio-Lock:
-     * 1. Locks `StreamPlaybackModeController` to AUDIO_ONLY whenever `openVideo == false` so playback
-     *    NEVER jumps back into Video Theater unless the user explicitly taps Video.
-     * 2. Concurrently resolves official square 1000x1000 album artwork, clean title, artist, album,
-     *    genre, and release year via `YouTubeOfficialMetadataResolver` instead of showing the raw 16:9 thumbnail.
-     * 3. Retries audio stream resolution once with `forceRefresh = true` if the first lookup fails,
-     *    keeping the user safely in Audio mode.
+     * Dual-Version Official Stream Switcher with Square Studio Metadata & Zero-Blank-Video:
+     * 1. Locks `StreamPlaybackModeController` to AUDIO_ONLY when `openVideo == false`.
+     * 2. Resolves official square 1000x1000 album artwork + clean studio metadata first.
+     * 3. Routes Audio mode -> Best Official Audio / Topic version; Video mode -> Official Music/Performance Video.
+     * 4. Populates `resolvedStreams` in `_nativeStreamSession` for BOTH Audio and Video modes so
+     *    switching to Video Theater starts immediately with zero blank black screen.
      */
     fun playYouTubeMusicItem(
         item: YtMusicItem,
@@ -1698,7 +1718,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         val myToken = playbackRequestToken.incrementAndGet()
         ActiveNativePlayerCoordinator.nextGeneration()
 
-        // Lock explicit audio vs. video mode BEFORE launching async resolution
         if (openVideo) {
             StreamPlaybackModeController.openVideoTheater(mediaController)
         } else {
@@ -1740,7 +1759,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             _nativeStreamSession.value = prevSession.copy(
                 isTheaterOpen = openVideo,
                 isVideoMode = openVideo,
-                isResolvingStream = !openVideo,
+                isResolvingStream = true,
                 activeVideoId = initialVideoId,
                 activeItem = cleanedItem,
                 resolvedStreams = null,
@@ -1781,115 +1800,105 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 volume = restoredVol
             )
 
-            if (openVideo) {
-                onReadyOpenPlayer(true)
-                if (initialVideoId != null) prefetchStreamForVideoId(initialVideoId)
-                // Also enrich official metadata in background for video mode
-                val officialVideoMeta = withTimeoutOrNull(3500L) {
-                    YouTubeOfficialMetadataResolver.resolve(
-                        videoId = initialVideoId.orEmpty(),
-                        rawTitle = cleanTitle,
-                        rawChannel = cleanArtist,
-                        fallbackThumbnailUrl = item.thumbnailUrl
-                    )
-                }
-                if (officialVideoMeta != null && myToken == playbackRequestToken.get()) {
-                    val enriched = provisionalTrack.copy(
-                        title = officialVideoMeta.title,
-                        artist = officialVideoMeta.artist,
-                        album = officialVideoMeta.album,
-                        genre = officialVideoMeta.genre.ifBlank { provisionalTrack.genre },
-                        artUri = officialVideoMeta.artworkUrl
-                    )
-                    _playback.value = _playback.value.copy(currentTrack = enriched, queue = listOf(enriched))
-                    updateArtTintForTrack(enriched)
-                    ensureOnlineLyricsForTrack(enriched)
-                }
-                return@launch
-            }
-            onReadyOpenPlayer(false)
+            onReadyOpenPlayer(openVideo)
 
-            val effectiveItem = if (initialVideoId == null) {
+            // Resolve Official Studio Metadata first so we have clean Title/Artist/Square Art for both modes
+            val officialMeta = withTimeoutOrNull(3500L) {
+                YouTubeOfficialMetadataResolver.resolve(
+                    videoId = initialVideoId.orEmpty(),
+                    rawTitle = cleanTitle,
+                    rawChannel = cleanArtist,
+                    fallbackThumbnailUrl = item.thumbnailUrl
+                )
+            }
+            if (myToken != playbackRequestToken.get()) return@launch
+
+            val baseItem = if (initialVideoId == null) {
                 withTimeoutOrNull(4500L) {
-                    YouTubeMusicService.findVideoIdForTrack(cleanTitle, cleanArtist)
+                    YouTubeMusicService.findVideoIdForTrack(
+                        officialMeta?.title ?: cleanTitle,
+                        officialMeta?.artist ?: cleanArtist
+                    )
                 } ?: cleanedItem
             } else {
                 cleanedItem
             }
             if (myToken != playbackRequestToken.get()) return@launch
 
-            streamErrorRetryIds.remove(effectiveItem.videoId)
-            silentTrackRecoveryIds.remove(effectiveItem.videoId)
-
-            // Resolve BOTH the audio stream AND official square album metadata concurrently!
-            val (resolvedPrimary, officialMeta) = coroutineScope {
-                val streamDef = async(Dispatchers.IO) {
-                    getCachedResolvedStreams(effectiveItem.videoId)
-                        ?: withTimeoutOrNull(9000L) {
-                            YouTubeMusicService.resolveStreams(effectiveItem.videoId)
-                        }?.also { cacheResolvedStreams(it) }
-                }
-                val metaDef = async(Dispatchers.IO) {
-                    withTimeoutOrNull(3500L) {
-                        YouTubeOfficialMetadataResolver.resolve(
-                            videoId = effectiveItem.videoId,
-                            rawTitle = effectiveItem.title.ifBlank { cleanTitle },
-                            rawChannel = effectiveItem.artist.ifBlank { cleanArtist },
-                            fallbackThumbnailUrl = effectiveItem.thumbnailUrl
-                        )
-                    }
-                }
-                streamDef.await() to metaDef.await()
+            // Route to the BEST version for the requested mode:
+            // Audio -> Official Studio Audio / Topic | Video -> Official Music Video / Performance Video
+            val routedItem = if (openVideo) {
+                withTimeoutOrNull(4000L) {
+                    YouTubeStreamVersionRouter.resolveBestOfficialVideoItem(baseItem, officialMeta)
+                } ?: baseItem.copy(isVideo = true)
+            } else {
+                withTimeoutOrNull(4000L) {
+                    YouTubeStreamVersionRouter.resolveBestOfficialAudioItem(baseItem, officialMeta)
+                } ?: baseItem.copy(isVideo = false)
             }
+            if (myToken != playbackRequestToken.get()) return@launch
+
+            streamErrorRetryIds.remove(routedItem.videoId)
+            silentTrackRecoveryIds.remove(routedItem.videoId)
+
+            var resolved = getCachedResolvedStreams(routedItem.videoId)
+                ?: withTimeoutOrNull(9000L) {
+                    YouTubeMusicService.resolveStreams(routedItem.videoId)
+                }?.also { cacheResolvedStreams(it) }
 
             if (myToken != playbackRequestToken.get()) return@launch
 
-            var resolved = resolvedPrimary
-            var audioUrl = resolved?.audioStreamUrl
-                ?: resolved?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
-                ?: resolved?.videoStreamUrl
-
-            // If first attempt returned no audio URL, force-refresh once while staying strictly in Audio mode
-            if (audioUrl.isNullOrBlank()) {
-                streamResolutionCache.remove(effectiveItem.videoId)
+            // If routed stream failed, retry with forceRefresh or fall back to original videoId
+            if (resolved == null || (openVideo && resolved.videoStreamUrl.isNullOrBlank() && resolved.videoVariants.isEmpty()) ||
+                (!openVideo && resolved.audioStreamUrl.isNullOrBlank() && resolved.videoStreamUrl.isNullOrBlank())
+            ) {
+                streamResolutionCache.remove(routedItem.videoId)
                 resolved = withTimeoutOrNull(8500L) {
-                    YouTubeMusicService.resolveStreams(effectiveItem.videoId, forceRefresh = true)
+                    YouTubeMusicService.resolveStreams(routedItem.videoId, forceRefresh = true)
                 }?.also { cacheResolvedStreams(it) }
-                if (myToken != playbackRequestToken.get()) return@launch
-                audioUrl = resolved?.audioStreamUrl
-                    ?: resolved?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
-                    ?: resolved?.videoStreamUrl
+                    ?: if (routedItem.videoId != baseItem.videoId && baseItem.videoId.isNotBlank()) {
+                        withTimeoutOrNull(8000L) {
+                            YouTubeMusicService.resolveStreams(baseItem.videoId, forceRefresh = true)
+                        }?.also { cacheResolvedStreams(it) }
+                    } else null
             }
+            if (myToken != playbackRequestToken.get()) return@launch
 
             val finalTitle = officialMeta?.title?.takeIf { it.isNotBlank() }
-                ?: effectiveItem.title.ifBlank { resolved?.title.orEmpty() }
+                ?: cleanTitle.ifBlank { resolved?.title.orEmpty() }
             val finalArtist = officialMeta?.artist?.takeIf { it.isNotBlank() }
-                ?: effectiveItem.artist.ifBlank { resolved?.artist.orEmpty() }
+                ?: cleanArtist.ifBlank { resolved?.artist.orEmpty() }
             val finalAlbum = officialMeta?.album?.takeIf { it.isNotBlank() }
-                ?: effectiveItem.album.ifBlank { "YouTube Music" }
+                ?: item.album.ifBlank { "YouTube Music" }
             val finalGenre = officialMeta?.genre?.takeIf { it.isNotBlank() }
-                ?: "YouTube Music"
+                ?: if (openVideo) "Music Video" else "YouTube Music"
             val finalArtUrl = officialMeta?.artworkUrl?.takeIf { it.isNotBlank() }
                 ?: resolved?.thumbnailUrl?.takeIf { it.isNotBlank() }
-                ?: effectiveItem.thumbnailUrl
+                ?: routedItem.thumbnailUrl
 
-            val enrichedItem = effectiveItem.copy(
+            val effectiveVideoId = resolved?.videoId?.takeIf { it.isNotBlank() } ?: routedItem.videoId
+            val enrichedItem = routedItem.copy(
+                videoId = effectiveVideoId,
                 title = finalTitle,
                 artist = finalArtist,
                 album = finalAlbum,
                 thumbnailUrl = finalArtUrl,
-                isVideo = false
+                isVideo = openVideo
             )
 
+            val audioUrl = resolved?.audioStreamUrl
+                ?: resolved?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
+                ?: resolved?.videoStreamUrl
+
             val ytTrack = TrackEntity(
-                id = "yt_${effectiveItem.videoId}",
-                uriString = audioUrl ?: "https://www.youtube.com/watch?v=${effectiveItem.videoId}",
+                id = "yt_$effectiveVideoId",
+                uriString = audioUrl ?: "https://www.youtube.com/watch?v=$effectiveVideoId",
                 title = finalTitle,
                 artist = finalArtist,
                 album = finalAlbum,
                 genre = finalGenre,
-                durationMs = (resolved?.durationSec?.takeIf { it > 0 } ?: effectiveItem.durationSec).coerceAtLeast(180L) * 1000L,
-                codec = if (audioUrl != null) "NATIVE STEREO" else "STREAMING",
+                durationMs = (resolved?.durationSec?.takeIf { it > 0 } ?: routedItem.durationSec).coerceAtLeast(180L) * 1000L,
+                codec = if (openVideo) "NATIVE HD" else if (audioUrl != null) "OFFICIAL AUDIO" else "STREAMING",
                 sampleRateHz = 48000,
                 bitDepth = 24,
                 bitrateKbps = 256,
@@ -1899,18 +1908,31 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
             _nativeStreamSession.value = _nativeStreamSession.value.copy(
                 isResolvingStream = false,
-                isTheaterOpen = false,
-                isVideoMode = false,
-                activeVideoId = effectiveItem.videoId,
+                isTheaterOpen = openVideo,
+                isVideoMode = openVideo,
+                activeVideoId = effectiveVideoId,
                 activeItem = enrichedItem,
                 resolvedStreams = resolved
             )
+
+            if (openVideo) {
+                _playback.value = _playback.value.copy(
+                    currentTrack = ytTrack,
+                    queue = listOf(ytTrack),
+                    queueIndex = 0,
+                    isPlaying = false,
+                    durationMs = ytTrack.durationMs
+                )
+                updateArtTintForTrack(ytTrack)
+                ensureOnlineLyricsForTrack(ytTrack)
+                updatedQueue.getOrNull(qIdx + 1)?.let { prefetchStreamForVideoId(it.videoId) }
+                return@launch
+            }
 
             if (audioUrl != null) {
                 playTrackInternal(ytTrack, listOf(ytTrack), expectedToken = myToken)
                 updatedQueue.getOrNull(qIdx + 1)?.let { prefetchStreamForVideoId(it.videoId) }
             } else {
-                // Stay in Audio mode — NEVER auto-open Video Theater when user did not click Video!
                 _playback.value = _playback.value.copy(
                     currentTrack = ytTrack,
                     queue = listOf(ytTrack),
@@ -2102,7 +2124,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             uriString = Uri.fromFile(file).toString(),
             title = dl.title,
             artist = dl.artist,
-            album = "Offline Downloads",
+            album = dl.album.ifBlank { "Offline Downloads" },
             genre = if (dl.isVideo) "Offline Video" else "Offline Audio",
             durationMs = dl.durationSec.coerceAtLeast(180L) * 1000L,
             codec = if (dl.isVideo) "MP4 OFFLINE" else "M4A OFFLINE",
@@ -2430,7 +2452,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     val conn = (URL(uriStr).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 3500
                         readTimeout = 4000
-                        setRequestProperty("User-Agent", "BOUNZE/2.6 (Android)")
+                        setRequestProperty("User-Agent", "BOUNZE/2.9 (Android)")
                     }
                     conn.inputStream.use { BitmapFactory.decodeStream(it) }.also {
                         conn.disconnect()
