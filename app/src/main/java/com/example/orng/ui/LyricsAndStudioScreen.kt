@@ -36,7 +36,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileDownload
@@ -69,7 +68,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -80,21 +78,31 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.orng.audio.AudioTelemetry
 import com.example.orng.data.LyricsEntity
 import com.example.orng.data.TrackEntity
+import com.example.orng.lyrics.LiveVocalSyncSnapshot
+import com.example.orng.lyrics.LiveVocalSyncTracker
 import com.example.orng.lyrics.LrcParser
 import com.example.orng.lyrics.LyricLine
 import com.example.orng.lyrics.LyricsFetchStatus
 import com.example.orng.lyrics.LyricsProvider
 import com.example.orng.lyrics.ParsedLyrics
+import com.example.orng.lyrics.VocalFrameState
+import com.example.orng.lyrics.VocalSyncGranularity
+import com.example.orng.lyrics.VocalSyncLyricsEngine
 import com.example.ui.theme.LocalOrngTokens
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.util.Locale
 
 /**
  * Neo-Brutalist Synced Lyrics, Karaoke & Live Audio-to-Lyrics Studio:
  * - Solid opaque status-bar-padded header (zero scroll-cropping behind top buttons).
- * - High-contrast Acid Lime active karaoke cards with word-by-word sweep & original-script/translation badges.
- * - Built-in live vocal detector (SpeechRecognizer) to transcribe & timestamp lyrics directly from audio when no LRC exists.
+ * - Zero-delay active line sync wired directly to `LiveVocalSyncTracker.recommendedGlobalOffsetMs`
+ *   and `LrcParser.activeLineIndex(...)` so delayed LRCs and soft ballad entries lock immediately.
+ * - High-contrast Acid Lime active karaoke cards with syllable/word sweep & translation pills.
+ * - Built-in live vocal detector (SpeechRecognizer) to transcribe & timestamp lyrics directly from audio.
  * - Full-bleed edge-to-edge Manual Search modal (zero floating dialogs).
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -106,6 +114,7 @@ fun LyricsAndStudioScreen(
     isPlaying: Boolean,
     preferredProviderId: String = LyricsProvider.AUTO.id,
     fetchStatus: LyricsFetchStatus = LyricsFetchStatus(),
+    audioTelemetry: AudioTelemetry = AudioTelemetry(),
     onSelectProviderAndFetch: (TrackEntity, LyricsProvider, String?, String?) -> Unit = { _, _, _, _ -> },
     onTogglePlay: () -> Unit,
     onSeekMs: (Long) -> Unit,
@@ -120,6 +129,8 @@ fun LyricsAndStudioScreen(
 
     var mode by remember { mutableStateOf("VIEW") } // VIEW, STUDIO, CARD
     var showTranslation by remember { mutableStateOf(true) }
+    var voiceSyncEnabled by remember { mutableStateOf(true) }
+    var syncGranularity by remember { mutableStateOf(VoiceSyncGranularity.SYLLABLE) }
     var showManualSearch by remember { mutableStateOf(false) }
     var selectedProvider by remember(preferredProviderId) {
         mutableStateOf(LyricsProvider.byId(preferredProviderId))
@@ -150,6 +161,18 @@ fun LyricsAndStudioScreen(
         }
     }
 
+    fun formatSpeechError(errorCode: Int): String = when (errorCode) {
+        SpeechRecognizer.ERROR_AUDIO -> "Audio recording error — check mic access"
+        SpeechRecognizer.ERROR_CLIENT -> "Speech client busy — tap Detect Audio again"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Grant microphone permission to detect lyrics from audio"
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network timeout — check connection or try offline speech"
+        SpeechRecognizer.ERROR_NO_MATCH -> "No clear vocals matched — tap Detect Audio to retry"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Recognizer busy — wait a second and retry"
+        SpeechRecognizer.ERROR_SERVER -> "Speech server unavailable — retry shortly"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out — tap Detect Audio when vocals start"
+        else -> "No clear vocals detected — tap Detect Audio to retry"
+    }
+
     fun startAudioLyricsCapture() {
         val sr = speechRecognizer ?: run {
             liveDetectedPreview = "Speech recognition unavailable on this device"
@@ -159,14 +182,20 @@ fun LyricsAndStudioScreen(
         isListeningAudio = true
         liveDetectedPreview = "Listening to vocals..."
         sr.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
+            override fun onReadyForSpeech(params: Bundle?) {
+                liveDetectedPreview = "Mic armed — sing or play vocals..."
+            }
+            override fun onBeginningOfSpeech() {
+                liveDetectedPreview = "Vocal speech detected..."
+            }
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
+            override fun onEndOfSpeech() {
+                liveDetectedPreview = "Processing lyric line..."
+            }
             override fun onError(error: Int) {
                 isListeningAudio = false
-                liveDetectedPreview = "No clear vocals detected — tap Listen & Detect to retry"
+                liveDetectedPreview = formatSpeechError(error)
             }
             override fun onPartialResults(partialResults: Bundle?) {
                 val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
@@ -198,6 +227,7 @@ fun LyricsAndStudioScreen(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
         }
         runCatching { sr.startListening(intent) }.onFailure {
             isListeningAudio = false
@@ -214,8 +244,77 @@ fun LyricsAndStudioScreen(
         LrcParser.parse(lyricsEntity?.lrcText.orEmpty(), lyricsEntity?.translationText.orEmpty())
     }
     val offsetMs = lyricsEntity?.offsetMs ?: 0L
-    val activeIdx = remember(parsed, positionMs, offsetMs) {
-        LrcParser.activeLineIndex(parsed, positionMs, offsetMs)
+
+    val vocalTracker = remember(track?.id) { LiveVocalSyncTracker() }
+    LaunchedEffect(track?.id, parsed) {
+        vocalTracker.reset()
+    }
+
+    var syncSnapshot by remember(track?.id) { mutableStateOf(LiveVocalSyncSnapshot()) }
+    var activeIdx by remember(track?.id) { mutableIntStateOf(-1) }
+
+    val linePlans = remember(parsed) {
+        if (!parsed.isSynced || parsed.lines.isEmpty()) emptyList()
+        else parsed.lines.mapIndexed { idx, line ->
+            val nextStart = parsed.lines.getOrNull(idx + 1)?.timestampMs ?: (line.timestampMs + 4_500L)
+            VocalSyncLyricsEngine.buildLinePlan(idx, line, nextStart)
+        }
+    }
+
+    // High-cadence real-time sync loop (~30 Hz) feeding 2-stage AutoLrcOffsetCalibrator + activeLineIndex
+    LaunchedEffect(parsed, linePlans, positionMs, offsetMs, isPlaying, voiceSyncEnabled, audioTelemetry, track?.id) {
+        val currentIdx = LrcParser.activeLineIndex(
+            parsed = parsed,
+            positionMs = positionMs,
+            userOffsetMs = offsetMs,
+            autoOffsetMs = if (voiceSyncEnabled) syncSnapshot.recommendedGlobalOffsetMs else 0L
+        )
+        val activePlan = linePlans.getOrNull(currentIdx)
+        val snap = vocalTracker.step(
+            plan = activePlan,
+            positionMs = positionMs,
+            telemetry = audioTelemetry,
+            isPlaying = isPlaying,
+            voiceSyncEnabled = voiceSyncEnabled,
+            parsedLyrics = parsed
+        )
+        syncSnapshot = snap
+        activeIdx = LrcParser.activeLineIndex(
+            parsed = parsed,
+            positionMs = positionMs,
+            userOffsetMs = offsetMs,
+            autoOffsetMs = if (voiceSyncEnabled) snap.recommendedGlobalOffsetMs else 0L
+        )
+    }
+
+    LaunchedEffect(track?.id, parsed, linePlans, isPlaying, voiceSyncEnabled, offsetMs) {
+        while (isActive) {
+            if (isPlaying && parsed.isSynced && parsed.lines.isNotEmpty()) {
+                val nowPos = latestPositionMs
+                val preIdx = LrcParser.activeLineIndex(
+                    parsed = parsed,
+                    positionMs = nowPos,
+                    userOffsetMs = latestOffsetMs,
+                    autoOffsetMs = if (voiceSyncEnabled) syncSnapshot.recommendedGlobalOffsetMs else 0L
+                )
+                val snap = vocalTracker.step(
+                    plan = linePlans.getOrNull(preIdx),
+                    positionMs = nowPos,
+                    telemetry = audioTelemetry,
+                    isPlaying = true,
+                    voiceSyncEnabled = voiceSyncEnabled,
+                    parsedLyrics = parsed
+                )
+                syncSnapshot = snap
+                activeIdx = LrcParser.activeLineIndex(
+                    parsed = parsed,
+                    positionMs = nowPos,
+                    userOffsetMs = latestOffsetMs,
+                    autoOffsetMs = if (voiceSyncEnabled) snap.recommendedGlobalOffsetMs else 0L
+                )
+            }
+            delay(33L)
+        }
     }
 
     OrngBackdrop(modifier = Modifier.fillMaxSize()) {
@@ -418,12 +517,33 @@ fun LyricsAndStudioScreen(
                                 activeIdx = activeIdx,
                                 positionMs = positionMs,
                                 offsetMs = offsetMs,
+                                syncSnapshot = syncSnapshot,
+                                voiceSyncEnabled = voiceSyncEnabled,
+                                syncGranularity = syncGranularity,
                                 showTranslation = showTranslation,
                                 isLoading = fetchStatus.isLoading,
                                 bottomPadding = navBottomInset + 28.dp,
                                 onToggleTranslation = { showTranslation = !showTranslation },
-                                onSeekMs = onSeekMs,
-                                onNudgeOffset = { delta -> onNudgeOffset(track.id, delta) },
+                                onToggleVoiceSync = {
+                                    voiceSyncEnabled = !voiceSyncEnabled
+                                    vocalTracker.reset()
+                                },
+                                onCycleGranularity = { syncGranularity = syncGranularity.next() },
+                                onApplyAutoOffset = {
+                                    val autoDelta = syncSnapshot.recommendedGlobalOffsetMs
+                                    if (autoDelta != 0L) {
+                                        onNudgeOffset(track.id, autoDelta)
+                                        vocalTracker.reset()
+                                    }
+                                },
+                                onSeekMs = { target ->
+                                    vocalTracker.reset()
+                                    onSeekMs(target)
+                                },
+                                onNudgeOffset = { delta ->
+                                    onNudgeOffset(track.id, delta)
+                                    vocalTracker.reset()
+                                },
                                 onAutoFetch = { onSelectProviderAndFetch(track, selectedProvider, null, null) },
                                 onStartAudioDetect = { startAudioLyricsCapture() },
                                 onOpenStudio = { mode = "STUDIO" }
@@ -478,10 +598,16 @@ private fun NeoBrutalKaraokeLyricsViewer(
     activeIdx: Int,
     positionMs: Long,
     offsetMs: Long,
+    syncSnapshot: LiveVocalSyncSnapshot,
+    voiceSyncEnabled: Boolean,
+    syncGranularity: VoiceSyncGranularity,
     showTranslation: Boolean,
     isLoading: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
     onToggleTranslation: () -> Unit,
+    onToggleVoiceSync: () -> Unit,
+    onCycleGranularity: () -> Unit,
+    onApplyAutoOffset: () -> Unit,
     onSeekMs: (Long) -> Unit,
     onNudgeOffset: (Long) -> Unit,
     onAutoFetch: () -> Unit,
@@ -500,8 +626,18 @@ private fun NeoBrutalKaraokeLyricsViewer(
         }
     }
 
+    val effectiveTotalOffsetMs = offsetMs + if (voiceSyncEnabled) syncSnapshot.recommendedGlobalOffsetMs else 0L
+    val stateBadgeLabel = when {
+        !voiceSyncEnabled -> "CLOCK SYNC"
+        syncSnapshot.recommendedGlobalOffsetMs != 0L ->
+            "AUTO-FIX ${if (syncSnapshot.recommendedGlobalOffsetMs > 0) "+" else ""}${syncSnapshot.recommendedGlobalOffsetMs}ms"
+        syncSnapshot.frameState == VocalFrameState.MELISMA_HOLD -> "HOLDING NOTE"
+        syncSnapshot.isVoiceActive -> "VOICE LOCKED"
+        else -> "VOCAL SCAN"
+    }
+
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Sync Offset & Translation Controls
+        // Sync Offset, Voice Lock & Translation Controls
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -513,19 +649,46 @@ private fun NeoBrutalKaraokeLyricsViewer(
                 selectedColor = Color(0xFFCCFF00),
                 onClick = { autoFollow = !autoFollow }
             )
+            NeoBrutalOptionPill(
+                label = if (voiceSyncEnabled) "VOICE: ON" else "VOICE: OFF",
+                selected = voiceSyncEnabled,
+                selectedColor = Color(0xFF7CD4FF),
+                onClick = onToggleVoiceSync
+            )
+            if (voiceSyncEnabled) {
+                NeoBrutalOptionPill(
+                    label = syncGranularity.label,
+                    selected = false,
+                    onClick = onCycleGranularity
+                )
+            }
             NeoBrutalOptionPill(label = "-250ms", selected = false, onClick = { onNudgeOffset(-250L) })
             OrngPillBadge(
-                text = "${if (offsetMs >= 0) "+" else ""}${offsetMs}ms",
+                text = "${if (effectiveTotalOffsetMs >= 0) "+" else ""}${effectiveTotalOffsetMs}ms",
                 bgColor = Color(0xFF111111),
                 contentColor = Color(0xFFCCFF00),
                 useMono = true
             )
             NeoBrutalOptionPill(label = "+250ms", selected = false, onClick = { onNudgeOffset(250L) })
+            if (voiceSyncEnabled && syncSnapshot.recommendedGlobalOffsetMs != 0L) {
+                NeoBrutalOptionPill(
+                    label = "LOCK OFFSET",
+                    selected = true,
+                    selectedColor = Color(0xFFFF9DE2),
+                    onClick = onApplyAutoOffset
+                )
+            }
             NeoBrutalOptionPill(
                 label = if (showTranslation) "TRANS: ON" else "TRANS: OFF",
                 selected = showTranslation,
                 selectedColor = Color(0xFFFFD84D),
                 onClick = onToggleTranslation
+            )
+            OrngPillBadge(
+                text = stateBadgeLabel,
+                bgColor = if (syncSnapshot.isVoiceActive) Color(0xFFCCFF00) else Color(0xFF1E202C),
+                contentColor = if (syncSnapshot.isVoiceActive) Color(0xFF111111) else Color(0xFFCBD5E1),
+                useMono = true
             )
         }
 
@@ -622,7 +785,7 @@ private fun NeoBrutalKaraokeLyricsViewer(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (isActive && line.words.isNotEmpty()) {
-                            val adjPos = positionMs + parsed.embeddedOffsetMs + offsetMs
+                            val adjPos = positionMs + parsed.embeddedOffsetMs + effectiveTotalOffsetMs
                             val annotated = buildAnnotatedString {
                                 line.words.forEach { w ->
                                     val spoken = adjPos >= w.timestampMs
