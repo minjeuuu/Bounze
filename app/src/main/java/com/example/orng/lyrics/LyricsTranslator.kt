@@ -99,7 +99,7 @@ object LyricsTranslator {
     }
 
     /**
-     * Complete 362-language global directory ordered with ALL 32 Global Major Languages FIRST,
+     * Complete 465-language global directory ordered with ALL 32 Global Major Languages FIRST,
      * followed by cleanly grouped geographic regions.
      */
     val targetLanguages: List<TranslationLanguage> = listOf(
@@ -144,6 +144,9 @@ object LyricsTranslator {
         TranslationLanguage("fi", "Finnish", "Suomi", REGION_EUROPE),
         TranslationLanguage("krl", "Karelian", "Karjala", REGION_EUROPE),
         TranslationLanguage("vep", "Veps", "Vepsän kel'", REGION_EUROPE),
+        TranslationLanguage("liv", "Livonian", "Līvõ kēļ", REGION_EUROPE),
+        TranslationLanguage("fit", "Meänkieli", "Meänkieli", REGION_EUROPE),
+        TranslationLanguage("fkv", "Kven", "Kainun kieli", REGION_EUROPE),
         TranslationLanguage("is", "Icelandic", "Íslenska", REGION_EUROPE),
         TranslationLanguage("fo", "Faroese", "Føroyskt", REGION_EUROPE),
         TranslationLanguage("se", "Northern Sami", "Davvisámegiella", REGION_EUROPE),
@@ -164,6 +167,7 @@ object LyricsTranslator {
         TranslationLanguage("rue", "Rusyn", "Русиньскый", REGION_EUROPE),
         TranslationLanguage("sq", "Albanian", "Shqip", REGION_EUROPE),
         TranslationLanguage("rup", "Aromanian", "Armãneashti", REGION_EUROPE),
+        TranslationLanguage("ruq", "Megleno-Romanian", "Vlăhește", REGION_EUROPE),
         TranslationLanguage("et", "Estonian", "Eesti", REGION_EUROPE),
         TranslationLanguage("vro", "Võro", "Võro", REGION_EUROPE),
         TranslationLanguage("lv", "Latvian", "Latviešu", REGION_EUROPE),
@@ -183,6 +187,7 @@ object LyricsTranslator {
         TranslationLanguage("ksh", "Colognian / Kölsch", "Ripoarisch", REGION_EUROPE),
         TranslationLanguage("pfl", "Palatine German", "Pälzisch", REGION_EUROPE),
         TranslationLanguage("pdc", "Pennsylvania German", "Deitsch", REGION_EUROPE),
+        TranslationLanguage("swg", "Swabian", "Schwäbisch", REGION_EUROPE),
         TranslationLanguage("ga", "Irish", "Gaeilge", REGION_EUROPE),
         TranslationLanguage("gd", "Scottish Gaelic", "Gàidhlig", REGION_EUROPE),
         TranslationLanguage("sco", "Scots", "Scots", REGION_EUROPE),
@@ -222,6 +227,7 @@ object LyricsTranslator {
         TranslationLanguage("ie", "Interlingue", "Interlingue", REGION_EUROPE),
         TranslationLanguage("io", "Ido", "Ido", REGION_EUROPE),
         TranslationLanguage("vo", "Volapük", "Volapük", REGION_EUROPE),
+        TranslationLanguage("jbo", "Lojban", "la .lojban.", REGION_EUROPE),
         TranslationLanguage("yi", "Yiddish", "ייִדיש", REGION_EUROPE),
         TranslationLanguage("lad", "Ladino", "Ladino", REGION_EUROPE),
         TranslationLanguage("rom", "Romani", "Romani čhib", REGION_EUROPE),
@@ -229,6 +235,8 @@ object LyricsTranslator {
         TranslationLanguage("dsb", "Lower Sorbian", "Dolnoserbšćina", REGION_EUROPE),
         TranslationLanguage("csb", "Kashubian", "Kaszëbsczi", REGION_EUROPE),
         TranslationLanguage("szl", "Silesian", "Ślůnski", REGION_EUROPE),
+        TranslationLanguage("pnt", "Pontic Greek", "Ποντιακά", REGION_EUROPE),
+        TranslationLanguage("tsd", "Tsakonian", "Τσακωνικά", REGION_EUROPE),
 
         // CAUCASUS, TURKIC & CENTRAL ASIA
         TranslationLanguage("ka", "Georgian", "ქართული", REGION_CAUCASUS_TURKIC),
@@ -270,6 +278,7 @@ object LyricsTranslator {
         TranslationLanguage("tyv", "Tuvan", "Тыва дыл", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("alt", "Southern Altai", "Алтай тил", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("kjh", "Khakas", "Хакас тілі", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("cjs", "Shor", "Шор тили", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("bua", "Buryat", "Буряад хэлэн", REGION_EAST_ASIA),
         TranslationLanguage("xal", "Kalmyk", "Хальмг келн", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("udm", "Udmurt", "Удмурт кыл", REGION_CAUCASUS_TURKIC),
@@ -279,6 +288,12 @@ object LyricsTranslator {
         TranslationLanguage("mrj", "Hill Mari", "Кырык мары", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("myv", "Erzya", "Эрзянь кель", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("mdf", "Moksha", "Мокшень кяль", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("evn", "Evenki", "Эвэды̄", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("eve", "Even", "Эвэды", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("ckt", "Chukchi", "Ԓыгъоравэтԓьэн", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("yrk", "Nenets", "Ненэцяʼ вада", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("kca", "Khanty", "Хӑнты ясаң", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("mns", "Mansi", "Маньси латың", REGION_CAUCASUS_TURKIC),
 
         // EAST & SOUTHEAST ASIA
         TranslationLanguage("yue", "Cantonese", "粵語", REGION_EAST_ASIA),
@@ -287,11 +302,15 @@ object LyricsTranslator {
         TranslationLanguage("wuu", "Wu Chinese (Shanghainese)", "吳語", REGION_EAST_ASIA),
         TranslationLanguage("gan", "Gan Chinese", "贛語", REGION_EAST_ASIA),
         TranslationLanguage("cdo", "Min Dong (Fuzhounese)", "閩東語", REGION_EAST_ASIA),
+        TranslationLanguage("hsn", "Xiang Chinese", "湘語", REGION_EAST_ASIA),
+        TranslationLanguage("cjy", "Jin Chinese", "晉語", REGION_EAST_ASIA),
         TranslationLanguage("lzh", "Classical Chinese", "文言", REGION_EAST_ASIA),
         TranslationLanguage("za", "Zhuang", "Vahcuengh", REGION_EAST_ASIA),
         TranslationLanguage("ii", "Sichuan Yi", "ꆈꌠꉙ", REGION_EAST_ASIA),
+        TranslationLanguage("mnc", "Manchu", "ᠮᠠᠨᠵᡠ ᡤᡳᠰᡠᠨ", REGION_EAST_ASIA),
         TranslationLanguage("ryu", "Okinawan", "うちなーぐち", REGION_EAST_ASIA),
         TranslationLanguage("ain", "Ainu", "アイヌ・イタㇰ", REGION_EAST_ASIA),
+        TranslationLanguage("jje", "Jeju", "제주말", REGION_EAST_ASIA),
         TranslationLanguage("jv", "Javanese", "Basa Jawa", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("su", "Sundanese", "Basa Sunda", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("mad", "Madurese", "Bhâsa Madhurâ", REGION_SOUTHEAST_ASIA),
@@ -299,13 +318,17 @@ object LyricsTranslator {
         TranslationLanguage("lo", "Lao", "ລາວ", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("nod", "Northern Thai (Lanna)", "คำเมือง", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("tts", "Isan", "ภาษาอีสาน", REGION_SOUTHEAST_ASIA),
+        TranslationLanguage("sou", "Southern Thai", "ภาษาใต้", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("my", "Burmese", "မြန်မာ", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("shn", "Shan", "လိၵ်ႈတႆး", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("mnw", "Mon", "ဘာသာမန်", REGION_SOUTHEAST_ASIA),
+        TranslationLanguage("rki", "Rakhine", "ရခိုင်", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("kac", "Jingpho / Kachin", "Jinghpaw", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("kar", "Karen", "ကညီကျိာ်", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("hmn", "Hmong", "Hmoob", REGION_SOUTHEAST_ASIA),
+        TranslationLanguage("ium", "Iu Mien", "Iu Mienh", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("ban", "Balinese", "Basa Bali", REGION_SOUTHEAST_ASIA),
+        TranslationLanguage("sas", "Sasak", "Base Sasak", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("ace", "Acehnese", "Acèh", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("min", "Minangkabau", "Baso Minang", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("bjn", "Banjar", "Bahasa Banjar", REGION_SOUTHEAST_ASIA),
@@ -318,7 +341,11 @@ object LyricsTranslator {
         TranslationLanguage("bbc", "Batak Toba", "Hata Batak", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("btx", "Batak Karo", "Cakap Karo", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("bts", "Batak Simalungun", "Sahap Simalungun", REGION_SOUTHEAST_ASIA),
+        TranslationLanguage("btm", "Batak Mandailing", "Hata Mandailing", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("iba", "Iban", "Jaku Iban", REGION_SOUTHEAST_ASIA),
+        TranslationLanguage("dtp", "Kadazandusun", "Boros Dusun", REGION_SOUTHEAST_ASIA),
+        TranslationLanguage("cjm", "Cham", "ꨌꩌ", REGION_SOUTHEAST_ASIA),
+        TranslationLanguage("khb", "Tai Lü", "ᦅᧄᦑᦺᦟᦹᧉ", REGION_SOUTHEAST_ASIA),
 
         // MIDDLE EAST & SOUTH ASIA
         TranslationLanguage("he", "Hebrew (ISO)", "עברית", REGION_MIDDLE_EAST),
@@ -328,20 +355,28 @@ object LyricsTranslator {
         TranslationLanguage("afb", "Gulf Arabic", "خليجي", REGION_MIDDLE_EAST),
         TranslationLanguage("acw", "Hejazi Arabic", "حجازي", REGION_MIDDLE_EAST),
         TranslationLanguage("aeb", "Tunisian Arabic", "تونسي", REGION_MIDDLE_EAST),
+        TranslationLanguage("acm", "Mesopotamian Arabic", "عراقي", REGION_MIDDLE_EAST),
+        TranslationLanguage("apd", "Sudanese Arabic", "سوداني", REGION_MIDDLE_EAST),
+        TranslationLanguage("arq", "Algerian Arabic", "جزائري", REGION_MIDDLE_EAST),
+        TranslationLanguage("ayl", "Libyan Arabic", "ليبي", REGION_MIDDLE_EAST),
         TranslationLanguage("ku", "Kurdish (Kurmanji)", "Kurdî", REGION_MIDDLE_EAST),
         TranslationLanguage("ckb", "Kurdish (Sorani)", "کوردیی ناوەندی", REGION_MIDDLE_EAST),
+        TranslationLanguage("sdh", "Southern Kurdish", "کوردیی خوارگ", REGION_MIDDLE_EAST),
         TranslationLanguage("zza", "Zazaki", "Zazaki", REGION_MIDDLE_EAST),
         TranslationLanguage("glk", "Gilaki", "گیلکی", REGION_MIDDLE_EAST),
         TranslationLanguage("mzn", "Mazanderani", "مازرونی", REGION_MIDDLE_EAST),
         TranslationLanguage("tly", "Talysh", "Tolışə zıvon", REGION_MIDDLE_EAST),
+        TranslationLanguage("lrc", "Northern Luri", "لۊری شومالی", REGION_MIDDLE_EAST),
         TranslationLanguage("prs", "Dari", "دری", REGION_MIDDLE_EAST),
         TranslationLanguage("ps", "Pashto", "پښتو", REGION_MIDDLE_EAST),
         TranslationLanguage("syr", "Syriac / Aramaic", "ܣܘܪܝܝܐ", REGION_MIDDLE_EAST),
         TranslationLanguage("sd", "Sindhi", "سنڌي", REGION_SOUTH_ASIA),
         TranslationLanguage("bal", "Balochi", "بلوچی", REGION_SOUTH_ASIA),
+        TranslationLanguage("brh", "Brahui", "براہوئی", REGION_SOUTH_ASIA),
         TranslationLanguage("pa", "Punjabi (Gurmukhi)", "ਪੰਜਾਬੀ", REGION_SOUTH_ASIA),
         TranslationLanguage("pnb", "Punjabi (Shahmukhi)", "پنجابی", REGION_SOUTH_ASIA),
         TranslationLanguage("skr", "Saraiki", "سرائیکی", REGION_SOUTH_ASIA),
+        TranslationLanguage("hno", "Hindko", "ہندکو", REGION_SOUTH_ASIA),
         TranslationLanguage("gu", "Gujarati", "ગુજરાતી", REGION_SOUTH_ASIA),
         TranslationLanguage("mr", "Marathi", "मराठी", REGION_SOUTH_ASIA),
         TranslationLanguage("ta", "Tamil", "தமிழ்", REGION_SOUTH_ASIA),
@@ -349,6 +384,7 @@ object LyricsTranslator {
         TranslationLanguage("kn", "Kannada", "ಕನ್ನಡ", REGION_SOUTH_ASIA),
         TranslationLanguage("ml", "Malayalam", "മലയാളം", REGION_SOUTH_ASIA),
         TranslationLanguage("tcy", "Tulu", "ತುಳು", REGION_SOUTH_ASIA),
+        TranslationLanguage("kfa", "Kodava", "ಕೊಡವ", REGION_SOUTH_ASIA),
         TranslationLanguage("si", "Sinhala", "සිංහල", REGION_SOUTH_ASIA),
         TranslationLanguage("ne", "Nepali", "नेपाली", REGION_SOUTH_ASIA),
         TranslationLanguage("new", "Newari", "नेपाल भाषा", REGION_SOUTH_ASIA),
@@ -356,6 +392,7 @@ object LyricsTranslator {
         TranslationLanguage("as", "Assamese", "অসমীয়া", REGION_SOUTH_ASIA),
         TranslationLanguage("bpy", "Bishnupriya Manipuri", "বিষ্ণুপ্রিয়া মণিপুরী", REGION_SOUTH_ASIA),
         TranslationLanguage("syl", "Sylheti", "ꠍꠤꠟꠐꠤ", REGION_SOUTH_ASIA),
+        TranslationLanguage("ctg", "Chittagonian", "চাঁটগাঁইয়া", REGION_SOUTH_ASIA),
         TranslationLanguage("dv", "Dhivehi", "ދިވެހި", REGION_SOUTH_ASIA),
         TranslationLanguage("sa", "Sanskrit", "संस्कृतम्", REGION_SOUTH_ASIA),
         TranslationLanguage("pi", "Pali", "पाळि", REGION_SOUTH_ASIA),
@@ -365,17 +402,21 @@ object LyricsTranslator {
         TranslationLanguage("mag", "Magahi", "मगही", REGION_SOUTH_ASIA),
         TranslationLanguage("hne", "Chhattisgarhi", "छत्तीसगढ़ी", REGION_SOUTH_ASIA),
         TranslationLanguage("raj", "Rajasthani", "राजस्थानी", REGION_SOUTH_ASIA),
+        TranslationLanguage("mwr", "Marwari", "मारवाड़ी", REGION_SOUTH_ASIA),
+        TranslationLanguage("bgc", "Haryanvi", "हरियाणवी", REGION_SOUTH_ASIA),
         TranslationLanguage("doi", "Dogri", "डोगरी", REGION_SOUTH_ASIA),
         TranslationLanguage("kok", "Konkani", "कोंकणी", REGION_SOUTH_ASIA),
         TranslationLanguage("ks", "Kashmiri", "کٲشُر", REGION_SOUTH_ASIA),
         TranslationLanguage("lus", "Mizo", "Mizo ṭawng", REGION_SOUTH_ASIA),
         TranslationLanguage("kha", "Khasi", "Ka Ktien Khasi", REGION_SOUTH_ASIA),
+        TranslationLanguage("grt", "Garo", "A·chik", REGION_SOUTH_ASIA),
+        TranslationLanguage("brx", "Bodo", "बड़ो", REGION_SOUTH_ASIA),
         TranslationLanguage("sat", "Santali", "ᱥᱟᱱᱛᱟᱲᱤ", REGION_SOUTH_ASIA),
         TranslationLanguage("mni-Mtei", "Meiteilon (Manipuri)", "ꯃꯩꯇꯩꯂꯣꯟ", REGION_SOUTH_ASIA),
         TranslationLanguage("bo", "Tibetan", "བོད་སྐད", REGION_EAST_ASIA),
         TranslationLanguage("dz", "Dzongkha", "རྫོང་ཁ", REGION_SOUTH_ASIA),
 
-        // PHILIPPINES (Complete Archipelago)
+        // PHILIPPINES
         TranslationLanguage("ilo", "Ilocano", "Ilokano", REGION_PHILIPPINES),
         TranslationLanguage("ceb", "Cebuano / Bisaya", "Binisaya", REGION_PHILIPPINES),
         TranslationLanguage("hil", "Hiligaynon / Ilonggo", "Hiligaynon", REGION_PHILIPPINES),
@@ -411,6 +452,13 @@ object LyricsTranslator {
         TranslationLanguage("bla", "Blaan", "Blaan", REGION_PHILIPPINES),
         TranslationLanguage("tbl", "Tboli", "Tboli", REGION_PHILIPPINES),
         TranslationLanguage("sub", "Subanen", "Subanen", REGION_PHILIPPINES),
+        TranslationLanguage("cyo", "Cuyonon", "Cuyonon", REGION_PHILIPPINES),
+        TranslationLanguage("agz", "Mt. Iriga Agta", "Agta", REGION_PHILIPPINES),
+        TranslationLanguage("bnc", "Bontok", "Finontok", REGION_PHILIPPINES),
+        TranslationLanguage("isd", "Isnag", "Isnag", REGION_PHILIPPINES),
+        TranslationLanguage("yog", "Yogad", "Yogad", REGION_PHILIPPINES),
+        TranslationLanguage("mta", "Cotabato Manobo", "Manobo", REGION_PHILIPPINES),
+        TranslationLanguage("sja", "Sama / Sinama", "Sinama", REGION_PHILIPPINES),
 
         // AFRICA
         TranslationLanguage("am", "Amharic", "አማርኛ", REGION_AFRICA),
@@ -418,11 +466,16 @@ object LyricsTranslator {
         TranslationLanguage("om", "Oromo", "Afaan Oromoo", REGION_AFRICA),
         TranslationLanguage("so", "Somali", "Soomaali", REGION_AFRICA),
         TranslationLanguage("aa", "Afar", "Qafar af", REGION_AFRICA),
+        TranslationLanguage("sid", "Sidamo", "Sidaamu Afoo", REGION_AFRICA),
+        TranslationLanguage("wal", "Wolaytta", "Wolayttattuwaa", REGION_AFRICA),
         TranslationLanguage("ha", "Hausa", "Hausa", REGION_AFRICA),
         TranslationLanguage("yo", "Yoruba", "Yorùbá", REGION_AFRICA),
         TranslationLanguage("ig", "Igbo", "Asụsụ Igbo", REGION_AFRICA),
         TranslationLanguage("ibb", "Ibibio", "Ibibio", REGION_AFRICA),
         TranslationLanguage("efi", "Efik", "Efik", REGION_AFRICA),
+        TranslationLanguage("tiv", "Tiv", "Tiv", REGION_AFRICA),
+        TranslationLanguage("bin", "Edo", "Ẹ̀dó", REGION_AFRICA),
+        TranslationLanguage("kr", "Kanuri", "Kanuri", REGION_AFRICA),
         TranslationLanguage("zu", "Zulu", "isiZulu", REGION_AFRICA),
         TranslationLanguage("xh", "Xhosa", "isiXhosa", REGION_AFRICA),
         TranslationLanguage("af", "Afrikaans", "Afrikaans", REGION_AFRICA),
@@ -431,21 +484,28 @@ object LyricsTranslator {
         TranslationLanguage("rn", "Kirundi", "Ikirundi", REGION_AFRICA),
         TranslationLanguage("sn", "Shona", "chiShona", REGION_AFRICA),
         TranslationLanguage("nd", "Northern Ndebele", "isiNdebele", REGION_AFRICA),
+        TranslationLanguage("nr", "Southern Ndebele", "isiNdebele", REGION_AFRICA),
         TranslationLanguage("st", "Sesotho", "Sesotho", REGION_AFRICA),
         TranslationLanguage("tn", "Tswana", "Setswana", REGION_AFRICA),
         TranslationLanguage("nso", "Sepedi", "Sepedi", REGION_AFRICA),
         TranslationLanguage("ts", "Tsonga", "Xitsonga", REGION_AFRICA),
         TranslationLanguage("ss", "Swati", "siSwati", REGION_AFRICA),
         TranslationLanguage("ve", "Venda", "Tshivenḓa", REGION_AFRICA),
+        TranslationLanguage("hz", "Herero", "Otjiherero", REGION_AFRICA),
+        TranslationLanguage("ng", "Ndonga", "Oshindonga", REGION_AFRICA),
         TranslationLanguage("ny", "Chichewa", "Chichewa", REGION_AFRICA),
         TranslationLanguage("tum", "Tumbuka", "chiTumbuka", REGION_AFRICA),
         TranslationLanguage("bem", "Bemba", "Ichibemba", REGION_AFRICA),
+        TranslationLanguage("loz", "Lozi", "Silozi", REGION_AFRICA),
         TranslationLanguage("lg", "Luganda", "Luganda", REGION_AFRICA),
         TranslationLanguage("nyn", "Runyankore", "Runyankore", REGION_AFRICA),
         TranslationLanguage("ach", "Acholi", "Lwo", REGION_AFRICA),
         TranslationLanguage("luo", "Luo", "Dholuo", REGION_AFRICA),
         TranslationLanguage("ki", "Kikuyu", "Gĩkũyũ", REGION_AFRICA),
         TranslationLanguage("kam", "Kamba", "Kikamba", REGION_AFRICA),
+        TranslationLanguage("mas", "Maasai", "ɔl Maa", REGION_AFRICA),
+        TranslationLanguage("din", "Dinka", "Thuɔŋjäŋ", REGION_AFRICA),
+        TranslationLanguage("nus", "Nuer", "Thok Naath", REGION_AFRICA),
         TranslationLanguage("ln", "Lingala", "Lingála", REGION_AFRICA),
         TranslationLanguage("kg", "Kongo", "Kikongo", REGION_AFRICA),
         TranslationLanguage("lua", "Tshiluba", "Tshiluba", REGION_AFRICA),
@@ -462,10 +522,12 @@ object LyricsTranslator {
         TranslationLanguage("ff", "Fulani", "Fulfulde", REGION_AFRICA),
         TranslationLanguage("sus", "Susu", "Sosoxui", REGION_AFRICA),
         TranslationLanguage("men", "Mende", "Mɛnde", REGION_AFRICA),
+        TranslationLanguage("tem", "Temne", "KʌThemnɛ", REGION_AFRICA),
         TranslationLanguage("kri", "Krio", "Krio", REGION_AFRICA),
         TranslationLanguage("pcm", "Nigerian Pidgin", "Naijá", REGION_AFRICA),
         TranslationLanguage("mfe", "Mauritian Creole", "Kreol Morisien", REGION_AFRICA),
         TranslationLanguage("crs", "Seychellois Creole", "Kreol Seselwa", REGION_AFRICA),
+        TranslationLanguage("kea", "Cape Verdean Creole", "Kabuverdianu", REGION_AFRICA),
         TranslationLanguage("kab", "Kabyle", "Taqbaylit", REGION_AFRICA),
         TranslationLanguage("ber", "Tamazight / Berber", "ⵜⴰⵎⴰⵣⵉⵖⵜ", REGION_AFRICA),
 
@@ -483,13 +545,19 @@ object LyricsTranslator {
         TranslationLanguage("yua", "Yucatec Maya", "Maaya T'aan", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("kek", "Q'eqchi'", "Q'eqchi'", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("quc", "K'iche'", "K'iche'", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("mam", "Mam", "Qyol Mam", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("zap", "Zapotec", "Diidxazá", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("mix", "Mixtec", "Tu'un Savi", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("otm", "Otomi", "Hñähñu", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("chr", "Cherokee", "ᏣᎳᎩ", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("nv", "Navajo", "Diné bizaad", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("iu", "Inuktitut", "ᐃᓄᒃᑎᑐᑦ", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("cr", "Cree", "ᓀᐦᐃᔭᐍᐏᐣ", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("oj", "Ojibwe", "Anishinaabemowin", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("lkt", "Lakota", "Lakȟótiyapi", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("cho", "Choctaw", "Chahta'", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("mus", "Muscogee / Creek", "Mvskoke", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("moh", "Mohawk", "Kanien’kéha", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("mi", "Maori", "Te Reo Māori", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("sm", "Samoan", "Gagana Sāmoa", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("haw", "Hawaiian", "ʻŌlelo Hawaiʻi", REGION_AMERICAS_PACIFIC),
@@ -498,12 +566,15 @@ object LyricsTranslator {
         TranslationLanguage("ty", "Tahitian", "Reo Tahiti", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("rar", "Cook Islands Māori", "Māori Kūki 'Āirani", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("niu", "Niuean", "Ko e vagahau Niuē", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("rap", "Rapa Nui", "Vananga Rapa Nui", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("ch", "Chamorro", "Finu' Chamoru", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("tpi", "Tok Pisin", "Tok Pisin", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("bi", "Bislama", "Bislama", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("mh", "Marshallese", "Kajin M̧ajeļ", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("gil", "Gilbertese", "Taetae ni Kiribati", REGION_AMERICAS_PACIFIC),
-        TranslationLanguage("pau", "Palauan", "Tekoi er a Belau", REGION_AMERICAS_PACIFIC)
+        TranslationLanguage("pau", "Palauan", "Tekoi er a Belau", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("tvl", "Tuvaluan", "Te Ggana Tuvalu", REGION_AMERICAS_PACIFIC),
+        TranslationLanguage("na", "Nauruan", "Dorerin Naoero", REGION_AMERICAS_PACIFIC)
     )
 
     val globalMajorLanguages: List<TranslationLanguage> by lazy {
@@ -536,41 +607,35 @@ object LyricsTranslator {
         "tl", "fil", "ilo", "ceb", "hil", "war", "pam", "bik", "pag", "mrw", "tsg",
         "cbk", "kne", "ibl", "krj", "mdh", "akl", "ivv", "ibg", "ifb", "kqe", "yka",
         "cps", "msb", "sgd", "bno", "rol", "sbl", "itw", "gad", "ksc", "bto", "xsb",
-        "mbb", "bla", "tbl", "sub"
+        "mbb", "bla", "tbl", "sub", "cyo", "agz", "bnc", "isd", "yog", "mta", "sja"
     )
 
     private val nonLatinScriptLangCodes = setOf(
         "kk", "ce", "inh", "av", "lez", "dar", "lbe", "tab", "kbd", "ady", "os", "ab", "ba", "cv",
         "sah", "hy", "hyw", "ka", "xmf", "sva", "lzz", "ru", "uk", "be", "rue", "bg", "sr", "mk",
-        "el", "grc", "ko", "ja", "zh-CN", "zh-TW", "zh", "yue", "nan", "hak", "wuu", "gan", "cdo",
-        "lzh", "ii", "ar", "arz", "ary", "apc", "afb", "acw", "aeb", "fa", "prs", "glk", "mzn",
-        "azb", "hi", "th", "nod", "tts", "iw", "he", "bn", "bpy", "syl", "pa", "pnb", "skr", "gu",
-        "mr", "ta", "te", "kn", "ml", "tcy", "si", "ne", "new", "am", "ti", "ur", "ps", "ky", "tg",
-        "mn", "km", "lo", "my", "shn", "mnw", "kar", "dv", "ug", "tt", "yi", "or", "as", "bo", "dz",
-        "chr", "iu", "cr", "tyv", "alt", "kjh", "bua", "xal", "udm", "kv", "koi", "mhr", "mrj",
-        "myv", "mdf", "bho", "mai", "awa", "mag", "hne", "raj", "doi", "kok", "ks", "syr", "ber",
-        "sat", "mni-Mtei", "krc", "kum", "nog", "pi", "sa", "sd", "bal", "ckb"
+        "el", "grc", "pnt", "tsd", "ko", "jje", "ja", "zh-CN", "zh-TW", "zh", "yue", "nan", "hak",
+        "wuu", "gan", "cdo", "hsn", "cjy", "lzh", "ii", "mnc", "ar", "arz", "ary", "apc", "afb",
+        "acw", "aeb", "acm", "apd", "arq", "ayl", "fa", "prs", "glk", "mzn", "lrc", "azb", "hi",
+        "th", "nod", "tts", "sou", "iw", "he", "bn", "bpy", "syl", "ctg", "pa", "pnb", "skr",
+        "hno", "gu", "mr", "ta", "te", "kn", "ml", "tcy", "kfa", "si", "ne", "new", "am", "ti",
+        "ur", "ps", "ky", "tg", "mn", "km", "lo", "my", "shn", "mnw", "rki", "kar", "dv", "ug",
+        "tt", "yi", "or", "as", "bo", "dz", "chr", "iu", "cr", "tyv", "alt", "kjh", "cjs", "bua",
+        "xal", "udm", "kv", "koi", "mhr", "mrj", "myv", "mdf", "bho", "mai", "awa", "mag", "hne",
+        "raj", "mwr", "bgc", "doi", "kok", "ks", "brx", "syr", "ber", "sat", "mni-Mtei", "krc",
+        "kum", "nog", "pi", "sa", "sd", "bal", "brh", "ckb", "sdh", "evn", "eve", "ckt", "yrk",
+        "kca", "mns", "cjm", "khb"
     )
 
-    /**
-     * Polyglot Multilingual Poetic Lexicon:
-     * Instant, 100% accurate native-script restoration & English translation for polyglot
-     * multi-language songs (even when 4 different languages appear on the exact same line!).
-     */
     private val polyglotSegmentLexicon: Map<String, PolyglotTokenEntry> = mapOf(
-        // Spanish / Portuguese / Chavacano
         "claridad" to PolyglotTokenEntry("es", "", "Brightness"),
         "alegria" to PolyglotTokenEntry("es", "", "Joy"),
         "alegría" to PolyglotTokenEntry("es", "", "Joy"),
         "luz" to PolyglotTokenEntry("es", "", "Light"),
-        // Italian
         "illumina" to PolyglotTokenEntry("it", "", "Light"),
         "gioia" to PolyglotTokenEntry("it", "", "Joy"),
-        // French
         "lumiere" to PolyglotTokenEntry("fr", "", "Light"),
         "lumière" to PolyglotTokenEntry("fr", "", "Light"),
         "joie" to PolyglotTokenEntry("fr", "", "Joy"),
-        // Philippine Archipelago (Hiligaynon, Cebuano, Waray, Tausug, Ilocano, Pangasinan, Bikol, Kapampangan, Tagalog, Maranao)
         "kasanag" to PolyglotTokenEntry("hil", "", "Light"),
         "kasadya" to PolyglotTokenEntry("hil", "", "Joy"),
         "lamrag" to PolyglotTokenEntry("war", "", "Light"),
@@ -589,22 +654,17 @@ object LyricsTranslator {
         "sulu" to PolyglotTokenEntry("pam", "", "Light"),
         "sulu at ing tula" to PolyglotTokenEntry("pam", "", "Light and joy"),
         "ligaya" to PolyglotTokenEntry("tl", "", "Joy"),
-        // Japanese Romaji -> Kanji
         "kibou" to PolyglotTokenEntry("ja", "希望", "Hope"),
         "yorokobi" to PolyglotTokenEntry("ja", "喜び", "Joy"),
         "hikari" to PolyglotTokenEntry("ja", "光", "Light"),
-        // Chinese Pinyin -> Hanzi
         "yangguang" to PolyglotTokenEntry("zh-CN", "阳光", "Sunlight"),
         "xiyue" to PolyglotTokenEntry("zh-CN", "喜悦", "Joy"),
-        // Korean Romanized -> Hangul
         "bit" to PolyglotTokenEntry("ko", "빛", "Light"),
         "jeulgeoum" to PolyglotTokenEntry("ko", "즐거움", "Joy"),
-        // Arabic Romanized -> Arabic
         "adwaa" to PolyglotTokenEntry("ar", "أضواء", "Lights"),
         "farah" to PolyglotTokenEntry("ar", "فرح", "Joy"),
         "noor" to PolyglotTokenEntry("ar", "نور", "Light"),
         "nur" to PolyglotTokenEntry("ar", "نور", "Light"),
-        // Hebrew Romanized -> Hebrew
         "or" to PolyglotTokenEntry("iw", "אור", "Light"),
         "osher" to PolyglotTokenEntry("iw", "אושר", "Happiness")
     )
@@ -692,9 +752,10 @@ object LyricsTranslator {
         "made", "may", "love", "heart", "night", "never", "always", "know", "feel", "want",
         "gonna", "wanna", "gotta", "don't", "can't", "won't", "i'm", "you're", "we're", "it's",
         "they're", "that's", "there's", "didn't", "couldn't", "wouldn't", "shouldn't", "ain't",
-        "baby", "yeah", "just", "here", "where", "why", "because", "through", "before", "after",
-        "again", "still", "every", "forever", "tonight", "today", "tomorrow", "dream",
-        "dreams", "world", "eyes", "hand", "hands", "mind", "soul", "light", "dark", "fire",
+        "let's", "what's", "who's", "where's", "how's", "i'll", "you'll", "we'll", "i've", "you've",
+        "baby", "baddie", "ready", "yeah", "just", "here", "where", "why", "because", "through",
+        "before", "after", "again", "still", "every", "forever", "tonight", "today", "tomorrow",
+        "dream", "dreams", "world", "eyes", "hand", "hands", "mind", "soul", "light", "dark", "fire",
         "rain", "sky", "stars", "away", "back", "over", "under", "around", "inside", "outside",
         "without", "within", "everything", "nothing", "something", "someone", "everyone", "nobody",
         "myself", "yourself", "ourselves", "holding", "falling", "running", "dancing", "singing",
@@ -702,11 +763,24 @@ object LyricsTranslator {
         "leave", "stay", "hold", "break", "shine", "fly", "fall", "rise", "burn", "fade", "hide",
         "tell", "told", "hear", "heard", "keep", "kept", "give", "gave", "take", "took",
         "found", "lose", "lost", "wait", "watch", "walk", "talk", "need", "wish", "hope", "miss",
-        "only", "even", "much", "very", "really", "maybe", "almost", "already", "together", "alone"
+        "only", "even", "much", "very", "really", "maybe", "almost", "already", "together", "alone",
+        "hey", "hello", "bye", "goodbye", "okay", "alright", "please", "sorry", "thanks", "thank",
+        "dance", "party", "move", "groove", "vibe", "queen", "king", "girl", "boy", "star", "stage",
+        "beat", "rhythm", "music", "song", "sing", "voice", "sound", "clap", "jump", "body", "smile",
+        "kiss", "touch", "mine", "yours", "stop", "play", "game", "show", "high", "low", "fast",
+        "slow", "loud", "wild", "crazy", "sweet", "good", "bad", "best", "better", "right", "left",
+        "hot", "cool", "real", "true", "free", "yes", "nope", "yep", "nah", "mama", "papa"
     )
 
     private val shortEnglishWords = setOf(
-        "i", "be", "we", "he", "us", "my", "is", "it", "of", "at", "by", "up", "go", "if", "or", "as"
+        "i", "be", "we", "he", "us", "my", "is", "it", "of", "at", "by", "up", "go", "if", "or", "as", "on", "in", "to", "so", "no", "ok", "hi", "yo"
+    )
+
+    private val universalVocalTokens = setOf(
+        "hey", "heyy", "yo", "yoo", "yooo", "oh", "ooh", "oooh", "ah", "aah", "aaah", "eh",
+        "uh", "huh", "whoa", "woah", "yeah", "yea", "yay", "la", "na", "da", "ra", "pa", "ba",
+        "ta", "ka", "ma", "ha", "ho", "hm", "hmm", "mmm", "shh", "tik", "tak", "tick", "tock",
+        "boom", "bam", "pow", "dum", "bum", "cha", "ay", "ayy", "aye", "ey", "mama", "papa"
     )
 
     private val armenianEjectiveRegex = Regex("""(?i)\b[a-z]*(?:ch'|ts'|p'|k')[a-z]+\b""")
@@ -1035,93 +1109,6 @@ object LyricsTranslator {
         )
     )
 
-    private val japaneseKanjiCompounds: List<Pair<String, String>> = listOf(
-        "愛してる" to "aishiteru", "大好き" to "daisuki", "ありがとう" to "arigatou", "さようなら" to "sayounara",
-        "世界" to "sekai", "未来" to "mirai", "過去" to "kako", "現在" to "ima", "時間" to "jikan",
-        "明日" to "ashita", "昨日" to "kinou", "今日" to "kyou", "今夜" to "konya", "夜空" to "yozora",
-        "星空" to "hoshizora", "青空" to "aozora", "夕焼け" to "yuuyake", "朝日" to "asahi", "夜明け" to "yoake",
-        "太陽" to "taiyou", "満月" to "mangetsu", "三日月" to "mikazuki", "流星" to "ryuusei",
-        "笑顔" to "egao", "涙" to "namida", "心" to "kokoro", "気持ち" to "kimochi", "想い" to "omoi",
-        "思い出" to "omoide", "記憶" to "kioku", "約束" to "yakusoku", "秘密" to "himitsu", "奇跡" to "kiseki",
-        "運命" to "unmei", "永遠" to "eien", "瞬間" to "shunkan", "季節" to "kisetsu", "景色" to "keshiki",
-        "一人" to "hitori", "二人" to "futari", "一緒" to "issho", "友達" to "tomodachi", "恋人" to "koibito",
-        "大人" to "otona", "子供" to "kodomo", "少年" to "shounen", "少女" to "shoujo", "人間" to "ningen",
-        "名前" to "namae", "言葉" to "kotoba", "手紙" to "tegami", "電話" to "denwa", "写真" to "shashin",
-        "音楽" to "ongaku", "歌声" to "utagoe", "鼓動" to "kodou", "呼吸" to "kokyuu", "体温" to "taion",
-        "光" to "hikari", "闇" to "yami", "影" to "kage", "炎" to "honoo", "嵐" to "arashi",
-        "桜" to "sakura", "花火" to "hanabi", "虹" to "niji", "翼" to "tsubasa",
-        "自由" to "jiyuu", "希望" to "kibou", "勇気" to "yuuki", "孤独" to "kodoku", "不安" to "fuan",
-        "幸せ" to "shiawase", "悲しみ" to "kanashimi", "喜び" to "yorokobi", "優しさ" to "yasashisa",
-        "強さ" to "tsuyosa", "弱さ" to "yowasa", "本当" to "hontou", "嘘" to "uso", "夢中" to "muchuu",
-        "最初" to "saisho", "最後" to "saigo", "全部" to "zenbu", "毎日" to "mainichi", "何度" to "nando",
-        "場所" to "basho", "部屋" to "heya", "街" to "machi", "都会" to "tokai", "宇宙" to "uchuu",
-        "地球" to "chikyuu", "海辺" to "umibe", "海岸" to "kaigan", "交差点" to "kousaten", "駅前" to "ekimae",
-        "電車" to "densha", "列車" to "ressha", "飛行機" to "hikouki", "自転車" to "jitensha",
-        "時計" to "tokei", "鏡" to "kagami", "扉" to "tobira", "鍵" to "kagi", "傘" to "kasa",
-        "宝石" to "houseki", "魔法" to "mahou", "天使" to "tenshi", "悪魔" to "akuma", "英雄" to "eiyuu",
-        "物語" to "monogatari", "始まり" to "hajimari", "終わり" to "owari", "答え" to "kotae", "理由" to "riyuu",
-        "意味" to "imi", "価値" to "kachi", "正義" to "seigi", "真実" to "shinjitsu", "幻想" to "gensou",
-        "現実" to "genjitsu", "理想" to "risou", "冒険" to "bouken", "旅立ち" to "tabidachi", "再会" to "saikai"
-    )
-
-    private val japaneseSingleKanjiMap: Map<Char, String> = mapOf(
-        '私' to "watashi", '僕' to "boku", '俺' to "ore", '君' to "kimi", '貴' to "anata", '彼' to "kare", '誰' to "dare",
-        '人' to "hito", '愛' to "ai", '恋' to "koi", '心' to "kokoro", '夢' to "yume", '空' to "sora", '星' to "hoshi",
-        '月' to "tsuki", '日' to "hi", '夜' to "yoru", '朝' to "asa", '昼' to "hiru", '夕' to "yuu", '今' to "ima",
-        '時' to "toki", '年' to "toshi", '春' to "haru", '夏' to "natsu", '秋' to "aki", '冬' to "fuyu",
-        '風' to "kaze", '雨' to "ame", '雪' to "yuki", '雲' to "kumo", '海' to "umi", '山' to "yama", '川' to "kawa",
-        '花' to "hana", '木' to "ki", '森' to "mori", '火' to "hi", '水' to "mizu", '土' to "tsuchi", '氷' to "koori",
-        '光' to "hikari", '闇' to "yami", '影' to "kage", '色' to "iro", '白' to "shiro", '黒' to "kuro",
-        '赤' to "aka", '青' to "ao", '黄' to "ki", '緑' to "midori", '金' to "kin", '銀' to "gin",
-        '目' to "me", '瞳' to "hitomi", '手' to "te", '指' to "yubi", '声' to "koe", '音' to "oto", '歌' to "uta",
-        '胸' to "mune", '肩' to "kata", '背' to "se", '顔' to "kao", '唇' to "kuchibiru", '髪' to "kami", '体' to "karada",
-        '命' to "inochi", '魂' to "tamashii", '涙' to "namida", '笑' to "wara", '泣' to "na", '叫' to "sake",
-        '見' to "mi", '聞' to "ki", '言' to "i", '話' to "hana", '思' to "omo", '想' to "omo", '感' to "kan",
-        '知' to "shi", '忘' to "wasu", '覚' to "obo", '信' to "shin", '願' to "nega", '祈' to "ino", '待' to "ma",
-        '会' to "a", '行' to "i", '来' to "ku", '帰' to "kae", '走' to "hashi", '歩' to "aru", '飛' to "to",
-        '落' to "o", '立' to "ta", '座' to "suwa", '眠' to "nemu", '起' to "o", '生' to "i", '死' to "shi",
-        '開' to "hira", '閉' to "to", '触' to "fu", '抱' to "da", '離' to "hana", '繋' to "tsuna", '守' to "mamo",
-        '壊' to "kowa", '消' to "ki", '輝' to "kagaya", '揺' to "yu", '流' to "naga", '届' to "todo", '探' to "saga",
-        '道' to "michi", '扉' to "tobira", '窓' to "mado", '橋' to "hashi", '駅' to "eki", '家' to "ie", '街' to "machi",
-        '神' to "kami", '天' to "ten", '地' to "chi", '世' to "yo", '界' to "kai", '一' to "ichi", '二' to "ni",
-        '三' to "san", '四' to "yon", '五' to "go", '六' to "roku", '七' to "nana", '八' to "hachi", '九' to "kyuu",
-        '十' to "juu", '百' to "hyaku", '千' to "sen", '万' to "man", '何' to "nani", '全' to "sube", '無' to "mu",
-        '新' to "atara", '古' to "furu", '高' to "taka", '低' to "hiku", '長' to "naga", '短' to "mijika",
-        '遠' to "too", '近' to "chika", '強' to "tsuyo", '弱' to "yowa", '優' to "yasa", '美' to "utsuku",
-        '好' to "su", '嫌' to "kira", '痛' to "ita", '苦' to "kuru", '楽' to "tano", '寂' to "sabi", '悲' to "kana"
-    )
-
-    private val chineseHanziPinyinMap: Map<Char, String> = mapOf(
-        '我' to "wo", '你' to "ni", '他' to "ta", '她' to "ta", '们' to "men", '們' to "men", '的' to "de",
-        '是' to "shi", '不' to "bu", '了' to "le", '在' to "zai", '有' to "you", '人' to "ren", '这' to "zhe",
-        '這' to "zhe", '那' to "na", '中' to "zhong", '大' to "da", '来' to "lai", '來' to "lai", '上' to "shang",
-        '下' to "xia", '个' to "ge", '個' to "ge", '到' to "dao", '说' to "shuo", '說' to "shuo", '要' to "yao",
-        '就' to "jiu", '出' to "chu", '会' to "hui", '會' to "hui", '可' to "ke", '以' to "yi", '也' to "ye",
-        '和' to "he", '都' to "dou", '没' to "mei", '沒' to "mei", '很' to "hen", '好' to "hao", '想' to "xiang",
-        '爱' to "ai", '愛' to "ai", '心' to "xin", '情' to "qing", '梦' to "meng", '夢' to "meng", '天' to "tian",
-        '空' to "kong", '星' to "xing", '月' to "yue", '夜' to "ye", '风' to "feng", '風' to "feng", '雨' to "yu",
-        '雪' to "xue", '云' to "yun", '雲' to "yun", '海' to "hai", '山' to "shan", '花' to "hua", '光' to "guang",
-        '影' to "ying", '泪' to "lei", '淚' to "lei", '笑' to "xiao", '哭' to "ku", '痛' to "tong", '甜' to "tian",
-        '美' to "mei", '真' to "zhen", '假' to "jia", '对' to "dui", '對' to "dui", '错' to "cuo", '錯' to "cuo",
-        '看' to "kan", '听' to "ting", '聽' to "ting", '走' to "zou", '跑' to "pao", '飞' to "fei", '飛' to "fei",
-        '回' to "hui", '去' to "qu", '等' to "deng", '找' to "zhao", '给' to "gei", '給' to "gei", '让' to "rang",
-        '讓' to "rang", '把' to "ba", '被' to "bei", '为' to "wei", '為' to "wei", '什' to "shen", '么' to "me",
-        '麼' to "me", '怎' to "zen", '谁' to "shei", '誰' to "shei", '哪' to "na", '里' to "li", '裡' to "li",
-        '时' to "shi", '時' to "shi", '间' to "jian", '間' to "jian", '世' to "shi", '界' to "jie", '永' to "yong",
-        '远' to "yuan", '遠' to "yuan", '一' to "yi", '二' to "er", '三' to "san", '四' to "si", '五' to "wu",
-        '六' to "liu", '七' to "qi", '八' to "ba", '九' to "jiu", '十' to "shi", '百' to "bai", '千' to "qian",
-        '万' to "wan", '萬' to "wan", '生' to "sheng", '命' to "ming", '手' to "shou", '眼' to "yan", '声' to "sheng",
-        '聲' to "sheng", '歌' to "ge", '路' to "lu", '家' to "jia", '城' to "cheng", '明' to "ming", '白' to "bai",
-        '黑' to "hei", '红' to "hong", '紅' to "hong", '蓝' to "lan", '藍' to "lan", '太' to "tai", '阳' to "yang",
-        '陽' to "yang", '温' to "wen", '暖' to "nuan", '冷' to "leng", '孤' to "gu", '独' to "du", '獨' to "du",
-        '幸' to "xing", '福' to "fu", '快' to "kuai", '乐' to "le", '樂' to "le", '忘' to "wang", '记' to "ji",
-        '記' to "ji", '着' to "zhe", '著' to "zhe", '过' to "guo", '過' to "guo", '还' to "hai", '還' to "hai",
-        '再' to "zai", '见' to "jian", '見' to "jian", '因' to "yin", '所' to "suo", '但' to "dan", '如' to "ru",
-        '果' to "guo", '只' to "zhi", '能' to "neng", '愿' to "yuan", '願' to "yuan", '望' to "wang", '陪' to "pei",
-        '伴' to "ban", '身' to "shen", '边' to "bian", '邊' to "bian", '外' to "wai", '前' to "qian",
-        '后' to "hou", '後' to "hou", '开' to "kai", '開' to "kai", '始' to "shi", '结' to "jie", '束' to "shu"
-    )
-
     fun clearCaches() {
         translationCache.clear()
         lineTranslationCache.clear()
@@ -1146,23 +1133,43 @@ object LyricsTranslator {
         .replace(Regex("[^a-zà-öø-ÿā-ž0-9\\s-]"), "")
         .trim()
 
+    fun isUniversalVocalOrOnomatopoeiaLine(line: String): Boolean {
+        if (hasNonLatinScript(line)) return false
+        val tokens = line.lowercase(Locale.US)
+            .replace(Regex("[^a-z\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return true
+        return tokens.all { tok ->
+            universalVocalTokens.contains(tok) ||
+                tok.replace(Regex("(.)\\1+"), "$1").let { universalVocalTokens.contains(it) }
+        }
+    }
+
     fun isPureEnglishLine(line: String): Boolean {
         if (hasNonLatinScript(line)) return false
+        if (armenianEjectiveRegex.containsMatchIn(line)) return false
+        if (isUniversalVocalOrOnomatopoeiaLine(line)) return true
+
         val rawTokens = line.lowercase(Locale.US)
             .replace(Regex("[^a-z'’\\s]"), " ")
             .split(Regex("\\s+"))
             .filter { it.isNotBlank() }
         if (rawTokens.isEmpty()) return false
-        if (armenianEjectiveRegex.containsMatchIn(line)) return false
 
         var enHits = 0
         for (tok in rawTokens) {
-            if (strongEnglishWords.contains(tok) || shortEnglishWords.contains(tok)) {
+            val cleanTok = tok.replace("’", "'")
+            if (strongEnglishWords.contains(cleanTok) || shortEnglishWords.contains(cleanTok)) {
                 enHits++
             }
         }
         val ratio = enHits.toFloat() / rawTokens.size.toFloat()
-        return (rawTokens.size >= 3 && ratio >= 0.55f) || (rawTokens.size == 2 && enHits == 2)
+        return when (rawTokens.size) {
+            1 -> enHits == 1
+            2 -> enHits == 2
+            else -> ratio >= 0.48f
+        }
     }
 
     private fun isSuspiciousTranslation(original: String, candidate: String, targetLang: String): Boolean {
@@ -1182,12 +1189,6 @@ object LyricsTranslator {
         return false
     }
 
-    /**
-     * Resolves a polyglot / comma-separated multilingual line segment-by-segment!
-     * Example: `"‘Or’, Osher, Luz, Alegria"` ->
-     *   Line 2: `"אור, אושר, Luz, Alegria"`
-     *   Line 3: `"Light, Happiness, Light, Joy"`
-     */
     private suspend fun resolvePolyglotLineSegments(
         line: String,
         targetLang: String
@@ -1665,20 +1666,12 @@ object LyricsTranslator {
         result
     }
 
-    /**
-     * Polyglot-Aware Per-Line & Per-Segment LRC Translator:
-     * 1. Checks every unique line for multi-language comma-separated segments first (so polyglot
-     *    songs mixing 15+ languages in a single track get exact per-segment native script,
-     *    Baybayin, and English translations!).
-     * 2. For standard lines, detects per-line script/language with song-wide fallback, restores
-     *    native scripts / generates romanization / Baybayin, and translates in parallel.
-     */
     suspend fun translateLrc(
         lrcText: String,
         targetLangCode: String = "en"
     ): String = withContext(Dispatchers.IO) {
         if (lrcText.isBlank()) return@withContext ""
-        val cacheKey = "v11_poly|${lrcText.hashCode()}|${lrcText.length}|$targetLangCode"
+        val cacheKey = "v14_icu_cjk|${lrcText.hashCode()}|${lrcText.length}|$targetLangCode"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
@@ -1707,7 +1700,6 @@ object LyricsTranslator {
         val uniqueNonBlank = texts.filter { it.isNotBlank() }.distinct()
         if (uniqueNonBlank.isEmpty()) return@withContext ""
 
-        // Step 1: Resolve any polyglot / multi-language comma-separated lines per segment
         val polyglotLine2 = ConcurrentHashMap<String, String>()
         val polyglotLine3 = ConcurrentHashMap<String, String>()
         val standardLines = mutableListOf<String>()
@@ -1719,14 +1711,18 @@ object LyricsTranslator {
                     if (poly != null) {
                         if (poly.first.isNotBlank()) polyglotLine2[orig] = poly.first
                         if (poly.second.isNotBlank()) polyglotLine3[orig] = poly.second
-                    } else if (!(targetLangCode.equals("en", ignoreCase = true) && !hasNonLatinScript(orig) && isPureEnglishLine(orig))) {
+                    } else if (targetLangCode.equals("en", ignoreCase = true) &&
+                        !hasNonLatinScript(orig) &&
+                        (isPureEnglishLine(orig) || isUniversalVocalOrOnomatopoeiaLine(orig))
+                    ) {
+                        // English / universal vocal hook inside a foreign song -> keep clean 1-line!
+                    } else {
                         synchronized(standardLines) { standardLines.add(orig) }
                     }
                 }
             }.awaitAll()
         }
 
-        // Step 2: Process remaining standard lines
         val sourceParam = if (detectedSource.equals(targetLangCode, ignoreCase = true)) "auto" else detectedSource
         val (stdLine2, stdLine3) = if (standardLines.isEmpty()) {
             emptyMap<String, String>() to emptyMap<String, String>()
@@ -1897,7 +1893,9 @@ object LyricsTranslator {
         lines.map { raw ->
             async(Dispatchers.IO) {
                 val clean = raw.trim()
-                if (clean.isBlank()) return@async ""
+                if (clean.isBlank() || isPureEnglishLine(clean) || isUniversalVocalOrOnomatopoeiaLine(clean)) {
+                    return@async ""
+                }
                 val key = "$langCode|${clean.lowercase(Locale.US)}"
                 nativeScriptCache[key]?.let { return@async it }
 
@@ -2595,6 +2593,35 @@ object LyricsTranslator {
             'ⵉ' to "i", 'ⵊ' to "j", 'ⵍ' to "l", 'ⵎ' to "m", 'ⵏ' to "n", 'ⵓ' to "u", 'ⵔ' to "r", 'ⵙ' to "s",
             'ⵜ' to "t", 'ⵡ' to "w", 'ⵢ' to "y", 'ⵣ' to "z", 'ⵛ' to "sh", 'ⵅ' to "kh", 'ⵇ' to "q"
         )
+        val cherokeeMap = mapOf(
+            'Ꭰ' to "a", 'Ꭱ' to "e", 'Ꭲ' to "i", 'Ꭳ' to "o", 'Ꭴ' to "u", 'Ꭵ' to "v",
+            'Ꭶ' to "ga", 'Ꭷ' to "ka", 'Ꭸ' to "ge", 'Ꭹ' to "gi", 'Ꭺ' to "go", 'Ꭻ' to "gu", 'Ꭼ' to "gv",
+            'Ꭽ' to "ha", 'Ꭾ' to "he", 'Ꭿ' to "hi", 'Ꮀ' to "ho", 'Ꮁ' to "hu", 'Ꮂ' to "hv",
+            'Ꮃ' to "la", 'Ꮄ' to "le", 'Ꮅ' to "li", 'Ꮆ' to "lo", 'Ꮇ' to "lu", 'Ꮈ' to "lv",
+            'Ꮉ' to "ma", 'Ꮊ' to "me", 'Ꮋ' to "mi", 'Ꮌ' to "mo", 'Ꮍ' to "mu",
+            'Ꮎ' to "na", 'Ꮑ' to "ne", 'Ꮒ' to "ni", 'Ꮓ' to "no", 'Ꮔ' to "nu", 'Ꮕ' to "nv",
+            'Ꮜ' to "sa", 'Ꮝ' to "s", 'Ꮞ' to "se", 'Ꮟ' to "si", 'Ꮠ' to "so", 'Ꮡ' to "su", 'Ꮢ' to "sv",
+            'Ꮣ' to "da", 'Ꮤ' to "ta", 'Ꮥ' to "de", 'Ꮦ' to "te", 'Ꮧ' to "di", 'Ꮨ' to "ti", 'Ꮩ' to "do", 'Ꮪ' to "du", 'Ꮫ' to "dv",
+            'Ꮳ' to "tsa", 'Ꮴ' to "tse", 'Ꮵ' to "tsi", 'Ꮶ' to "tso", 'Ꮷ' to "tsu", 'Ꮸ' to "tsv",
+            'Ꮹ' to "wa", 'Ꮺ' to "we", 'Ꮻ' to "wi", 'Ꮼ' to "wo", 'Ꮽ' to "wu", 'Ꮾ' to "wv",
+            'Ꮿ' to "ya", 'Ᏸ' to "ye", 'Ᏹ' to "yi", 'Ᏺ' to "yo", 'Ᏻ' to "yu", 'Ᏼ' to "yv"
+        )
+        val canadianSyllabicsMap = mapOf(
+            'ᐃ' to "i", 'ᐅ' to "u", 'ᐊ' to "a", 'ᐁ' to "ai",
+            'ᐱ' to "pi", 'ᐳ' to "pu", 'ᐸ' to "pa", 'ᑉ' to "p",
+            'ᑎ' to "ti", 'ᑐ' to "tu", 'ᑕ' to "ta", 'ᑦ' to "t",
+            'ᑭ' to "ki", 'ᑯ' to "ku", 'ᑲ' to "ka", 'ᒃ' to "k",
+            'ᒋ' to "gi", 'ᒍ' to "gu", 'ᒐ' to "ga", 'ᒡ' to "g",
+            'ᒥ' to "mi", 'ᒧ' to "mu", 'ᒪ' to "ma", 'ᒻ' to "m",
+            'ᓂ' to "ni", 'ᓄ' to "nu", 'ᓇ' to "na", 'ᓐ' to "n",
+            'ᓯ' to "si", 'ᓱ' to "su", 'ᓴ' to "sa", 'ᔅ' to "s",
+            'ᓕ' to "li", 'ᓗ' to "lu", 'ᓚ' to "la", 'ᓪ' to "l",
+            'ᔨ' to "ji", 'ᔪ' to "ju", 'ᔭ' to "ja", 'ᔾ' to "j",
+            'ᕕ' to "vi", 'ᕗ' to "vu", 'ᕙ' to "va", 'ᕝ' to "v",
+            'ᕆ' to "ri", 'ᕈ' to "ru", 'ᕋ' to "ra", 'ᕐ' to "r",
+            'ᕿ' to "qi", 'ᖁ' to "qu", 'ᖃ' to "qa", 'ᖅ' to "q",
+            'ᖏ' to "ngi", 'ᖑ' to "ngu", 'ᖓ' to "nga", 'ᖕ' to "ng"
+        )
         val ethiopicBases = mapOf(
             0x1200 to "h", 0x1208 to "l", 0x1210 to "h", 0x1218 to "m", 0x1220 to "s", 0x1228 to "r",
             0x1230 to "s", 0x1238 to "sh", 0x1240 to "q", 0x1260 to "b", 0x1270 to "t", 0x1278 to "ch",
@@ -2618,7 +2645,7 @@ object LyricsTranslator {
 
             if (code in 0x4E00..0x9FFF && hasKanaContext) {
                 var matchedCompound = false
-                for ((kanjiWord, romaji) in japaneseKanjiCompounds) {
+                for ((kanjiWord, romaji) in CjkPhoneticLexicon.japaneseKanjiCompounds) {
                     if (line.startsWith(kanjiWord, i)) {
                         changed = true
                         if (out.isNotEmpty() && out.last().isLetter()) out.append(' ')
@@ -2672,9 +2699,13 @@ object LyricsTranslator {
                 }
                 code in 0x4E00..0x9FFF -> {
                     val reading = if (hasKanaContext) {
-                        japaneseSingleKanjiMap[ch] ?: chineseHanziPinyinMap[ch]
+                        CjkPhoneticLexicon.japaneseSingleKanjiMap[ch]
+                            ?: CjkPhoneticLexicon.chineseHanziPinyinMap[ch]
+                            ?: CjkPhoneticLexicon.transliterateHanViaIcu(ch.toString()).takeIf { it.isNotBlank() }
                     } else {
-                        chineseHanziPinyinMap[ch] ?: japaneseSingleKanjiMap[ch]
+                        CjkPhoneticLexicon.chineseHanziPinyinMap[ch]
+                            ?: CjkPhoneticLexicon.transliterateHanViaIcu(ch.toString()).takeIf { it.isNotBlank() }
+                            ?: CjkPhoneticLexicon.japaneseSingleKanjiMap[ch]
                     }
                     if (reading != null) {
                         changed = true
@@ -2720,10 +2751,16 @@ object LyricsTranslator {
                 tibetanMap.containsKey(ch) -> { changed = true; out.append(tibetanMap[ch]) }
                 thaanaMap.containsKey(ch) -> { changed = true; out.append(thaanaMap[ch]) }
                 tifinaghMap.containsKey(ch) -> { changed = true; out.append(tifinaghMap[ch]) }
+                cherokeeMap.containsKey(ch) -> { changed = true; out.append(cherokeeMap[ch]) }
+                canadianSyllabicsMap.containsKey(ch) -> { changed = true; out.append(canadianSyllabicsMap[ch]) }
                 else -> out.append(ch)
             }
             i++
         }
-        return if (changed) out.toString().replace(" -", " ").replace(Regex("\\s+"), " ").trim() else ""
+        val result = if (changed) out.toString().replace(" -", " ").replace(Regex("\\s+"), " ").trim() else ""
+        if (result.isBlank() && hasNonLatinScript(line)) {
+            return CjkPhoneticLexicon.transliterateAnyViaIcu(line)
+        }
+        return result
     }
 }
