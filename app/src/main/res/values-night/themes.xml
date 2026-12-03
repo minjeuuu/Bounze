@@ -32,11 +32,6 @@
         <item name="android:enforceStatusBarContrast" tools:targetApi="29">false</item>
         <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
         <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
-
-        <!-- Android 12+ Native Launch Splash Screen (Obsidian + Acid Mascot) -->
-        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/ic_bg_obsidian</item>
-        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/ic_bounze_fg_mascot_lime</item>
-        <item name="android:windowSplashScreenIconBackgroundColor" tools:targetApi="31">@color/ic_bg_obsidian</item>
     </style>
 
     <!-- =============================================================== -->
