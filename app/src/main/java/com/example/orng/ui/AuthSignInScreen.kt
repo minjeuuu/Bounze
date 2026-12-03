@@ -7,10 +7,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,18 +43,15 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
-import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -140,12 +135,7 @@ fun AuthSignInDialog(
     var editingProfileName by remember(account.uid) { mutableStateOf(false) }
     var editedDisplayName by remember(account.displayName) { mutableStateOf(account.displayName) }
 
-    // Optional runtime Cloud Server (Supabase) config panel
-    var showCloudConfig by remember { mutableStateOf(false) }
-    val initialCloudCfg = remember(context) { GoogleAuthManager.resolveSupabaseConfig(context) }
-    var cloudConfigured by remember(initialCloudCfg) { mutableStateOf(initialCloudCfg != null) }
-    var customSupabaseUrl by remember(initialCloudCfg) { mutableStateOf(initialCloudCfg?.first.orEmpty()) }
-    var customSupabaseKey by remember(initialCloudCfg) { mutableStateOf(initialCloudCfg?.second.orEmpty()) }
+    val cloudConfigured = remember(context) { GoogleAuthManager.isCloudSyncAvailable(context) }
 
     val providerBadgeLabel = remember(account.authProvider) {
         when {
@@ -253,34 +243,16 @@ fun AuthSignInDialog(
                         .fillMaxSize()
                         .widthIn(max = 640.dp)
                 ) {
-                    // 100% Zero-Crop Edge-to-Edge Header (solid color behind status bar & punch-hole)
+                    // Clean Zero-Crop Header — no exposed backend config or API keys
                     BrutalModalTopHeader(
                         title = if (account.isSignedIn) "BOUNZE! ACCOUNT" else "BOUNZE! SIGN IN",
                         subtitle = if (account.isSignedIn) {
-                            if (cloudConfigured) "CLOUD SYNC ACTIVE" else "LOCAL VAULT PROFILE ACTIVE"
+                            if (cloudConfigured) "CLOUD SYNC ACTIVE" else "LOCAL VAULT ACTIVE"
                         } else {
                             if (cloudConfigured) "GOOGLE OR EMAIL · CLOUD SYNC" else "GOOGLE, EMAIL OR LOCAL VAULT"
                         },
                         headerBg = if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFFFFD84D),
-                        onClose = onDismiss,
-                        trailingAction = {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (showCloudConfig) Color(0xFF7CD4FF) else Color(0xFF111111))
-                                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                                    .bouncyClick { showCloudConfig = !showCloudConfig },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = "Cloud Sync Config",
-                                    tint = if (showCloudConfig) Color(0xFF111111) else Color(0xFFCCFF00),
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
+                        onClose = onDismiss
                     )
 
                     Column(
@@ -293,84 +265,6 @@ fun AuthSignInDialog(
                             .padding(bottom = navBottomInset + 26.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        // Collapsible Runtime Cloud Server (Supabase) Config Panel
-                        AnimatedVisibility(
-                            visible = showCloudConfig,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            OrngCard(containerColor = tokens.palette.surface) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "CLOUD SYNC ENDPOINT",
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontFamily = tokens.monoFont,
-                                                fontWeight = FontWeight.Black
-                                            ),
-                                            color = tokens.palette.ink
-                                        )
-                                        OrngPillBadge(
-                                            text = if (cloudConfigured) "CONNECTED" else "LOCAL MODE",
-                                            bgColor = if (cloudConfigured) Color(0xFFCCFF00) else Color(0xFFFFD84D),
-                                            contentColor = Color(0xFF111111),
-                                            useMono = true
-                                        )
-                                    }
-                                    AuthInputBox(
-                                        label = "SUPABASE PROJECT URL",
-                                        value = customSupabaseUrl,
-                                        onValueChange = { customSupabaseUrl = it },
-                                        placeholder = "https://your-project.supabase.co",
-                                        leadingIcon = Icons.Rounded.Link,
-                                        keyboardType = KeyboardType.Uri
-                                    )
-                                    AuthInputBox(
-                                        label = "PUBLISHABLE / ANON API KEY",
-                                        value = customSupabaseKey,
-                                        onValueChange = { customSupabaseKey = it },
-                                        placeholder = "sb_publishable_... or eyJ...",
-                                        leadingIcon = Icons.Rounded.Key
-                                    )
-                                    BrutalMechanicalButton(
-                                        onClick = {
-                                            val cleanUrl = customSupabaseUrl.trim().trimEnd('/')
-                                            val cleanKey = customSupabaseKey.trim()
-                                            if (cleanUrl.startsWith("https://") && cleanKey.isNotBlank()) {
-                                                GoogleAuthManager.configureSupabase(context, cleanUrl, cleanKey)
-                                                cloudConfigured = true
-                                                showCloudConfig = false
-                                                isError = false
-                                                statusMessage = "Cloud sync endpoint saved!"
-                                                onShowToast("Cloud sync configured!")
-                                            } else {
-                                                isError = true
-                                                statusMessage = "Enter a valid https:// URL and API key"
-                                            }
-                                        },
-                                        containerColor = Color(0xFF7CD4FF),
-                                        modifier = Modifier.fillMaxWidth().height(46.dp)
-                                    ) {
-                                        Text(
-                                            text = "SAVE CLOUD CONFIG",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontFamily = tokens.monoFont,
-                                                fontWeight = FontWeight.Black
-                                            ),
-                                            color = Color(0xFF111111)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
                         if (account.isSignedIn) {
                             // SIGNED-IN ACCOUNT PROFILE CARD
                             Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
@@ -473,7 +367,7 @@ fun AuthSignInDialog(
                                         ) {
                                             Box(modifier = Modifier.weight(1f)) {
                                                 AuthInputBox(
-                                                    label = "UPDATE DISPLAY NAME",
+                                                    label = "DISPLAY NAME",
                                                     value = editedDisplayName,
                                                     onValueChange = { editedDisplayName = it },
                                                     placeholder = "Your studio name...",
@@ -562,8 +456,66 @@ fun AuthSignInDialog(
 
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         OrngPillBadge(text = "ENCRYPTED SESSION", bgColor = Color(0xFF7CD4FF), contentColor = Color(0xFF111111), useMono = true)
-                                        OrngPillBadge(text = "VERIFIED", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
+                                        OrngPillBadge(
+                                            text = if (account.hasYouTubeAccess) "YT MUSIC LINKED" else "VERIFIED",
+                                            bgColor = Color(0xFFCCFF00),
+                                            contentColor = Color(0xFF111111),
+                                            useMono = true
+                                        )
                                     }
+
+                                    if (!account.hasYouTubeAccess && cloudConfigured) {
+                                        BrutalMechanicalButton(
+                                            onClick = {
+                                                GoogleAuthManager.launchYouTubeMusicLink(
+                                                    context = context,
+                                                    scope = scope,
+                                                    onError = { err ->
+                                                        isError = true
+                                                        statusMessage = err
+                                                        onShowToast(err)
+                                                    },
+                                                    onBrowserLaunched = {
+                                                        onShowToast("Complete YouTube Music link in browser")
+                                                    }
+                                                )
+                                            },
+                                            containerColor = Color(0xFFFFD84D),
+                                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Icon(Icons.Rounded.Link, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
+                                                Text(
+                                                    text = "LINK YOUTUBE MUSIC",
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = tokens.monoFont,
+                                                        fontWeight = FontWeight.Black
+                                                    ),
+                                                    color = Color(0xFF111111)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (!statusMessage.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isError) Color(0xFFFF6B6B) else Color(0xFFCCFF00))
+                                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        text = statusMessage.orEmpty(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = Color(0xFF111111)
+                                    )
                                 }
                             }
 
@@ -712,7 +664,7 @@ fun AuthSignInDialog(
                                 Box(Modifier.weight(1f).height(2.dp).background(tokens.palette.ink.copy(alpha = 0.25f)))
                             }
 
-                            // 3-Mode Tab Switcher: Sign In / Create Account / Magic Link
+                            // 3-Mode Tab Switcher: Sign In / Sign Up / Magic Link
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -802,7 +754,6 @@ fun AuthSignInDialog(
                                                     onDone = ::submitEmailAuth
                                                 )
 
-                                                // 4-Segment Visual Password Strength Meter
                                                 if (password.isNotEmpty()) {
                                                     val score = computePasswordScore(password)
                                                     val barColor = when (score) {
@@ -901,7 +852,7 @@ fun AuthSignInDialog(
                                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                         Icon(Icons.Rounded.MarkEmailRead, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(13.dp))
                                                         Text(
-                                                            text = "RESEND CONFIRMATION EMAIL",
+                                                            text = "RESEND CONFIRMATION",
                                                             style = MaterialTheme.typography.labelSmall.copy(
                                                                 fontFamily = tokens.monoFont,
                                                                 fontWeight = FontWeight.Black,
@@ -931,7 +882,7 @@ fun AuthSignInDialog(
                                             Text(
                                                 text = when (authTab) {
                                                     "SIGN_UP" -> "CREATE ACCOUNT"
-                                                    "MAGIC_LINK" -> "SEND 1-TAP MAGIC LINK"
+                                                    "MAGIC_LINK" -> "SEND MAGIC LINK"
                                                     else -> "SIGN IN WITH EMAIL"
                                                 },
                                                 style = MaterialTheme.typography.labelLarge.copy(
@@ -1120,11 +1071,10 @@ private data class EmailAuthOutcome(
 
 /**
  * Dual-Mode Authentication Engine:
- * 1. When Supabase Cloud is configured: uses official GoTrue REST endpoints (`/auth/v1/token?grant_type=password`,
- *    `/auth/v1/signup`, `/auth/v1/resend`, `/auth/v1/recover`, `/auth/v1/otp`, `PUT /auth/v1/user`) with
- *    `bounze://auth/callback` deep-link redirect.
- * 2. When offline / no cloud keys configured: automatically uses a salted SHA-256 Local Vault account store
- *    so Email Sign-Up, Sign-In, and Profile Editing ALWAYS succeed without dead-end errors!
+ * 1. When BOUNZE! Cloud is configured: uses standard Auth REST endpoints with `bounze://auth/callback`
+ *    deep-link redirect (completely invisible to end users).
+ * 2. When offline / local mode: uses a salted SHA-256 Local Vault account store so Email Sign-Up,
+ *    Sign-In, and Profile Editing ALWAYS succeed without dead-end errors.
  */
 private object BounzeEmailAuthEngine {
     private const val LOCAL_ACCOUNTS_PREFS = "bounze_local_email_accounts_v1"
@@ -1155,7 +1105,7 @@ private object BounzeEmailAuthEngine {
             GoogleAuthManager.httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    val msg = extractSupabaseError(raw, "Invalid email or password (HTTP ${resp.code})")
+                    val msg = extractCloudError(raw, "Invalid email or password")
                     if (msg.contains("not confirmed", ignoreCase = true)) {
                         return@runCatching EmailAuthOutcome(
                             snapshot = null,
@@ -1199,7 +1149,7 @@ private object BounzeEmailAuthEngine {
             GoogleAuthManager.httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    val msg = extractSupabaseError(raw, "Sign up failed (HTTP ${resp.code})")
+                    val msg = extractCloudError(raw, "Sign up failed — please check your details")
                     throw IllegalStateException(msg)
                 }
                 val root = JSONObject(raw)
@@ -1238,7 +1188,7 @@ private object BounzeEmailAuthEngine {
             GoogleAuthManager.httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     val raw = resp.body?.string().orEmpty()
-                    throw IllegalStateException(extractSupabaseError(raw, "Could not resend confirmation (HTTP ${resp.code})"))
+                    throw IllegalStateException(extractCloudError(raw, "Could not resend confirmation"))
                 }
                 "Confirmation email resent to $email!"
             }
@@ -1250,7 +1200,7 @@ private object BounzeEmailAuthEngine {
         email: String
     ): Result<String> = withContext(Dispatchers.IO) {
         val cfg = GoogleAuthManager.resolveSupabaseConfig(context)
-            ?: return@withContext Result.failure(IllegalStateException("Configure Cloud Sync first to use Magic Links"))
+            ?: return@withContext Result.failure(IllegalStateException("Magic links require an active internet connection"))
         runCatching {
             val payload = JSONObject().apply {
                 put("email", email)
@@ -1266,7 +1216,7 @@ private object BounzeEmailAuthEngine {
             GoogleAuthManager.httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     val raw = resp.body?.string().orEmpty()
-                    throw IllegalStateException(extractSupabaseError(raw, "Could not send magic link (HTTP ${resp.code})"))
+                    throw IllegalStateException(extractCloudError(raw, "Could not send magic link"))
                 }
                 "Magic sign-in link sent to $email! Tap the link on this device to sign in."
             }
@@ -1293,7 +1243,7 @@ private object BounzeEmailAuthEngine {
             GoogleAuthManager.httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     val raw = resp.body?.string().orEmpty()
-                    throw IllegalStateException(extractSupabaseError(raw, "Unable to send password reset email (HTTP ${resp.code})"))
+                    throw IllegalStateException(extractCloudError(raw, "Unable to send password reset email"))
                 }
                 "Password reset link sent to $email!"
             }
@@ -1331,7 +1281,9 @@ private object BounzeEmailAuthEngine {
             accessToken = session?.accessToken.orEmpty(),
             refreshToken = session?.refreshToken.orEmpty(),
             expiresAtEpochSec = session?.expiresAtEpochSec ?: 0L,
-            provider = current.authProvider
+            provider = current.authProvider,
+            providerToken = session?.providerToken.orEmpty(),
+            providerRefreshToken = session?.providerRefreshToken.orEmpty()
         )
     }
 
@@ -1400,7 +1352,6 @@ private object BounzeEmailAuthEngine {
         val key = email.trim().lowercase(Locale.US)
         val prefs = context.applicationContext.getSharedPreferences(LOCAL_ACCOUNTS_PREFS, Context.MODE_PRIVATE)
         val raw = prefs.getString("acct_$key", null)
-        // If no local record exists yet for this email, create it seamlessly so first-time users never hit a wall
         if (raw.isNullOrBlank()) {
             return signUpLocalVault(context, key, password, key.substringBefore('@'))
         }
@@ -1434,7 +1385,7 @@ private object BounzeEmailAuthEngine {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
-    private fun extractSupabaseError(raw: String, fallback: String): String = runCatching {
+    private fun extractCloudError(raw: String, fallback: String): String = runCatching {
         val obj = JSONObject(raw)
         obj.optString("error_description")
             .ifBlank { obj.optString("msg") }
@@ -1452,7 +1403,7 @@ private object BounzeEmailAuthEngine {
         val refreshToken = root.optString("refresh_token")
         val expiresAt = root.optLong("expires_at", 0L)
         val user = root.optJSONObject("user") ?: root
-        val uid = user.optString("id").ifBlank { "sb_${UUID.randomUUID().toString().take(12)}" }
+        val uid = user.optString("id").ifBlank { "bz_${UUID.randomUUID().toString().take(12)}" }
         val email = user.optString("email", fallbackEmail).ifBlank { fallbackEmail }
         val meta = user.optJSONObject("user_metadata")
         val name = meta?.optString("full_name")?.takeIf { it.isNotBlank() }
