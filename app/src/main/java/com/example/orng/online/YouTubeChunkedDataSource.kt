@@ -21,7 +21,7 @@ import kotlin.math.min
  * 2. Its embedded `expire=` epoch timestamp so stale URLs are never reused near expiration.
  */
 object StreamUserAgentRegistry {
-    private const val MAX_ENTRIES = 200
+    private const val MAX_ENTRIES = 240
     private val urlToUserAgent = ConcurrentHashMap<String, String>()
     private val urlToExpireEpochSec = ConcurrentHashMap<String, Long>()
 
@@ -59,6 +59,15 @@ object StreamUserAgentRegistry {
         return (expireSec - nowSec) <= bufferSec
     }
 
+    fun invalidate(url: String?) {
+        if (url.isNullOrBlank()) return
+        val base = stripRangeParams(url)
+        urlToUserAgent.remove(url)
+        urlToUserAgent.remove(base)
+        urlToExpireEpochSec.remove(url)
+        urlToExpireEpochSec.remove(base)
+    }
+
     private fun stripRangeParams(url: String): String =
         url.substringBefore("&range=").substringBefore("?range=").substringBefore("&rn=")
 
@@ -68,16 +77,15 @@ object StreamUserAgentRegistry {
 }
 
 /**
- * Zero-Stop, Bandwidth-Adaptive Chunked DataSource for BOUNZE! (Audio & HD Video):
- * - Fixes the ~1-minute sudden stop bug: `googlevideo.com` often ends a single HTTP response
- *   at a 512 KB–1 MB media cluster boundary even when a larger `&range=` was requested.
- *   Instead of falsely treating a cluster boundary as EOF, this DataSource parses `Content-Range`
- *   and `clen=` to track the exact total byte length and seamlessly opens the next chunk at
- *   `currentPosition` until the true end of the media file is reached.
- * - Adaptive Chunk Sizing: starts with a fast 192 KB initial slice (< 250 ms first audio/video frame)
- *   and dynamically scales subsequent slices between 256 KB and 1,024 KB based on measured throughput.
- * - Mid-Chunk Socket Recovery: if an upstream socket resets mid-chunk, it transparently reconnects
- *   at the exact `currentPosition` byte offset without interrupting ExoPlayer.
+ * Zero-Stop, Anti-Throttle Chunked DataSource for BOUNZE! (Audio & HD Video):
+ * - Eliminates the ~1-minute sudden stop bug:
+ *   1. Keeps every chunk strictly <= 512 KB (128 KB initial slice for instant first frame,
+ *      256 KB–512 KB steady slices) so `googlevideo.com` never triggers per-request bandwidth throttling.
+ *   2. Never treats a premature 0-byte or short cluster-boundary response as EOF when
+ *      `currentPosition < totalKnownLength`: automatically retries with a clean HTTP `Range: bytes=`
+ *      fallback (no `?range=` query param) before ever declaring EOF.
+ *   3. Tracks exact total byte length via `clen=` and `Content-Range` so full tracks and videos
+ *      play cleanly from 00:00 to the final second.
  * - Passes HLS (`.m3u8`), DASH (`.mpd`), Piped/Invidious proxies, live radio, and local files untouched.
  */
 @OptIn(UnstableApi::class)
@@ -89,12 +97,12 @@ class YouTubeChunkedDataSource(
 ) : DataSource {
 
     companion object {
-        const val DEFAULT_FIRST_CHUNK_BYTES = 192L * 1024L       // 192 KB instant first frame
-        const val DEFAULT_STEADY_CHUNK_BYTES = 768L * 1024L      // 768 KB anti-throttle steady slice
-        const val MIN_ADAPTIVE_CHUNK_BYTES = 256L * 1024L        // 256 KB on slow connections
-        const val MAX_ADAPTIVE_CHUNK_BYTES = 1024L * 1024L       // 1,024 KB on fast connections
-        const val DEFAULT_MAX_CHUNK_RETRIES = 3
-        private const val BASE_RETRY_BACKOFF_MS = 180L
+        const val DEFAULT_FIRST_CHUNK_BYTES = 128L * 1024L       // 128 KB instant first frame
+        const val DEFAULT_STEADY_CHUNK_BYTES = 384L * 1024L      // 384 KB anti-throttle sweet spot
+        const val MIN_ADAPTIVE_CHUNK_BYTES = 256L * 1024L        // 256 KB on slower connections
+        const val MAX_ADAPTIVE_CHUNK_BYTES = 512L * 1024L        // 512 KB max (never triggers 1 MB cliff)
+        const val DEFAULT_MAX_CHUNK_RETRIES = 4
+        private const val BASE_RETRY_BACKOFF_MS = 160L
 
         private val contentRangeTotalRegex = Regex("""bytes\s+\d+-\d+/(\d+)""", RegexOption.IGNORE_CASE)
 
@@ -138,6 +146,7 @@ class YouTubeChunkedDataSource(
 
     private var originalDataSpec: DataSpec? = null
     private var isChunkedMode: Boolean = false
+    private var useHttpHeaderRangeFallback: Boolean = false
     private var isUpstreamOpen: Boolean = false
     private var reachedTrueEof: Boolean = false
 
@@ -147,7 +156,7 @@ class YouTubeChunkedDataSource(
     private var bytesReadInCurrentChunk: Long = 0L
     private var chunkOpenedWallMs: Long = 0L
     private var adaptiveSteadyChunkBytes: Long = steadyChunkBytes
-    private var consecutiveTinyChunks: Int = 0
+    private var consecutiveEmptyChunks: Int = 0
     private var chunkIndex: Int = 0
 
     override fun addTransferListener(transferListener: TransferListener) {
@@ -172,7 +181,8 @@ class YouTubeChunkedDataSource(
         totalKnownLength = C.LENGTH_UNSET.toLong()
         bytesReadInCurrentChunk = 0L
         adaptiveSteadyChunkBytes = steadyChunkBytes.coerceIn(MIN_ADAPTIVE_CHUNK_BYTES, MAX_ADAPTIVE_CHUNK_BYTES)
-        consecutiveTinyChunks = 0
+        consecutiveEmptyChunks = 0
+        useHttpHeaderRangeFallback = false
         chunkIndex = 0
         reachedTrueEof = false
 
@@ -247,27 +257,31 @@ class YouTubeChunkedDataSource(
                     updateAdaptiveChunkSizing(finishedChunkBytes)
                     closeQuietly()
 
-                    // True EOF checks:
-                    // 1. Caller's bounded byte request is 100% fulfilled.
-                    // 2. Total file size (`clen` or `Content-Range`) has been reached.
-                    // 3. Server returned 0 bytes for this range (past end of stream).
-                    // 4. Multiple consecutive tiny (< 4 KB) fragments indicate stream end.
                     val hitRequestedEnd = bytesRemainingInRequest == 0L
                     val hitKnownEnd = totalKnownLength != C.LENGTH_UNSET.toLong() && currentPosition >= totalKnownLength
-                    val emptyChunk = finishedChunkBytes == 0L
 
-                    if (finishedChunkBytes in 1L..4095L) {
-                        consecutiveTinyChunks++
-                    } else if (finishedChunkBytes >= 4096L) {
-                        consecutiveTinyChunks = 0
-                    }
-
-                    if (hitRequestedEnd || hitKnownEnd || emptyChunk || consecutiveTinyChunks >= 3) {
+                    if (hitRequestedEnd || hitKnownEnd) {
                         reachedTrueEof = true
                         return C.RESULT_END_OF_INPUT
                     }
 
-                    // Server closed this HTTP chunk at a media cluster boundary -> open next chunk!
+                    if (finishedChunkBytes == 0L) {
+                        consecutiveEmptyChunks++
+                        // If query-param ?range= returned 0 bytes mid-file, switch to HTTP Range header fallback
+                        if (!useHttpHeaderRangeFallback && totalKnownLength != C.LENGTH_UNSET.toLong() && currentPosition < totalKnownLength) {
+                            useHttpHeaderRangeFallback = true
+                            val reopened = openNextChunkWithRetry()
+                            if (reopened) continue
+                        }
+                        if (consecutiveEmptyChunks >= 2) {
+                            reachedTrueEof = true
+                            return C.RESULT_END_OF_INPUT
+                        }
+                    } else {
+                        consecutiveEmptyChunks = 0
+                    }
+
+                    // Server closed this HTTP chunk cleanly -> seamlessly open next chunk
                     val openedNext = openNextChunkWithRetry()
                     if (!openedNext) {
                         reachedTrueEof = true
@@ -279,6 +293,7 @@ class YouTubeChunkedDataSource(
                 if (readBytes > 0) {
                     currentPosition += readBytes
                     bytesReadInCurrentChunk += readBytes
+                    consecutiveEmptyChunks = 0
                     if (bytesRemainingInRequest != C.LENGTH_UNSET.toLong()) {
                         bytesRemainingInRequest = (bytesRemainingInRequest - readBytes).coerceAtLeast(0L)
                     }
@@ -292,6 +307,12 @@ class YouTubeChunkedDataSource(
                     totalKnownLength = currentPosition
                     reachedTrueEof = true
                     return C.RESULT_END_OF_INPUT
+                }
+                // If ?range= got 403/400 mid-stream, try once with clean HTTP Range header before failing
+                if (!useHttpHeaderRangeFallback && httpErr.responseCode in setOf(400, 403) && attempt == 0) {
+                    useHttpHeaderRangeFallback = true
+                    attempt++
+                    continue
                 }
                 throw httpErr
             } catch (ioe: IOException) {
@@ -312,8 +333,8 @@ class YouTubeChunkedDataSource(
         val elapsedMs = max(1L, System.currentTimeMillis() - chunkOpenedWallMs)
         val bytesPerSec = (deliveredBytes * 1000L) / elapsedMs
         adaptiveSteadyChunkBytes = when {
-            bytesPerSec >= 1_200_000L -> MAX_ADAPTIVE_CHUNK_BYTES     // >= 1.2 MB/s -> 1 MB chunks
-            bytesPerSec >= 450_000L -> DEFAULT_STEADY_CHUNK_BYTES     // >= 450 KB/s -> 768 KB chunks
+            bytesPerSec >= 900_000L -> MAX_ADAPTIVE_CHUNK_BYTES       // >= 900 KB/s -> 512 KB chunks
+            bytesPerSec >= 350_000L -> DEFAULT_STEADY_CHUNK_BYTES     // >= 350 KB/s -> 384 KB chunks
             else -> MIN_ADAPTIVE_CHUNK_BYTES                          // slower network -> 256 KB chunks
         }
     }
@@ -354,14 +375,22 @@ class YouTubeChunkedDataSource(
 
         val rangeEnd = (currentPosition + desiredChunkLen - 1L).coerceAtLeast(currentPosition)
         val baseUrlStr = baseSpec.uri.toString()
-        val sep = if (baseUrlStr.contains("?")) "&" else "?"
-        val rangedUri = Uri.parse("$baseUrlStr${sep}range=$currentPosition-$rangeEnd&rn=$chunkIndex")
 
-        val chunkSpec = baseSpec.buildUpon()
-            .setUri(rangedUri)
-            .setPosition(0L)
-            .setLength(C.LENGTH_UNSET.toLong())
-            .build()
+        val chunkSpec = if (useHttpHeaderRangeFallback) {
+            baseSpec.buildUpon()
+                .setUri(baseSpec.uri)
+                .setPosition(currentPosition)
+                .setLength(desiredChunkLen)
+                .build()
+        } else {
+            val sep = if (baseUrlStr.contains("?")) "&" else "?"
+            val rangedUri = Uri.parse("$baseUrlStr${sep}range=$currentPosition-$rangeEnd&rn=$chunkIndex")
+            baseSpec.buildUpon()
+                .setUri(rangedUri)
+                .setPosition(0L)
+                .setLength(C.LENGTH_UNSET.toLong())
+                .build()
+        }
 
         var lastError: IOException? = null
         for (attempt in 1..maxChunkRetries) {
@@ -376,6 +405,10 @@ class YouTubeChunkedDataSource(
 
                 if (openedLen == 0L) {
                     closeQuietly()
+                    if (!useHttpHeaderRangeFallback && totalKnownLength != C.LENGTH_UNSET.toLong() && currentPosition < totalKnownLength) {
+                        useHttpHeaderRangeFallback = true
+                        return openNextChunkWithRetry()
+                    }
                     return false
                 }
                 return true
@@ -384,6 +417,10 @@ class YouTubeChunkedDataSource(
                 if (e.responseCode == 416) {
                     totalKnownLength = currentPosition
                     return false
+                }
+                if (!useHttpHeaderRangeFallback && e.responseCode in setOf(400, 403)) {
+                    useHttpHeaderRangeFallback = true
+                    return openNextChunkWithRetry()
                 }
                 if (e.responseCode in setOf(403, 404, 410, 429)) {
                     throw e
@@ -394,8 +431,8 @@ class YouTubeChunkedDataSource(
                 closeQuietly()
                 throw interrupted
             } catch (ioe: IOException) {
-                closeQuietly()
                 lastError = ioe
+                closeQuietly()
                 if (attempt < maxChunkRetries) sleepBackoff(attempt)
             }
         }
@@ -405,7 +442,7 @@ class YouTubeChunkedDataSource(
 
     private fun sleepBackoff(attempt: Int) {
         try {
-            Thread.sleep((attempt * BASE_RETRY_BACKOFF_MS).coerceAtMost(900L))
+            Thread.sleep((attempt * BASE_RETRY_BACKOFF_MS).coerceAtMost(800L))
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
@@ -419,10 +456,11 @@ class YouTubeChunkedDataSource(
         closeQuietly()
         originalDataSpec = null
         isChunkedMode = false
+        useHttpHeaderRangeFallback = false
         reachedTrueEof = false
         bytesReadInCurrentChunk = 0L
         chunkOpenedWallMs = 0L
-        consecutiveTinyChunks = 0
+        consecutiveEmptyChunks = 0
         bytesRemainingInRequest = C.LENGTH_UNSET.toLong()
         totalKnownLength = C.LENGTH_UNSET.toLong()
         chunkIndex = 0
