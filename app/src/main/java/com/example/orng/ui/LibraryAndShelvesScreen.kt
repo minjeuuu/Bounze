@@ -1,13 +1,24 @@
 package com.example.orng.ui
 
+import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -82,11 +93,13 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NewReleases
@@ -98,6 +111,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Tune
@@ -105,6 +119,7 @@ import androidx.compose.material.icons.rounded.ViewColumn
 import androidx.compose.material.icons.rounded.ViewModule
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -118,9 +133,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -138,6 +155,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -161,6 +179,8 @@ import com.example.orng.data.ShelfItemEntity
 import com.example.orng.data.ShelfStyle
 import com.example.orng.data.TrackEntity
 import com.example.orng.data.TrackSanitizer
+import com.example.orng.online.YouTubeMusicService
+import com.example.orng.online.YtMusicItem
 import com.example.ui.theme.AlbumArtPastelExtractor
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.delay
@@ -188,6 +208,29 @@ enum class LibraryFilterTab(val label: String) {
     BOOKMARKS("Bookmarks"),
     SHELVES("Shelves"),
     FAVORITES("Favorites")
+}
+
+/**
+ * Independent Per-Screen Pinch-to-Zoom Contexts:
+ * Pinching inside Tracks only changes that track screen's layout—never flattening Albums,
+ * Artists, Folders, Genres/Years, Categories, or Collector Shelves.
+ */
+enum class LibraryZoomContext(
+    val id: String,
+    val label: String,
+    val defaultMode: String,
+    val supportedModes: List<String>
+) {
+    CATEGORIES("categories", "CATEGORIES", "LIST", listOf("LIST", "COMPACT", "GRID_2", "GRID_3", "GRID_4")),
+    ALBUMS("albums", "ALBUMS", "GRID_2", listOf("LIST", "COMPACT", "GRID_2", "GRID_3", "GRID_4")),
+    ARTISTS("artists", "ARTISTS", "GRID_2", listOf("LIST", "COMPACT", "GRID_2", "GRID_3", "GRID_4")),
+    FOLDERS("folders", "FOLDERS", "LIST", listOf("LIST", "COMPACT", "GRID_2", "GRID_3", "GRID_4")),
+    GENRES_YEARS("genres_years", "GENRES / YEARS", "GRID_2", listOf("LIST", "COMPACT", "GRID_2", "GRID_3", "GRID_4")),
+    TRACKS_ALL("tracks_all", "ALL TRACKS", "LIST", listOf("LIST", "COMPACT", "GRID_2", "GRID_3")),
+    TRACKS_ALBUM("tracks_album", "ALBUM TRACKS", "LIST", listOf("LIST", "COMPACT", "GRID_2", "GRID_3")),
+    TRACKS_ARTIST("tracks_artist", "ARTIST TRACKS", "LIST", listOf("LIST", "COMPACT", "GRID_2", "GRID_3")),
+    TRACKS_FOLDER("tracks_folder", "FOLDER TRACKS", "LIST", listOf("LIST", "COMPACT", "GRID_2", "GRID_3")),
+    SHELVES("shelves", "SHELVES", "GRID_3", listOf("GRID_2", "GRID_3", "GRID_4"))
 }
 
 private data class PowerampCatMeta(
@@ -218,14 +261,21 @@ private val powerampCategoryMeta = listOf(
     PowerampCatMeta(LibraryFilterTab.FAVORITES, Icons.Rounded.Favorite, Color(0xFFFF4D8D))
 )
 
-private val libraryZoomOrder = listOf("LIST", "COMPACT", "GRID_2", "GRID_3", "GRID_4")
-
-private fun viewModeLabel(mode: String): String = when (mode) {
-    "COMPACT" -> "COMPACT"
-    "GRID_2" -> "GRID 2"
-    "GRID_3" -> "GRID 3"
-    "GRID_4" -> "DENSE GRID"
-    else -> "LIST"
+private fun viewModeLabel(mode: String, isShelfContext: Boolean = false): String {
+    if (isShelfContext) {
+        return when (mode) {
+            "GRID_2" -> "2 SLEEVES"
+            "GRID_4" -> "4 SLEEVES"
+            else -> "3 SLEEVES"
+        }
+    }
+    return when (mode) {
+        "COMPACT" -> "COMPACT"
+        "GRID_2" -> "GRID 2"
+        "GRID_3" -> "GRID 3"
+        "GRID_4" -> "DENSE GRID"
+        else -> "LIST"
+    }
 }
 
 private fun resolveGridColumns(viewMode: String, isTablet: Boolean, isLargeTablet: Boolean): Int = when (viewMode) {
@@ -235,10 +285,54 @@ private fun resolveGridColumns(viewMode: String, isTablet: Boolean, isLargeTable
     else -> 1
 }
 
-private fun Modifier.powerampPinchZoom(
+private fun resolveShelfSleevesPerRow(shelfMode: String, isTablet: Boolean, isLargeTablet: Boolean): Int {
+    val base = when (shelfMode) {
+        "GRID_2" -> 2
+        "GRID_4" -> 4
+        else -> 3
+    }
+    return when {
+        isLargeTablet -> base + 2
+        isTablet -> base + 1
+        else -> base
+    }
+}
+
+private fun resolveZoomContext(
+    rootShowcaseMode: String,
+    activeCategory: LibraryFilterTab?,
+    selectedGroupKey: String?,
+    selectedArtistAlbumKey: String?
+): LibraryZoomContext {
+    if (activeCategory == null) {
+        return if (rootShowcaseMode == "SHELVES") LibraryZoomContext.SHELVES else LibraryZoomContext.CATEGORIES
+    }
+    if (activeCategory == LibraryFilterTab.SHELVES) return LibraryZoomContext.SHELVES
+    if (selectedArtistAlbumKey != null) return LibraryZoomContext.TRACKS_ALBUM
+    return when (activeCategory) {
+        LibraryFilterTab.ALBUMS ->
+            if (selectedGroupKey == null) LibraryZoomContext.ALBUMS else LibraryZoomContext.TRACKS_ALBUM
+        LibraryFilterTab.ARTISTS,
+        LibraryFilterTab.ALBUM_ARTISTS,
+        LibraryFilterTab.ALBUMS_BY_ARTIST,
+        LibraryFilterTab.COMPOSERS ->
+            if (selectedGroupKey == null) LibraryZoomContext.ARTISTS else LibraryZoomContext.TRACKS_ARTIST
+        LibraryFilterTab.FOLDERS,
+        LibraryFilterTab.FOLDERS_HIERARCHY ->
+            if (selectedGroupKey == null) LibraryZoomContext.FOLDERS else LibraryZoomContext.TRACKS_FOLDER
+        LibraryFilterTab.GENRES,
+        LibraryFilterTab.YEARS ->
+            if (selectedGroupKey == null) LibraryZoomContext.GENRES_YEARS else LibraryZoomContext.TRACKS_ALL
+        else -> LibraryZoomContext.TRACKS_ALL
+    }
+}
+
+private fun Modifier.contextualPinchZoom(
+    activeContext: LibraryZoomContext,
     currentMode: String,
-    onChangeMode: (String) -> Unit
+    onChangeMode: (LibraryZoomContext, String) -> Unit
 ): Modifier = composed {
+    val latestContext by rememberUpdatedState(activeContext)
     val latestMode by rememberUpdatedState(currentMode)
     val latestOnChange by rememberUpdatedState(onChangeMode)
     val view = LocalView.current
@@ -256,15 +350,17 @@ private fun Modifier.powerampPinchZoom(
                     if (abs(zoom - 1f) > 0.004f) {
                         zoomAccum *= zoom
                         val now = System.currentTimeMillis()
-                        val curIdx = libraryZoomOrder.indexOf(latestMode).coerceAtLeast(0)
+                        val ctx = latestContext
+                        val steps = ctx.supportedModes
+                        val curIdx = steps.indexOf(latestMode).coerceAtLeast(0)
                         if (now - lastStepMs > 180L) {
-                            if (zoomAccum < 0.86f && curIdx < libraryZoomOrder.lastIndex) {
-                                latestOnChange(libraryZoomOrder[curIdx + 1])
+                            if (zoomAccum < 0.86f && curIdx < steps.lastIndex) {
+                                latestOnChange(ctx, steps[curIdx + 1])
                                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                 zoomAccum = 1f
                                 lastStepMs = now
                             } else if (zoomAccum > 1.16f && curIdx > 0) {
-                                latestOnChange(libraryZoomOrder[curIdx - 1])
+                                latestOnChange(ctx, steps[curIdx - 1])
                                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                 zoomAccum = 1f
                                 lastStepMs = now
@@ -391,6 +487,51 @@ private fun LibraryModalHeader(
     }
 }
 
+/**
+ * Compact Neo-Brutalist Song Detector Button placed right beside `03 // ARTISTS` and `06 // SHELVES`.
+ */
+@Composable
+private fun CompactSongDetectorPill(
+    label: String,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalOrngTokens.current
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+            .background(Color(0xFF14151E))
+            .border(
+                width = 2.dp,
+                color = accentColor,
+                shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
+            )
+            .bouncyClick(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Mic,
+            contentDescription = "Detect Song",
+            tint = accentColor,
+            modifier = Modifier.size(12.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = tokens.monoFont,
+                fontWeight = FontWeight.Black,
+                fontSize = 9.5.sp
+            ),
+            color = accentColor,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LibraryAndShelvesScreen(
@@ -479,26 +620,54 @@ fun LibraryAndShelvesScreen(
     var selectMode by remember { mutableStateOf(false) }
     var selectedTrackIds by remember { mutableStateOf(setOf<String>()) }
     var pinchHudLabel by remember { mutableStateOf<String?>(null) }
+    var pinchHudSteps by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pinchHudStepIndex by remember { mutableIntStateOf(0) }
+
+    // Independent Per-Screen Zoom Map: every screen & drill-down level remembers its own layout!
+    val contextZoomModes = remember {
+        mutableStateMapOf(
+            LibraryZoomContext.CATEGORIES to libraryViewMode.ifBlank { LibraryZoomContext.CATEGORIES.defaultMode },
+            LibraryZoomContext.ALBUMS to LibraryZoomContext.ALBUMS.defaultMode,
+            LibraryZoomContext.ARTISTS to LibraryZoomContext.ARTISTS.defaultMode,
+            LibraryZoomContext.FOLDERS to LibraryZoomContext.FOLDERS.defaultMode,
+            LibraryZoomContext.GENRES_YEARS to LibraryZoomContext.GENRES_YEARS.defaultMode,
+            LibraryZoomContext.TRACKS_ALL to libraryViewMode.ifBlank { LibraryZoomContext.TRACKS_ALL.defaultMode },
+            LibraryZoomContext.TRACKS_ALBUM to LibraryZoomContext.TRACKS_ALBUM.defaultMode,
+            LibraryZoomContext.TRACKS_ARTIST to LibraryZoomContext.TRACKS_ARTIST.defaultMode,
+            LibraryZoomContext.TRACKS_FOLDER to LibraryZoomContext.TRACKS_FOLDER.defaultMode,
+            LibraryZoomContext.SHELVES to LibraryZoomContext.SHELVES.defaultMode
+        )
+    }
+
+    val currentZoomContext = resolveZoomContext(rootShowcaseMode, activeCategory, selectedGroupKey, selectedArtistAlbumKey)
+    val activeViewMode = contextZoomModes[currentZoomContext] ?: currentZoomContext.defaultMode
 
     var showListOptionsDialog by remember { mutableStateOf(false) }
     var optionsSheetTab by remember { mutableStateOf("LAYOUT") }
     var showStudioToolsSheet by remember { mutableStateOf(false) }
     var showSweeperDialog by remember { mutableStateOf(false) }
+    var showSongDetectorDialog by remember { mutableStateOf(false) }
     var inspectedItem by remember { mutableStateOf<ShelfItemEntity?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var batchTagFolderTarget by remember { mutableStateOf<String?>(null) }
     var showBatchPlaylistPicker by remember { mutableStateOf(false) }
+    var shelfSearchQuery by remember { mutableStateOf("") }
 
     LaunchedEffect(pinchHudLabel) {
         if (pinchHudLabel != null) {
-            delay(950L)
+            delay(1_050L)
             pinchHudLabel = null
         }
     }
 
-    fun applyZoomMode(nextMode: String) {
-        onChangeViewMode(nextMode)
-        pinchHudLabel = "VIEW: ${viewModeLabel(nextMode)}"
+    fun applyZoomMode(ctx: LibraryZoomContext, nextMode: String) {
+        contextZoomModes[ctx] = nextMode
+        if (ctx == LibraryZoomContext.TRACKS_ALL || ctx == LibraryZoomContext.CATEGORIES) {
+            onChangeViewMode(nextMode)
+        }
+        pinchHudSteps = ctx.supportedModes
+        pinchHudStepIndex = ctx.supportedModes.indexOf(nextMode).coerceAtLeast(0)
+        pinchHudLabel = "${ctx.label}: ${viewModeLabel(nextMode, isShelfContext = ctx == LibraryZoomContext.SHELVES)}"
     }
 
     BackHandler(
@@ -574,7 +743,11 @@ fun LibraryAndShelvesScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .powerampPinchZoom(currentMode = libraryViewMode, onChangeMode = ::applyZoomMode)
+            .contextualPinchZoom(
+                activeContext = currentZoomContext,
+                currentMode = activeViewMode,
+                onChangeMode = ::applyZoomMode
+            )
     ) {
         val isTablet = maxWidth >= 680.dp
         val isLargeTablet = maxWidth >= 900.dp
@@ -596,6 +769,9 @@ fun LibraryAndShelvesScreen(
             label = "library_drilldown_transition"
         ) { currentCat ->
             if (currentCat == null) {
+                val rootCatsViewMode = contextZoomModes[LibraryZoomContext.CATEGORIES] ?: LibraryZoomContext.CATEGORIES.defaultMode
+                val shelvesViewMode = contextZoomModes[LibraryZoomContext.SHELVES] ?: LibraryZoomContext.SHELVES.defaultMode
+
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -700,63 +876,130 @@ fun LibraryAndShelvesScreen(
                                             OutlinedButton(onClick = if (hasAudioPermission) onAutoRescan else onScanDevice) {
                                                 Text("Scan")
                                             }
+                                            OutlinedButton(onClick = { showSongDetectorDialog = true }) {
+                                                Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Detect")
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     } else {
+                        // Filing Tabs with Small Song Detector right beside 03 // ARTISTS and 06 // SHELVES
                         item {
-                            FlowRow(
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                val indexTabs = listOf(
+                                val topRowTabs = listOf(
                                     Triple("01", "ALL", Color(0xFFCCFF00)),
                                     Triple("02", "ALBUMS", Color(0xFFFFD84D)),
-                                    Triple("03", "ARTISTS", Color(0xFFC7B8FF)),
+                                    Triple("03", "ARTISTS", Color(0xFFC7B8FF))
+                                )
+                                val bottomRowTabs = listOf(
                                     Triple("04", "FOLDERS", Color(0xFF4BE3B0)),
                                     Triple("05", "SONGS", Color(0xFF7CD4FF)),
                                     Triple("06", "SHELVES", Color(0xFFFFB58A))
                                 )
-                                indexTabs.forEach { (num, label, tabColor) ->
-                                    val active = activeIndexTab == num
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
-                                            .background(if (active) tabColor else tokens.palette.surface)
-                                            .border(
-                                                width = if (active) 2.4.dp else 1.6.dp,
-                                                color = if (active) Color(0xFF111111) else tokens.palette.borderColor,
-                                                shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
-                                            )
-                                            .bouncyClick {
-                                                activeIndexTab = num
-                                                selectedGroupKey = null
-                                                selectedArtistAlbumKey = null
-                                                when (num) {
-                                                    "01" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = null }
-                                                    "02" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALBUMS }
-                                                    "03" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ARTISTS }
-                                                    "04" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.FOLDERS }
-                                                    "05" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALL_SONGS }
-                                                    "06" -> { rootShowcaseMode = "SHELVES"; activeCategory = null }
+
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    topRowTabs.forEach { (num, label, tabColor) ->
+                                        val active = activeIndexTab == num
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                                .background(if (active) tabColor else tokens.palette.surface)
+                                                .border(
+                                                    width = if (active) 2.4.dp else 1.6.dp,
+                                                    color = if (active) Color(0xFF111111) else tokens.palette.borderColor,
+                                                    shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
+                                                )
+                                                .bouncyClick {
+                                                    activeIndexTab = num
+                                                    selectedGroupKey = null
+                                                    selectedArtistAlbumKey = null
+                                                    when (num) {
+                                                        "01" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = null }
+                                                        "02" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALBUMS }
+                                                        "03" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ARTISTS }
+                                                    }
                                                 }
-                                            }
-                                            .padding(horizontal = 9.dp, vertical = 6.dp)
-                                            .testTag("filing_tab_$num")
-                                    ) {
-                                        Text(
-                                            text = "$num // $label",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = tokens.monoFont,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = 10.sp
-                                            ),
-                                            color = if (active) Color(0xFF111111) else tokens.palette.ink
-                                        )
+                                                .padding(horizontal = 9.dp, vertical = 6.dp)
+                                                .testTag("filing_tab_$num")
+                                        ) {
+                                            Text(
+                                                text = "$num // $label",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = tokens.monoFont,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 10.sp
+                                                ),
+                                                color = if (active) Color(0xFF111111) else tokens.palette.ink
+                                            )
+                                        }
                                     }
+                                    // Small Song Detector right beside 03 // ARTISTS
+                                    CompactSongDetectorPill(
+                                        label = "ID",
+                                        accentColor = Color(0xFFC7B8FF),
+                                        onClick = { showSongDetectorDialog = true },
+                                        modifier = Modifier.testTag("song_detector_beside_artists")
+                                    )
+                                }
+
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    bottomRowTabs.forEach { (num, label, tabColor) ->
+                                        val active = activeIndexTab == num
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                                .background(if (active) tabColor else tokens.palette.surface)
+                                                .border(
+                                                    width = if (active) 2.4.dp else 1.6.dp,
+                                                    color = if (active) Color(0xFF111111) else tokens.palette.borderColor,
+                                                    shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
+                                                )
+                                                .bouncyClick {
+                                                    activeIndexTab = num
+                                                    selectedGroupKey = null
+                                                    selectedArtistAlbumKey = null
+                                                    when (num) {
+                                                        "04" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.FOLDERS }
+                                                        "05" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALL_SONGS }
+                                                        "06" -> { rootShowcaseMode = "SHELVES"; activeCategory = null }
+                                                    }
+                                                }
+                                                .padding(horizontal = 9.dp, vertical = 6.dp)
+                                                .testTag("filing_tab_$num")
+                                        ) {
+                                            Text(
+                                                text = "$num // $label",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = tokens.monoFont,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 10.sp
+                                                ),
+                                                color = if (active) Color(0xFF111111) else tokens.palette.ink
+                                            )
+                                        }
+                                    }
+                                    // Small Song Detector right beside 06 // SHELVES
+                                    CompactSongDetectorPill(
+                                        label = "DETECT",
+                                        accentColor = Color(0xFFCCFF00),
+                                        onClick = { showSongDetectorDialog = true },
+                                        modifier = Modifier.testTag("song_detector_beside_shelves")
+                                    )
                                 }
                             }
                         }
@@ -875,8 +1118,8 @@ fun LibraryAndShelvesScreen(
                                     "$albumCount ALBUMS",
                                     "$artistCount ARTISTS",
                                     formatTotalRuntime(cleanTracks).uppercase(Locale.US),
-                                    "VIEW: ${viewModeLabel(libraryViewMode)}",
-                                    "PINCH TO ZOOM"
+                                    "${currentZoomContext.label}: ${viewModeLabel(activeViewMode, isShelfContext = currentZoomContext == LibraryZoomContext.SHELVES)}",
+                                    "PER-SCREEN PINCH ZOOM"
                                 )
                             )
                         }
@@ -908,13 +1151,23 @@ fun LibraryAndShelvesScreen(
                                 ShelfControlsBar(
                                     shelfStyleId = shelfStyleId,
                                     spineViewEnabled = spineViewEnabled,
+                                    unlockedDecorCount = shelfDecor.count { it.isUnlocked },
+                                    totalDecorCount = shelfDecor.size,
+                                    searchQuery = shelfSearchQuery,
+                                    onSearchQueryChange = { shelfSearchQuery = it },
                                     onChangeStyle = onChangeShelfStyle,
                                     onToggleSpine = onToggleSpineView,
                                     onAutoSort = onAutoSortShelves
                                 )
                             }
                             items(shelves, key = { "root_shelf_${it.id}" }) { shelf ->
-                                val itemsOnShelf = shelfItems.filter { it.shelfId == shelf.id }
+                                val itemsOnShelf = shelfItems
+                                    .filter { it.shelfId == shelf.id }
+                                    .filter {
+                                        shelfSearchQuery.isBlank() ||
+                                            it.title.contains(shelfSearchQuery, ignoreCase = true) ||
+                                            it.artist.contains(shelfSearchQuery, ignoreCase = true)
+                                    }
                                 val decorOnShelf = shelfDecor.filter { it.shelfId == shelf.id }
                                 ShelfDisplayCard(
                                     shelf = shelf,
@@ -923,7 +1176,7 @@ fun LibraryAndShelvesScreen(
                                     decor = decorOnShelf,
                                     shelfStyleId = shelfStyleId,
                                     spineView = spineViewEnabled,
-                                    sleevesPerRow = if (isLargeTablet) 5 else if (isTablet) 4 else 3,
+                                    sleevesPerRow = resolveShelfSleevesPerRow(shelvesViewMode, isTablet, isLargeTablet),
                                     onInspectItem = { inspectedItem = it },
                                     onUnlockDecor = onUnlockDecor
                                 )
@@ -972,8 +1225,8 @@ fun LibraryAndShelvesScreen(
 
                         else -> {
                             val cols = when {
-                                libraryViewMode == "LIST" || libraryViewMode == "COMPACT" -> if (isTablet) 2 else 1
-                                else -> resolveGridColumns(libraryViewMode, isTablet, isLargeTablet)
+                                rootCatsViewMode == "LIST" || rootCatsViewMode == "COMPACT" -> if (isTablet) 2 else 1
+                                else -> resolveGridColumns(rootCatsViewMode, isTablet, isLargeTablet)
                             }
                             if (cols == 1) {
                                 items(visibleCats, key = { it.tab.name }) { meta ->
@@ -981,7 +1234,7 @@ fun LibraryAndShelvesScreen(
                                     PowerampCategoryRow(
                                         meta = meta,
                                         count = if (showTrackCounters) count else -1,
-                                        compact = libraryViewMode == "COMPACT",
+                                        compact = rootCatsViewMode == "COMPACT",
                                         onClick = {
                                             activeCategory = meta.tab
                                             selectedGroupKey = null
@@ -1001,12 +1254,12 @@ fun LibraryAndShelvesScreen(
                                     ) {
                                         rowCats.forEach { meta ->
                                             val count = categoryCountFor(meta.tab, cleanTracks, playlists, shelfItems)
-                                            if (libraryViewMode == "LIST" || libraryViewMode == "COMPACT") {
+                                            if (rootCatsViewMode == "LIST" || rootCatsViewMode == "COMPACT") {
                                                 Box(modifier = Modifier.weight(1f)) {
                                                     PowerampCategoryRow(
                                                         meta = meta,
                                                         count = if (showTrackCounters) count else -1,
-                                                        compact = libraryViewMode == "COMPACT",
+                                                        compact = rootCatsViewMode == "COMPACT",
                                                         onClick = {
                                                             activeCategory = meta.tab
                                                             selectedGroupKey = null
@@ -1049,6 +1302,19 @@ fun LibraryAndShelvesScreen(
                     cat == LibraryFilterTab.ALBUMS_BY_ARTIST ||
                     cat == LibraryFilterTab.COMPOSERS
 
+                val albumsViewMode = contextZoomModes[LibraryZoomContext.ALBUMS] ?: LibraryZoomContext.ALBUMS.defaultMode
+                val artistsViewMode = contextZoomModes[LibraryZoomContext.ARTISTS] ?: LibraryZoomContext.ARTISTS.defaultMode
+                val foldersViewMode = contextZoomModes[LibraryZoomContext.FOLDERS] ?: LibraryZoomContext.FOLDERS.defaultMode
+                val genresViewMode = contextZoomModes[LibraryZoomContext.GENRES_YEARS] ?: LibraryZoomContext.GENRES_YEARS.defaultMode
+                val shelvesViewMode = contextZoomModes[LibraryZoomContext.SHELVES] ?: LibraryZoomContext.SHELVES.defaultMode
+
+                val activeTracksViewMode = when (currentZoomContext) {
+                    LibraryZoomContext.TRACKS_ALBUM -> contextZoomModes[LibraryZoomContext.TRACKS_ALBUM] ?: LibraryZoomContext.TRACKS_ALBUM.defaultMode
+                    LibraryZoomContext.TRACKS_ARTIST -> contextZoomModes[LibraryZoomContext.TRACKS_ARTIST] ?: LibraryZoomContext.TRACKS_ARTIST.defaultMode
+                    LibraryZoomContext.TRACKS_FOLDER -> contextZoomModes[LibraryZoomContext.TRACKS_FOLDER] ?: LibraryZoomContext.TRACKS_FOLDER.defaultMode
+                    else -> contextZoomModes[LibraryZoomContext.TRACKS_ALL] ?: LibraryZoomContext.TRACKS_ALL.defaultMode
+                }
+
                 fun artistFamilyKeyFor(t: TrackEntity): String = when (cat) {
                     LibraryFilterTab.ALBUM_ARTISTS -> t.albumArtist.ifBlank { t.artist }.ifBlank { "Unknown Artist" }
                     LibraryFilterTab.COMPOSERS -> t.composer.ifBlank { t.artist }.ifBlank { "Unknown Composer" }
@@ -1087,7 +1353,7 @@ fun LibraryAndShelvesScreen(
                     }
                 }
 
-                val gridCols = resolveGridColumns(libraryViewMode, isTablet, isLargeTablet)
+                val gridCols = resolveGridColumns(activeViewMode, isTablet, isLargeTablet)
                 val fastScrollEntries = remember(
                     cat, selectedGroupKey, selectedArtistAlbumKey, currentTrackListForActions, filteredTracks, gridCols, effectiveReverse
                 ) {
@@ -1179,13 +1445,14 @@ fun LibraryAndShelvesScreen(
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         OrngPillBadge(
-                                            text = viewModeLabel(libraryViewMode),
+                                            text = viewModeLabel(activeViewMode, isShelfContext = currentZoomContext == LibraryZoomContext.SHELVES),
                                             useMono = true,
                                             bgColor = Color(0xFF7CD4FF),
                                             contentColor = Color(0xFF111111),
                                             modifier = Modifier.bouncyClick {
-                                                val idx = libraryZoomOrder.indexOf(libraryViewMode).coerceAtLeast(0)
-                                                applyZoomMode(libraryZoomOrder[(idx + 1) % libraryZoomOrder.size])
+                                                val steps = currentZoomContext.supportedModes
+                                                val idx = steps.indexOf(activeViewMode).coerceAtLeast(0)
+                                                applyZoomMode(currentZoomContext, steps[(idx + 1) % steps.size])
                                             }
                                         )
                                         if (!(cat == LibraryFilterTab.ALBUMS && selectedGroupKey != null) && selectedArtistAlbumKey == null) {
@@ -1242,7 +1509,7 @@ fun LibraryAndShelvesScreen(
                                         val subLine = if (selectedArtistAlbumKey != null) {
                                             "${selectedGroupKey ?: ""} · ${currentTrackListForActions.size} tracks · $runtimeStr"
                                         } else {
-                                            "${currentTrackListForActions.size} songs · $runtimeStr · Pinch to zoom"
+                                            "${currentTrackListForActions.size} songs · $runtimeStr · ${currentZoomContext.label} zoom"
                                         }
                                         Text(
                                             text = subLine,
@@ -1438,13 +1705,23 @@ fun LibraryAndShelvesScreen(
                                     ShelfControlsBar(
                                         shelfStyleId = shelfStyleId,
                                         spineViewEnabled = spineViewEnabled,
+                                        unlockedDecorCount = shelfDecor.count { it.isUnlocked },
+                                        totalDecorCount = shelfDecor.size,
+                                        searchQuery = shelfSearchQuery,
+                                        onSearchQueryChange = { shelfSearchQuery = it },
                                         onChangeStyle = onChangeShelfStyle,
                                         onToggleSpine = onToggleSpineView,
                                         onAutoSort = onAutoSortShelves
                                     )
                                 }
                                 items(shelves, key = { it.id }) { shelf ->
-                                    val itemsOnShelf = shelfItems.filter { it.shelfId == shelf.id }
+                                    val itemsOnShelf = shelfItems
+                                        .filter { it.shelfId == shelf.id }
+                                        .filter {
+                                            shelfSearchQuery.isBlank() ||
+                                                it.title.contains(shelfSearchQuery, ignoreCase = true) ||
+                                                it.artist.contains(shelfSearchQuery, ignoreCase = true)
+                                        }
                                     val decorOnShelf = shelfDecor.filter { it.shelfId == shelf.id }
                                     ShelfDisplayCard(
                                         shelf = shelf,
@@ -1453,7 +1730,7 @@ fun LibraryAndShelvesScreen(
                                         decor = decorOnShelf,
                                         shelfStyleId = shelfStyleId,
                                         spineView = spineViewEnabled,
-                                        sleevesPerRow = if (isLargeTablet) 5 else if (isTablet) 4 else 3,
+                                        sleevesPerRow = resolveShelfSleevesPerRow(shelvesViewMode, isTablet, isLargeTablet),
                                         onInspectItem = { inspectedItem = it },
                                         onUnlockDecor = onUnlockDecor
                                     )
@@ -1526,7 +1803,8 @@ fun LibraryAndShelvesScreen(
                                 PastelGroupOrDrilldown(
                                     grouped = grouped,
                                     selectedKey = selectedGroupKey,
-                                    viewMode = libraryViewMode,
+                                    groupViewMode = albumsViewMode,
+                                    tracksViewMode = activeTracksViewMode,
                                     isTablet = isTablet,
                                     isLargeTablet = isLargeTablet,
                                     subtitleFor = { list -> "${list.first().artist} · ${list.size} tracks" },
@@ -1563,7 +1841,7 @@ fun LibraryAndShelvesScreen(
                                     )
                                     RenderTracksByViewMode(
                                         tracks = albumTracks,
-                                        viewMode = libraryViewMode,
+                                        viewMode = activeTracksViewMode,
                                         isTablet = isTablet,
                                         isLargeTablet = isLargeTablet,
                                         query = query,
@@ -1649,7 +1927,7 @@ fun LibraryAndShelvesScreen(
                                         }
                                         val albumEntries = artistAlbums.entries.toList()
                                         val albumCols = resolveGridColumns(
-                                            viewMode = if (libraryViewMode == "LIST") "GRID_2" else libraryViewMode,
+                                            viewMode = albumsViewMode,
                                             isTablet = isTablet,
                                             isLargeTablet = isLargeTablet
                                         )
@@ -1660,7 +1938,7 @@ fun LibraryAndShelvesScreen(
                                                     subtitle = "${albList.firstOrNull()?.year?.takeIf { it > 0 } ?: "Album"} · ${albList.size} tracks",
                                                     countText = "${albList.size}",
                                                     albumTracks = albList,
-                                                    compact = libraryViewMode == "COMPACT",
+                                                    compact = albumsViewMode == "COMPACT",
                                                     isFolderMode = false,
                                                     onOpen = { selectedArtistAlbumKey = albName },
                                                     onPlayAll = { albList.firstOrNull()?.let { onPlayTrack(it, albList) } }
@@ -1708,7 +1986,7 @@ fun LibraryAndShelvesScreen(
                                     }
                                     RenderTracksByViewMode(
                                         tracks = artistTracks,
-                                        viewMode = libraryViewMode,
+                                        viewMode = activeTracksViewMode,
                                         isTablet = isTablet,
                                         isLargeTablet = isLargeTablet,
                                         query = query,
@@ -1733,7 +2011,8 @@ fun LibraryAndShelvesScreen(
                                     PastelGroupOrDrilldown(
                                         grouped = groupedByArtist,
                                         selectedKey = null,
-                                        viewMode = libraryViewMode,
+                                        groupViewMode = artistsViewMode,
+                                        tracksViewMode = activeTracksViewMode,
                                         isTablet = isTablet,
                                         isLargeTablet = isLargeTablet,
                                         subtitleFor = { list -> "${list.map { it.album }.distinct().size} albums · ${list.size} tracks" },
@@ -1768,7 +2047,8 @@ fun LibraryAndShelvesScreen(
                                 PastelGroupOrDrilldown(
                                     grouped = grouped,
                                     selectedKey = selectedGroupKey,
-                                    viewMode = libraryViewMode,
+                                    groupViewMode = genresViewMode,
+                                    tracksViewMode = activeTracksViewMode,
                                     isTablet = isTablet,
                                     isLargeTablet = isLargeTablet,
                                     subtitleFor = { list -> "${list.size} tracks · ${formatTotalRuntime(list)}" },
@@ -1798,7 +2078,8 @@ fun LibraryAndShelvesScreen(
                                 PastelGroupOrDrilldown(
                                     grouped = grouped,
                                     selectedKey = selectedGroupKey,
-                                    viewMode = libraryViewMode,
+                                    groupViewMode = genresViewMode,
+                                    tracksViewMode = activeTracksViewMode,
                                     isTablet = isTablet,
                                     isLargeTablet = isLargeTablet,
                                     subtitleFor = { list -> "${list.size} tracks · ${formatTotalRuntime(list)}" },
@@ -1829,7 +2110,8 @@ fun LibraryAndShelvesScreen(
                                 PastelGroupOrDrilldown(
                                     grouped = grouped,
                                     selectedKey = selectedGroupKey,
-                                    viewMode = libraryViewMode,
+                                    groupViewMode = foldersViewMode,
+                                    tracksViewMode = activeTracksViewMode,
                                     isTablet = isTablet,
                                     isLargeTablet = isLargeTablet,
                                     subtitleFor = { list -> "${list.size} files · ${list.count { it.isHiRes }} Hi-Res" },
@@ -1879,7 +2161,7 @@ fun LibraryAndShelvesScreen(
                                 } else {
                                     RenderTracksByViewMode(
                                         tracks = currentTrackListForActions,
-                                        viewMode = libraryViewMode,
+                                        viewMode = activeTracksViewMode,
                                         isTablet = isTablet,
                                         isLargeTablet = isLargeTablet,
                                         query = query,
@@ -1933,7 +2215,6 @@ fun LibraryAndShelvesScreen(
                 .align(Alignment.TopCenter)
                 .padding(top = statusBarTop + 56.dp)
         ) {
-            val activeStep = libraryZoomOrder.indexOf(libraryViewMode).coerceAtLeast(0)
             Column(
                 modifier = Modifier
                     .clip(RoundedCornerShape(14.dp))
@@ -1953,17 +2234,50 @@ fun LibraryAndShelvesScreen(
                     color = Color(0xFFCCFF00)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    libraryZoomOrder.indices.forEach { idx ->
+                    pinchHudSteps.indices.forEach { idx ->
                         Box(
                             modifier = Modifier
-                                .size(width = if (idx == activeStep) 16.dp else 6.dp, height = 6.dp)
+                                .size(width = if (idx == pinchHudStepIndex) 16.dp else 6.dp, height = 6.dp)
                                 .clip(CircleShape)
-                                .background(if (idx == activeStep) Color(0xFFCCFF00) else Color(0xFF3E4254))
+                                .background(if (idx == pinchHudStepIndex) Color(0xFFCCFF00) else Color(0xFF3E4254))
                         )
                     }
                 }
             }
         }
+    }
+
+    // FULL-BLEED SONG DETECTOR MODAL (Triggered beside 03 // ARTISTS and 06 // SHELVES)
+    if (showSongDetectorDialog) {
+        LibrarySongDetectorModal(
+            tracks = cleanTracks,
+            lyricsByTrack = lyricsByTrack,
+            onDismiss = { showSongDetectorDialog = false },
+            onPlayLocalTrack = { track, queue ->
+                showSongDetectorDialog = false
+                onPlayTrack(track, queue)
+            },
+            onOpenAlbum = { albumName ->
+                showSongDetectorDialog = false
+                rootShowcaseMode = "CATEGORIES"
+                activeIndexTab = "02"
+                activeCategory = LibraryFilterTab.ALBUMS
+                selectedGroupKey = albumName
+                selectedArtistAlbumKey = null
+            },
+            onOpenArtist = { artistName ->
+                showSongDetectorDialog = false
+                rootShowcaseMode = "CATEGORIES"
+                activeIndexTab = "03"
+                activeCategory = LibraryFilterTab.ARTISTS
+                selectedGroupKey = artistName
+                selectedArtistAlbumKey = null
+            },
+            onOpenStreamTab = {
+                showSongDetectorDialog = false
+                onOpenYouTubeMusic()
+            }
+        )
     }
 
     if (showStudioToolsSheet) {
@@ -2063,6 +2377,15 @@ fun LibraryAndShelvesScreen(
                                     }
                                 )
                                 NeoBrutalOptionPill(
+                                    label = "SONG DETECTOR",
+                                    selected = true,
+                                    selectedColor = Color(0xFFC7B8FF),
+                                    onClick = {
+                                        showStudioToolsSheet = false
+                                        showSongDetectorDialog = true
+                                    }
+                                )
+                                NeoBrutalOptionPill(
                                     label = "ANALYTICS",
                                     selected = true,
                                     selectedColor = Color(0xFF7CD4FF),
@@ -2137,7 +2460,7 @@ fun LibraryAndShelvesScreen(
                 Column(modifier = Modifier.fillMaxSize()) {
                     LibraryModalHeader(
                         title = "LIBRARY OPTIONS",
-                        subtitle = "LAYOUT · SORT · CATEGORIES · SCANNER",
+                        subtitle = "PER-SCREEN LAYOUT · SORT · CATEGORIES · SCANNER",
                         headerBg = Color(0xFFCCFF00),
                         onClose = { showListOptionsDialog = false }
                     )
@@ -2362,32 +2685,83 @@ fun LibraryAndShelvesScreen(
 
                                     item {
                                         OrngCard(containerColor = tokens.palette.surface) {
+                                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        "INDEPENDENT PER-SCREEN VIEW MODES",
+                                                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                        color = tokens.palette.ink
+                                                    )
+                                                    OrngPillBadge(
+                                                        text = "RESET ALL",
+                                                        bgColor = Color(0xFFFF9DE2),
+                                                        contentColor = Color(0xFF111111),
+                                                        useMono = true,
+                                                        modifier = Modifier.bouncyClick {
+                                                            LibraryZoomContext.entries.forEach { ctx ->
+                                                                contextZoomModes[ctx] = ctx.defaultMode
+                                                            }
+                                                        }
+                                                    )
+                                                }
+
+                                                LibraryZoomContext.entries.forEach { ctx ->
+                                                    val selectedForCtx = contextZoomModes[ctx] ?: ctx.defaultMode
+                                                    val isCurrentCtx = ctx == currentZoomContext
+                                                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = ctx.label,
+                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                    fontFamily = tokens.monoFont,
+                                                                    fontWeight = FontWeight.Black
+                                                                ),
+                                                                color = if (isCurrentCtx) tokens.palette.accent else tokens.palette.inkMuted
+                                                            )
+                                                            if (isCurrentCtx) {
+                                                                OrngPillBadge(
+                                                                    text = "ACTIVE",
+                                                                    bgColor = Color(0xFFCCFF00),
+                                                                    contentColor = Color(0xFF111111),
+                                                                    useMono = true
+                                                                )
+                                                            }
+                                                        }
+                                                        FlowRow(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                        ) {
+                                                            ctx.supportedModes.forEach { modeId ->
+                                                                NeoBrutalOptionPill(
+                                                                    label = viewModeLabel(modeId, isShelfContext = ctx == LibraryZoomContext.SHELVES),
+                                                                    selected = selectedForCtx == modeId,
+                                                                    selectedColor = Color(0xFF7CD4FF),
+                                                                    onClick = { applyZoomMode(ctx, modeId) }
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    item {
+                                        OrngCard(containerColor = tokens.palette.surface) {
                                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                                 Text(
-                                                    "LIST DENSITY & SORT ORDER (OR PINCH LISTS)",
+                                                    "SORT ORDER & DISPLAY FLAGS",
                                                     style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                                     color = tokens.palette.ink
                                                 )
-                                                FlowRow(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    listOf(
-                                                        "LIST" to "List",
-                                                        "COMPACT" to "Compact",
-                                                        "GRID_2" to "Grid 2",
-                                                        "GRID_3" to "Grid 3",
-                                                        "GRID_4" to "Dense Grid"
-                                                    ).forEach { (id, lbl) ->
-                                                        NeoBrutalOptionPill(
-                                                            label = lbl,
-                                                            selected = libraryViewMode == id,
-                                                            selectedColor = Color(0xFF7CD4FF),
-                                                            onClick = { applyZoomMode(id) }
-                                                        )
-                                                    }
-                                                }
                                                 FlowRow(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2635,8 +3009,9 @@ fun LibraryAndShelvesScreen(
             albumTracks = albumTracks,
             shelves = shelves,
             onDismiss = { inspectedItem = null },
-            onPlayAlbum = {
-                albumTracks.firstOrNull()?.let { onPlayTrack(it, albumTracks) }
+            onPlayAlbum = { startTrack ->
+                val lead = startTrack ?: albumTracks.firstOrNull()
+                if (lead != null) onPlayTrack(lead, albumTracks)
                 inspectedItem = null
             },
             onMoveToShelf = { targetShelfId ->
@@ -2754,6 +3129,369 @@ fun LibraryAndShelvesScreen(
                                         batchTagFolderTarget = null
                                     }
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full-Bleed Neo-Brutalist Song Detector Modal:
+ * Listens via Android `SpeechRecognizer` (or manual lyric phrase input) and matches
+ * against both your Offline Library (`tracks` + `lyricsByTrack`) and Online Stream Search.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibrarySongDetectorModal(
+    tracks: List<TrackEntity>,
+    lyricsByTrack: Map<String, LyricsEntity>,
+    onDismiss: () -> Unit,
+    onPlayLocalTrack: (TrackEntity, List<TrackEntity>) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenStreamTab: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val context = LocalContext.current
+    val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    var isListening by remember { mutableStateOf(false) }
+    var heardPhrase by remember { mutableStateOf("") }
+    var statusLabel by remember { mutableStateOf("TAP LISTEN TO DETECT PLAYING SONG") }
+    var onlineMatches by remember { mutableStateOf<List<YtMusicItem>>(emptyList()) }
+    var searchingOnline by remember { mutableStateOf(false) }
+
+    val speechRecognizer = remember(context) {
+        runCatching {
+            if (SpeechRecognizer.isRecognitionAvailable(context)) {
+                SpeechRecognizer.createSpeechRecognizer(context)
+            } else null
+        }.getOrNull()
+    }
+
+    DisposableEffect(speechRecognizer) {
+        onDispose {
+            runCatching {
+                speechRecognizer?.stopListening()
+                speechRecognizer?.destroy()
+            }
+        }
+    }
+
+    fun startListening() {
+        val sr = speechRecognizer ?: run {
+            statusLabel = "Speech recognizer unavailable — type a lyric below"
+            return
+        }
+        isListening = true
+        statusLabel = "LISTENING TO VOCALS / MUSIC..."
+        sr.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                statusLabel = "MIC ARMED — SING OR HOLD NEAR SPEAKER..."
+            }
+            override fun onBeginningOfSpeech() {
+                statusLabel = "CAPTURING VOCALS..."
+            }
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {
+                statusLabel = "MATCHING SONG..."
+            }
+            override fun onError(error: Int) {
+                isListening = false
+                statusLabel = when (error) {
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Grant microphone permission to detect songs"
+                    SpeechRecognizer.ERROR_NO_MATCH -> "No clear vocals heard — tap Listen to retry"
+                    else -> "Listening interrupted — tap Listen or type lyrics below"
+                }
+            }
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!partial.isNullOrBlank()) {
+                    heardPhrase = partial
+                }
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+            override fun onResults(results: Bundle?) {
+                isListening = false
+                val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
+                if (!spoken.isNullOrBlank()) {
+                    heardPhrase = spoken
+                    statusLabel = "DETECTED: \"$spoken\""
+                } else {
+                    statusLabel = "Could not transcribe — try closer to speaker"
+                }
+            }
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        runCatching { sr.startListening(intent) }.onFailure {
+            isListening = false
+            statusLabel = "Grant microphone permission to detect songs"
+        }
+    }
+
+    fun stopListening() {
+        isListening = false
+        runCatching { speechRecognizer?.stopListening() }
+    }
+
+    LaunchedEffect(heardPhrase) {
+        val clean = heardPhrase.trim()
+        if (clean.length < 3) {
+            onlineMatches = emptyList()
+            return@LaunchedEffect
+        }
+        delay(350L)
+        searchingOnline = true
+        onlineMatches = runCatching {
+            YouTubeMusicService.searchMusic(clean, videosOnly = false).take(6)
+        }.getOrDefault(emptyList())
+        searchingOnline = false
+    }
+
+    val localMatches = remember(heardPhrase, tracks, lyricsByTrack) {
+        val q = heardPhrase.trim().lowercase(Locale.US)
+        if (q.length < 2) emptyList()
+        else {
+            val qTokens = q.split(Regex("\\s+")).filter { it.length >= 2 }
+            tracks.mapNotNull { t ->
+                val titleLow = t.title.lowercase(Locale.US)
+                val artistLow = t.artist.lowercase(Locale.US)
+                val lrcLow = lyricsByTrack[t.id]?.lrcText?.lowercase(Locale.US).orEmpty()
+                var score = 0
+                if (titleLow.contains(q)) score += 60
+                if (artistLow.contains(q)) score += 45
+                if (lrcLow.contains(q)) score += 70
+                for (tok in qTokens) {
+                    if (titleLow.contains(tok)) score += 18
+                    if (artistLow.contains(tok)) score += 14
+                    if (lrcLow.contains(tok)) score += 20
+                }
+                if (score >= 18) (t to score.coerceAtMost(99)) else null
+            }
+                .sortedByDescending { it.second }
+                .take(8)
+        }
+    }
+
+    val pulseTransition = rememberInfiniteTransition(label = "detectorPulse")
+    val barA by pulseTransition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = if (isListening) 1f else 0.30f,
+        animationSpec = infiniteRepeatable(tween(340, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "dA"
+    )
+    val barB by pulseTransition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = if (isListening) 0.20f else 0.35f,
+        animationSpec = infiniteRepeatable(tween(460, easing = LinearEasing), RepeatMode.Reverse),
+        label = "dB"
+    )
+
+    BounzeFullBleedDialog(onDismissRequest = { stopListening(); onDismiss() }, lightStatusBarIcons = true) {
+        OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().imePadding()) {
+                LibraryModalHeader(
+                    title = "SONG DETECTOR",
+                    subtitle = "VOCAL & LYRIC AUDIO RECOGNIZER",
+                    headerBg = Color(0xFFC7B8FF),
+                    onClose = { stopListening(); onDismiss() }
+                )
+                LazyColumn(
+                    modifier = Modifier.weight(1f).brutalElasticOverscroll(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = navBottomInset + 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        OrngCard(containerColor = Color(0xFF14151E)) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.height(26.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.Bottom
+                                ) {
+                                    listOf(barA, barB, barA, barB, barA).forEach { lvl ->
+                                        Box(
+                                            modifier = Modifier
+                                                .width(6.dp)
+                                                .fillMaxHeight(lvl)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(Color(0xFFCCFF00))
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = statusLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = Color(0xFFCCFF00),
+                                    textAlign = TextAlign.Center
+                                )
+                                BrutalMechanicalButton(
+                                    onClick = { if (isListening) stopListening() else startListening() },
+                                    containerColor = if (isListening) Color(0xFFFF6B6B) else Color(0xFFCCFF00),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(
+                                            imageVector = if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                            contentDescription = null,
+                                            tint = Color(0xFF111111)
+                                        )
+                                        Text(
+                                            text = if (isListening) "STOP LISTENING" else "LISTEN & IDENTIFY SONG",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black
+                                            ),
+                                            color = Color(0xFF111111)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(tokens.palette.surface)
+                                .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 11.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tokens.palette.accent)
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (heardPhrase.isEmpty()) {
+                                        Text("Or type heard lyrics / title...", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.inkMuted)
+                                    }
+                                    BasicTextField(
+                                        value = heardPhrase,
+                                        onValueChange = { heardPhrase = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.Bold),
+                                        cursorBrush = SolidColor(tokens.palette.accent),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                if (heardPhrase.isNotEmpty()) {
+                                    Icon(
+                                        Icons.Rounded.Clear,
+                                        contentDescription = "Clear",
+                                        tint = tokens.palette.ink,
+                                        modifier = Modifier.size(18.dp).clickable { heardPhrase = "" }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (localMatches.isNotEmpty()) {
+                        item {
+                            Text(
+                                "OFFLINE LIBRARY MATCHES (${localMatches.size})",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = tokens.palette.ink
+                            )
+                        }
+                        items(localMatches, key = { "det_loc_${it.first.id}" }) { (track, confidence) ->
+                            OrngCard(
+                                containerColor = tokens.palette.surface,
+                                onClick = { onPlayLocalTrack(track, tracks) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    GenerativeAlbumCover(track = track, size = 46.dp, cornerRadius = 8.dp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(track.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${track.artist} · ${track.album}", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                                            OrngPillBadge(text = "$confidence% MATCH", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
+                                            OrngPillBadge(
+                                                text = "ALBUM",
+                                                bgColor = Color(0xFFFFD84D),
+                                                contentColor = Color(0xFF111111),
+                                                useMono = true,
+                                                modifier = Modifier.clickable { onOpenAlbum(track.album) }
+                                            )
+                                            OrngPillBadge(
+                                                text = "ARTIST",
+                                                bgColor = Color(0xFFC7B8FF),
+                                                contentColor = Color(0xFF111111),
+                                                useMono = true,
+                                                modifier = Modifier.clickable { onOpenArtist(track.artist) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (searchingOnline) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = tokens.palette.accent)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Searching online stream catalog...", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                            }
+                        }
+                    } else if (onlineMatches.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "ONLINE STREAM MATCHES (${onlineMatches.size})",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = tokens.palette.ink
+                                )
+                                OrngPillBadge(
+                                    text = "OPEN STREAM",
+                                    bgColor = Color(0xFF7CD4FF),
+                                    contentColor = Color(0xFF111111),
+                                    useMono = true,
+                                    modifier = Modifier.clickable { onOpenStreamTab() }
+                                )
+                            }
+                        }
+                        items(onlineMatches, key = { "det_on_${it.videoId}" }) { item ->
+                            OrngCard(containerColor = tokens.palette.surface2, onClick = onOpenStreamTab) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${item.artist} · ${item.album}", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    OrngPillBadge(text = "STREAM", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
+                                }
                             }
                         }
                     }
@@ -3190,10 +3928,15 @@ private fun FastAlphabetScroller(
 private fun ShelfControlsBar(
     shelfStyleId: String,
     spineViewEnabled: Boolean,
+    unlockedDecorCount: Int = 0,
+    totalDecorCount: Int = 0,
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
     onChangeStyle: (String) -> Unit,
     onToggleSpine: () -> Unit,
     onAutoSort: (String) -> Unit
 ) {
+    val tokens = LocalOrngTokens.current
     var showSortMenu by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(
@@ -3209,7 +3952,11 @@ private fun ShelfControlsBar(
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             OutlinedButton(onClick = onToggleSpine, modifier = Modifier.testTag("toggle_spine_view")) {
                 Icon(
                     imageVector = if (spineViewEnabled) Icons.Rounded.ViewModule else Icons.Rounded.ViewColumn,
@@ -3235,6 +3982,47 @@ private fun ShelfControlsBar(
                             }
                         )
                     }
+                }
+            }
+            if (totalDecorCount > 0) {
+                OrngPillBadge(
+                    text = "DECOR $unlockedDecorCount/$totalDecorCount",
+                    bgColor = Color(0xFFFFD84D),
+                    contentColor = Color(0xFF111111),
+                    useMono = true
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(tokens.palette.surface)
+                .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.inkMuted, modifier = Modifier.size(16.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (searchQuery.isEmpty()) {
+                        Text("Filter shelf editions...", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(color = tokens.palette.ink, fontWeight = FontWeight.Bold),
+                        cursorBrush = SolidColor(tokens.palette.accent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (searchQuery.isNotEmpty()) {
+                    Icon(
+                        Icons.Rounded.Clear,
+                        contentDescription = "Clear",
+                        tint = tokens.palette.ink,
+                        modifier = Modifier.size(16.dp).clickable { onSearchQueryChange("") }
+                    )
                 }
             }
         }
@@ -3537,7 +4325,7 @@ private fun ShelfInspectionModal(
     albumTracks: List<TrackEntity>,
     shelves: List<ShelfEntity>,
     onDismiss: () -> Unit,
-    onPlayAlbum: () -> Unit,
+    onPlayAlbum: (startTrack: TrackEntity?) -> Unit,
     onMoveToShelf: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
@@ -3565,7 +4353,7 @@ private fun ShelfInspectionModal(
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             BrutalMechanicalButton(
-                                onClick = onPlayAlbum,
+                                onClick = { onPlayAlbum(null) },
                                 containerColor = Color(0xFFCCFF00),
                                 modifier = Modifier.weight(1f).height(48.dp)
                             ) {
@@ -3582,14 +4370,33 @@ private fun ShelfInspectionModal(
                     }
                     item {
                         OrngCard(containerColor = tokens.palette.surface) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (flippedBack) {
                                     albumTracks.forEachIndexed { idx, t ->
-                                        Text(
-                                            "${idx + 1}. ${t.title} (${formatDurationMs(t.durationMs)})",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = tokens.palette.ink
-                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(tokens.palette.surface2)
+                                                .clickable { onPlayAlbum(t) }
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "${idx + 1}. ${t.title}",
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = tokens.palette.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                formatDurationMs(t.durationMs),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                                color = tokens.palette.inkMuted
+                                            )
+                                        }
                                     }
                                 } else {
                                     if (!unpacked?.composer.isNullOrBlank()) {
@@ -3642,7 +4449,8 @@ private fun ShelfInspectionModal(
 private fun LazyListScope.PastelGroupOrDrilldown(
     grouped: Map<String, List<TrackEntity>>,
     selectedKey: String?,
-    viewMode: String,
+    groupViewMode: String,
+    tracksViewMode: String,
     isTablet: Boolean,
     isLargeTablet: Boolean,
     subtitleFor: (List<TrackEntity>) -> String,
@@ -3677,7 +4485,7 @@ private fun LazyListScope.PastelGroupOrDrilldown(
         }
         RenderTracksByViewMode(
             tracks = activeTracks,
-            viewMode = viewMode,
+            viewMode = tracksViewMode,
             isTablet = isTablet,
             isLargeTablet = isLargeTablet,
             query = query,
@@ -3718,7 +4526,7 @@ private fun LazyListScope.PastelGroupOrDrilldown(
         }
     } else {
         val entries = grouped.entries.toList()
-        val cols = resolveGridColumns(viewMode, isTablet, isLargeTablet)
+        val cols = resolveGridColumns(groupViewMode, isTablet, isLargeTablet)
         if (cols == 1) {
             items(entries, key = { "grp_row_${it.key}" }) { (title, list) ->
                 PastelGroupListRow(
@@ -3726,7 +4534,7 @@ private fun LazyListScope.PastelGroupOrDrilldown(
                     subtitle = subtitleFor(list),
                     countText = "${list.size}",
                     albumTracks = list,
-                    compact = viewMode == "COMPACT",
+                    compact = groupViewMode == "COMPACT",
                     isFolderMode = isFolderMode,
                     onOpen = { onSelectKey(title) },
                     onPlayAll = { onPlayTrack(list.first(), list) }
