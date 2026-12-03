@@ -22,6 +22,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.media.AudioManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import androidx.annotation.OptIn
@@ -125,7 +126,7 @@ class OrngPlaybackService : MediaSessionService() {
         private const val NOTIF_ID = 2026
         private const val MAX_STREAM_RETRIES = 6
         private const val SEEK_STEP_MS = 10_000L
-        private const val STALL_WATCHDOG_MS = 5_000L
+        private const val HEARTBEAT_INTERVAL_MS = 2_500L
         private const val ARTWORK_TARGET_PX = 384
         private const val ARTWORK_LRU_MAX = 6
         private const val MAX_BINDER_ARTWORK_BYTES = 180_000
@@ -221,6 +222,7 @@ class OrngPlaybackService : MediaSessionService() {
     private lateinit var sessionPlayer: StyledMediaSessionPlayer
     private lateinit var streamOkHttpClient: OkHttpClient
     private lateinit var launchPendingIntent: PendingIntent
+    private var wifiLock: WifiManager.WifiLock? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @Volatile
@@ -269,8 +271,9 @@ class OrngPlaybackService : MediaSessionService() {
     private var liveIcySongArtist: String? = null
 
     private var streamRetryCount = 0
+    private var prematureEndRetries = 0
     private var retryJob: Job? = null
-    private var stallWatchdogJob: Job? = null
+    private var heartbeatWatchdogJob: Job? = null
     private var fadeJob: Job? = null
     private var widgetTickerJob: Job? = null
     private var abLoopMonitorJob: Job? = null
@@ -281,8 +284,6 @@ class OrngPlaybackService : MediaSessionService() {
     private var lastSyncedPlaying: Boolean = false
     private var wasPausedByDisconnect: Boolean = false
 
-    // Safe LRU cache: NEVER call bitmap.recycle() on eviction because Android's NotificationManager
-    // parcels LargeIcon bitmaps asynchronously on a Binder thread.
     private val artLruCache = object : LinkedHashMap<String, CachedArtEntry>(ARTWORK_LRU_MAX + 1, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedArtEntry>?): Boolean {
             return size > ARTWORK_LRU_MAX
@@ -355,6 +356,7 @@ class OrngPlaybackService : MediaSessionService() {
         ensureNotificationChannel()
         ensureNeoBrutalNotificationIcons()
         registerAudioRoutingReceiver()
+        initWifiLock()
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -392,14 +394,14 @@ class OrngPlaybackService : MediaSessionService() {
 
         streamOkHttpClient = OkHttpClient.Builder()
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .writeTimeout(12, TimeUnit.SECONDS)
-            .pingInterval(20, TimeUnit.SECONDS)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .pingInterval(18, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
-            .connectionPool(ConnectionPool(14, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
             .build()
 
         val okHttpDataSourceFactory = OkHttpDataSource.Factory(streamOkHttpClient)
@@ -629,15 +631,17 @@ class OrngPlaybackService : MediaSessionService() {
                 if (isPlaying) {
                     ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
                     StreamPlaybackModeController.applyToPlayer(player)
+                    acquireWifiLockIfNetworkStream()
                     streamRetryCount = 0
                     wasPausedByDisconnect = false
-                    stopStallWatchdog()
+                    startHeartbeatWatchdogIfNetworkStream()
                     startWidgetProgressTicker()
                     if (abLoopStartMs >= 0L && abLoopEndMs > abLoopStartMs + 400L) {
                         startAbLoopMonitor()
                     }
                 } else {
                     AudioAnalysisBus.reset()
+                    releaseWifiLock()
                     stopWidgetProgressTicker()
                     stopAbLoopMonitor()
                 }
@@ -656,16 +660,44 @@ class OrngPlaybackService : MediaSessionService() {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 when (playbackState) {
                     Player.STATE_BUFFERING -> {
-                        startStallWatchdogIfNetworkStream()
+                        acquireWifiLockIfNetworkStream()
+                        startHeartbeatWatchdogIfNetworkStream()
                         refreshSystemNotification()
                     }
                     Player.STATE_READY -> {
                         streamRetryCount = 0
-                        stopStallWatchdog()
                         refreshSystemNotification()
                     }
-                    Player.STATE_IDLE, Player.STATE_ENDED -> {
-                        stopStallWatchdog()
+                    Player.STATE_ENDED -> {
+                        // Premature-EOF Guard: catch YouTube CDN dropping a stream mid-song!
+                        val uriStr = player.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+                        val isNet = uriStr.startsWith("http://") || uriStr.startsWith("https://")
+                        val dur = player.duration
+                        val pos = player.currentPosition
+                        val isPrematureDrop = isNet && dur > 20_000L && pos in 3_000L..(dur - 6_500L)
+
+                        if (isPrematureDrop && prematureEndRetries < 3) {
+                            prematureEndRetries++
+                            retryJob?.cancel()
+                            retryJob = serviceScope.launch {
+                                delay(450L)
+                                player.seekTo(pos)
+                                player.prepare()
+                                player.playWhenReady = true
+                            }
+                            return
+                        }
+
+                        stopHeartbeatWatchdog()
+                        releaseWifiLock()
+                        AudioAnalysisBus.reset()
+                        stopWidgetProgressTicker()
+                        stopAbLoopMonitor()
+                        refreshSystemNotification()
+                    }
+                    Player.STATE_IDLE -> {
+                        stopHeartbeatWatchdog()
+                        releaseWifiLock()
                         AudioAnalysisBus.reset()
                         stopWidgetProgressTicker()
                         stopAbLoopMonitor()
@@ -676,8 +708,9 @@ class OrngPlaybackService : MediaSessionService() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 retryJob?.cancel()
-                stopStallWatchdog()
+                stopHeartbeatWatchdog()
                 streamRetryCount = 0
+                prematureEndRetries = 0
                 abLoopStartMs = -1L
                 abLoopEndMs = -1L
                 liveIcySongTitle = null
@@ -728,7 +761,6 @@ class OrngPlaybackService : MediaSessionService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                stopStallWatchdog()
                 AudioAnalysisBus.reset()
                 val currentItem = player.currentMediaItem
                 val uriStr = currentItem?.localConfiguration?.uri?.toString().orEmpty()
@@ -750,6 +782,8 @@ class OrngPlaybackService : MediaSessionService() {
                         player.playWhenReady = true
                     }
                 } else {
+                    stopHeartbeatWatchdog()
+                    releaseWifiLock()
                     player.playWhenReady = false
                     refreshSystemNotification()
                     syncWidgets(isPlaying = false)
@@ -817,6 +851,75 @@ class OrngPlaybackService : MediaSessionService() {
                 }
             }
         }
+    }
+
+    private fun initWifiLock() {
+        runCatching {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wm?.createWifiLock(mode, "bounze:stream_wifi_lock")?.apply {
+                setReferenceCounted(false)
+            }
+        }
+    }
+
+    private fun acquireWifiLockIfNetworkStream() {
+        val uriStr = player.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+        if (uriStr.startsWith("http://") || uriStr.startsWith("https://")) {
+            runCatching { if (wifiLock?.isHeld == false) wifiLock?.acquire() }
+        }
+    }
+
+    private fun releaseWifiLock() {
+        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
+    }
+
+    /**
+     * Continuous Playback Heartbeat Watchdog:
+     * Monitors network streams every 2.5 s while `playWhenReady` is true. If `currentPosition`
+     * silently freezes for two consecutive ticks (5 s), kicks a seamless prepare/seek recovery.
+     */
+    private fun startHeartbeatWatchdogIfNetworkStream() {
+        val uriStr = player.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+        if (!uriStr.startsWith("http://") && !uriStr.startsWith("https://")) return
+        if (heartbeatWatchdogJob?.isActive == true) return
+
+        heartbeatWatchdogJob = serviceScope.launch {
+            var lastPos = -1L
+            var frozenTicks = 0
+            while (isActive && ::player.isInitialized) {
+                delay(HEARTBEAT_INTERVAL_MS)
+                if (!player.playWhenReady) {
+                    frozenTicks = 0
+                    continue
+                }
+                val curPos = player.currentPosition
+                val isLive = player.isCurrentMediaItemLive
+                if (!isLive && curPos == lastPos && player.playbackState != Player.STATE_ENDED) {
+                    frozenTicks++
+                    if (frozenTicks >= 2 && streamRetryCount < MAX_STREAM_RETRIES) {
+                        frozenTicks = 0
+                        streamRetryCount++
+                        player.seekTo(curPos.coerceAtLeast(0L))
+                        player.prepare()
+                        player.playWhenReady = true
+                    }
+                } else {
+                    frozenTicks = 0
+                }
+                lastPos = curPos
+            }
+        }
+    }
+
+    private fun stopHeartbeatWatchdog() {
+        heartbeatWatchdogJob?.cancel()
+        heartbeatWatchdogJob = null
     }
 
     private fun pushStyledArtToSessionAndNotification() {
@@ -1157,40 +1260,6 @@ class OrngPlaybackService : MediaSessionService() {
             }
         }
         return bmp
-    }
-
-    private fun startStallWatchdogIfNetworkStream() {
-        val uriStr = player.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
-        if (!uriStr.startsWith("http://") && !uriStr.startsWith("https://")) return
-        stopStallWatchdog()
-        val startPos = player.currentPosition
-        val startBuf = player.bufferedPosition
-        stallWatchdogJob = serviceScope.launch {
-            delay(STALL_WATCHDOG_MS)
-            if (::player.isInitialized &&
-                player.playbackState == Player.STATE_BUFFERING &&
-                player.playWhenReady &&
-                !player.isPlaying
-            ) {
-                val moved = player.currentPosition > startPos + 350L || player.bufferedPosition > startBuf + 1_200L
-                if (!moved && streamRetryCount < MAX_STREAM_RETRIES) {
-                    streamRetryCount++
-                    val curPos = player.currentPosition.coerceAtLeast(0L)
-                    if (player.isCurrentMediaItemLive) {
-                        player.seekToDefaultPosition()
-                    } else if (curPos > 0L) {
-                        player.seekTo(curPos)
-                    }
-                    player.prepare()
-                    player.playWhenReady = true
-                }
-            }
-        }
-    }
-
-    private fun stopStallWatchdog() {
-        stallWatchdogJob?.cancel()
-        stallWatchdogJob = null
     }
 
     private fun looksLikeRadioJingle(raw: String): Boolean {
@@ -1691,7 +1760,8 @@ class OrngPlaybackService : MediaSessionService() {
             routingReceiverRegistered = false
         }
         retryJob?.cancel()
-        stopStallWatchdog()
+        stopHeartbeatWatchdog()
+        releaseWifiLock()
         fadeJob?.cancel()
         artworkLoadJob?.cancel()
         stopWidgetProgressTicker()
