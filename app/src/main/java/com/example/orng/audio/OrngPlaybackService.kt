@@ -101,6 +101,7 @@ class OrngPlaybackService : MediaSessionService() {
         const val CMD_UPDATE_DSP = "orng.UPDATE_DSP"
         const val CMD_SET_DSP_STUDIO_PRESET = "orng.SET_DSP_STUDIO_PRESET"
         const val CMD_SET_KARAOKE = "orng.SET_KARAOKE"
+        const val CMD_TOGGLE_KARAOKE = "orng.TOGGLE_KARAOKE"
         const val CMD_SET_KARAOKE_PRESET = "orng.SET_KARAOKE_PRESET"
         const val CMD_CYCLE_KARAOKE_MODE = "orng.CYCLE_KARAOKE_MODE"
         const val CMD_REFRESH_NOTIFICATION = "orng.REFRESH_NOTIFICATION"
@@ -119,6 +120,7 @@ class OrngPlaybackService : MediaSessionService() {
         const val ACTION_NOTIF_FWD = "com.example.orng.NOTIF_FWD"
         const val ACTION_NOTIF_SHUFFLE = "com.example.orng.NOTIF_SHUFFLE"
         const val ACTION_NOTIF_REPEAT = "com.example.orng.NOTIF_REPEAT"
+        const val ACTION_NOTIF_KARAOKE = "com.example.orng.NOTIF_KARAOKE"
         const val ACTION_NOTIF_STOP = "com.example.orng.NOTIF_STOP"
 
         private const val NOTIF_CHANNEL_ID = "bounze_media_playback_v4"
@@ -126,9 +128,11 @@ class OrngPlaybackService : MediaSessionService() {
         private const val MAX_STREAM_RETRIES = 6
         private const val SEEK_STEP_MS = 10_000L
         private const val HEARTBEAT_INTERVAL_MS = 2_500L
-        private const val ARTWORK_TARGET_PX = 384
+
+        // Razor-sharp 768x768 HD artwork for Android 13–15+ full-bleed MediaStyle cards
+        private const val ARTWORK_TARGET_PX = 768
         private const val ARTWORK_LRU_MAX = 6
-        private const val MAX_BINDER_ARTWORK_BYTES = 180_000
+        private const val MAX_BINDER_ARTWORK_BYTES = 380_000
         private const val STREAM_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
 
@@ -137,7 +141,8 @@ class OrngPlaybackService : MediaSessionService() {
     }
 
     private enum class NotifGlyph {
-        PLAY, PAUSE, PREV, NEXT, REW10, FWD10, REPEAT_OFF, REPEAT_ALL, REPEAT_ONE, SHUFFLE_OFF, SHUFFLE_ON
+        PLAY, PAUSE, PREV, NEXT, REW10, FWD10, REPEAT_OFF, REPEAT_ALL, REPEAT_ONE,
+        SHUFFLE_OFF, SHUFFLE_ON, KARAOKE_OFF, KARAOKE_ON
     }
 
     private data class CachedArtEntry(
@@ -301,6 +306,8 @@ class OrngPlaybackService : MediaSessionService() {
     private lateinit var iconRepeatOne: IconCompat
     private lateinit var iconShuffleOff: IconCompat
     private lateinit var iconShuffleOn: IconCompat
+    private lateinit var iconKaraokeOff: IconCompat
+    private lateinit var iconKaraokeOn: IconCompat
 
     private val audioRoutingReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -392,7 +399,7 @@ class OrngPlaybackService : MediaSessionService() {
         val loadControl = StreamPlaybackModeController.buildAntiStallAudioLoadControl()
 
         streamOkHttpClient = OkHttpClient.Builder()
-            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .protocols(listOf(Protocol.HTTP_1_1, Protocol.HTTP_2))
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
@@ -446,6 +453,14 @@ class OrngPlaybackService : MediaSessionService() {
             .setPauseAtEndOfMediaItems(false)
             .build()
 
+        ActiveNativePlayerCoordinator.registerBackgroundAudioStopper {
+            serviceScope.launch {
+                if (::player.isInitialized && player.isPlaying) {
+                    player.pause()
+                }
+            }
+        }
+
         StreamPlaybackModeController.applyToPlayer(player)
         sessionPlayer = CleanMediaSessionPlayer(player)
 
@@ -471,6 +486,7 @@ class OrngPlaybackService : MediaSessionService() {
                         .add(SessionCommand(CMD_UPDATE_DSP, Bundle.EMPTY))
                         .add(SessionCommand(CMD_SET_DSP_STUDIO_PRESET, Bundle.EMPTY))
                         .add(SessionCommand(CMD_SET_KARAOKE, Bundle.EMPTY))
+                        .add(SessionCommand(CMD_TOGGLE_KARAOKE, Bundle.EMPTY))
                         .add(SessionCommand(CMD_SET_KARAOKE_PRESET, Bundle.EMPTY))
                         .add(SessionCommand(CMD_CYCLE_KARAOKE_MODE, Bundle.EMPTY))
                         .add(SessionCommand(CMD_REFRESH_NOTIFICATION, Bundle.EMPTY))
@@ -511,6 +527,12 @@ class OrngPlaybackService : MediaSessionService() {
                                     mode = KaraokeEngineMode.byId(modeId)
                                 )
                             }
+                            refreshSystemNotification()
+                        }
+
+                        CMD_TOGGLE_KARAOKE -> {
+                            val curStrength = karaokeProcessor.getConfig().strength
+                            karaokeProcessor.setStrength(if (curStrength > 0.1f) 0f else 1f)
                             refreshSystemNotification()
                         }
 
@@ -614,6 +636,12 @@ class OrngPlaybackService : MediaSessionService() {
                             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
                             else -> Player.REPEAT_MODE_OFF
                         }
+                        refreshSystemNotification()
+                        true
+                    }
+                    CMD_TOGGLE_KARAOKE -> {
+                        val cur = karaokeProcessor.getConfig().strength
+                        karaokeProcessor.setStrength(if (cur > 0.1f) 0f else 1f)
                         refreshSystemNotification()
                         true
                     }
@@ -975,6 +1003,8 @@ class OrngPlaybackService : MediaSessionService() {
             else -> iconRepeatOff
         }
         val shuffleIcon = if (p.shuffleModeEnabled) iconShuffleOn else iconShuffleOff
+        val karaokeActive = karaokeProcessor.getConfig().strength > 0.1f
+        val karaokeIcon = if (karaokeActive) iconKaraokeOn else iconKaraokeOff
 
         val builder = NotificationCompat.Builder(this, NOTIF_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notif_brutal_play)
@@ -1000,23 +1030,22 @@ class OrngPlaybackService : MediaSessionService() {
             builder.setLargeIcon(artEntry.bitmap)
         }
 
+        // Full 7-Action Expanded Controls: Prev, Rew10/Shuffle, Play/Pause, Fwd10/Repeat, Next, Karaoke, Repeat/Shuffle
         if (actionFactory != null) {
             builder.addAction(
                 actionFactory.createMediaAction(session, iconPrev, "Previous", Player.COMMAND_SEEK_TO_PREVIOUS)
             )
-            if (isRadio) {
-                builder.addAction(
+            builder.addAction(
+                if (isRadio) {
                     NotificationCompat.Action.Builder(
                         shuffleIcon,
                         "Shuffle",
                         buildServiceActionIntent(ACTION_NOTIF_SHUFFLE, 106)
                     ).build()
-                )
-            } else {
-                builder.addAction(
+                } else {
                     actionFactory.createMediaAction(session, iconRew, "Rewind 10s", Player.COMMAND_SEEK_BACK)
-                )
-            }
+                }
+            )
             builder.addAction(
                 actionFactory.createMediaAction(
                     session,
@@ -1025,21 +1054,33 @@ class OrngPlaybackService : MediaSessionService() {
                     Player.COMMAND_PLAY_PAUSE
                 )
             )
-            if (isRadio) {
-                builder.addAction(
+            builder.addAction(
+                if (isRadio) {
                     NotificationCompat.Action.Builder(
                         repeatIcon,
                         "Repeat",
                         buildServiceActionIntent(ACTION_NOTIF_REPEAT, 107)
                     ).build()
-                )
-            } else {
-                builder.addAction(
+                } else {
                     actionFactory.createMediaAction(session, iconFwd, "Forward 10s", Player.COMMAND_SEEK_FORWARD)
-                )
-            }
+                }
+            )
             builder.addAction(
                 actionFactory.createMediaAction(session, iconNext, "Next", Player.COMMAND_SEEK_TO_NEXT)
+            )
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    karaokeIcon,
+                    if (karaokeActive) "Karaoke On" else "Karaoke",
+                    buildServiceActionIntent(ACTION_NOTIF_KARAOKE, 108)
+                ).build()
+            )
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    if (isRadio) iconRepeatAll else repeatIcon,
+                    "Repeat",
+                    buildServiceActionIntent(ACTION_NOTIF_REPEAT, 107)
+                ).build()
             )
         } else {
             builder.addAction(NotificationCompat.Action.Builder(iconPrev, "Previous", buildServiceActionIntent(ACTION_NOTIF_PREV, 101)).build())
@@ -1053,6 +1094,8 @@ class OrngPlaybackService : MediaSessionService() {
             )
             builder.addAction(NotificationCompat.Action.Builder(iconFwd, "Forward 10s", buildServiceActionIntent(ACTION_NOTIF_FWD, 105)).build())
             builder.addAction(NotificationCompat.Action.Builder(iconNext, "Next", buildServiceActionIntent(ACTION_NOTIF_NEXT, 103)).build())
+            builder.addAction(NotificationCompat.Action.Builder(karaokeIcon, "Karaoke", buildServiceActionIntent(ACTION_NOTIF_KARAOKE, 108)).build())
+            builder.addAction(NotificationCompat.Action.Builder(shuffleIcon, "Shuffle", buildServiceActionIntent(ACTION_NOTIF_SHUFFLE, 106)).build())
         }
 
         val mediaStyle = MediaStyleNotificationHelper.MediaStyle(session)
@@ -1089,6 +1132,8 @@ class OrngPlaybackService : MediaSessionService() {
         iconRepeatOne = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.REPEAT_ONE))
         iconShuffleOff = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.SHUFFLE_OFF))
         iconShuffleOn = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.SHUFFLE_ON))
+        iconKaraokeOff = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.KARAOKE_OFF))
+        iconKaraokeOn = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.KARAOKE_ON))
     }
 
     private fun renderNotificationGlyph(glyph: NotifGlyph): Bitmap {
@@ -1096,7 +1141,9 @@ class OrngPlaybackService : MediaSessionService() {
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
 
-        val isDimmed = glyph == NotifGlyph.REPEAT_OFF || glyph == NotifGlyph.SHUFFLE_OFF
+        val isDimmed = glyph == NotifGlyph.REPEAT_OFF ||
+            glyph == NotifGlyph.SHUFFLE_OFF ||
+            glyph == NotifGlyph.KARAOKE_OFF
         val baseAlpha = if (isDimmed) 145 else 255
 
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1216,6 +1263,18 @@ class OrngPlaybackService : MediaSessionService() {
                     c.drawCircle(cx, cy + r * 0.95f, 6f, fillPaint)
                 }
             }
+
+            NotifGlyph.KARAOKE_OFF, NotifGlyph.KARAOKE_ON -> {
+                // Microphone capsule + stand
+                c.drawRoundRect(cx - r * 0.36f, cy - r * 0.95f, cx + r * 0.36f, cy + r * 0.08f, r * 0.36f, r * 0.36f, fillPaint)
+                val cradle = RectF(cx - r * 0.68f, cy - r * 0.36f, cx + r * 0.68f, cy + r * 0.42f)
+                c.drawArc(cradle, 0f, 180f, false, innerStrokePaint)
+                c.drawLine(cx, cy + r * 0.42f, cx, cy + r * 0.86f, innerStrokePaint)
+                c.drawLine(cx - r * 0.42f, cy + r * 0.86f, cx + r * 0.42f, cy + r * 0.86f, innerStrokePaint)
+                if (glyph == NotifGlyph.KARAOKE_ON) {
+                    c.drawCircle(cx + r * 0.72f, cy - r * 0.72f, 8f, fillPaint)
+                }
+            }
         }
         return bmp
     }
@@ -1265,7 +1324,7 @@ class OrngPlaybackService : MediaSessionService() {
         val entry = if (rawBmp != null && !rawBmp.isRecycled) {
             val cleanCover = renderFullBleedNotificationCover(rawBmp, ARTWORK_TARGET_PX)
             val accent = extractVibrantAccentArgb(cleanCover)
-            val finalBmp = if (lockScreenBlurArt) fastDownscaleBlur(cleanCover) else cleanCover
+            val finalBmp = if (lockScreenBlurArt) subtleSoftFocus(cleanCover) else cleanCover
             CachedArtEntry(finalBmp, compressBitmapToJpeg(finalBmp), accent)
         } else {
             val fallback = renderFallbackStudioCover()
@@ -1278,7 +1337,7 @@ class OrngPlaybackService : MediaSessionService() {
 
     private fun compressBitmapToJpeg(bmp: Bitmap): ByteArray {
         val baos = ByteArrayOutputStream()
-        runCatching { bmp.compress(Bitmap.CompressFormat.JPEG, 86, baos) }
+        runCatching { bmp.compress(Bitmap.CompressFormat.JPEG, 92, baos) }
         return baos.toByteArray()
     }
 
@@ -1299,7 +1358,7 @@ class OrngPlaybackService : MediaSessionService() {
     }
 
     /**
-     * Clean, edge-to-edge full-bleed center-cropped square album artwork with zero frames,
+     * Razor-sharp 768x768 edge-to-edge center-cropped square album artwork with zero frames,
      * zero borders, and zero baked-in text stamps.
      */
     private fun renderFullBleedNotificationCover(src: Bitmap, targetSize: Int): Bitmap {
@@ -1311,7 +1370,7 @@ class OrngPlaybackService : MediaSessionService() {
 
         val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         canvas.drawBitmap(
             src,
             Rect(left, top, left + minDim, top + minDim),
@@ -1321,13 +1380,17 @@ class OrngPlaybackService : MediaSessionService() {
         return out
     }
 
-    private fun fastDownscaleBlur(src: Bitmap): Bitmap {
-        val small = Bitmap.createScaledBitmap(src, 28, 28, true)
-        return Bitmap.createScaledBitmap(small, src.width, src.height, true)
+    /**
+     * Gentle high-resolution soft focus (144x144 intermediate instead of 28x28) so optional
+     * lock-screen blur looks cinematic rather than pixelated.
+     */
+    private fun subtleSoftFocus(src: Bitmap): Bitmap {
+        val mid = Bitmap.createScaledBitmap(src, 144, 144, true)
+        return Bitmap.createScaledBitmap(mid, src.width, src.height, true)
     }
 
     private fun extractVibrantAccentArgb(bmp: Bitmap): Int {
-        val sample = Bitmap.createScaledBitmap(bmp, 12, 12, true)
+        val sample = Bitmap.createScaledBitmap(bmp, 16, 16, true)
         var bestColor = Color(0xFFCCFF00).toArgb()
         var bestScore = -1f
         val hsv = FloatArray(3)
@@ -1383,7 +1446,7 @@ class OrngPlaybackService : MediaSessionService() {
                     val outFile = File(cacheDir, "widget_cover_active.png")
                     runCatching {
                         FileOutputStream(outFile).use { fos ->
-                            decoded.compress(Bitmap.CompressFormat.PNG, 92, fos)
+                            decoded.compress(Bitmap.CompressFormat.PNG, 100, fos)
                         }
                     }
                     withContext(Dispatchers.Main) {
@@ -1415,7 +1478,7 @@ class OrngPlaybackService : MediaSessionService() {
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.argb(125, 255, 255, 255)
             style = Paint.Style.STROKE
-            strokeWidth = 10f
+            strokeWidth = 18f
         }
         c.drawCircle(size * 0.5f, size * 0.5f, size * 0.34f, ringPaint)
         c.drawCircle(size * 0.5f, size * 0.5f, size * 0.22f, ringPaint)
@@ -1574,6 +1637,11 @@ class OrngPlaybackService : MediaSessionService() {
                     }
                     refreshSystemNotification()
                 }
+                ACTION_NOTIF_KARAOKE -> {
+                    val cur = karaokeProcessor.getConfig().strength
+                    karaokeProcessor.setStrength(if (cur > 0.1f) 0f else 1f)
+                    refreshSystemNotification()
+                }
                 ACTION_NOTIF_STOP -> {
                     player.pause()
                     stopForeground(STOP_FOREGROUND_REMOVE)
@@ -1601,7 +1669,7 @@ class OrngPlaybackService : MediaSessionService() {
                 "BOUNZE! Now Playing",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Full-bleed album art & studio playback controls"
+                description = "Full-bleed HD album art & studio playback controls"
                 setShowBadge(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
