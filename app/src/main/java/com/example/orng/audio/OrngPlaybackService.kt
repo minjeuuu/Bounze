@@ -216,7 +216,6 @@ class OrngPlaybackService : MediaSessionService() {
         }
     }
 
-    // Neo-Brutalist framed monochrome vector glyphs (transparent canvas so Android 11–16 SystemUI tinting stays razor-sharp)
     private var iconsInitialized = false
     private lateinit var iconPrev: IconCompat
     private lateinit var iconPlay: IconCompat
@@ -298,13 +297,13 @@ class OrngPlaybackService : MediaSessionService() {
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
-        // Enforce stereo-safe audio decoding so YouTube 5.1 EC-3/AC-3 streams never play muted
         val trackSelector = DefaultTrackSelector(
             this,
             AdaptiveTrackSelection.Factory()
         ).apply {
             parameters = buildUponParameters()
                 .setMaxAudioChannelCount(2)
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !StreamPlaybackModeController.isVideoTheaterActive)
                 .setPreferredAudioMimeTypes(
                     MimeTypes.AUDIO_AAC,
                     MimeTypes.AUDIO_OPUS,
@@ -316,7 +315,6 @@ class OrngPlaybackService : MediaSessionService() {
                 .build()
         }
 
-        // Low-latency startup LoadControl so YouTube & Radio streams start instantaneously without endless buffering
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 /* minBufferMs = */ 4_000,
@@ -348,7 +346,6 @@ class OrngPlaybackService : MediaSessionService() {
                     "Accept-Encoding" to "identity"
                 )
             )
-        // Adaptive 512 KB -> 1.5 MB byte-range chunking prevents YouTube progressive CDN throttling!
         val chunkedHttpFactory = YouTubeChunkedDataSource.Factory(okHttpDataSourceFactory)
         val dataSourceFactory = DefaultDataSource.Factory(this, chunkedHttpFactory)
 
@@ -369,6 +366,8 @@ class OrngPlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setPauseAtEndOfMediaItems(false)
             .build()
+
+        StreamPlaybackModeController.applyToPlayer(player)
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -502,7 +501,6 @@ class OrngPlaybackService : MediaSessionService() {
             })
             .build()
 
-        // Preserves Device's Original Native MediaStyle Card Chrome & Seekbar with Neo-Brutalist Transport Buttons
         setMediaNotificationProvider(object : MediaNotification.Provider {
             override fun createNotification(
                 session: MediaSession,
@@ -544,8 +542,8 @@ class OrngPlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
-                    // Single-owner guarantee: stop any inline/fullscreen video player if background audio starts
                     ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
+                    StreamPlaybackModeController.applyToPlayer(player)
                     streamRetryCount = 0
                     wasPausedByDisconnect = false
                     stopStallWatchdog()
@@ -600,6 +598,7 @@ class OrngPlaybackService : MediaSessionService() {
                 liveIcySongTitle = null
                 liveIcySongArtist = null
                 stopAbLoopMonitor()
+                StreamPlaybackModeController.applyToPlayer(player)
                 preloadTrackArtworkAsync(mediaItem)
                 refreshSystemNotification()
                 syncWidgets(
@@ -732,16 +731,15 @@ class OrngPlaybackService : MediaSessionService() {
     }
 
     /**
-     * Native Device MediaStyle Now Playing Notification + Neo-Brutalist Framed Transport Buttons:
-     * - Leaves the device's original Now Playing card background, Monet palette, Lock Screen card,
-     *   output switcher, and native draggable seekbar 100% untouched.
-     * - Upgrades every transport button icon into crisp Neo-Brutalist geometric keycap art
-     *   (pure-white transparent-background bitmaps that tint cleanly on every Android OEM).
+     * Native Device MediaStyle Now Playing Notification + Monochrome Vector SmallIcon:
+     * Uses `R.drawable.ic_notif_brutal_play` (never `R.mipmap.ic_launcher`) so Android 13–16
+     * SystemUI always renders the notification card in the shade and Quick Settings.
      */
     private fun buildMediaStyleNotification(
         session: MediaSession,
         actionFactory: MediaNotification.ActionFactory?
     ): Notification {
+        ensureNotificationChannel()
         ensureNeoBrutalNotificationIcons()
         val p = session.player
         val isRadio = p.currentMediaItem?.mediaId?.startsWith("stream_") == true
@@ -794,7 +792,7 @@ class OrngPlaybackService : MediaSessionService() {
         val shuffleIcon = if (p.shuffleModeEnabled) iconShuffleOn else iconShuffleOff
 
         val builder = NotificationCompat.Builder(this, NOTIF_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notif_brutal_play)
             .setContentTitle(displayTitle)
             .setContentText(displayArtist)
             .setSubText(subStatus)
@@ -815,11 +813,9 @@ class OrngPlaybackService : MediaSessionService() {
         }
 
         if (actionFactory != null) {
-            // Slot 0 (Compact Left): Neo-Brutalist Previous
             builder.addAction(
                 actionFactory.createMediaAction(session, iconPrev, "Previous", Player.COMMAND_SEEK_TO_PREVIOUS)
             )
-            // Slot 1 (Expanded): Neo-Brutalist Rewind 10s (or Shuffle for live radio)
             if (isRadio) {
                 builder.addAction(
                     NotificationCompat.Action.Builder(
@@ -833,7 +829,6 @@ class OrngPlaybackService : MediaSessionService() {
                     actionFactory.createMediaAction(session, iconRew, "Rewind 10s", Player.COMMAND_SEEK_BACK)
                 )
             }
-            // Slot 2 (Compact Center): Neo-Brutalist Play / Pause
             builder.addAction(
                 actionFactory.createMediaAction(
                     session,
@@ -842,7 +837,6 @@ class OrngPlaybackService : MediaSessionService() {
                     Player.COMMAND_PLAY_PAUSE
                 )
             )
-            // Slot 3 (Expanded): Neo-Brutalist Forward 10s (or Repeat cycle for live radio)
             if (isRadio) {
                 builder.addAction(
                     NotificationCompat.Action.Builder(
@@ -856,7 +850,6 @@ class OrngPlaybackService : MediaSessionService() {
                     actionFactory.createMediaAction(session, iconFwd, "Forward 10s", Player.COMMAND_SEEK_FORWARD)
                 )
             }
-            // Slot 4 (Compact Right): Neo-Brutalist Next
             builder.addAction(
                 actionFactory.createMediaAction(session, iconNext, "Next", Player.COMMAND_SEEK_TO_NEXT)
             )
@@ -885,11 +878,6 @@ class OrngPlaybackService : MediaSessionService() {
         return notif
     }
 
-    /**
-     * Generates 128×128 pure-white transparent-background Neo-Brutalist mechanical keycap glyphs
-     * (bold architectural square outline + bottom-right hard-shadow offset bars + sharp angular icons).
-     * Because the background is transparent, Android SystemUI tints them cleanly with zero solid squares!
-     */
     private fun ensureNeoBrutalNotificationIcons() {
         if (iconsInitialized) return
         iconsInitialized = true
@@ -940,14 +928,12 @@ class OrngPlaybackService : MediaSessionService() {
             strokeJoin = Paint.Join.MITER
         }
 
-        // Architectural Neo-Brutalist square keycap frame with offset hard-shadow right & bottom ledges
         val pad = if (isPrimary) 14f else 18f
         val shOff = 8f
         val keycap = RectF(pad, pad, s - pad - shOff, s - pad - shOff)
         val corner = if (isPrimary) 18f else 14f
         c.drawRoundRect(keycap, corner, corner, framePaint)
 
-        // Tactile bottom & right Neo-Brutalist offset shadow rails
         c.drawLine(
             keycap.left + corner * 0.7f,
             keycap.bottom + shOff,
