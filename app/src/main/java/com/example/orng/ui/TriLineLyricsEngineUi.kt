@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
@@ -77,11 +78,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.orng.audio.AudioAnalysisBus
 import com.example.orng.lyrics.LiveVocalSyncSnapshot
 import com.example.orng.lyrics.LrcParser
 import com.example.orng.lyrics.LyricDisplayRule
 import com.example.orng.lyrics.LyricsTranslator
 import com.example.orng.lyrics.ParsedLyrics
+import com.example.orng.lyrics.RadioPositionLockResult
+import com.example.orng.lyrics.RadioSongPositionDetector
 import com.example.orng.lyrics.TimedLyricLinePlan
 import com.example.orng.lyrics.VoiceSyncGranularity
 import com.example.ui.theme.LocalOrngTokens
@@ -400,6 +404,7 @@ fun TriLineKaraokeLyricsStage(
     var autoScrollLocked by remember { mutableStateOf(true) }
     var userTouchedScrollAtMs by remember { mutableLongStateOf(0L) }
     var copiedFeedbackLine by remember { mutableIntStateOf(-1) }
+    var autoDriftCarryMs by remember(trackId, lrcText) { mutableLongStateOf(0L) }
 
     LaunchedEffect(copiedFeedbackLine) {
         if (copiedFeedbackLine >= 0) {
@@ -465,27 +470,36 @@ fun TriLineKaraokeLyricsStage(
         isHealingMissing = false
     }
 
-    val effectivePosMs = (positionMs + latencyPreset.leadMs + offsetMs).coerceAtLeast(0L)
-    val activeIdx = remember(bundle, positionMs, offsetMs, latencyPreset) {
+    val appliedAutoDrift = if (voiceSyncEnabled) autoDriftCarryMs else 0L
+    val effectivePosMs = (positionMs + latencyPreset.leadMs + offsetMs + appliedAutoDrift).coerceAtLeast(0L)
+    val activeIdx = remember(bundle, positionMs, offsetMs, latencyPreset, appliedAutoDrift) {
         TriLineLyricsResolver.resolveActiveIndex(
             bundle = bundle,
             positionMs = positionMs,
-            offsetMs = offsetMs,
+            offsetMs = offsetMs + appliedAutoDrift,
             latencyLeadMs = latencyPreset.leadMs
         )
     }
 
-    // Live Voice-Synced Syllable & Word Tracker (locks onto singing formants + auto-drift ±1,800ms)
+    // Live Voice-Synced Syllable & Word Tracker (locks onto singing formants + auto-drift ±3,500ms)
     val activeLineEntity = bundle.parsed.lines.getOrNull(activeIdx)
     val activeNextStartMs = bundle.items.getOrNull(activeIdx)?.endTimestampMs ?: (effectivePosMs + 4_000L)
     val (activePlan, vocalSnap) = rememberLiveVocalSyncState(
         activeLineIndex = activeIdx,
         activeLine = activeLineEntity,
         nextLineStartMs = activeNextStartMs,
-        positionMs = effectivePosMs,
+        positionMs = (positionMs + latencyPreset.leadMs + offsetMs).coerceAtLeast(0L),
         isPlaying = isPlaying,
         voiceSyncEnabled = voiceSyncEnabled
     )
+
+    LaunchedEffect(vocalSnap.autoDriftMs, voiceSyncEnabled) {
+        if (voiceSyncEnabled) {
+            autoDriftCarryMs = vocalSnap.autoDriftMs
+        } else {
+            autoDriftCarryMs = 0L
+        }
+    }
 
     LaunchedEffect(activeIdx, isPlaying, autoScrollLocked) {
         if (autoScrollLocked && activeIdx >= 0 && bundle.items.isNotEmpty()) {
@@ -1141,8 +1155,82 @@ fun TriLineLyricRowCard(
     }
 }
 
+@Composable
+private fun RadioAutoPositionStrip(
+    lock: RadioPositionLockResult,
+    userManuallyAnchored: Boolean,
+    onRescanPosition: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val isLocked = lock.isLocked || userManuallyAnchored
+    val bg = when {
+        userManuallyAnchored -> Color(0xFF7CD4FF)
+        lock.isLocked -> Color(0xFFCCFF00)
+        else -> Color(0xFF232635)
+    }
+    val fg = if (isLocked) Color(0xFF111111) else Color(0xFFCCFF00)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(bg)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (!isLocked) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(12.dp),
+                    strokeWidth = 2.dp,
+                    color = Color(0xFFCCFF00)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.GraphicEq,
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = if (userManuallyAnchored) "MANUAL SYNC LOCKED · VOICE TRACKING ACTIVE" else lock.statusLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 8.5.sp
+                ),
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xFF111111))
+                .clickable { onRescanPosition() }
+                .padding(horizontal = 7.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = "RESCAN",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 8.sp
+                ),
+                color = Color(0xFFCCFF00)
+            )
+        }
+    }
+}
+
 // =========================================================================
-// 2. COMPLETE EVERY-LINE 3-LINE RADIO LYRICS READER + VOICE-SYNC CLOCK
+// 2. COMPLETE EVERY-LINE 3-LINE RADIO LYRICS READER + REAL-TIME MID-SONG DETECTOR
 // =========================================================================
 
 @Composable
@@ -1222,23 +1310,52 @@ fun RadioTriLineLyricsCard(
         isHealingRadio = false
     }
 
-    // Interactive Radio Live Stopwatch: tap any line you hear on the radio to lock sync!
+    // Real-Time Radio Mid-Song Position Detector (automatically finds the real airing verse/chorus/bridge!)
+    val radioDetector = remember(songTitle, songArtist, lrcText) { RadioSongPositionDetector() }
+    var radioPositionLock by remember(songTitle, songArtist, lrcText) { mutableStateOf(RadioPositionLockResult()) }
+    var hasAutoLockedRadio by remember(songTitle, songArtist, lrcText) { mutableStateOf(false) }
+    var userManuallyAnchored by remember(songTitle, songArtist, lrcText) { mutableStateOf(false) }
+
     var radioSyncAnchorSongMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(0L) }
     var radioSyncAnchorWallMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(System.currentTimeMillis()) }
     var radioAutoScrollOn by remember(songTitle, songArtist, lrcText) { mutableStateOf(bundle.parsed.isSynced) }
     var radioDriftOffsetMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(220L) }
     var radioClockMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(0L) }
 
-    LaunchedEffect(radioAutoScrollOn, radioSyncAnchorSongMs, radioSyncAnchorWallMs, radioDriftOffsetMs) {
+    fun triggerRadioPositionRescan() {
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        radioDetector.reset()
+        radioPositionLock = RadioPositionLockResult()
+        hasAutoLockedRadio = false
+        userManuallyAnchored = false
+        radioAutoScrollOn = true
+    }
+
+    LaunchedEffect(radioAutoScrollOn, radioSyncAnchorSongMs, radioSyncAnchorWallMs, radioDriftOffsetMs, bundle, hasAutoLockedRadio, userManuallyAnchored) {
         while (isActive && radioAutoScrollOn) {
-            val elapsed = (System.currentTimeMillis() - radioSyncAnchorWallMs).coerceAtLeast(0L)
-            radioClockMs = (radioSyncAnchorSongMs + elapsed + radioDriftOffsetMs).coerceAtLeast(0L)
+            if (bundle.parsed.isSynced && !userManuallyAnchored) {
+                val lock = radioDetector.feedAndDetect(
+                    parsed = bundle.parsed,
+                    telemetry = AudioAnalysisBus.telemetry.value,
+                    isPlaying = true
+                )
+                radioPositionLock = lock
+                if (!hasAutoLockedRadio && lock.isLocked && lock.estimatedSongMs > 0L) {
+                    hasAutoLockedRadio = true
+                    radioSyncAnchorSongMs = lock.estimatedSongMs
+                    radioSyncAnchorWallMs = System.currentTimeMillis()
+                }
+            }
+            if (hasAutoLockedRadio || userManuallyAnchored) {
+                val elapsed = (System.currentTimeMillis() - radioSyncAnchorWallMs).coerceAtLeast(0L)
+                radioClockMs = (radioSyncAnchorSongMs + elapsed + radioDriftOffsetMs).coerceAtLeast(0L)
+            }
             delay(45L)
         }
     }
 
-    val activeIdx = remember(bundle, radioClockMs, radioAutoScrollOn) {
-        if (!radioAutoScrollOn || !bundle.parsed.isSynced) -1
+    val activeIdx = remember(bundle, radioClockMs, radioAutoScrollOn, hasAutoLockedRadio, userManuallyAnchored) {
+        if (!radioAutoScrollOn || !bundle.parsed.isSynced || (!hasAutoLockedRadio && !userManuallyAnchored)) -1
         else LrcParser.activeLineIndex(bundle.parsed, radioClockMs, 0L)
     }
 
@@ -1249,7 +1366,7 @@ fun RadioTriLineLyricsCard(
         activeLine = activeRadioLine,
         nextLineStartMs = activeRadioEndMs,
         positionMs = radioClockMs,
-        isPlaying = radioAutoScrollOn,
+        isPlaying = radioAutoScrollOn && (hasAutoLockedRadio || userManuallyAnchored),
         voiceSyncEnabled = voiceSyncEnabled
     )
 
@@ -1384,6 +1501,12 @@ fun RadioTriLineLyricsCard(
                 }
             } else {
                 if (bundle.parsed.isSynced) {
+                    RadioAutoPositionStrip(
+                        lock = radioPositionLock,
+                        userManuallyAnchored = userManuallyAnchored,
+                        onRescanPosition = { triggerRadioPositionRescan() }
+                    )
+
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1409,7 +1532,7 @@ fun RadioTriLineLyricsCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (bundle.parsed.isSynced) "TAP CURRENT LINE TO SYNC RADIO" else "COMPLETE FULL LYRICS (${bundle.items.size} LINES)",
+                        text = if (bundle.parsed.isSynced) "TAP ANY LINE TO OVERRIDE SYNC" else "COMPLETE FULL LYRICS (${bundle.items.size} LINES)",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
@@ -1494,6 +1617,7 @@ fun RadioTriLineLyricsCard(
                             onClick = {
                                 if (bundle.parsed.isSynced) {
                                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    userManuallyAnchored = true
                                     radioSyncAnchorSongMs = item.timestampMs
                                     radioSyncAnchorWallMs = System.currentTimeMillis()
                                     radioAutoScrollOn = true
@@ -1548,6 +1672,12 @@ fun RadioTriLineLyricsCard(
                     )
 
                     if (bundle.parsed.isSynced) {
+                        RadioAutoPositionStrip(
+                            lock = radioPositionLock,
+                            userManuallyAnchored = userManuallyAnchored,
+                            onRescanPosition = { triggerRadioPositionRescan() }
+                        )
+
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1641,6 +1771,7 @@ fun RadioTriLineLyricsCard(
                                 onClick = {
                                     if (bundle.parsed.isSynced) {
                                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                        userManuallyAnchored = true
                                         radioSyncAnchorSongMs = item.timestampMs
                                         radioSyncAnchorWallMs = System.currentTimeMillis()
                                         radioAutoScrollOn = true
