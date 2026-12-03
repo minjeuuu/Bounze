@@ -40,11 +40,6 @@ data class YtPersonalLibrarySnapshot(
     val syncedAtMs: Long = 0L
 )
 
-/**
- * Connects directly to Google YouTube Data API v3 using the Google OAuth `provider_token`
- * returned by Supabase (scope: `https://www.googleapis.com/auth/youtube.readonly`) so
- * BOUNZE!'s YouTube Music Hub displays your real Liked Music, Playlists, and Subscribed Artists.
- */
 object YouTubePersonalLibraryClient {
 
     private const val PREF_NAME = "bounze_yt_oauth_prefs"
@@ -101,10 +96,6 @@ object YouTubePersonalLibraryClient {
             .apply()
     }
 
-    /**
-     * Builds the Supabase Google OAuth URL requesting `youtube.readonly` so Supabase returns
-     * `provider_token` in the callback fragment/session.
-     */
     fun buildSupabaseYouTubeOAuthUrl(
         supabaseUrl: String,
         redirectUri: String = "com.anmnso.bounze://login-callback"
@@ -116,10 +107,6 @@ object YouTubePersonalLibraryClient {
         return "$base/auth/v1/authorize?provider=google&redirect_to=$encodedRedirect&scopes=$encodedScopes&query_params=$extraParams"
     }
 
-    /**
-     * Fetches the complete personal YouTube Music library in parallel:
-     * Channel profile + Liked Music (`LM` / `LL`) + Personal Playlists + Subscribed Artists.
-     */
     suspend fun fetchFullPersonalLibrary(context: Context): YtPersonalLibrarySnapshot = withContext(Dispatchers.IO) {
         val token = getSavedGoogleProviderToken(context)
         if (token.isBlank()) {
@@ -207,10 +194,6 @@ object YouTubePersonalLibraryClient {
         }
     }
 
-    /**
-     * Fetches YouTube Music Liked Songs (`LM`), automatically falling back to YouTube Liked Videos (`LL`)
-     * or `videos?myRating=like` if `LM` is empty on the account.
-     */
     suspend fun fetchLikedMusicTracks(
         googleAccessToken: String,
         maxResults: Int = 50
