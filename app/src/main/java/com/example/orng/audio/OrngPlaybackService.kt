@@ -40,7 +40,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -48,6 +47,8 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.metadata.icy.IcyInfo
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaNotification
@@ -119,9 +120,9 @@ class OrngPlaybackService : MediaSessionService() {
 
         private const val NOTIF_CHANNEL_ID = "bounze_media_playback_v4"
         private const val NOTIF_ID = 2026
-        private const val MAX_STREAM_RETRIES = 4
+        private const val MAX_STREAM_RETRIES = 6
         private const val SEEK_STEP_MS = 10_000L
-        private const val STALL_WATCHDOG_MS = 6_500L
+        private const val STALL_WATCHDOG_MS = 5_000L
         private const val ARTWORK_TARGET_PX = 512
         private const val ARTWORK_LRU_MAX = 6
         private const val STREAM_USER_AGENT =
@@ -315,26 +316,19 @@ class OrngPlaybackService : MediaSessionService() {
                 .build()
         }
 
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                /* minBufferMs = */ 4_000,
-                /* maxBufferMs = */ 45_000,
-                /* bufferForPlaybackMs = */ 450,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_100
-            )
-            .setBackBuffer(8_000, true)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
+        // Tuned 15s-60s anti-stall audio buffer to prevent sudden mid-song stops on YouTube & Radio
+        val loadControl = StreamPlaybackModeController.buildAntiStallAudioLoadControl()
 
         streamOkHttpClient = OkHttpClient.Builder()
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .writeTimeout(8, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .pingInterval(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
-            .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(14, 5, TimeUnit.MINUTES))
             .build()
 
         val okHttpDataSourceFactory = OkHttpDataSource.Factory(streamOkHttpClient)
@@ -349,10 +343,24 @@ class OrngPlaybackService : MediaSessionService() {
         val chunkedHttpFactory = YouTubeChunkedDataSource.Factory(okHttpDataSourceFactory)
         val dataSourceFactory = DefaultDataSource.Factory(this, chunkedHttpFactory)
 
+        // Resilient retry policy so temporary network blips or CDN hiccups never halt audio playback
+        val resilientErrorPolicy = object : DefaultLoadErrorHandlingPolicy(MAX_STREAM_RETRIES) {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                val base = super.getRetryDelayMsFor(loadErrorInfo)
+                if (base == C.TIME_UNSET) {
+                    return (loadErrorInfo.errorCount * 750L).coerceAtMost(4_500L)
+                }
+                return base.coerceAtMost(4_500L)
+            }
+        }
+
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+            .setLoadErrorHandlingPolicy(resilientErrorPolicy)
+
         player = ExoPlayer.Builder(this, renderersFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(mediaSourceFactory)
             .setSeekBackIncrementMs(SEEK_STEP_MS)
             .setSeekForwardIncrementMs(SEEK_STEP_MS)
             .setAudioAttributes(
@@ -655,7 +663,7 @@ class OrngPlaybackService : MediaSessionService() {
                     val isLive = player.isCurrentMediaItemLive
                     retryJob?.cancel()
                     retryJob = serviceScope.launch {
-                        delay(streamRetryCount * 850L)
+                        delay(streamRetryCount * 750L)
                         if (isLive) {
                             player.seekToDefaultPosition()
                         } else if (resumePos > 0L) {
@@ -1165,11 +1173,6 @@ class OrngPlaybackService : MediaSessionService() {
         }.getOrNull()
     }
 
-    /**
-     * Bakes BOUNZE!'s signature Neo-Brutalist Acid Lime border + hard black offset shadow
-     * directly onto the Notification LargeIcon bitmap so Android 13–16 MediaStyle cards
-     * display your custom studio aesthetic on every OEM lock screen and Quick Settings panel.
-     */
     private fun centerCropSquareBitmap(src: Bitmap, targetSize: Int): Bitmap {
         val w = src.width.coerceAtLeast(1)
         val h = src.height.coerceAtLeast(1)
