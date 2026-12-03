@@ -77,10 +77,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.orng.lyrics.LiveVocalSyncSnapshot
 import com.example.orng.lyrics.LrcParser
 import com.example.orng.lyrics.LyricDisplayRule
 import com.example.orng.lyrics.LyricsTranslator
 import com.example.orng.lyrics.ParsedLyrics
+import com.example.orng.lyrics.TimedLyricLinePlan
+import com.example.orng.lyrics.VoiceSyncGranularity
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -90,6 +93,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
 
@@ -154,7 +158,7 @@ data class TriLineParsedBundle(
  * Guaranteed 3-Line Lyric Assembler:
  * Decodes atomic `Line2 ||| Line3` strings produced by `LyricsTranslator`, cross-checks against
  * `pronunciationLrc`, generates instant 0 ms offline fallback pronunciation/Baybayin if missing,
- * and computes exact end timestamps for smooth line-by-line vocal progress sweeps.
+ * and computes exact end timestamps for smooth line-by-line & syllable-by-syllable vocal sweeps.
  */
 object TriLineLyricsResolver {
 
@@ -165,6 +169,7 @@ object TriLineLyricsResolver {
         targetLangCode: String = "en",
         trackDurationMs: Long = 0L
     ): TriLineParsedBundle {
+        val safeDuration = trackDurationMs.coerceAtLeast(0L)
         val parsed = LrcParser.parse(lrcText, translationLrc)
         val pronParsed = if (pronunciationLrc.isNotBlank()) LrcParser.parse(pronunciationLrc) else null
         val rule = LyricsTranslator.classifyDisplayRule(lrcText, targetLangCode)
@@ -222,14 +227,15 @@ object TriLineLyricsResolver {
                 }
             }
 
-            val nextTs = parsed.lines.getOrNull(idx + 1)?.timestampMs
-                ?: trackDurationMs.takeIf { it > line.timestampMs }
-                ?: (line.timestampMs + 4_500L)
+            val safeStart = line.timestampMs.coerceAtLeast(0L)
+            val nextTs = parsed.lines.getOrNull(idx + 1)?.timestampMs?.takeIf { it > safeStart }
+                ?: safeDuration.takeIf { it > safeStart }
+                ?: (safeStart + 4_500L)
 
             TriLineLyricItem(
                 index = idx,
-                timestampMs = line.timestampMs,
-                endTimestampMs = nextTs.coerceAtLeast(line.timestampMs + 600L),
+                timestampMs = safeStart,
+                endTimestampMs = nextTs.coerceAtLeast(safeStart + 600L),
                 line1Original = orig,
                 line2Secondary = resolvedL2,
                 line3Translation = resolvedL3,
@@ -353,7 +359,7 @@ private fun TriLineModalTopBar(
 }
 
 // =========================================================================
-// 1. ZERO-DELAY 3-LINE SYNCED LYRICS STAGE (FOR NOW PLAYING / PLAYER TAB)
+// 1. VOICE-SYNCED 3-LINE KARAOKE LYRICS STAGE (NOW PLAYING / PLAYER TAB)
 // =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -388,6 +394,8 @@ fun TriLineKaraokeLyricsStage(
 
     var latencyPreset by remember { mutableStateOf(AudioLatencyPreset.SPEAKER) }
     var fontScalePreset by remember { mutableStateOf(LyricFontScalePreset.NORMAL) }
+    var voiceSyncEnabled by remember { mutableStateOf(true) }
+    var syncGranularity by remember { mutableStateOf(VoiceSyncGranularity.SYLLABLE) }
     var showSyncDrawer by remember { mutableStateOf(false) }
     var autoScrollLocked by remember { mutableStateOf(true) }
     var userTouchedScrollAtMs by remember { mutableLongStateOf(0L) }
@@ -446,7 +454,9 @@ fun TriLineKaraokeLyricsStage(
                             translated = LyricsTranslator.translateSingleLine(item.line1Original, "auto", targetLangCode)
                         }
                         if (translated.isNotBlank()) {
-                            healedTranslations[item.index] = translated
+                            withContext(Dispatchers.Main.immediate) {
+                                healedTranslations[item.index] = translated
+                            }
                         }
                     }
                 }
@@ -464,6 +474,18 @@ fun TriLineKaraokeLyricsStage(
             latencyLeadMs = latencyPreset.leadMs
         )
     }
+
+    // Live Voice-Synced Syllable & Word Tracker (locks onto singing formants + auto-drift ±1,800ms)
+    val activeLineEntity = bundle.parsed.lines.getOrNull(activeIdx)
+    val activeNextStartMs = bundle.items.getOrNull(activeIdx)?.endTimestampMs ?: (effectivePosMs + 4_000L)
+    val (activePlan, vocalSnap) = rememberLiveVocalSyncState(
+        activeLineIndex = activeIdx,
+        activeLine = activeLineEntity,
+        nextLineStartMs = activeNextStartMs,
+        positionMs = effectivePosMs,
+        isPlaying = isPlaying,
+        voiceSyncEnabled = voiceSyncEnabled
+    )
 
     LaunchedEffect(activeIdx, isPlaying, autoScrollLocked) {
         if (autoScrollLocked && activeIdx >= 0 && bundle.items.isNotEmpty()) {
@@ -607,6 +629,24 @@ fun TriLineKaraokeLyricsStage(
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Reload Lyrics", tint = Color(0xFF111111), modifier = Modifier.size(13.dp))
                     }
+                }
+            }
+
+            // Live Voice-Sync Formant Meter & SYLLABLE / WORD / LINE Switcher
+            if (bundle.items.isNotEmpty() && bundle.parsed.isSynced) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tokens.palette.surface2)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    VocalSyncStatusStrip(
+                        voiceSyncEnabled = voiceSyncEnabled,
+                        granularity = syncGranularity,
+                        snapshot = vocalSnap,
+                        onToggleVoiceSync = { voiceSyncEnabled = !voiceSyncEnabled },
+                        onCycleGranularity = { syncGranularity = syncGranularity.next() }
+                    )
                 }
             }
 
@@ -790,7 +830,8 @@ fun TriLineKaraokeLyricsStage(
                             val line3Final = item.line3Translation.ifBlank { healedTranslations[idx].orEmpty() }
                             val resolvedItem = item.copy(line3Translation = line3Final)
                             val lineProgress = if (isActive && bundle.parsed.isSynced) {
-                                TriLineLyricsResolver.computeLineProgress(resolvedItem, effectivePosMs)
+                                if (voiceSyncEnabled) vocalSnap.voiceAdjustedProgress
+                                else TriLineLyricsResolver.computeLineProgress(resolvedItem, effectivePosMs)
                             } else if (isPast) 1f else 0f
 
                             TriLineLyricRowCard(
@@ -803,6 +844,10 @@ fun TriLineKaraokeLyricsStage(
                                 showLine3 = showTranslation,
                                 fontScale = fontScalePreset.multiplier,
                                 showCopiedBadge = copiedFeedbackLine == idx,
+                                activePlan = if (isActive) activePlan else null,
+                                vocalSnapshot = if (isActive) vocalSnap else null,
+                                voiceSyncEnabled = voiceSyncEnabled,
+                                syncGranularity = syncGranularity,
                                 onCopyStanza = {
                                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                     clipboard.setText(AnnotatedString(resolvedItem.formatForCopy()))
@@ -819,7 +864,6 @@ fun TriLineKaraokeLyricsStage(
                         }
                     }
 
-                    // Snap back to active line pill if auto-scroll was paused or user scrolled away
                     if (activeIdx >= 0 && !autoScrollLocked) {
                         Box(
                             modifier = Modifier
@@ -861,6 +905,10 @@ fun TriLineLyricRowCard(
     showLine3: Boolean,
     fontScale: Float = 1.0f,
     showCopiedBadge: Boolean = false,
+    activePlan: TimedLyricLinePlan? = null,
+    vocalSnapshot: LiveVocalSyncSnapshot? = null,
+    voiceSyncEnabled: Boolean = false,
+    syncGranularity: VoiceSyncGranularity = VoiceSyncGranularity.SYLLABLE,
     onCopyStanza: (() -> Unit)? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -928,7 +976,6 @@ fun TriLineLyricRowCard(
                 .padding(horizontal = 13.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            // Optional timestamp + live vocal sweep indicator + quick copy action
             if (isSynced || onCopyStanza != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -987,17 +1034,34 @@ fun TriLineLyricRowCard(
                 }
             }
 
-            // LINE 1 — Original Script / Primary Lyric
-            Text(
-                text = item.line1Original.ifBlank { "♪" },
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = tokens.displayFont,
-                    fontWeight = FontWeight.Black,
-                    fontSize = ((if (isActive) 18f else 15.5f) * scale).sp,
-                    lineHeight = ((if (isActive) 23f else 20f) * scale).sp
-                ),
-                color = line1Color
-            )
+            // LINE 1 — Voice-Synced Syllable/Word Karaoke (when active) or Crisp Display Text
+            if (isActive && voiceSyncEnabled && activePlan != null && vocalSnapshot != null && syncGranularity != VoiceSyncGranularity.LINE) {
+                VoiceSyncedSyllableLine(
+                    plan = activePlan,
+                    fallbackText = item.line1Original.ifBlank { "♪" },
+                    snapshot = vocalSnapshot,
+                    granularity = syncGranularity,
+                    isActiveLine = true,
+                    isPassedLine = false,
+                    fontSize = (18f * scale).sp,
+                    activeColor = Color(0xFF111111),
+                    sungColor = Color(0xFF111111),
+                    upcomingColor = Color(0xFF111111).copy(alpha = 0.48f),
+                    activePillBg = Color(0xFF111111),
+                    activePillInk = Color(0xFFCCFF00)
+                )
+            } else {
+                Text(
+                    text = item.line1Original.ifBlank { "♪" },
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = ((if (isActive) 18f else 15.5f) * scale).sp,
+                        lineHeight = ((if (isActive) 23f else 20f) * scale).sp
+                    ),
+                    color = line1Color
+                )
+            }
 
             // LINE 2 — Pronunciation / Restored Native Script / Baybayin
             if (showLine2 && item.hasLine2) {
@@ -1078,7 +1142,7 @@ fun TriLineLyricRowCard(
 }
 
 // =========================================================================
-// 2. COMPLETE EVERY-LINE 3-LINE RADIO LYRICS READER + TAP-TO-SYNC CLOCK
+// 2. COMPLETE EVERY-LINE 3-LINE RADIO LYRICS READER + VOICE-SYNC CLOCK
 // =========================================================================
 
 @Composable
@@ -1099,6 +1163,8 @@ fun RadioTriLineLyricsCard(
     val clipboard = LocalClipboardManager.current
     var showFullModal by remember { mutableStateOf(false) }
     var fontScalePreset by remember { mutableStateOf(LyricFontScalePreset.NORMAL) }
+    var voiceSyncEnabled by remember { mutableStateOf(true) }
+    var syncGranularity by remember { mutableStateOf(VoiceSyncGranularity.SYLLABLE) }
     var copiedLineIdx by remember { mutableIntStateOf(-1) }
 
     LaunchedEffect(copiedLineIdx) {
@@ -1144,7 +1210,11 @@ fun RadioTriLineLyricsCard(
                         if (tr.isBlank() || (targetLangCode.equals("en", ignoreCase = true) && LyricsTranslator.hasNonLatinScript(tr))) {
                             tr = LyricsTranslator.translateSingleLine(item.line1Original, "auto", targetLangCode)
                         }
-                        if (tr.isNotBlank()) healedRadioMap[item.index] = tr
+                        if (tr.isNotBlank()) {
+                            withContext(Dispatchers.Main.immediate) {
+                                healedRadioMap[item.index] = tr
+                            }
+                        }
                     }
                 }
             }.awaitAll()
@@ -1171,6 +1241,17 @@ fun RadioTriLineLyricsCard(
         if (!radioAutoScrollOn || !bundle.parsed.isSynced) -1
         else LrcParser.activeLineIndex(bundle.parsed, radioClockMs, 0L)
     }
+
+    val activeRadioLine = bundle.parsed.lines.getOrNull(activeIdx)
+    val activeRadioEndMs = bundle.items.getOrNull(activeIdx)?.endTimestampMs ?: (radioClockMs + 4_000L)
+    val (radioPlan, radioVocalSnap) = rememberLiveVocalSyncState(
+        activeLineIndex = activeIdx,
+        activeLine = activeRadioLine,
+        nextLineStartMs = activeRadioEndMs,
+        positionMs = radioClockMs,
+        isPlaying = radioAutoScrollOn,
+        voiceSyncEnabled = voiceSyncEnabled
+    )
 
     val inlineListState = rememberLazyListState()
     LaunchedEffect(activeIdx, radioAutoScrollOn) {
@@ -1302,6 +1383,23 @@ fun RadioTriLineLyricsCard(
                     )
                 }
             } else {
+                if (bundle.parsed.isSynced) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(tokens.palette.surface2)
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        VocalSyncStatusStrip(
+                            voiceSyncEnabled = voiceSyncEnabled,
+                            granularity = syncGranularity,
+                            snapshot = radioVocalSnap,
+                            onToggleVoiceSync = { voiceSyncEnabled = !voiceSyncEnabled },
+                            onCycleGranularity = { syncGranularity = syncGranularity.next() }
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1370,7 +1468,10 @@ fun RadioTriLineLyricsCard(
                         val finalL3 = item.line3Translation.ifBlank { healedRadioMap[idx].orEmpty() }
                         val resolvedItem = item.copy(line3Translation = finalL3)
                         val isActive = idx == activeIdx
-                        val prog = if (isActive) TriLineLyricsResolver.computeLineProgress(resolvedItem, radioClockMs) else if (activeIdx > idx) 1f else 0f
+                        val prog = if (isActive) {
+                            if (voiceSyncEnabled) radioVocalSnap.voiceAdjustedProgress
+                            else TriLineLyricsResolver.computeLineProgress(resolvedItem, radioClockMs)
+                        } else if (activeIdx > idx) 1f else 0f
                         TriLineLyricRowCard(
                             item = resolvedItem,
                             isActive = isActive,
@@ -1381,6 +1482,10 @@ fun RadioTriLineLyricsCard(
                             showLine3 = true,
                             fontScale = fontScalePreset.multiplier,
                             showCopiedBadge = copiedLineIdx == idx,
+                            activePlan = if (isActive) radioPlan else null,
+                            vocalSnapshot = if (isActive) radioVocalSnap else null,
+                            voiceSyncEnabled = voiceSyncEnabled,
+                            syncGranularity = syncGranularity,
                             onCopyStanza = {
                                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                 clipboard.setText(AnnotatedString(resolvedItem.formatForCopy()))
@@ -1443,11 +1548,26 @@ fun RadioTriLineLyricsCard(
                     )
 
                     if (bundle.parsed.isSynced) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF14151E))
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            VocalSyncStatusStrip(
+                                voiceSyncEnabled = voiceSyncEnabled,
+                                granularity = syncGranularity,
+                                snapshot = radioVocalSnap,
+                                onToggleVoiceSync = { voiceSyncEnabled = !voiceSyncEnabled },
+                                onCycleGranularity = { syncGranularity = syncGranularity.next() }
+                            )
+                        }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(Color(0xFF14151E))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1495,7 +1615,10 @@ fun RadioTriLineLyricsCard(
                             val finalL3 = item.line3Translation.ifBlank { healedRadioMap[idx].orEmpty() }
                             val resolvedItem = item.copy(line3Translation = finalL3)
                             val isActive = idx == activeIdx
-                            val prog = if (isActive) TriLineLyricsResolver.computeLineProgress(resolvedItem, radioClockMs) else if (activeIdx > idx) 1f else 0f
+                            val prog = if (isActive) {
+                                if (voiceSyncEnabled) radioVocalSnap.voiceAdjustedProgress
+                                else TriLineLyricsResolver.computeLineProgress(resolvedItem, radioClockMs)
+                            } else if (activeIdx > idx) 1f else 0f
                             TriLineLyricRowCard(
                                 item = resolvedItem,
                                 isActive = isActive,
@@ -1506,6 +1629,10 @@ fun RadioTriLineLyricsCard(
                                 showLine3 = true,
                                 fontScale = fontScalePreset.multiplier,
                                 showCopiedBadge = copiedLineIdx == idx,
+                                activePlan = if (isActive) radioPlan else null,
+                                vocalSnapshot = if (isActive) radioVocalSnap else null,
+                                voiceSyncEnabled = voiceSyncEnabled,
+                                syncGranularity = syncGranularity,
                                 onCopyStanza = {
                                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                     clipboard.setText(AnnotatedString(resolvedItem.formatForCopy()))
