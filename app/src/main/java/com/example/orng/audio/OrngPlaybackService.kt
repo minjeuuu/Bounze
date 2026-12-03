@@ -730,11 +730,6 @@ class OrngPlaybackService : MediaSessionService() {
         }
     }
 
-    /**
-     * Native Device MediaStyle Now Playing Notification + Monochrome Vector SmallIcon:
-     * Uses `R.drawable.ic_notif_brutal_play` (never `R.mipmap.ic_launcher`) so Android 13–16
-     * SystemUI always renders the notification card in the shade and Quick Settings.
-     */
     private fun buildMediaStyleNotification(
         session: MediaSession,
         actionFactory: MediaNotification.ActionFactory?
@@ -1170,6 +1165,11 @@ class OrngPlaybackService : MediaSessionService() {
         }.getOrNull()
     }
 
+    /**
+     * Bakes BOUNZE!'s signature Neo-Brutalist Acid Lime border + hard black offset shadow
+     * directly onto the Notification LargeIcon bitmap so Android 13–16 MediaStyle cards
+     * display your custom studio aesthetic on every OEM lock screen and Quick Settings panel.
+     */
     private fun centerCropSquareBitmap(src: Bitmap, targetSize: Int): Bitmap {
         val w = src.width.coerceAtLeast(1)
         val h = src.height.coerceAtLeast(1)
@@ -1178,13 +1178,39 @@ class OrngPlaybackService : MediaSessionService() {
         val top = (h - minDim) / 2
         val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+        canvas.drawColor(android.graphics.Color.rgb(18, 19, 26))
+        val pad = targetSize * 0.045f
+        val shadowOff = targetSize * 0.032f
+        val artRect = RectF(pad, pad, targetSize - pad - shadowOff, targetSize - pad - shadowOff)
+        val shadowRect = RectF(
+            artRect.left + shadowOff,
+            artRect.top + shadowOff,
+            artRect.right + shadowOff,
+            artRect.bottom + shadowOff
+        )
+
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.BLACK
+            style = Paint.Style.FILL
+        }
+        canvas.drawRect(shadowRect, shadowPaint)
+
+        val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(
             src,
             Rect(left, top, left + minDim, top + minDim),
-            Rect(0, 0, targetSize, targetSize),
-            paint
+            Rect(artRect.left.toInt(), artRect.top.toInt(), artRect.right.toInt(), artRect.bottom.toInt()),
+            imgPaint
         )
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color(0xFFCCFF00).toArgb()
+            style = Paint.Style.STROKE
+            strokeWidth = targetSize * 0.028f
+        }
+        canvas.drawRect(artRect, borderPaint)
+
         return out
     }
 
