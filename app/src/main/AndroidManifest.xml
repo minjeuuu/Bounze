@@ -52,13 +52,13 @@
         android:usesCleartextTraffic="true"
         tools:targetApi="35">
 
-        <!-- Primary Host Activity (PiP, Orientation, OAuth Callback & External Audio Intents) -->
+        <!-- Primary Host Activity (PiP, Orientation, OAuth Callbacks & External Audio Intents) -->
         <activity
             android:name="com.example.MainActivity"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|uiMode"
             android:exported="true"
             android:label="@string/app_name"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
             android:theme="@style/Theme.BOUNZE"
@@ -74,14 +74,25 @@
                 <data android:mimeType="audio/*" />
             </intent-filter>
 
-            <!-- OAuth Sign-In Deep Link Callback -->
+            <!-- Primary OAuth Sign-In Deep Link Callback (matches bounze://auth/callback) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
-                    android:host="login-callback"
-                    android:scheme="bounze" />
+                    android:scheme="bounze"
+                    android:host="auth"
+                    android:pathPrefix="/callback" />
+            </intent-filter>
+
+            <!-- Legacy & Alternate OAuth Deep Link Callbacks -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="bounze"
+                    android:host="login-callback" />
             </intent-filter>
 
             <intent-filter>
@@ -89,8 +100,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
-                    android:host="login-callback"
-                    android:scheme="com.anmnso.bounze" />
+                    android:scheme="com.anmnso.bounze"
+                    android:host="login-callback" />
             </intent-filter>
         </activity>
 
