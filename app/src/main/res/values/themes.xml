@@ -34,11 +34,6 @@
 
         <!-- Prevent OEM Force-Dark (MIUI/HyperOS/OneUI/ColorOS) from inverting Neo-Brutal cards -->
         <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
-
-        <!-- Android 12+ Native Launch Splash Screen (Synced to Acid Wink Icon) -->
-        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/ic_bg_acid_wink</item>
-        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/ic_bounze_fg_mascot_dark</item>
-        <item name="android:windowSplashScreenIconBackgroundColor" tools:targetApi="31">@color/ic_bg_acid_wink</item>
     </style>
 
     <!-- =============================================================== -->
