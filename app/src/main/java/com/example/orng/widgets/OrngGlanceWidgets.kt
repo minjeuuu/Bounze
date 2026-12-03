@@ -13,6 +13,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.net.Uri
 import android.text.TextPaint
@@ -134,6 +135,41 @@ private fun sanitizeWidgetLyric(raw: String): String {
     val trimmed = raw.trim()
     if (trimmed.isBlank()) return ""
     return trimmed.substringBefore("|||").substringBefore('\n').trim()
+}
+
+/**
+ * Lightweight thread-safe in-memory cache for the active decoded widget cover bitmap.
+ * Prevents repeated disk decoding when progress or lyrics tick across all 15 widgets.
+ */
+private object WidgetCoverMemoryCache {
+    private val lock = Any()
+    private var cachedPath: String = ""
+    private var cachedLastModified: Long = 0L
+    private var cachedBitmap: Bitmap? = null
+
+    fun get(path: String): Bitmap? = synchronized(lock) {
+        val file = File(path)
+        if (!file.exists()) return null
+        val mod = file.lastModified()
+        val bmp = cachedBitmap
+        if (cachedPath == path && cachedLastModified == mod && bmp != null && !bmp.isRecycled) {
+            return bmp
+        }
+        return null
+    }
+
+    fun put(path: String, bitmap: Bitmap) = synchronized(lock) {
+        val file = File(path)
+        cachedPath = path
+        cachedLastModified = if (file.exists()) file.lastModified() else System.currentTimeMillis()
+        cachedBitmap = bitmap
+    }
+
+    fun invalidate() = synchronized(lock) {
+        cachedPath = ""
+        cachedLastModified = 0L
+        cachedBitmap = null
+    }
 }
 
 object WidgetSyncManager {
@@ -266,6 +302,7 @@ object WidgetSyncManager {
         artUri: String?
     ): String = runCatching {
         val outFile = File(context.cacheDir, "widget_cover_active.png")
+        val tmpFile = File(context.cacheDir, "widget_cover_active.tmp")
         val size = 320
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(bmp)
@@ -274,17 +311,23 @@ object WidgetSyncManager {
         if (!artUri.isNullOrBlank()) {
             val rawBytes: ByteArray? = when {
                 artUri.startsWith("http://") || artUri.startsWith("https://") -> {
-                    runCatching {
-                        val conn = (URL(artUri).openConnection() as? HttpURLConnection)
+                    var conn: HttpURLConnection? = null
+                    try {
+                        conn = (URL(artUri).openConnection() as? HttpURLConnection)
                         conn?.connectTimeout = 4500
                         conn?.readTimeout = 4500
-                        conn?.setRequestProperty("User-Agent", "BounzeAudioStudio/2.9")
+                        conn?.instanceFollowRedirects = true
+                        conn?.setRequestProperty("User-Agent", "BounzeAudioStudio/3.0")
                         conn?.inputStream?.use { inp ->
                             val baos = ByteArrayOutputStream()
                             inp.copyTo(baos)
                             baos.toByteArray()
                         }
-                    }.getOrNull()
+                    } catch (_: Throwable) {
+                        null
+                    } finally {
+                        conn?.disconnect()
+                    }
                 }
                 else -> {
                     val uri = Uri.parse(artUri)
@@ -314,9 +357,14 @@ object WidgetSyncManager {
         } else {
             BounzeWidgetArtRenderer.drawGenerativeSleeve(canvas, size, title, artist)
         }
-        FileOutputStream(outFile).use { fos ->
+        FileOutputStream(tmpFile).use { fos ->
             bmp.compress(Bitmap.CompressFormat.PNG, 94, fos)
+            fos.flush()
         }
+        if (tmpFile.exists()) {
+            tmpFile.renameTo(outFile)
+        }
+        WidgetCoverMemoryCache.invalidate()
         bmp.recycle()
         outFile.absolutePath
     }.getOrDefault("")
@@ -498,7 +546,7 @@ class WidgetControlActionCallback : ActionCallback {
                 }
                 playbackWidgets.forEach { w -> runCatching { w.updateAll(context) } }
             }
-            "PREV", "NEXT" -> {
+            "PREV", "NEXT", "SHUFFLE", "TOGGLE_FAVORITE" -> {
                 updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
                     val mutable = prefs.toMutablePreferences()
                     mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
@@ -569,16 +617,12 @@ private data class WidgetCanvasMetrics(
     val wf: Float get() = widthPx.toFloat()
     val hf: Float get() = heightPx.toFloat()
 
-    /** Scales a Studio dp measurement uniformly to fit without cropping or oversizing. */
     fun dp(v: Float): Float = v * unitScale * pxPerDp
 
-    /** Scales a Studio sp font size uniformly and cleanly. */
     fun sp(v: Float): Float = v * unitScale * pxPerDp
 
-    /** True when the user resized the widget vertically to a compact 1-row strip (e.g. 4x1). */
     val isCompactHeight: Boolean get() = heightDp < 112f
 
-    /** True when the widget is narrow horizontally (e.g. 2x2 or 3x2). */
     val isNarrowWidth: Boolean get() = widthDp < 235f
 }
 
@@ -628,10 +672,6 @@ object BounzeWidgetArtRenderer {
         else -> 328f to 156f
     }
 
-    /**
-     * Computes exact bitmap dimensions matching `launcherSize` aspect ratio (zero distortion!)
-     * while staying comfortably under Android's RemoteViews IPC bitmap memory limit (~1.08 MB).
-     */
     private fun buildCanvasMetrics(
         widgetId: String,
         state: BounzeWidgetRenderState,
@@ -712,10 +752,6 @@ object BounzeWidgetArtRenderer {
 
     // --- Shared Neo-Brutalist Drawing Primitives ---
 
-    /**
-     * Computes the outer card rectangle safely inset by border half-stroke and hard shadow
-     * so borders and drop shadows are NEVER cropped by the bitmap bounds.
-     */
     private fun safeOuterRect(m: WidgetCanvasMetrics, strokeW: Float, shadowOff: Float = 0f): RectF {
         val pad = strokeW * 0.5f + m.dp(1.5f)
         return RectF(
@@ -750,6 +786,59 @@ object BounzeWidgetArtRenderer {
                     strokeWidth = strokeW
                 }
             )
+        }
+    }
+
+    /**
+     * Draws a crisp, subtle dot-matrix texture clipped inside `rect` for tactile Neo-Brutalist depth.
+     */
+    private fun drawSubtleDotTexture(
+        c: AndroidCanvas,
+        rect: RectF,
+        radius: Float,
+        dotColor: Int,
+        stepPx: Float
+    ) {
+        if (stepPx < 6f) return
+        c.save()
+        val clip = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
+        c.clipPath(clip)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor }
+        val r = (stepPx * 0.09f).coerceIn(1f, 2.2f)
+        var y = rect.top + stepPx * 0.6f
+        while (y < rect.bottom) {
+            var x = rect.left + stepPx * 0.6f
+            while (x < rect.right) {
+                c.drawCircle(x, y, r, paint)
+                x += stepPx
+            }
+            y += stepPx
+        }
+        c.restore()
+    }
+
+    private fun drawLiveEqMiniIndicator(
+        c: AndroidCanvas,
+        rightX: Float,
+        bottomY: Float,
+        heightPx: Float,
+        barColor: Int,
+        isPlaying: Boolean,
+        revision: Int
+    ) {
+        val barW = (heightPx * 0.22f).coerceAtLeast(2.5f)
+        val gap = (heightPx * 0.14f).coerceAtLeast(1.8f)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = barColor }
+        val baseLevels = floatArrayOf(0.55f, 0.95f, 0.72f)
+        for (i in 0..2) {
+            val lvl = if (isPlaying) {
+                (baseLevels[i] * (0.65f + 0.35f * abs(sin(revision * 0.8 + i * 1.1)).toFloat())).coerceIn(0.25f, 1f)
+            } else {
+                0.28f
+            }
+            val bh = heightPx * lvl
+            val x = rightX - (3 - i) * barW - (2 - i) * gap
+            c.drawRoundRect(RectF(x, bottomY - bh, x + barW, bottomY), barW / 2f, barW / 2f, paint)
         }
     }
 
@@ -908,13 +997,17 @@ object BounzeWidgetArtRenderer {
     private fun loadCoverBitmapOrNull(context: Context, artPath: String?): Bitmap? {
         if (artPath.isNullOrBlank()) return null
         return runCatching {
-            val file = when {
-                artPath.startsWith("file://") -> File(Uri.parse(artPath).path ?: "")
-                else -> File(artPath)
+            val filePath = if (artPath.startsWith("file://")) Uri.parse(artPath).path.orEmpty() else artPath
+            if (filePath.isNotBlank() && !artPath.startsWith("content://")) {
+                WidgetCoverMemoryCache.get(filePath)?.let { return@runCatching it }
+                val file = File(filePath)
+                if (file.exists() && file.canRead()) {
+                    val decoded = BitmapFactory.decodeFile(file.absolutePath)
+                    if (decoded != null) WidgetCoverMemoryCache.put(filePath, decoded)
+                    return@runCatching decoded
+                }
             }
-            if (file.exists() && file.canRead()) {
-                BitmapFactory.decodeFile(file.absolutePath)
-            } else if (artPath.startsWith("content://")) {
+            if (artPath.startsWith("content://")) {
                 context.contentResolver.openInputStream(Uri.parse(artPath))?.use {
                     BitmapFactory.decodeStream(it)
                 }
@@ -937,19 +1030,18 @@ object BounzeWidgetArtRenderer {
             c.drawRoundRect(sr, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor })
         }
         val targetSize = max(rect.width(), rect.height()).roundToInt().coerceIn(64, 320)
-        val raw = loadCoverBitmapOrNull(context, state.artPath)
-        val squareBmp = if (raw != null) {
-            val w = raw.width.coerceAtLeast(1)
-            val h = raw.height.coerceAtLeast(1)
+        val cachedOrRaw = loadCoverBitmapOrNull(context, state.artPath)
+        val squareBmp = if (cachedOrRaw != null && !cachedOrRaw.isRecycled) {
+            val w = cachedOrRaw.width.coerceAtLeast(1)
+            val h = cachedOrRaw.height.coerceAtLeast(1)
             val minSide = min(w, h)
             val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
             AndroidCanvas(out).drawBitmap(
-                raw,
+                cachedOrRaw,
                 Rect((w - minSide) / 2, (h - minSide) / 2, (w + minSide) / 2, (h + minSide) / 2),
                 Rect(0, 0, targetSize, targetSize),
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             )
-            raw.recycle()
             out
         } else {
             Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888).also { gen ->
@@ -1059,11 +1151,47 @@ object BounzeWidgetArtRenderer {
         }
     }
 
+    private fun drawDetailedVinylDisc(
+        c: AndroidCanvas,
+        cx: Float,
+        cy: Float,
+        discR: Float,
+        labelColor: Int,
+        spindleColor: Int,
+        rotationDeg: Float,
+        strokeUnit: Float
+    ) {
+        c.save()
+        c.rotate(rotationDeg, cx, cy)
+        c.drawCircle(cx, cy, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF19181C.toInt() })
+
+        // Subtle vinyl specular sheen sweep
+        val sheen = SweepGradient(
+            cx, cy,
+            intArrayOf(0x00FFFFFF, 0x22FFFFFF, 0x00FFFFFF, 0x1AFFFFFF, 0x00FFFFFF),
+            floatArrayOf(0f, 0.14f, 0.30f, 0.64f, 1f)
+        )
+        c.drawCircle(cx, cy, discR * 0.96f, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = sheen })
+
+        val grooveP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x26FFFFFF
+            style = Paint.Style.STROKE
+            strokeWidth = strokeUnit
+        }
+        c.drawCircle(cx, cy, discR * 0.84f, grooveP)
+        c.drawCircle(cx, cy, discR * 0.72f, grooveP)
+        c.drawCircle(cx, cy, discR * 0.58f, grooveP)
+        c.drawCircle(cx, cy, discR * 0.44f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = labelColor })
+        c.drawCircle(cx, cy, discR * 0.44f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF141218.toInt(); style = Paint.Style.STROKE; strokeWidth = strokeUnit * 1.3f })
+        c.drawCircle(cx, cy, discR * 0.13f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = spindleColor })
+        c.restore()
+    }
+
     // =====================================================================
     // ALL 15 STUDIO-IDENTICAL ZERO-CROP DP-PROPORTIONAL WIDGET RENDERERS
     // =====================================================================
 
-    // 1. Cream Pill Deck (NOW_PLAYING) — exact 1-to-1 copy of Studio's Cream Pill Deck
+    // 1. Cream Pill Deck (NOW_PLAYING)
     private fun drawCreamPillDeck(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1076,6 +1204,7 @@ object BounzeWidgetArtRenderer {
 
         val outer = safeOuterRect(m, stroke)
         drawBrutalCard(c, outer, m.cornerPx, lilac, ink, stroke)
+        drawSubtleDotTexture(c, outer, m.cornerPx, 0x14141218, m.dp(10f))
 
         val framePad = m.dp(9f)
         val innerShadow = m.dp(4f)
@@ -1092,7 +1221,6 @@ object BounzeWidgetArtRenderer {
         val ctrlBandH = if (m.isCompactHeight) m.dp(28f) else m.dp(34f)
         val topAreaH = (inner.height() - innerPadV * 2f - ctrlBandH - m.dp(6f)).coerceAtLeast(m.dp(34f))
 
-        // Studio-exact compact square album cover (50dp reference — NEVER oversized!)
         val artSize = min(m.dp(50f), topAreaH)
         val artLeft = inner.left + innerPadH
         val artTop = inner.top + innerPadV + (topAreaH - artSize) * 0.5f
@@ -1100,7 +1228,8 @@ object BounzeWidgetArtRenderer {
         drawRoundedArtwork(context, c, artRect, m.dp(9f), st, ink, m.dp(1.8f))
 
         val textX = artRect.right + m.dp(11f)
-        val textMaxW = (inner.right - innerPadH - textX).coerceAtLeast(m.dp(40f))
+        val eqReserve = if (st.isPlaying) m.dp(20f) else 0f
+        val textMaxW = (inner.right - innerPadH - eqReserve - textX).coerceAtLeast(m.dp(40f))
 
         val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14.5f); color = ink }
         val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10.5f); color = 0xFF423D4E.toInt() }
@@ -1117,7 +1246,10 @@ object BounzeWidgetArtRenderer {
             drawEllipsizedText(c, st.artist, textX, textCenterY + m.dp(12f), textMaxW, artistTp)
         }
 
-        // Bottom Transport Row (centered cleanly inside bottom band with zero edge overlap)
+        if (st.isPlaying) {
+            drawLiveEqMiniIndicator(c, inner.right - innerPadH, artRect.centerY() + m.dp(6f), m.dp(14f), purpleBadge, true, st.revision)
+        }
+
         val ctrlY = inner.bottom - innerPadV - ctrlBandH * 0.45f
         val cx = inner.centerX()
         val sideOffset = min(m.dp(66f), inner.width() * 0.28f)
@@ -1140,7 +1272,7 @@ object BounzeWidgetArtRenderer {
         drawTransportIcon(c, "NEXT", cx + sideOffset, ctrlY, m.dp(9.5f), ink)
     }
 
-    // 2. Studio Deck Pro (STUDIO_DECK_PRO) — exact 1-to-1 copy of Studio's Obsidian Pro Deck
+    // 2. Studio Deck Pro (STUDIO_DECK_PRO)
     private fun drawStudioDeckPro(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1150,6 +1282,7 @@ object BounzeWidgetArtRenderer {
 
         val outer = safeOuterRect(m, stroke)
         drawBrutalCard(c, outer, m.cornerPx, obsidian, acidLime, stroke)
+        drawSubtleDotTexture(c, outer, m.cornerPx, 0x10CCFF00, m.dp(12f))
 
         val padH = m.dp(14f)
         val padV = m.dp(12f)
@@ -1161,13 +1294,11 @@ object BounzeWidgetArtRenderer {
         val topAreaBottom = railTop - m.dp(12f)
         val topAreaH = (topAreaBottom - topAreaTop).coerceAtLeast(m.dp(34f))
 
-        // Studio-exact 54dp cover art
         val artSize = min(m.dp(54f), topAreaH)
         val artTop = topAreaTop + (topAreaH - artSize) * 0.5f
         val artRect = RectF(outer.left + padH, artTop, outer.left + padH + artSize, artTop + artSize)
         drawRoundedArtwork(context, c, artRect, m.dp(10f), st, acidLime, m.dp(1.8f))
 
-        // Right circular Acid Lime Play/Pause button
         val btnR = min(m.dp(21f), topAreaH * 0.44f)
         val btnCx = outer.right - padH - btnR
         val btnCy = artRect.centerY()
@@ -1193,15 +1324,15 @@ object BounzeWidgetArtRenderer {
             drawEllipsizedText(c, st.artist, textX, cy + m.dp(12f), textMaxW, artistTp)
         }
 
-        // Sleek bottom progress rail
         val railRect = RectF(outer.left + padH, railTop, outer.right - padH, railBottom)
         c.drawRoundRect(railRect, railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2BFFFFFF })
-        val frac = st.progressFrac.coerceIn(0.12f, 1f)
+        val frac = st.progressFrac.coerceIn(0.10f, 1f)
         val fillRect = RectF(railRect.left, railRect.top, railRect.left + railRect.width() * frac, railRect.bottom)
         c.drawRoundRect(fillRect, railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = acidLime })
+        c.drawCircle(fillRect.right, railRect.centerY(), railH * 0.72f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
     }
 
-    // 3. Click-Wheel Tall (IPOD_CLASSIC) — exact 1-to-1 copy of Studio's Tall iPod Classic
+    // 3. Click-Wheel Tall (IPOD_CLASSIC)
     private fun drawIpodClassic(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1247,7 +1378,6 @@ object BounzeWidgetArtRenderer {
             pBarH / 2f, pBarH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = blueAcc }
         )
 
-        // Click Wheel centered cleanly in remaining lower half
         val wheelTop = lcdRect.bottom + m.dp(10f)
         val wheelBot = outer.bottom - pad
         val wheelR = min((outer.width() - pad * 2f) * 0.43f, (wheelBot - wheelTop) * 0.46f)
@@ -1270,7 +1400,7 @@ object BounzeWidgetArtRenderer {
         drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", cx, cy + wheelR * 0.68f, wheelR * 0.13f, ink)
     }
 
-    // 4. Click-Wheel Wide (IPOD_MEDIUM) — exact 1-to-1 copy of Studio's Click-Wheel Wide
+    // 4. Click-Wheel Wide (IPOD_MEDIUM)
     private fun drawIpodMedium(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1286,17 +1416,14 @@ object BounzeWidgetArtRenderer {
         val pad = m.dp(12f)
         val availH = outer.height() - pad * 2f
 
-        // Left compact 54dp square album art
         val artSize = min(m.dp(54f), availH * 0.82f)
         val artRect = RectF(outer.left + pad, outer.centerY() - artSize * 0.5f, outer.left + pad + artSize, outer.centerY() + artSize * 0.5f)
         drawRoundedArtwork(context, c, artRect, m.dp(10f), st, ink, m.dp(2f))
 
-        // Right circular click wheel
         val wheelR = min(m.dp(36f), availH * 0.45f)
         val wheelCx = outer.right - pad - wheelR - m.dp(2f)
         val wheelCy = outer.centerY()
 
-        // Center LCD info card with hard Neo-Brutalist shadow
         val lcdLeft = artRect.right + m.dp(10f)
         val lcdRight = wheelCx - wheelR - m.dp(12f)
         val lcdH = min(m.dp(92f), availH)
@@ -1318,7 +1445,6 @@ object BounzeWidgetArtRenderer {
             drawEllipsizedText(c, st.artist, tx, lcdRect.centerY() + m.dp(12f), maxW, artistTp)
         }
 
-        // Click wheel disc
         c.drawCircle(wheelCx + m.dp(2.5f), wheelCy + m.dp(2.5f), wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
         c.drawCircle(wheelCx, wheelCy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
         c.drawCircle(wheelCx, wheelCy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = m.dp(2.1f) })
@@ -1328,7 +1454,7 @@ object BounzeWidgetArtRenderer {
         drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", wheelCx, wheelCy, innerR * 0.46f, ink)
     }
 
-    // 5. Turntable Vinyl (VINYL_RECORD) — exact 1-to-1 copy of Studio's Turntable Vinyl
+    // 5. Turntable Vinyl (VINYL_RECORD)
     private fun drawVinylRecordDeck(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1347,15 +1473,7 @@ object BounzeWidgetArtRenderer {
         val cy = outer.centerY()
         val rot = if (st.isPlaying) ((st.revision * 34f) % 360f) else 0f
 
-        c.save()
-        c.rotate(rot, cx, cy)
-        c.drawCircle(cx, cy, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1D1B1C.toInt() })
-        val grooveP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2BFFFFFF; style = Paint.Style.STROKE; strokeWidth = m.dp(1.1f) }
-        c.drawCircle(cx, cy, discR * 0.80f, grooveP)
-        c.drawCircle(cx, cy, discR * 0.62f, grooveP)
-        c.drawCircle(cx, cy, discR * 0.42f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = coral })
-        c.drawCircle(cx, cy, discR * 0.12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cream })
-        c.restore()
+        drawDetailedVinylDisc(c, cx, cy, discR, coral, cream, rot, m.dp(1.1f))
 
         val armPivot = Pair(cx + discR * 0.88f, cy - discR * 0.76f)
         val armTip = Pair(cx + discR * (if (st.isPlaying) 0.56f else 0.78f), cy + discR * 0.24f)
@@ -1393,7 +1511,7 @@ object BounzeWidgetArtRenderer {
         }
     }
 
-    // 6. Square Vinyl Mini (COMPACT_VINYL) — exact 1-to-1 copy of Studio's Square Vinyl Mini
+    // 6. Square Vinyl Mini (COMPACT_VINYL)
     private fun drawCompactVinyl(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1413,19 +1531,13 @@ object BounzeWidgetArtRenderer {
         val cy = outer.top + pad + discAreaH * 0.5f
         val rot = if (st.isPlaying) ((st.revision * 34f) % 360f) else 0f
 
-        c.save()
-        c.rotate(rot, cx, cy)
-        c.drawCircle(cx, cy, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1B191E.toInt() })
-        c.drawCircle(cx, cy, discR * 0.72f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x29FFFFFF; style = Paint.Style.STROKE; strokeWidth = m.dp(1.2f) })
-        c.drawCircle(cx, cy, discR * 0.46f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lavender })
-        c.drawCircle(cx, cy, discR * 0.14f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pink })
-        c.restore()
+        drawDetailedVinylDisc(c, cx, cy, discR, lavender, pink, rot, m.dp(1.2f))
 
         val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(13f); color = ink }
         drawEllipsizedText(c, st.title, cx, outer.bottom - pad - m.dp(2f), outer.width() - pad * 2f, titleTp, centered = true)
     }
 
-    // 7. Cassette J-Card (CASSETTE_TAPE) — exact 1-to-1 copy of Studio's Cassette J-Card
+    // 7. Cassette J-Card (CASSETTE_TAPE)
     private fun drawCassetteTape(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1488,7 +1600,7 @@ object BounzeWidgetArtRenderer {
         }
     }
 
-    // 8. Live Spectrum Dock (SPECTRUM_BARS) — exact 1-to-1 copy of Studio's Live Spectrum Dock
+    // 8. Live Spectrum Dock (SPECTRUM_BARS)
     private fun drawSpectrumBars(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1550,7 +1662,7 @@ object BounzeWidgetArtRenderer {
         }
     }
 
-    // 9. Y2K Pop-Up Window (Y2K_WINDOW) — exact 1-to-1 copy of Studio's Y2K Pop-Up Window
+    // 9. Y2K Pop-Up Window (Y2K_WINDOW)
     private fun drawY2kWindow(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1596,7 +1708,7 @@ object BounzeWidgetArtRenderer {
         )
     }
 
-    // 10. Sector Tech HUD (TECH_TELEMETRY) — exact 1-to-1 copy of Studio's Sector Tech HUD
+    // 10. Sector Tech HUD (TECH_TELEMETRY)
     private fun drawTechTelemetry(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1607,6 +1719,7 @@ object BounzeWidgetArtRenderer {
 
         val outer = safeOuterRect(m, stroke)
         drawBrutalCard(c, outer, m.cornerPx, obsidian, signalLime, stroke)
+        drawSubtleDotTexture(c, outer, m.cornerPx, 0x12D6FF33, m.dp(12f))
 
         val pad = m.dp(13f)
         val secPill = drawPillLeftAligned(c, outer.left + pad, outer.top + pad, "SECTOR // 01", monoTf(context), m.sp(8.5f), signalLime, obsidian, obsidian, 0f, m.dp(8f), m.dp(3.5f))
@@ -1631,7 +1744,7 @@ object BounzeWidgetArtRenderer {
         drawEllipsizedText(c, btnLabel, btnRect.centerX(), btnRect.centerY() + m.dp(3.6f), btnRect.width() - m.dp(12f), btnTp, centered = true)
     }
 
-    // 11. Acid Lime Bento (CANDY_BENTO) — exact 1-to-1 copy of Studio's Acid Lime Bento
+    // 11. Acid Lime Bento (CANDY_BENTO)
     private fun drawCandyBento(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1673,7 +1786,7 @@ object BounzeWidgetArtRenderer {
         drawEllipsizedText(c, if (st.isPlaying) "PAUSE" else "PLAY", rightTile.centerX(), rightTile.centerY() + m.dp(4f), rightTile.width() - m.dp(8f), btnTp, centered = true)
     }
 
-    // 12. Live Synced Lyrics (LIVE_LYRICS) — exact 1-to-1 copy with Dark Mode contrast guard
+    // 12. Live Synced Lyrics (LIVE_LYRICS)
     private fun drawLiveLyrics(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1717,7 +1830,7 @@ object BounzeWidgetArtRenderer {
         }
     }
 
-    // 13. Zine Lyric Poster (LYRIC_POSTER) — exact 1-to-1 copy of Studio's Zine Lyric Poster
+    // 13. Zine Lyric Poster (LYRIC_POSTER)
     private fun drawLyricPoster(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1728,6 +1841,7 @@ object BounzeWidgetArtRenderer {
 
         val outer = safeOuterRect(m, stroke)
         drawBrutalCard(c, outer, m.cornerPx, pink, ink, stroke)
+        drawSubtleDotTexture(c, outer, m.cornerPx, 0x12141218, m.dp(11f))
 
         val pad = m.dp(13f)
         val pill = drawPillLeftAligned(c, outer.left + pad, outer.top + pad, "LYRIC ZINE", monoTf(context), m.sp(8.5f), acidLime, ink, ink, m.dp(1.6f), m.dp(8f), m.dp(3.5f))
@@ -1748,7 +1862,7 @@ object BounzeWidgetArtRenderer {
         drawEllipsizedText(c, "— ${st.artist} · ${st.title}", outer.left + pad, outer.bottom - pad - m.dp(1f), outer.width() - pad * 2f, signTp)
     }
 
-    // 14. Study Focus Timer (COMPANION_TIMER) — exact 1-to-1 copy with Dark Mode contrast guard
+    // 14. Study Focus Timer (COMPANION_TIMER)
     private fun drawStudyTimer(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -1788,14 +1902,29 @@ object BounzeWidgetArtRenderer {
         val clockTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(32f); color = ink }
 
         if (!m.isCompactHeight) {
-            drawEllipsizedText(c, "STUDY FOCUS TIMER", outer.left + pad, outer.centerY() - m.dp(18f), leftMaxW, tagTp)
-            drawEllipsizedText(c, st.timerText, outer.left + pad, outer.centerY() + m.dp(22f), leftMaxW, clockTp)
+            drawEllipsizedText(
+                c,
+                if (st.timerRunning) "FOCUS SESSION · LIVE" else "STUDY FOCUS TIMER",
+                outer.left + pad,
+                outer.centerY() - m.dp(18f),
+                leftMaxW,
+                tagTp
+            )
+            drawEllipsizedText(c, st.timerText, outer.left + pad, outer.centerY() + m.dp(20f), leftMaxW, clockTp)
+            // Subtle bottom status rail
+            val barH = m.dp(4.5f)
+            val barRect = RectF(outer.left + pad, outer.bottom - pad - barH, outer.right - pad, outer.bottom - pad)
+            c.drawRoundRect(barRect, barH / 2f, barH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color(ink).copy(alpha = 0.14f).toArgb() })
+            if (st.timerRunning) {
+                val fill = RectF(barRect.left, barRect.top, barRect.left + barRect.width() * 0.65f, barRect.bottom)
+                c.drawRoundRect(fill, barH / 2f, barH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = btnBgColor.toArgb() })
+            }
         } else {
             drawEllipsizedText(c, st.timerText, outer.left + pad, outer.centerY() + m.dp(11f), leftMaxW, clockTp)
         }
     }
 
-    // 15. Album Bookshelf (MINI_BOOKSHELF) — exact 1-to-1 copy with Dark Mode contrast guard
+    // 15. Album Bookshelf (MINI_BOOKSHELF)
     private fun drawMiniBookshelf(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
