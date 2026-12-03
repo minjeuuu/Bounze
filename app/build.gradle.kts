@@ -21,25 +21,42 @@ android {
         applicationId = "com.anmnso.bounze"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "2.5.0"
+        versionCode = 2
+        versionName = "2.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
-        create("release") {
-            val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-            storeFile = file(keystorePath)
-            storePassword = System.getenv("STORE_PASSWORD")
-            keyAlias = "upload"
-            keyPassword = System.getenv("KEY_PASSWORD")
-        }
         create("debugConfig") {
             storeFile = file("${rootDir}/debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+        }
+
+        create("release") {
+            val envPath = System.getenv("KEYSTORE_FILE")
+                ?: System.getenv("KEYSTORE_PATH")
+                ?: "${rootDir}/my-upload-key.jks"
+            val candidateFile = file(envPath)
+            val envStorePass = System.getenv("KEYSTORE_PASSWORD")
+                ?: System.getenv("STORE_PASSWORD")
+                ?: ""
+            val envKeyAlias = System.getenv("KEY_ALIAS") ?: "bounze"
+            val envKeyPass = System.getenv("KEY_PASSWORD") ?: envStorePass
+
+            if (candidateFile.exists() && envStorePass.isNotBlank()) {
+                storeFile = candidateFile
+                storePassword = envStorePass
+                keyAlias = envKeyAlias
+                keyPassword = envKeyPass
+            } else {
+                storeFile = file("${rootDir}/debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
 
@@ -47,6 +64,7 @@ android {
         release {
             isCrunchPngs = false
             isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -54,6 +72,7 @@ android {
             signingConfig = signingConfigs.getByName("release")
         }
         debug {
+            isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debugConfig")
         }
     }
@@ -97,7 +116,6 @@ kotlin {
     }
 }
 
-// Room: export schemas so database migrations can be tracked and tested.
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
