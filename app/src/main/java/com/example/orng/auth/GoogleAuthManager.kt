@@ -23,12 +23,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
@@ -38,9 +41,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.InetAddress
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -50,7 +55,8 @@ data class GoogleAccountSnapshot(
     val displayName: String = "",
     val email: String = "",
     val photoUrl: String? = null,
-    val authProvider: String = "oidc"
+    val authProvider: String = "oidc",
+    val hasYouTubeAccess: Boolean = false
 ) {
     val isSignedIn: Boolean get() = uid.isNotBlank()
 }
@@ -63,6 +69,8 @@ internal data class StoredAuthSession(
     val idToken: String,
     val accessToken: String,
     val refreshToken: String,
+    val providerToken: String = "",
+    val providerRefreshToken: String = "",
     val expiresAtEpochSec: Long,
     val provider: String
 ) {
@@ -71,7 +79,8 @@ internal data class StoredAuthSession(
         displayName = displayName.ifBlank { email.substringBefore('@').ifBlank { "BOUNZE Listener" } },
         email = email,
         photoUrl = photoUrl,
-        authProvider = provider
+        authProvider = provider,
+        hasYouTubeAccess = providerToken.isNotBlank()
     )
 }
 
@@ -85,8 +94,10 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
  * Full-stack Auth Manager supporting:
  * 1. Native Google OIDC via Jetpack Credential Manager (with SHA-256 nonce + 2-tier option fallback).
  * 2. Supabase GoTrue Auth: ID-Token Exchange, OAuth 2.0 PKCE (`?code=...`), Implicit (`#access_token=...`),
- *    Email/Password, and automatic refresh token rotation.
- * 3. Instant local session persistence with NonCancellable sign-out cleanup.
+ *    YouTube Music (`youtube.readonly`) provider token capture, Email/Password, and mutex-guarded
+ *    automatic refresh token rotation.
+ * 3. Automatic Supabase URL normalization & pre-flight DNS/health checks to eliminate NXDOMAIN crashes.
+ * 4. Instant local session persistence with NonCancellable sign-out cleanup.
  */
 object GoogleAuthManager {
 
@@ -99,15 +110,25 @@ object GoogleAuthManager {
     private const val KEY_ID_TOKEN = "id_token"
     private const val KEY_ACCESS_TOKEN = "access_token"
     private const val KEY_REFRESH_TOKEN = "refresh_token"
+    private const val KEY_PROVIDER_TOKEN = "provider_token"
+    private const val KEY_PROVIDER_REFRESH_TOKEN = "provider_refresh_token"
     private const val KEY_EXPIRES_AT = "expires_at"
     private const val KEY_PROVIDER = "provider"
     private const val KEY_SUPABASE_URL = "supabase_url"
     private const val KEY_SUPABASE_PUBLISHABLE_KEY = "supabase_publishable_key"
     private const val KEY_PKCE_VERIFIER = "pkce_code_verifier"
+
     private const val OAUTH_REDIRECT_URI = "bounze://auth/callback"
+    private const val YOUTUBE_READONLY_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
+
+    // Verified active Supabase project host + automatic typo repair for legacy misspelled ref
+    private const val VERIFIED_SUPABASE_HOST = "ufqtcbcxewldpchxrhsi.supabase.co"
+    private const val LEGACY_TYPO_SUPABASE_HOST = "ufqtebcxewldpchxrhsl.supabase.co"
+    private const val DEFAULT_SUPABASE_URL = "https://$VERIFIED_SUPABASE_HOST"
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val secureRandom = SecureRandom()
+    private val tokenRefreshMutex = Mutex()
 
     @Volatile
     private var appContextRef: Context? = null
@@ -122,15 +143,45 @@ object GoogleAuthManager {
             .callTimeout(18, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
-            .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
+            .retryOnConnectionFailure(true)
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
             .build()
+    }
+
+    /**
+     * Normalizes any pasted Supabase URL:
+     * - Forces lowercase `https://`
+     * - Strips `/rest/v1`, `/auth/v1`, `/storage/v1`, and trailing slashes
+     * - Auto-repairs the legacy `ufqtebcxewldpchxrhsl` typo to `ufqtcbcxewldpchxrhsi`
+     */
+    fun normalizeSupabaseBaseUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) return DEFAULT_SUPABASE_URL
+        val withScheme = when {
+            trimmed.startsWith("https://", ignoreCase = true) -> "https://" + trimmed.substring(8)
+            trimmed.startsWith("http://", ignoreCase = true) -> "https://" + trimmed.substring(7)
+            else -> "https://$trimmed"
+        }
+        val repaired = withScheme.replace(LEGACY_TYPO_SUPABASE_HOST, VERIFIED_SUPABASE_HOST, ignoreCase = true)
+        val parsed = runCatching { Uri.parse(repaired) }.getOrNull()
+        val host = parsed?.host?.lowercase(Locale.US)?.trim().orEmpty()
+        return if (host.isNotBlank() && host.contains(".")) {
+            "https://$host"
+        } else {
+            repaired
+                .substringBefore("/rest/v1")
+                .substringBefore("/auth/v1")
+                .substringBefore("/storage/v1")
+                .trimEnd('/')
+        }
     }
 
     fun configureSupabase(context: Context, supabaseUrl: String, publishableKey: String) {
         val appCtx = context.applicationContext
         appContextRef = appCtx
+        val cleanUrl = normalizeSupabaseBaseUrl(supabaseUrl)
         appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putString(KEY_SUPABASE_URL, supabaseUrl.trim().trimEnd('/'))
+            .putString(KEY_SUPABASE_URL, cleanUrl)
             .putString(KEY_SUPABASE_PUBLISHABLE_KEY, publishableKey.trim())
             .apply()
     }
@@ -140,14 +191,18 @@ object GoogleAuthManager {
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val urlFromPrefs = prefs.getString(KEY_SUPABASE_URL, "").orEmpty().trim()
         val keyFromPrefs = prefs.getString(KEY_SUPABASE_PUBLISHABLE_KEY, "").orEmpty().trim()
-        if (urlFromPrefs.startsWith("https://") && keyFromPrefs.isNotBlank()) {
-            return urlFromPrefs.trimEnd('/') to keyFromPrefs
+        if (urlFromPrefs.isNotBlank() && keyFromPrefs.isNotBlank()) {
+            val cleanUrl = normalizeSupabaseBaseUrl(urlFromPrefs)
+            if (cleanUrl != urlFromPrefs) {
+                prefs.edit().putString(KEY_SUPABASE_URL, cleanUrl).apply()
+            }
+            return cleanUrl to keyFromPrefs
         }
         val urlRes = getOptionalStringResource(appCtx, "supabase_url").trim()
         val keyRes = getOptionalStringResource(appCtx, "supabase_publishable_key").trim()
             .ifBlank { getOptionalStringResource(appCtx, "supabase_anon_key").trim() }
-        return if (urlRes.startsWith("https://") && keyRes.isNotBlank()) {
-            urlRes.trimEnd('/') to keyRes
+        return if (keyRes.isNotBlank()) {
+            normalizeSupabaseBaseUrl(urlRes.ifBlank { DEFAULT_SUPABASE_URL }) to keyRes
         } else null
     }
 
@@ -165,6 +220,8 @@ object GoogleAuthManager {
             idToken = prefs.getString(KEY_ID_TOKEN, "").orEmpty(),
             accessToken = prefs.getString(KEY_ACCESS_TOKEN, "").orEmpty(),
             refreshToken = prefs.getString(KEY_REFRESH_TOKEN, "").orEmpty(),
+            providerToken = prefs.getString(KEY_PROVIDER_TOKEN, "").orEmpty(),
+            providerRefreshToken = prefs.getString(KEY_PROVIDER_REFRESH_TOKEN, "").orEmpty(),
             expiresAtEpochSec = prefs.getLong(KEY_EXPIRES_AT, 0L),
             provider = prefs.getString(KEY_PROVIDER, "google_oidc").orEmpty()
         )
@@ -172,16 +229,28 @@ object GoogleAuthManager {
         return restored
     }
 
+    fun currentYouTubeAccessToken(context: Context? = appContextRef): String? =
+        currentSession(context)?.providerToken?.takeIf { it.isNotBlank() }
+
     internal suspend fun ensureValidAccessToken(context: Context): String? {
         val appCtx = context.applicationContext
         val session = currentSession(appCtx) ?: return null
         if (session.accessToken.isBlank()) return null
         val nowSec = System.currentTimeMillis() / 1000L
         if (session.expiresAtEpochSec > 0L && nowSec >= session.expiresAtEpochSec - 90L && session.refreshToken.isNotBlank()) {
-            val refreshed = refreshSupabaseToken(appCtx, session)
-            if (refreshed != null) {
-                saveSession(appCtx, refreshed)
-                return refreshed.accessToken.takeIf { it.isNotBlank() }
+            return tokenRefreshMutex.withLock {
+                val latest = currentSession(appCtx) ?: return@withLock null
+                val latestNow = System.currentTimeMillis() / 1000L
+                if (latest.expiresAtEpochSec > 0L && latestNow < latest.expiresAtEpochSec - 90L) {
+                    return@withLock latest.accessToken
+                }
+                val refreshed = refreshSupabaseToken(appCtx, latest)
+                if (refreshed != null) {
+                    saveSession(appCtx, refreshed)
+                    refreshed.accessToken.takeIf { it.isNotBlank() }
+                } else {
+                    latest.accessToken.takeIf { it.isNotBlank() }
+                }
             }
         }
         return session.accessToken
@@ -196,7 +265,9 @@ object GoogleAuthManager {
         accessToken: String,
         refreshToken: String,
         expiresAtEpochSec: Long,
-        provider: String
+        provider: String,
+        providerToken: String = "",
+        providerRefreshToken: String = ""
     ): GoogleAccountSnapshot {
         val session = StoredAuthSession(
             uid = uid,
@@ -206,6 +277,8 @@ object GoogleAuthManager {
             idToken = "",
             accessToken = accessToken,
             refreshToken = refreshToken,
+            providerToken = providerToken,
+            providerRefreshToken = providerRefreshToken,
             expiresAtEpochSec = expiresAtEpochSec,
             provider = provider
         )
@@ -225,6 +298,8 @@ object GoogleAuthManager {
             .putString(KEY_ID_TOKEN, session.idToken)
             .putString(KEY_ACCESS_TOKEN, session.accessToken)
             .putString(KEY_REFRESH_TOKEN, session.refreshToken)
+            .putString(KEY_PROVIDER_TOKEN, session.providerToken)
+            .putString(KEY_PROVIDER_REFRESH_TOKEN, session.providerRefreshToken)
             .putLong(KEY_EXPIRES_AT, session.expiresAtEpochSec)
             .putString(KEY_PROVIDER, session.provider)
             .apply()
@@ -241,10 +316,78 @@ object GoogleAuthManager {
             .remove(KEY_ID_TOKEN)
             .remove(KEY_ACCESS_TOKEN)
             .remove(KEY_REFRESH_TOKEN)
+            .remove(KEY_PROVIDER_TOKEN)
+            .remove(KEY_PROVIDER_REFRESH_TOKEN)
             .remove(KEY_EXPIRES_AT)
             .remove(KEY_PROVIDER)
             .remove(KEY_PKCE_VERIFIER)
             .apply()
+    }
+
+    /**
+     * Verifies DNS resolution & Supabase GoTrue reachability before launching the browser.
+     */
+    private suspend fun preflightCheckSupabaseHost(supabaseBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
+        val cleanBase = normalizeSupabaseBaseUrl(supabaseBaseUrl)
+        val host = runCatching { Uri.parse(cleanBase).host.orEmpty() }.getOrDefault("")
+        if (host.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Invalid Supabase URL"))
+        }
+        val dnsOk = runCatching { InetAddress.getAllByName(host).isNotEmpty() }.getOrDefault(false)
+        if (!dnsOk) {
+            return@withContext Result.failure(
+                IllegalStateException("Cannot reach $host (DNS NXDOMAIN). Check that your Supabase project is active.")
+            )
+        }
+        val healthCode = runCatching {
+            val req = Request.Builder().url("$cleanBase/auth/v1/health").get().build()
+            httpClient.newCall(req).execute().use { it.code }
+        }.getOrDefault(-1)
+
+        if (healthCode in 200..299 || healthCode == 401) {
+            Result.success(cleanBase)
+        } else {
+            Result.failure(
+                IllegalStateException("Supabase Auth at $host returned HTTP $healthCode. Project may be paused.")
+            )
+        }
+    }
+
+    /**
+     * Dedicated YouTube Music OAuth Linker (called by "CONNECT" / "LINK YOUTUBE MUSIC" in MY HUB).
+     * Requests `youtube.readonly` scope + offline refresh access after verifying Supabase DNS/health.
+     */
+    fun launchYouTubeMusicLink(
+        context: Context,
+        scope: CoroutineScope,
+        onError: (String) -> Unit,
+        onBrowserLaunched: () -> Unit = {}
+    ) {
+        val appCtx = context.applicationContext
+        appContextRef = appCtx
+        val activity = context.findActivity()
+        if (activity == null) {
+            onError("Unable to open browser from current screen")
+            return
+        }
+        val baseUrl = resolveSupabaseConfig(appCtx)?.first ?: DEFAULT_SUPABASE_URL
+        scope.launch {
+            val check = preflightCheckSupabaseHost(baseUrl)
+            check.onSuccess { verifiedBase ->
+                val opened = launchSupabaseGoogleOAuthBrowser(
+                    activity = activity,
+                    supabaseUrl = verifiedBase,
+                    requestYouTubeScope = true
+                )
+                if (opened) {
+                    onBrowserLaunched()
+                } else {
+                    onError("No browser available to complete YouTube Music sign-in")
+                }
+            }.onFailure { err ->
+                onError(err.message ?: "Supabase auth server unreachable")
+            }
+        }
     }
 
     fun attemptAutoSignIn(
@@ -337,13 +480,20 @@ object GoogleAuthManager {
 
         if (clientId.isBlank()) {
             if (supabaseCfg != null) {
-                val opened = launchSupabaseGoogleOAuthBrowser(activity, supabaseCfg.first)
-                if (opened) {
-                    onAuthError("Complete Google sign-in in your browser and return to BOUNZE!")
-                } else {
-                    val localSession = createOfflineSyncSession(appCtx)
-                    saveSession(appCtx, localSession)
-                    onAuthSuccess(localSession.toSnapshot())
+                scope.launch {
+                    val check = preflightCheckSupabaseHost(supabaseCfg.first)
+                    check.onSuccess { verifiedBase ->
+                        val opened = launchSupabaseGoogleOAuthBrowser(activity, verifiedBase, requestYouTubeScope = true)
+                        if (opened) {
+                            onAuthError("Complete Google sign-in in your browser and return to BOUNZE!")
+                        } else {
+                            val localSession = createOfflineSyncSession(appCtx)
+                            saveSession(appCtx, localSession)
+                            onAuthSuccess(localSession.toSnapshot())
+                        }
+                    }.onFailure { err ->
+                        onAuthError(err.message ?: "Supabase auth server unreachable")
+                    }
                 }
             } else {
                 val localSession = createOfflineSyncSession(appCtx)
@@ -372,7 +522,6 @@ object GoogleAuthManager {
                 onAuthCancelled()
             } catch (primaryErr: Exception) {
                 Log.w(TAG, "Primary Sign-In option failed (${primaryErr.javaClass.simpleName}): ${primaryErr.message}")
-                // Tier 2: Try GetGoogleIdOption (works on older Play Services & microG GmsCore)
                 try {
                     val fallbackOption = GetGoogleIdOption.Builder()
                         .setFilterByAuthorizedAccounts(false)
@@ -384,17 +533,21 @@ object GoogleAuthManager {
                         .build()
                     val cred = credentialManager.getCredential(activity, fallbackRequest).credential
                     handleGoogleCredentialResult(appCtx, cred, rawNonce, onAuthSuccess, onAuthError)
-                } catch (cancelErr: GetCredentialCancellationException) {
+                } catch (_: GetCredentialCancellationException) {
                     onAuthCancelled()
                 } catch (tier2Err: Exception) {
                     Log.w(TAG, "Tier-2 GoogleIdOption failed: ${tier2Err.message}")
-                    // Tier 3: Seamless Supabase OAuth PKCE in browser
                     if (supabaseCfg != null) {
-                        val opened = launchSupabaseGoogleOAuthBrowser(activity, supabaseCfg.first)
-                        if (opened) {
-                            onAuthError("Opened browser for Google sign-in — return to BOUNZE! after signing in")
-                        } else {
-                            onAuthError(tier2Err.localizedMessage ?: "Sign-In unavailable on this device")
+                        val check = preflightCheckSupabaseHost(supabaseCfg.first)
+                        check.onSuccess { verifiedBase ->
+                            val opened = launchSupabaseGoogleOAuthBrowser(activity, verifiedBase, requestYouTubeScope = true)
+                            if (opened) {
+                                onAuthError("Opened browser for Google sign-in — return to BOUNZE! after signing in")
+                            } else {
+                                onAuthError(tier2Err.localizedMessage ?: "Sign-In unavailable on this device")
+                            }
+                        }.onFailure { err ->
+                            onAuthError(err.message ?: "Auth server unreachable")
                         }
                     } else if (tier2Err is NoCredentialException) {
                         val localSession = createOfflineSyncSession(appCtx)
@@ -432,7 +585,7 @@ object GoogleAuthManager {
     /**
      * Handles BOTH Supabase OAuth redirect formats on `bounze://auth/callback`:
      * 1. PKCE Authorization Code (`bounze://auth/callback?code=...`) -> exchanges with stored `code_verifier`.
-     * 2. Implicit Token Fragment (`bounze://auth/callback#access_token=...&refresh_token=...`).
+     * 2. Implicit Token Fragment (`bounze://auth/callback#access_token=...&provider_token=...`).
      */
     fun handleOAuthCallbackUri(
         context: Context,
@@ -444,7 +597,6 @@ object GoogleAuthManager {
         val appCtx = context.applicationContext
         appContextRef = appCtx
 
-        // 1. Check for PKCE Authorization Code (`?code=...`)
         val authCode = uri.getQueryParameter("code")?.trim().orEmpty()
         if (authCode.isNotBlank()) {
             scope.launch {
@@ -457,7 +609,6 @@ object GoogleAuthManager {
             return true
         }
 
-        // 2. Check for Implicit Flow Tokens (`#access_token=...` or `?access_token=...`)
         val fragment = uri.fragment.orEmpty()
         val fragmentParams = fragment.split("&")
             .mapNotNull { part ->
@@ -469,6 +620,10 @@ object GoogleAuthManager {
             .ifBlank { uri.getQueryParameter("access_token").orEmpty() }
         val refreshToken = fragmentParams["refresh_token"].orEmpty()
             .ifBlank { uri.getQueryParameter("refresh_token").orEmpty() }
+        val providerToken = fragmentParams["provider_token"].orEmpty()
+            .ifBlank { uri.getQueryParameter("provider_token").orEmpty() }
+        val providerRefreshToken = fragmentParams["provider_refresh_token"].orEmpty()
+            .ifBlank { uri.getQueryParameter("provider_refresh_token").orEmpty() }
         if (accessToken.isBlank()) return false
 
         scope.launch {
@@ -491,6 +646,8 @@ object GoogleAuthManager {
                 idToken = "",
                 accessToken = accessToken,
                 refreshToken = refreshToken,
+                providerToken = providerToken,
+                providerRefreshToken = providerRefreshToken,
                 expiresAtEpochSec = exp,
                 provider = "google_oauth"
             )
@@ -575,13 +732,14 @@ object GoogleAuthManager {
         idToken: String,
         rawNonce: String
     ): StoredAuthSession? = runCatching {
+        val cleanBase = normalizeSupabaseBaseUrl(supabaseUrl)
         val bodyJson = JSONObject().apply {
             put("provider", "google")
             put("id_token", idToken)
             if (rawNonce.isNotBlank()) put("nonce", rawNonce)
         }
         val req = Request.Builder()
-            .url("$supabaseUrl/auth/v1/token?grant_type=id_token")
+            .url("$cleanBase/auth/v1/token?grant_type=id_token")
             .header("apikey", publishableKey)
             .header("Content-Type", "application/json")
             .post(bodyJson.toString().toRequestBody(jsonMediaType))
@@ -644,7 +802,11 @@ object GoogleAuthManager {
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
-                parseSupabaseAuthResponse(resp.body?.string().orEmpty(), current.idToken)
+                val parsed = parseSupabaseAuthResponse(resp.body?.string().orEmpty(), current.idToken)
+                parsed?.copy(
+                    providerToken = parsed.providerToken.ifBlank { current.providerToken },
+                    providerRefreshToken = parsed.providerRefreshToken.ifBlank { current.providerRefreshToken }
+                )
             }
         }.getOrNull()
     }
@@ -667,6 +829,8 @@ object GoogleAuthManager {
         val root = JSONObject(raw)
         val accessToken = root.optString("access_token")
         val refreshToken = root.optString("refresh_token")
+        val providerToken = root.optString("provider_token")
+        val providerRefreshToken = root.optString("provider_refresh_token")
         val expiresAt = root.optLong("expires_at", 0L)
         val user = root.optJSONObject("user") ?: return null
         val uid = user.optString("id")
@@ -686,12 +850,19 @@ object GoogleAuthManager {
             idToken = originalIdToken,
             accessToken = accessToken,
             refreshToken = refreshToken,
+            providerToken = providerToken,
+            providerRefreshToken = providerRefreshToken,
             expiresAtEpochSec = expiresAt,
             provider = "google"
         )
     }
 
-    private fun launchSupabaseGoogleOAuthBrowser(activity: Activity, supabaseUrl: String): Boolean {
+    private fun launchSupabaseGoogleOAuthBrowser(
+        activity: Activity,
+        supabaseUrl: String,
+        requestYouTubeScope: Boolean = false
+    ): Boolean {
+        val cleanBase = normalizeSupabaseBaseUrl(supabaseUrl)
         val verifier = generateRandomUrlSafeString(48)
         val challenge = sha256Base64Url(verifier)
         activity.applicationContext
@@ -701,13 +872,23 @@ object GoogleAuthManager {
             .apply()
 
         val redirect = URLEncoder.encode(OAUTH_REDIRECT_URI, "UTF-8")
-        val authUrl = "$supabaseUrl/auth/v1/authorize" +
-            "?provider=google" +
-            "&redirect_to=$redirect" +
-            "&code_challenge=$challenge" +
-            "&code_challenge_method=s256"
+        val authUrl = buildString {
+            append("$cleanBase/auth/v1/authorize")
+            append("?provider=google")
+            append("&redirect_to=$redirect")
+            append("&code_challenge=$challenge")
+            append("&code_challenge_method=s256")
+            if (requestYouTubeScope) {
+                val encScope = URLEncoder.encode(YOUTUBE_READONLY_SCOPE, "UTF-8")
+                append("&scopes=$encScope")
+                append("&access_type=offline&prompt=consent")
+            }
+        }
         return runCatching {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)))
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activity.startActivity(intent)
             true
         }.getOrDefault(false)
     }
@@ -896,7 +1077,7 @@ class YouTubeCloudRepository(context: Context) {
             writeLocalVault(uid, updated)
             flow.value = updated
 
-            upsertSupabaseTrack(doc)
+            upsertSupabaseTrackWithRetry(doc)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -916,7 +1097,7 @@ class YouTubeCloudRepository(context: Context) {
             writeLocalVault(uid, updated)
             flow.value = updated
 
-            deleteSupabaseTrack(uid, docId)
+            deleteSupabaseTrackWithRetry(uid, docId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -952,34 +1133,42 @@ class YouTubeCloudRepository(context: Context) {
         }
     }
 
-    private suspend fun upsertSupabaseTrack(doc: SavedYouTubeTrackDoc) {
+    private suspend fun upsertSupabaseTrackWithRetry(doc: SavedYouTubeTrackDoc) {
         val cfg = GoogleAuthManager.resolveSupabaseConfig(appContext) ?: return
         val token = GoogleAuthManager.ensureValidAccessToken(appContext) ?: return
-        runCatching {
-            val req = Request.Builder()
-                .url("${cfg.first}/rest/v1/youtube_saved")
-                .header("apikey", cfg.second)
-                .header("Authorization", "Bearer $token")
-                .header("Prefer", "resolution=merge-duplicates")
-                .post(doc.toJsonObject().toString().toRequestBody(jsonMediaType))
-                .build()
-            GoogleAuthManager.httpClient.newCall(req).execute().close()
+        for (attempt in 1..3) {
+            val ok = runCatching {
+                val req = Request.Builder()
+                    .url("${cfg.first}/rest/v1/youtube_saved")
+                    .header("apikey", cfg.second)
+                    .header("Authorization", "Bearer $token")
+                    .header("Prefer", "resolution=merge-duplicates")
+                    .post(doc.toJsonObject().toString().toRequestBody(jsonMediaType))
+                    .build()
+                GoogleAuthManager.httpClient.newCall(req).execute().use { it.isSuccessful }
+            }.getOrDefault(false)
+            if (ok) return
+            delay(attempt * 450L)
         }
     }
 
-    private suspend fun deleteSupabaseTrack(uid: String, docId: String) {
+    private suspend fun deleteSupabaseTrackWithRetry(uid: String, docId: String) {
         val cfg = GoogleAuthManager.resolveSupabaseConfig(appContext) ?: return
         val token = GoogleAuthManager.ensureValidAccessToken(appContext) ?: return
-        runCatching {
-            val encodedUid = URLEncoder.encode(uid, "UTF-8")
-            val encodedId = URLEncoder.encode(docId, "UTF-8")
-            val req = Request.Builder()
-                .url("${cfg.first}/rest/v1/youtube_saved?id=eq.$encodedId&user_id=eq.$encodedUid")
-                .header("apikey", cfg.second)
-                .header("Authorization", "Bearer $token")
-                .delete()
-                .build()
-            GoogleAuthManager.httpClient.newCall(req).execute().close()
+        val encodedUid = URLEncoder.encode(uid, "UTF-8")
+        val encodedId = URLEncoder.encode(docId, "UTF-8")
+        for (attempt in 1..3) {
+            val ok = runCatching {
+                val req = Request.Builder()
+                    .url("${cfg.first}/rest/v1/youtube_saved?id=eq.$encodedId&user_id=eq.$encodedUid")
+                    .header("apikey", cfg.second)
+                    .header("Authorization", "Bearer $token")
+                    .delete()
+                    .build()
+                GoogleAuthManager.httpClient.newCall(req).execute().use { it.isSuccessful }
+            }.getOrDefault(false)
+            if (ok) return
+            delay(attempt * 450L)
         }
     }
 }
