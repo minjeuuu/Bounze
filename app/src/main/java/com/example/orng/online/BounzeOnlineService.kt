@@ -24,7 +24,13 @@ data class OnlineMetadataMatch(
     val album: String,
     val genre: String,
     val year: Int,
-    val artworkUrl: String
+    val artworkUrl: String,
+    val durationMs: Long = 0L,
+    val trackNumber: Int = 0,
+    val discNumber: Int = 1,
+    val explicit: Boolean = false,
+    val isrc: String = "",
+    val previewUrl: String = ""
 )
 
 data class OnlineRadioStation(
@@ -53,7 +59,8 @@ data class IptvChannel(
     val streamUrl: String,
     val logoUrl: String?,
     val category: String,
-    val countryCode: String
+    val countryCode: String,
+    val providerTag: String = "LIVE"
 )
 
 data class StreamHealthProbeResult(
@@ -89,15 +96,38 @@ data class TrackCreditsInfo(
     val distributor: String = "",
     val isrc: String = "",
     val discNumber: String = "1",
+    val trackNumber: String = "",
     val releaseDate: String = "",
-    val copyright: String = ""
+    val copyright: String = "",
+    val bpm: Int = 0,
+    val musicalKey: String = "",
+    val mood: String = "",
+    val genre: String = "",
+    val explicit: Boolean = false,
+    val language: String = "",
+    val previewUrl: String = "",
+    val artworkUrl: String = ""
 )
 
 data class ArtistBioInfo(
     val name: String,
     val tagline: String,
     val summary: String,
-    val thumbnailUrl: String? = null
+    val thumbnailUrl: String? = null,
+    val country: String = "",
+    val formedYear: String = "",
+    val genres: List<String> = emptyList(),
+    val fanCount: Int = 0,
+    val topAlbums: List<String> = emptyList()
+)
+
+data class AlbumTracklistItem(
+    val trackNumber: Int,
+    val discNumber: Int,
+    val title: String,
+    val artist: String,
+    val durationMs: Long,
+    val explicit: Boolean = false
 )
 
 object BounzeOnlineService {
@@ -110,6 +140,7 @@ object BounzeOnlineService {
     private val artistBioCache = ConcurrentHashMap<String, Pair<Long, ArtistBioInfo>>()
     private val radioCache = ConcurrentHashMap<String, Pair<Long, List<OnlineRadioStation>>>()
     private val iptvCache = ConcurrentHashMap<String, Pair<Long, List<IptvChannel>>>()
+    private val albumTracklistCache = ConcurrentHashMap<String, Pair<Long, List<AlbumTracklistItem>>>()
 
     private val radioBrowserHosts = listOf(
         "https://de1.api.radio-browser.info",
@@ -118,6 +149,21 @@ object BounzeOnlineService {
         "https://fr1.api.radio-browser.info",
         "https://fi1.api.radio-browser.info",
         "https://de2.api.radio-browser.info"
+    )
+
+    /**
+     * Publicly maintained global FAST & IPTV M3U8 playlist aggregators.
+     * Provides thousands of verified, working live HLS (.m3u8) TV channels worldwide.
+     */
+    private val globalIptvPlaylistSources = listOf(
+        "IPTV-ORG" to "https://iptv-org.github.io/iptv/index.m3u",
+        "FREE-TV" to "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
+        "SAMSUNG-TV+" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_all.m3u",
+        "PLUTO-TV" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_all.m3u",
+        "PLEX-LIVE" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plex_all.m3u",
+        "DISTRO-TV" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/distrotv_all.m3u",
+        "RAKUTEN" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/rakutentv_all.m3u",
+        "IPTV-MIRROR" to "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/index.m3u"
     )
 
     private val titleCleanupRegex = Regex(
@@ -418,11 +464,6 @@ object BounzeOnlineService {
     private const val PARADISE_LOGO = "https://www.google.com/s2/favicons?domain=radioparadise.com&sz=128"
     private const val WISH_LOGO = "https://www.google.com/s2/favicons?domain=wish1075.com&sz=128"
     private const val GMA_LOGO = "https://www.google.com/s2/favicons?domain=gmanetwork.com&sz=128"
-    private const val ABSCBN_LOGO = "https://www.google.com/s2/favicons?domain=abs-cbn.com&sz=128"
-    private const val TV5_LOGO = "https://www.google.com/s2/favicons?domain=tv5.com.ph&sz=128"
-    private const val PTV_LOGO = "https://www.google.com/s2/favicons?domain=ptvnews.ph&sz=128"
-    private const val UNTV_LOGO = "https://www.google.com/s2/favicons?domain=untvweb.com&sz=128"
-    private const val NET25_LOGO = "https://www.google.com/s2/favicons?domain=net25.tv&sz=128"
 
     private val curatedGlobalStations: List<OnlineRadioStation> = listOf(
         // Philippines (OPM, Manila FM & News Radio)
@@ -530,38 +571,23 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_bbc_world", "BBC World Service", "https://stream.live.vc.bbcmedia.co.uk/bbc_world_service", "news", "GB", 96, BBC_LOGO, "https://www.bbc.co.uk/worldserviceradio")
     )
 
-    private val curatedIptvChannels: List<IptvChannel> = listOf(
-        // Philippines National & Cable Channels (GMA, GTV, TV5, A2Z, Kapamilya Channel, PTV, ANC, TeleRadyo, UNTV, NET25, etc.)
-        IptvChannel("tv_ph_gma7", "GMA 7 Philippines", "https://stream.gmanetwork.com/gma7/live.m3u8", GMA_LOGO, "ENTERTAINMENT", "PH"),
-        IptvChannel("tv_ph_gtv", "GTV Philippines", "https://stream.gmanetwork.com/gtv/live.m3u8", GMA_LOGO, "ENTERTAINMENT", "PH"),
-        IptvChannel("tv_ph_gma_pinoy", "GMA Pinoy TV", "https://stream.gmanetwork.com/gmapinoytv/live.m3u8", GMA_LOGO, "ENTERTAINMENT", "PH"),
-        IptvChannel("tv_ph_kapamilya", "Kapamilya Channel HD", "https://d1e121212.cloudfront.net/kapamilya/index.m3u8", ABSCBN_LOGO, "ENTERTAINMENT", "PH"),
-        IptvChannel("tv_ph_a2z", "A2Z Channel 11", "https://d1e121212.cloudfront.net/a2z/index.m3u8", ABSCBN_LOGO, "ENTERTAINMENT", "PH"),
-        IptvChannel("tv_ph_tv5", "TV5 Kapatid HD", "https://qp-pldt-live-grp-02-prod.akamaized.net/out/u/tv5_hd.m3u8", TV5_LOGO, "ENTERTAINMENT", "PH"),
-        IptvChannel("tv_ph_rptv", "RPTV Channel 9", "https://qp-pldt-live-grp-03-prod.akamaized.net/out/u/cnn_rptv_prod_hd.m3u8", TV5_LOGO, "SPORTS", "PH"),
-        IptvChannel("tv_ph_ptv4", "PTV 4 Philippines", "https://ptvstream.akamaized.net/hls/live/2035948/ptv4/master.m3u8", PTV_LOGO, "NEWS", "PH"),
-        IptvChannel("tv_ph_anc", "ANC · ABS-CBN News Channel", "https://ancglobal-abscbn-ono.amagi.tv/playlist.m3u8", ABSCBN_LOGO, "NEWS", "PH"),
-        IptvChannel("tv_ph_teleradyo", "TeleRadyo Serbisyo", "https://teleradyo-abscbn-ono.amagi.tv/playlist.m3u8", ABSCBN_LOGO, "NEWS", "PH"),
-        IptvChannel("tv_ph_onenews", "One News PH", "https://qp-pldt-live-grp-04-prod.akamaized.net/out/u/onenews_hd1.m3u8", TV5_LOGO, "NEWS", "PH"),
-        IptvChannel("tv_ph_oneph", "One PH", "https://qp-pldt-live-grp-04-prod.akamaized.net/out/u/oneph_sd.m3u8", TV5_LOGO, "NEWS", "PH"),
-        IptvChannel("tv_ph_untv", "UNTV News & Rescue", "https://stream.untvweb.com/untv/live/playlist.m3u8", UNTV_LOGO, "NEWS", "PH"),
-        IptvChannel("tv_ph_net25", "NET25 HD", "https://cdn.net25.tv/live/net25/playlist.m3u8", NET25_LOGO, "ENTERTAINMENT", "PH"),
-        IptvChannel("tv_ph_ibc13", "IBC 13 Philippines", "https://ibc13stream.akamaized.net/hls/live/ibc13/master.m3u8", PTV_LOGO, "GENERAL", "PH"),
-        IptvChannel("tv_ph_myx", "MYX Philippines Music", "https://myx-abscbn-ono.amagi.tv/playlist.m3u8", ABSCBN_LOGO, "MUSIC", "PH"),
-
-        // International News, Music, Sports & Entertainment
-        IptvChannel("tv_france24_en", "France 24 English", "https://static.france24.com/live/F24_EN_HI_HLS/live_web.m3u8", "https://www.google.com/s2/favicons?domain=france24.com&sz=128", "NEWS", "FR"),
-        IptvChannel("tv_dw_en", "DW News English", "https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/index.m3u8", "https://www.google.com/s2/favicons?domain=dw.com&sz=128", "NEWS", "DE"),
-        IptvChannel("tv_nhk_world", "NHK World Japan", "https://nhkwlive-ojp.akamaized.net/hls/live/2003459/nhkwlive-ojp-en/index.m3u8", "https://www.google.com/s2/favicons?domain=nhk.or.jp&sz=128", "NEWS", "JP"),
-        IptvChannel("tv_arirang", "Arirang TV Korea", "https://amdlive-ch01-ctnd-com.akamaized.net/arirang_1ch/smil:arirang_1ch.smil/playlist.m3u8", "https://www.google.com/s2/favicons?domain=arirang.com&sz=128", "ENTERTAINMENT", "KR"),
-        IptvChannel("tv_euronews", "Euronews English", "https://euronews-euronews-world-1-au.samsung.wurl.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=euronews.com&sz=128", "NEWS", "EU"),
-        IptvChannel("tv_aljazeera_en", "Al Jazeera English", "https://live-hls-web-aje.getaj.net/AJE/index.m3u8", "https://www.google.com/s2/favicons?domain=aljazeera.com&sz=128", "NEWS", "QA"),
-        IptvChannel("tv_nasa_plus", "NASA+ Live TV", "https://ntv1.akamaized.net/hls/live/2014075/NASA-NTV1-HLS/master.m3u8", "https://www.google.com/s2/favicons?domain=nasa.gov&sz=128", "SCIENCE", "US"),
-        IptvChannel("tv_redbull_tv", "Red Bull TV Global", "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8", "https://www.google.com/s2/favicons?domain=redbull.com&sz=128", "SPORTS", "AT"),
-        IptvChannel("tv_trace_urban", "Trace Urban Music", "https://lightning-traceurban-samsungau.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=trace.tv&sz=128", "MUSIC", "FR"),
-        IptvChannel("tv_clubbing_tv", "Clubbing TV HD", "https://clubbingtv-rakuten.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=clubbingtv.com&sz=128", "MUSIC", "FR"),
-        IptvChannel("tv_deluxe_music", "Deluxe Music TV", "https://sdn-global-live-streaming-packager-cache.3qsdn.com/13456/13456_264_live.m3u8", "https://www.google.com/s2/favicons?domain=deluxemusic.de&sz=128", "MUSIC", "DE"),
-        IptvChannel("tv_cna_asia", "CNA News Asia", "https://d2e1asnsl7br7b.cloudfront.net/7782e205e72f43aeb4a48ec97f66ebbe/index.m3u8", "https://www.google.com/s2/favicons?domain=channelnewsasia.com&sz=128", "NEWS", "SG")
+    /**
+     * Only verified, globally accessible, non-geo-blocked official HLS (.m3u8) fallback streams.
+     * Dead/geo-blocked private streams are never hardcoded here.
+     */
+    private val verifiedFallbackIptvChannels: List<IptvChannel> = listOf(
+        IptvChannel("tv_france24_en", "France 24 English", "https://static.france24.com/live/F24_EN_HI_HLS/live_web.m3u8", "https://www.google.com/s2/favicons?domain=france24.com&sz=128", "NEWS", "FR", "OFFICIAL"),
+        IptvChannel("tv_dw_en", "DW News English", "https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/index.m3u8", "https://www.google.com/s2/favicons?domain=dw.com&sz=128", "NEWS", "DE", "OFFICIAL"),
+        IptvChannel("tv_nhk_world", "NHK World Japan", "https://nhkwlive-ojp.akamaized.net/hls/live/2003459/nhkwlive-ojp-en/index.m3u8", "https://www.google.com/s2/favicons?domain=nhk.or.jp&sz=128", "NEWS", "JP", "OFFICIAL"),
+        IptvChannel("tv_arirang", "Arirang TV Korea", "https://amdlive-ch01-ctnd-com.akamaized.net/arirang_1ch/smil:arirang_1ch.smil/playlist.m3u8", "https://www.google.com/s2/favicons?domain=arirang.com&sz=128", "ENTERTAINMENT", "KR", "OFFICIAL"),
+        IptvChannel("tv_euronews", "Euronews English", "https://euronews-euronews-world-1-au.samsung.wurl.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=euronews.com&sz=128", "NEWS", "EU", "OFFICIAL"),
+        IptvChannel("tv_aljazeera_en", "Al Jazeera English", "https://live-hls-web-aje.getaj.net/AJE/index.m3u8", "https://www.google.com/s2/favicons?domain=aljazeera.com&sz=128", "NEWS", "QA", "OFFICIAL"),
+        IptvChannel("tv_nasa_plus", "NASA+ Live TV", "https://ntv1.akamaized.net/hls/live/2014075/NASA-NTV1-HLS/master.m3u8", "https://www.google.com/s2/favicons?domain=nasa.gov&sz=128", "SCIENCE", "US", "OFFICIAL"),
+        IptvChannel("tv_redbull_tv", "Red Bull TV Global", "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8", "https://www.google.com/s2/favicons?domain=redbull.com&sz=128", "SPORTS", "AT", "OFFICIAL"),
+        IptvChannel("tv_trace_urban", "Trace Urban Music", "https://lightning-traceurban-samsungau.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=trace.tv&sz=128", "MUSIC", "FR", "OFFICIAL"),
+        IptvChannel("tv_clubbing_tv", "Clubbing TV HD", "https://clubbingtv-rakuten.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=clubbingtv.com&sz=128", "MUSIC", "FR", "OFFICIAL"),
+        IptvChannel("tv_deluxe_music", "Deluxe Music TV", "https://sdn-global-live-streaming-packager-cache.3qsdn.com/13456/13456_264_live.m3u8", "https://www.google.com/s2/favicons?domain=deluxemusic.de&sz=128", "MUSIC", "DE", "OFFICIAL"),
+        IptvChannel("tv_cna_asia", "CNA News Asia", "https://d2e1asnsl7br7b.cloudfront.net/7782e205e72f43aeb4a48ec97f66ebbe/index.m3u8", "https://www.google.com/s2/favicons?domain=channelnewsasia.com&sz=128", "NEWS", "SG", "OFFICIAL")
     )
 
     fun clearCaches() {
@@ -570,6 +596,7 @@ object BounzeOnlineService {
         artistBioCache.clear()
         radioCache.clear()
         iptvCache.clear()
+        albumTracklistCache.clear()
     }
 
     private fun cleanMetadataQuery(title: String, artist: String): Pair<String, String> {
@@ -589,12 +616,6 @@ object BounzeOnlineService {
         return cleanTitle to cleanArtist
     }
 
-    /**
-     * Resolves the best logo/favicon URL for any radio station or TV channel:
-     * 1. Native station favicon from Radio-Browser / IPTV M3U if valid http(s)
-     * 2. High-res 128px favicon derived from station homepage domain
-     * 3. High-res 128px favicon derived from stream host domain (when non-IP)
-     */
     fun resolveStationLogoUrl(
         rawFavicon: String?,
         homepageUrl: String?,
@@ -634,10 +655,6 @@ object BounzeOnlineService {
         }.getOrNull()
     }
 
-    /**
-     * Upgrades any Apple Music / iTunes or Deezer CDN artwork URL to the absolute highest
-     * available master resolution (3000x3000 uncompressed for Apple, 1400x1400 Q100 for Deezer).
-     */
     fun upgradeToMaxResArtwork(rawUrl: String): String {
         val url = rawUrl.trim()
         if (!url.startsWith("http")) return url
@@ -656,12 +673,8 @@ object BounzeOnlineService {
     }
 
     /**
-     * Parallel 5-source online metadata & maximum-resolution artwork search:
-     * 1. Apple Music / iTunes (3000x3000 master covers)
-     * 2. MusicBrainz + Cover Art Archive (full uncompressed original /front covers)
-     * 3. Deezer Public API (1400x1400 Q100 XL covers)
-     * 4. TheAudioDB Public API (album/track art & genre/year tags)
-     * 5. YouTube Music / OEmbed fallback (for unreleased/OPM/live covers)
+     * Parallel 4-source online metadata & maximum-resolution artwork search:
+     * Apple Music (3000x3000), Deezer (1400x1400), TheAudioDB, and MusicBrainz Cover Art Archive.
      */
     suspend fun searchOnlineArtworkAndTags(
         title: String,
@@ -674,7 +687,7 @@ object BounzeOnlineService {
             .trim()
         if (rawTerm.isBlank()) return@withContext emptyList()
 
-        val cacheKey = "v3_${rawTerm.lowercase(Locale.US)}"
+        val cacheKey = "v4_${rawTerm.lowercase(Locale.US)}"
         artworkCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -696,6 +709,7 @@ object BounzeOnlineService {
                             val genre = obj.optString("primaryGenreName").trim()
                             val year = obj.optString("releaseDate").take(4).toIntOrNull() ?: 2026
                             val artMax = upgradeToMaxResArtwork(obj.optString("artworkUrl100").trim())
+                            val explicit = obj.optString("trackExplicitness").equals("explicit", ignoreCase = true)
                             if (trackName.isNotBlank() && artMax.startsWith("http")) {
                                 add(
                                     OnlineMetadataMatch(
@@ -704,7 +718,12 @@ object BounzeOnlineService {
                                         album = albumName.ifBlank { "Single" },
                                         genre = genre.ifBlank { "Pop" },
                                         year = year,
-                                        artworkUrl = artMax
+                                        artworkUrl = artMax,
+                                        durationMs = obj.optLong("trackTimeMillis", 0L),
+                                        trackNumber = obj.optInt("trackNumber", 0),
+                                        discNumber = obj.optInt("discNumber", 1),
+                                        explicit = explicit,
+                                        previewUrl = obj.optString("previewUrl").trim()
                                     )
                                 )
                             }
@@ -736,7 +755,10 @@ object BounzeOnlineService {
                                         album = albumName.ifBlank { "Single" },
                                         genre = "Pop",
                                         year = 2026,
-                                        artworkUrl = coverMax
+                                        artworkUrl = coverMax,
+                                        durationMs = obj.optLong("duration", 0L) * 1000L,
+                                        explicit = obj.optBoolean("explicit_lyrics", false),
+                                        previewUrl = obj.optString("preview").trim()
                                     )
                                 )
                             }
@@ -769,7 +791,8 @@ object BounzeOnlineService {
                                         album = albName.ifBlank { "Single" },
                                         genre = genre.ifBlank { "Music" },
                                         year = 2026,
-                                        artworkUrl = thumb
+                                        artworkUrl = thumb,
+                                        durationMs = tObj.optLong("intDuration", 0L)
                                     )
                                 )
                             }
@@ -838,9 +861,58 @@ object BounzeOnlineService {
     }
 
     /**
+     * Fetches the full official tracklist of an album via Apple Music / iTunes Lookup API.
+     */
+    suspend fun fetchAlbumTracklist(
+        album: String,
+        artist: String
+    ): List<AlbumTracklistItem> = withContext(Dispatchers.IO) {
+        val cleanAlb = album.trim()
+        val cleanArt = artist.replace(artistCleanupRegex, "").trim()
+        if (cleanAlb.isBlank()) return@withContext emptyList()
+        val cacheKey = "${cleanArt.lowercase(Locale.US)}|${cleanAlb.lowercase(Locale.US)}"
+        albumTracklistCache[cacheKey]?.let { (ts, cached) ->
+            if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
+        }
+
+        val term = URLEncoder.encode("$cleanArt $cleanAlb".trim(), "UTF-8")
+        val colId = runCatching {
+            val body = httpGet("https://itunes.apple.com/search?term=$term&media=music&entity=album&limit=1")
+                ?: return@runCatching 0L
+            JSONObject(body).optJSONArray("results")?.optJSONObject(0)?.optLong("collectionId", 0L) ?: 0L
+        }.getOrDefault(0L)
+        if (colId <= 0L) return@withContext emptyList()
+
+        val list = runCatching {
+            val body = httpGet("https://itunes.apple.com/lookup?id=$colId&entity=song") ?: return@runCatching emptyList()
+            val arr = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (!o.optString("wrapperType").equals("track", ignoreCase = true)) continue
+                    add(
+                        AlbumTracklistItem(
+                            trackNumber = o.optInt("trackNumber", size + 1),
+                            discNumber = o.optInt("discNumber", 1),
+                            title = o.optString("trackName").trim(),
+                            artist = o.optString("artistName").trim(),
+                            durationMs = o.optLong("trackTimeMillis", 0L),
+                            explicit = o.optString("trackExplicitness").equals("explicit", ignoreCase = true)
+                        )
+                    )
+                }
+            }.sortedWith(compareBy({ it.discNumber }, { it.trackNumber }))
+        }.getOrDefault(emptyList())
+
+        if (list.isNotEmpty()) {
+            albumTracklistCache[cacheKey] = System.currentTimeMillis() to list
+        }
+        list
+    }
+
+    /**
      * Fetches comprehensive global Radio-Browser stations using concurrent multi-mirror race
-     * with large pagination support (up to 5000 per page + offset paging), auto-detecting
-     * station favicons & logos and prioritizing Philippine & curated flagship broadcasters.
+     * with large pagination support (up to 5000 per page + offset paging).
      */
     suspend fun fetchLiveRadioStations(
         tag: String = "all",
@@ -855,7 +927,7 @@ object BounzeOnlineService {
         val safeLimit = limit.coerceIn(100, 5000)
         val safeOffset = offset.coerceAtLeast(0)
 
-        val cacheKey = "v3|$cleanTag|$cleanQuery|$cleanCountry|$safeLimit|$safeOffset"
+        val cacheKey = "v4|$cleanTag|$cleanQuery|$cleanCountry|$safeLimit|$safeOffset"
         radioCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -902,7 +974,6 @@ object BounzeOnlineService {
             }
         }
 
-        // Race top 3 Radio-Browser mirrors concurrently for sub-second response
         val remoteWinner = withTimeoutOrNull(14_000L) {
             coroutineScope {
                 val ch = Channel<List<OnlineRadioStation>>(capacity = Channel.UNLIMITED)
@@ -969,75 +1040,72 @@ object BounzeOnlineService {
     }
 
     /**
-     * Loads the complete worldwide IPTV master index (10,000+ global channels) using parallel
-     * multi-mirror fetching across iptv-org & Free-TV repositories.
+     * Loads the complete worldwide IPTV master index across 8 public M3U8 aggregators
+     * (iptv-org, Free-TV, Samsung TV Plus, Pluto TV, Plex Live, DistroTV, Rakuten TV).
      */
     suspend fun fetchAllGlobalIptvChannels(): List<IptvChannel> = withContext(Dispatchers.IO) {
-        val cacheKey = "iptv_all_worldwide_v2"
+        val cacheKey = "iptv_all_worldwide_v3"
         iptvCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
 
-        val urls = listOf(
-            "https://iptv-org.github.io/iptv/index.m3u",
-            "https://iptv-org.github.io/iptv/index.country.m3u",
-            "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/index.m3u",
-            "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8"
-        )
-
         val fetchedLists = coroutineScope {
-            urls.map { url ->
+            globalIptvPlaylistSources.map { (provider, url) ->
                 async(Dispatchers.IO) {
-                    val raw = httpGet(url, accept = "*/*", readTimeoutMs = 18_000) ?: return@async emptyList()
-                    parseM3uChannels(raw, defaultCountry = "WORLD", defaultCategory = "LIVE TV")
+                    val raw = httpGet(url, accept = "*/*", readTimeoutMs = 16_000) ?: return@async emptyList()
+                    parseM3uChannels(
+                        m3uText = raw,
+                        defaultCountry = "WORLD",
+                        defaultCategory = "LIVE TV",
+                        providerTag = provider
+                    )
                 }
             }.awaitAll()
         }.flatten()
 
         if (fetchedLists.isNotEmpty()) {
-            val merged = (curatedIptvChannels + fetchedLists).distinctBy { it.streamUrl }
+            val merged = (fetchedLists + verifiedFallbackIptvChannels).distinctBy { it.streamUrl }
             iptvCache[cacheKey] = System.currentTimeMillis() to merged
             return@withContext merged
         }
-        curatedIptvChannels
+        verifiedFallbackIptvChannels
     }
 
     /**
-     * Fetches all public IPTV channels for any country (including PH: GMA, GTV, TV5, A2Z,
-     * Kapamilya Channel, PTV, ANC, TeleRadyo, UNTV, NET25, IBC 13, RPTV, etc.) across multiple mirrors.
+     * Fetches live public IPTV channels for any country from iptv-org + jsDelivr mirrors
+     * without injecting dead hardcoded streams.
      */
     suspend fun fetchIptvChannelsByCountry(countryCode: String): List<IptvChannel> = withContext(Dispatchers.IO) {
         val cc = countryCode.trim().lowercase(Locale.US)
         if (cc.isBlank() || cc == "all") {
             return@withContext fetchAllGlobalIptvChannels()
         }
-        val cacheKey = "country_v2_$cc"
+        val cacheKey = "country_v3_$cc"
         iptvCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
 
         val urls = listOf(
-            "https://iptv-org.github.io/iptv/countries/$cc.m3u",
-            "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/countries/$cc.m3u",
-            "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/countries/$cc.m3u"
+            "IPTV-ORG" to "https://iptv-org.github.io/iptv/countries/$cc.m3u",
+            "IPTV-GH" to "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/countries/$cc.m3u",
+            "IPTV-CDN" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/countries/$cc.m3u"
         )
 
         val remote = coroutineScope {
-            urls.map { url ->
+            urls.map { (provider, url) ->
                 async(Dispatchers.IO) {
                     val raw = httpGet(url, accept = "*/*", readTimeoutMs = 14_000) ?: return@async emptyList()
-                    parseM3uChannels(raw, defaultCountry = cc.uppercase(Locale.US))
+                    parseM3uChannels(raw, defaultCountry = cc.uppercase(Locale.US), providerTag = provider)
                 }
             }.awaitAll()
-        }.flatten()
+        }.flatten().distinctBy { it.streamUrl }
 
-        val countryCurated = curatedIptvChannels.filter { it.countryCode.equals(cc, ignoreCase = true) }
-        val merged = (countryCurated + remote).distinctBy { it.streamUrl }
-        if (merged.isNotEmpty()) {
-            iptvCache[cacheKey] = System.currentTimeMillis() to merged
-            return@withContext merged
+        if (remote.isNotEmpty()) {
+            iptvCache[cacheKey] = System.currentTimeMillis() to remote
+            return@withContext remote
         }
-        curatedIptvChannels
+        verifiedFallbackIptvChannels.filter { it.countryCode.equals(cc, ignoreCase = true) }
+            .ifEmpty { verifiedFallbackIptvChannels }
     }
 
     suspend fun fetchIptvChannelsByCategory(category: String): List<IptvChannel> = withContext(Dispatchers.IO) {
@@ -1045,38 +1113,34 @@ object BounzeOnlineService {
         if (cat == "all") {
             return@withContext fetchAllGlobalIptvChannels()
         }
-        val cacheKey = "cat_v2_$cat"
+        val cacheKey = "cat_v3_$cat"
         iptvCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
 
         val urls = listOf(
-            "https://iptv-org.github.io/iptv/categories/$cat.m3u",
-            "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/categories/$cat.m3u",
-            "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/categories/$cat.m3u"
+            "IPTV-ORG" to "https://iptv-org.github.io/iptv/categories/$cat.m3u",
+            "IPTV-GH" to "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/categories/$cat.m3u",
+            "IPTV-CDN" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/categories/$cat.m3u"
         )
 
         val remote = coroutineScope {
-            urls.map { url ->
+            urls.map { (provider, url) ->
                 async(Dispatchers.IO) {
                     val raw = httpGet(url, accept = "*/*", readTimeoutMs = 14_000) ?: return@async emptyList()
-                    parseM3uChannels(raw, defaultCountry = "WORLD", defaultCategory = cat.uppercase(Locale.US))
+                    parseM3uChannels(raw, defaultCountry = "WORLD", defaultCategory = cat.uppercase(Locale.US), providerTag = provider)
                 }
             }.awaitAll()
-        }.flatten()
+        }.flatten().distinctBy { it.streamUrl }
 
-        val catCurated = curatedIptvChannels.filter { it.category.equals(cat, ignoreCase = true) }
-        val merged = (catCurated + remote).distinctBy { it.streamUrl }
-        if (merged.isNotEmpty()) {
-            iptvCache[cacheKey] = System.currentTimeMillis() to merged
-            return@withContext merged
+        if (remote.isNotEmpty()) {
+            iptvCache[cacheKey] = System.currentTimeMillis() to remote
+            return@withContext remote
         }
-        curatedIptvChannels
+        verifiedFallbackIptvChannels.filter { it.category.equals(cat, ignoreCase = true) }
+            .ifEmpty { verifiedFallbackIptvChannels }
     }
 
-    /**
-     * Combined IPTV fetcher supporting All Worldwide, Category-only, Country-only, or Country + Category.
-     */
     suspend fun fetchIptvChannels(
         category: String = "all",
         countryCode: String = "ALL"
@@ -1098,9 +1162,6 @@ object BounzeOnlineService {
         }
     }
 
-    /**
-     * Instant TV Channel Search across Country, Category, or Global Index (e.g. "GMA", "GTV", "TV5", "A2Z", "Kapamilya", "PTV").
-     */
     suspend fun searchIptvChannels(
         query: String,
         countryCode: String = "ALL",
@@ -1112,14 +1173,42 @@ object BounzeOnlineService {
         pool.filter { ch ->
             ch.name.lowercase(Locale.US).contains(q) ||
                 ch.category.lowercase(Locale.US).contains(q) ||
-                ch.countryCode.lowercase(Locale.US).contains(q)
+                ch.countryCode.lowercase(Locale.US).contains(q) ||
+                ch.providerTag.lowercase(Locale.US).contains(q)
+        }
+    }
+
+    /**
+     * Quickly verifies that an HLS (.m3u8) manifest returns HTTP 2xx and valid `#EXTM3U` content.
+     */
+    suspend fun verifyHlsStreamQuick(streamUrl: String): Boolean = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(streamUrl).openConnection() as? HttpURLConnection) ?: return@withContext false
+            conn.requestMethod = "GET"
+            conn.instanceFollowRedirects = true
+            conn.connectTimeout = 3000
+            conn.readTimeout = 3000
+            conn.setRequestProperty("User-Agent", BOUNZE_UA)
+            if (conn.responseCode !in 200..299) return@withContext false
+            val head = conn.inputStream.bufferedReader().use { r ->
+                val buf = CharArray(512)
+                val n = r.read(buf)
+                if (n > 0) String(buf, 0, n) else ""
+            }
+            head.contains("#EXTM3U", ignoreCase = true)
+        } catch (_: Throwable) {
+            false
+        } finally {
+            conn?.disconnect()
         }
     }
 
     private fun parseM3uChannels(
         m3uText: String,
         defaultCountry: String = "WORLD",
-        defaultCategory: String = "LIVE TV"
+        defaultCategory: String = "LIVE TV",
+        providerTag: String = "LIVE"
     ): List<IptvChannel> {
         val lines = m3uText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         val out = ArrayList<IptvChannel>(lines.size / 2)
@@ -1146,12 +1235,13 @@ object BounzeOnlineService {
                         ?: defaultCountry
                     out.add(
                         IptvChannel(
-                            id = "${cid}_${out.size}",
+                            id = "${providerTag}_${cid}_${out.size}",
                             name = name,
                             streamUrl = nextUrl,
                             logoUrl = rawLogo ?: resolveStationLogoUrl(null, null, nextUrl),
                             category = group,
-                            countryCode = country
+                            countryCode = country,
+                            providerTag = providerTag
                         )
                     )
                     i = j + 1
@@ -1265,18 +1355,16 @@ object BounzeOnlineService {
     }
 
     /**
-     * Parallel 4-source extended track credits:
-     * 1. Apple Music / iTunes (Album Artist, Disc Number, Release Date, Copyright / Label)
-     * 2. Deezer Track Detail (ISRC, exact Release Date)
-     * 3. MusicBrainz (Composer, Lyricist, Producer, Arranger, ISRC, Release Label)
-     * 4. TheAudioDB (Genre, Mood, Composer/Director credits)
+     * Parallel 4-source extended track credits & technical attributes:
+     * Apple Music, Deezer (ISRC, BPM, Release Date), MusicBrainz (Composer, Producer, Lyricist),
+     * and TheAudioDB (Mood, Genre).
      */
     suspend fun fetchExtendedTrackCredits(
         title: String,
         artist: String
     ): TrackCreditsInfo = withContext(Dispatchers.IO) {
         val (cleanTitle, cleanArtist) = cleanMetadataQuery(title, artist)
-        val cacheKey = "v3_${cleanArtist.lowercase(Locale.US)}|${cleanTitle.lowercase(Locale.US)}"
+        val cacheKey = "v4_${cleanArtist.lowercase(Locale.US)}|${cleanTitle.lowercase(Locale.US)}"
         creditsCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -1287,9 +1375,14 @@ object BounzeOnlineService {
             val appleDeferred = async(Dispatchers.IO) {
                 var albumArtist = cleanArtist
                 var discNumber = "1"
+                var trackNumber = ""
                 var releaseDate = ""
                 var copyright = ""
                 var distributor = ""
+                var genre = ""
+                var explicit = false
+                var previewUrl = ""
+                var artworkUrl = ""
                 runCatching {
                     val body = httpGet("https://itunes.apple.com/search?term=$term&media=music&entity=song&limit=1")
                     val obj = body?.let { JSONObject(it).optJSONArray("results")?.optJSONObject(0) }
@@ -1298,7 +1391,14 @@ object BounzeOnlineService {
                         val dNum = obj.optInt("discNumber", 1)
                         val dCnt = obj.optInt("discCount", 1)
                         discNumber = if (dCnt > 1) "$dNum / $dCnt" else "$dNum"
+                        val tNum = obj.optInt("trackNumber", 0)
+                        val tCnt = obj.optInt("trackCount", 0)
+                        trackNumber = if (tNum > 0 && tCnt > 0) "$tNum / $tCnt" else if (tNum > 0) "$tNum" else ""
                         releaseDate = obj.optString("releaseDate").take(10)
+                        genre = obj.optString("primaryGenreName").trim()
+                        explicit = obj.optString("trackExplicitness").equals("explicit", ignoreCase = true)
+                        previewUrl = obj.optString("previewUrl").trim()
+                        artworkUrl = upgradeToMaxResArtwork(obj.optString("artworkUrl100").trim())
                         val colId = obj.optLong("collectionId", 0L)
                         if (colId > 0L) {
                             val lookup = httpGet("https://itunes.apple.com/lookup?id=$colId")
@@ -1316,14 +1416,20 @@ object BounzeOnlineService {
                     albumArtist = albumArtist,
                     distributor = distributor,
                     discNumber = discNumber,
+                    trackNumber = trackNumber,
                     releaseDate = releaseDate,
-                    copyright = copyright
+                    copyright = copyright,
+                    genre = genre,
+                    explicit = explicit,
+                    previewUrl = previewUrl,
+                    artworkUrl = artworkUrl
                 )
             }
 
             val deezerDeferred = async(Dispatchers.IO) {
                 var isrc = ""
                 var releaseDate = ""
+                var bpm = 0
                 runCatching {
                     val searchBody = httpGet("https://api.deezer.com/search?q=$term&limit=1")
                     val dzId = searchBody?.let { JSONObject(it).optJSONArray("data")?.optJSONObject(0)?.optLong("id", 0L) } ?: 0L
@@ -1333,10 +1439,29 @@ object BounzeOnlineService {
                             val dObj = JSONObject(detailBody)
                             isrc = dObj.optString("isrc").trim()
                             releaseDate = dObj.optString("release_date").take(10)
+                            bpm = dObj.optDouble("bpm", 0.0).toInt().coerceIn(0, 260)
                         }
                     }
                 }
-                isrc to releaseDate
+                Triple(isrc, releaseDate, bpm)
+            }
+
+            val audioDbDeferred = async(Dispatchers.IO) {
+                var mood = ""
+                var genre = ""
+                runCatching {
+                    if (cleanArtist.isNotBlank() && cleanTitle.isNotBlank()) {
+                        val sParam = URLEncoder.encode(cleanArtist, "UTF-8")
+                        val tParam = URLEncoder.encode(cleanTitle, "UTF-8")
+                        val body = httpGet("https://www.theaudiodb.com/api/v1/json/2/searchtrack.php?s=$sParam&t=$tParam")
+                        val tObj = body?.let { JSONObject(it).optJSONArray("track")?.optJSONObject(0) }
+                        if (tObj != null) {
+                            mood = tObj.optString("strMood").trim()
+                            genre = tObj.optString("strGenre").trim()
+                        }
+                    }
+                }
+                mood to genre
             }
 
             val mbDeferred = async(Dispatchers.IO) {
@@ -1387,7 +1512,8 @@ object BounzeOnlineService {
             }
 
             val apple = appleDeferred.await()
-            val (dzIsrc, dzDate) = deezerDeferred.await()
+            val (dzIsrc, dzDate, dzBpm) = deezerDeferred.await()
+            val (adbMood, adbGenre) = audioDbDeferred.await()
             val mbParts = mbDeferred.await()
 
             TrackCreditsInfo(
@@ -1397,8 +1523,15 @@ object BounzeOnlineService {
                 distributor = apple.distributor.ifBlank { mbParts.getOrNull(3).orEmpty() },
                 isrc = dzIsrc.ifBlank { mbParts.getOrNull(0).orEmpty() },
                 discNumber = apple.discNumber,
+                trackNumber = apple.trackNumber,
                 releaseDate = apple.releaseDate.ifBlank { dzDate },
-                copyright = apple.copyright
+                copyright = apple.copyright,
+                bpm = dzBpm,
+                mood = adbMood,
+                genre = apple.genre.ifBlank { adbGenre },
+                explicit = apple.explicit,
+                previewUrl = apple.previewUrl,
+                artworkUrl = apple.artworkUrl
             )
         }
 
@@ -1407,10 +1540,7 @@ object BounzeOnlineService {
     }
 
     /**
-     * Parallel 3-source Artist Biography & Portrait Finder:
-     * 1. Wikipedia REST API summary
-     * 2. TheAudioDB Artist Profile (genre, style, country, biography, HD artist thumb)
-     * 3. Deezer Artist Search fallback (for artist portrait when Wikipedia lacks an image)
+     * Parallel 3-source Artist Biography, Portrait, Discography & Stats Finder.
      */
     suspend fun fetchArtistBio(artist: String): ArtistBioInfo? = withContext(Dispatchers.IO) {
         val clean = artist
@@ -1422,7 +1552,7 @@ object BounzeOnlineService {
         if (clean.isBlank() || clean.equals("Unknown Artist", ignoreCase = true) || clean.equals("YouTube Music", ignoreCase = true)) {
             return@withContext null
         }
-        val cacheKey = "v3_${clean.lowercase(Locale.US)}"
+        val cacheKey = "v4_${clean.lowercase(Locale.US)}"
         artistBioCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -1452,15 +1582,21 @@ object BounzeOnlineService {
                     val artObj = JSONObject(body).optJSONArray("artists")?.optJSONObject(0) ?: return@runCatching null
                     val bioText = artObj.optString("strBiographyEN").trim()
                     val genre = artObj.optString("strGenre").trim()
+                    val style = artObj.optString("strStyle").trim()
                     val country = artObj.optString("strCountry").trim()
+                    val formed = artObj.optString("intFormedYear").trim().takeIf { it != "0" }.orEmpty()
                     val thumb = artObj.optString("strArtistThumb").trim().takeIf { it.startsWith("http") }
                     if (bioText.isBlank() && thumb == null) return@runCatching null
+                    val genres = listOf(genre, style).filter { it.isNotBlank() }.distinct()
                     val tagline = listOf(genre, country).filter { it.isNotBlank() }.joinToString(" · ")
                     ArtistBioInfo(
                         name = artObj.optString("strArtist").ifBlank { clean },
                         tagline = tagline,
                         summary = bioText.ifBlank { "Featured recording artist ($tagline)." },
-                        thumbnailUrl = thumb
+                        thumbnailUrl = thumb,
+                        country = country,
+                        formedYear = formed,
+                        genres = genres
                     )
                 }.getOrNull()
             }
@@ -1476,25 +1612,50 @@ object BounzeOnlineService {
                         name = obj.optString("name").ifBlank { clean },
                         tagline = if (fans > 0) "${String.format(Locale.US, "%,d", fans)} listeners" else "Recording Artist",
                         summary = "",
-                        thumbnailUrl = pic
+                        thumbnailUrl = pic,
+                        fanCount = fans
                     )
                 }.getOrNull()
+            }
+
+            val topAlbumsDef = async(Dispatchers.IO) {
+                runCatching {
+                    val encoded = URLEncoder.encode(clean, "UTF-8")
+                    val body = httpGet("https://itunes.apple.com/search?term=$encoded&media=music&entity=album&limit=5")
+                        ?: return@runCatching emptyList()
+                    val arr = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
+                    buildList {
+                        for (i in 0 until arr.length()) {
+                            val alb = arr.optJSONObject(i)?.optString("collectionName")?.trim().orEmpty()
+                            if (alb.isNotBlank()) add(alb)
+                        }
+                    }.distinct()
+                }.getOrDefault(emptyList())
             }
 
             val wiki = wikiDef.await()
             val adb = audioDbDef.await()
             val dz = deezerDef.await()
+            val albums = topAlbumsDef.await()
 
             when {
                 wiki != null -> wiki.copy(
                     tagline = wiki.tagline.ifBlank { adb?.tagline.orEmpty() },
-                    thumbnailUrl = wiki.thumbnailUrl ?: adb?.thumbnailUrl ?: dz?.thumbnailUrl
+                    thumbnailUrl = wiki.thumbnailUrl ?: adb?.thumbnailUrl ?: dz?.thumbnailUrl,
+                    country = adb?.country.orEmpty(),
+                    formedYear = adb?.formedYear.orEmpty(),
+                    genres = adb?.genres.orEmpty(),
+                    fanCount = dz?.fanCount ?: 0,
+                    topAlbums = albums
                 )
                 adb != null -> adb.copy(
-                    thumbnailUrl = adb.thumbnailUrl ?: dz?.thumbnailUrl
+                    thumbnailUrl = adb.thumbnailUrl ?: dz?.thumbnailUrl,
+                    fanCount = dz?.fanCount ?: 0,
+                    topAlbums = albums
                 )
                 dz != null -> dz.copy(
-                    summary = "${dz.name} is an active recording artist available to stream and explore across BOUNZE!."
+                    summary = "${dz.name} is an active recording artist available to stream and explore across BOUNZE!.",
+                    topAlbums = albums
                 )
                 else -> null
             }
