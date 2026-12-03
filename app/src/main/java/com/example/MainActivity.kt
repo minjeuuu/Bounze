@@ -166,6 +166,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private data class NavDest(val label: String, val icon: ImageVector, val testTag: String)
@@ -233,17 +234,9 @@ class MainActivity : ComponentActivity() {
         syncDeviceVolumeFromSystem()
     }
 
-    /**
-     * Unified incoming intent router:
-     * 1. OAuth deep-link callbacks (`bounze://auth/callback`, `bounze://login-callback`,
-     *    `com.anmnso.bounze://login-callback`).
-     * 2. Shared YouTube / YouTube Music URLs via `Intent.ACTION_SEND`.
-     * 3. External `audio/*` files opened directly in BOUNZE! from any file manager.
-     */
     private fun handleIncomingIntent(incoming: Intent?) {
         if (incoming == null) return
 
-        // Handle shared YouTube / stream links from other apps
         if (incoming.action == Intent.ACTION_SEND && incoming.type == "text/plain") {
             val sharedText = incoming.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
             if (sharedText.isNotBlank() && YouTubeMusicService.extractYouTubeVideoId(sharedText) != null) {
@@ -2057,13 +2050,12 @@ private fun CenteredVolumeHud(
                 }
             }
 
-            // Quick-tap volume presets
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(25 to 0.25f, 50 to 0.50f, 75 to 0.75f, 100 to 1.0f).forEach { (labelPct, frac) ->
-                    val isNear = !isMuted && kotlin.math.abs(pct - labelPct) <= 6
+                    val isNear = !isMuted && abs(pct - labelPct) <= 6
                     Box(
                         modifier = Modifier
                             .weight(1f)
