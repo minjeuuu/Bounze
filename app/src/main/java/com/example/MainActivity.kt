@@ -111,11 +111,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.orng.OrngViewModel
+import com.example.orng.audio.StreamPlaybackMode
+import com.example.orng.audio.StreamPlaybackModeController
 import com.example.orng.auth.GoogleAccountSnapshot
 import com.example.orng.auth.GoogleAuthManager
 import com.example.orng.data.TrackEntity
@@ -258,7 +261,12 @@ class MainActivity : ComponentActivity() {
         super.onUserLeaveHint()
         val session = runCatching { viewModel.nativeStreamSession.value }.getOrNull()
         val isPlaying = runCatching { viewModel.playback.value.isPlaying }.getOrDefault(false)
-        if (session != null && session.isTheaterOpen && session.isVideoMode && isPlaying) {
+        if (session != null &&
+            session.isTheaterOpen &&
+            session.isVideoMode &&
+            StreamPlaybackModeController.isVideoTheaterActive &&
+            isPlaying
+        ) {
             NativePictureInPictureHelper.enterNativePiP(this, 16, 9)
         }
     }
@@ -291,6 +299,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         syncDeviceVolumeFromSystem()
+
+        // Ensure Android 13–16 Now Playing notification permission is requested on startup
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    1001
+                )
+            }
+        }
 
         GoogleAuthManager.handleOAuthCallbackUri(
             context = this,
@@ -407,6 +428,9 @@ private fun RetroMuseRootApp(
     val palette by vm.activePalette.collectAsStateWithLifecycle()
     val playback by vm.playback.collectAsStateWithLifecycle()
     val nativeStreamSession by vm.nativeStreamSession.collectAsStateWithLifecycle()
+    val streamMode by StreamPlaybackModeController.mode.collectAsStateWithLifecycle()
+    val isVideoTheaterVisible = nativeStreamSession.isTheaterOpen && streamMode == StreamPlaybackMode.VIDEO_THEATER
+
     val rawTracks by vm.tracks.collectAsStateWithLifecycle()
     val tracks = remember(rawTracks) { TrackSanitizer.filterCleanTracks(rawTracks) }
     val allLyrics by vm.allLyrics.collectAsStateWithLifecycle()
@@ -497,8 +521,9 @@ private fun RetroMuseRootApp(
         }
     }
 
+    // Only open Video Theater if the user explicitly requested Video mode (never hijack Audio mode!)
     LaunchedEffect(youtubeFallbackEvent?.first) {
-        if (youtubeFallbackEvent != null) {
+        if (youtubeFallbackEvent != null && StreamPlaybackModeController.isVideoTheaterActive) {
             vm.openNativeStreamTheater(videoMode = true)
         }
     }
@@ -691,12 +716,12 @@ private fun RetroMuseRootApp(
     BackHandler(enabled = !settings.walkthroughCompleted) {
         // Unskippable first-launch walkthrough
     }
-    BackHandler(enabled = settings.walkthroughCompleted && nativeStreamSession.isTheaterOpen) {
+    BackHandler(enabled = settings.walkthroughCompleted && isVideoTheaterVisible) {
         vm.closeNativeStreamTheater()
     }
     BackHandler(
         enabled = settings.walkthroughCompleted &&
-            !nativeStreamSession.isTheaterOpen &&
+            !isVideoTheaterVisible &&
             isNowPlayingOpen &&
             !showSettingsDialog &&
             !showQueueManager &&
@@ -708,7 +733,7 @@ private fun RetroMuseRootApp(
     }
     BackHandler(
         enabled = settings.walkthroughCompleted &&
-            !nativeStreamSession.isTheaterOpen &&
+            !isVideoTheaterVisible &&
             !isNowPlayingOpen &&
             !showSettingsDialog &&
             !showQueueManager &&
@@ -917,7 +942,6 @@ private fun RetroMuseRootApp(
                                                     switchTab(3)
                                                 },
                                                 onOpenAnalytics = {
-                                                    // 1D Streak pill opens Listening Stats directly inside Studio Hub!
                                                     playClickFeedback()
                                                     exploreRequestedDestination = ExploreDestination.ANALYTICS
                                                     switchTab(3)
@@ -1023,13 +1047,9 @@ private fun RetroMuseRootApp(
                                                 },
                                                 onPlayYouTubeAudio = { yt ->
                                                     playClickFeedback()
-                                                    vm.playYouTubeMusicItem(yt, openVideo = false) { videoMode ->
-                                                        if (videoMode) {
-                                                            vm.openNativeStreamTheater(videoMode = true)
-                                                        } else {
-                                                            nowPlayingInitialMode = "DECK"
-                                                            isNowPlayingOpen = true
-                                                        }
+                                                    vm.playYouTubeMusicItem(yt, openVideo = false) { _ ->
+                                                        nowPlayingInitialMode = "DECK"
+                                                        isNowPlayingOpen = true
                                                     }
                                                 },
                                                 onWatchYouTubeVideo = { yt ->
@@ -1120,13 +1140,9 @@ private fun RetroMuseRootApp(
                                                 },
                                                 onPlayYouTubeAudio = { yt ->
                                                     playClickFeedback()
-                                                    vm.playYouTubeMusicItem(yt, openVideo = false) { videoMode ->
-                                                        if (videoMode) {
-                                                            vm.openNativeStreamTheater(videoMode = true)
-                                                        } else {
-                                                            nowPlayingInitialMode = "DECK"
-                                                            isNowPlayingOpen = true
-                                                        }
+                                                    vm.playYouTubeMusicItem(yt, openVideo = false) { _ ->
+                                                        nowPlayingInitialMode = "DECK"
+                                                        isNowPlayingOpen = true
                                                     }
                                                 },
                                                 onWatchYouTubeVideo = { yt ->
@@ -1195,7 +1211,7 @@ private fun RetroMuseRootApp(
                         visible = settings.walkthroughCompleted &&
                             !showSplash &&
                             !isInPipMode &&
-                            !nativeStreamSession.isTheaterOpen &&
+                            !isVideoTheaterVisible &&
                             !isNowPlayingOpen &&
                             !showSettingsDialog &&
                             !showQueueManager &&
@@ -1242,7 +1258,7 @@ private fun RetroMuseRootApp(
                         visible = settings.walkthroughCompleted &&
                             !showSplash &&
                             !isInPipMode &&
-                            !nativeStreamSession.isTheaterOpen &&
+                            !isVideoTheaterVisible &&
                             isCompact &&
                             !isNowPlayingOpen &&
                             !showSettingsDialog &&
@@ -1279,7 +1295,7 @@ private fun RetroMuseRootApp(
 
                 // NOW PLAYING FULL SCREEN
                 AnimatedVisibility(
-                    visible = isNowPlayingOpen && !nativeStreamSession.isTheaterOpen,
+                    visible = isNowPlayingOpen && !isVideoTheaterVisible,
                     enter = slideInVertically(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioLowBouncy,
@@ -1480,9 +1496,9 @@ private fun RetroMuseRootApp(
                     }
                 }
 
-                // VIDEO THEATER FULLSCREEN OVERLAY
+                // VIDEO THEATER FULLSCREEN OVERLAY (Strictly gated by explicit user Video mode)
                 AnimatedVisibility(
-                    visible = nativeStreamSession.isTheaterOpen,
+                    visible = isVideoTheaterVisible,
                     enter = slideInVertically(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioLowBouncy,
@@ -1647,13 +1663,9 @@ private fun RetroMuseRootApp(
                             showCreativeStudio = true
                         },
                         onLaunchYouTubeUrl = { url ->
-                            vm.playYouTubeUrl(url, openVideo = false) { isVid ->
-                                if (isVid) {
-                                    vm.openNativeStreamTheater(videoMode = true)
-                                } else {
-                                    nowPlayingInitialMode = "DECK"
-                                    isNowPlayingOpen = true
-                                }
+                            vm.playYouTubeUrl(url, openVideo = false) { _ ->
+                                nowPlayingInitialMode = "DECK"
+                                isNowPlayingOpen = true
                                 triggerSlapStamp("STREAM!", Color(0xFFFF785A))
                             }
                         },
@@ -1753,9 +1765,6 @@ private fun RetroMuseRootApp(
     }
 }
 
-/**
- * Custom Neo-Brutalist Update Notice / Snackbar replacing the default black Material3 snackbar.
- */
 @Composable
 private fun NeoBrutalToastBanner(data: SnackbarData) {
     val tokens = LocalOrngTokens.current
