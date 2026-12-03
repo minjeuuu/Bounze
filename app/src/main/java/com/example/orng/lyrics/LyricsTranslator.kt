@@ -17,9 +17,13 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.Collections
+import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.math.max
+import kotlin.math.min
 
 data class TranslationLanguage(
     val code: String,
@@ -108,6 +112,30 @@ private data class LinePlan(
 )
 
 /**
+ * Thread-safe bounded LRU cache for instant (< 1 ms) repeated line/song lookups
+ * without unbounded memory growth during long listening sessions.
+ */
+private class BoundedLruCache<K, V>(private val maxEntries: Int) {
+    private val map: MutableMap<K, V> = Collections.synchronizedMap(
+        object : LinkedHashMap<K, V>(min(maxEntries, 256), 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean {
+                return size > maxEntries
+            }
+        }
+    )
+
+    operator fun get(key: K): V? = map[key]
+
+    operator fun set(key: K, value: V) {
+        map[key] = value
+    }
+
+    fun clear() {
+        map.clear()
+    }
+}
+
+/**
  * Real-time endpoint health & circuit-breaker tracker for translation providers.
  * Any host that returns 429/5xx or times out enters a 90-second cooldown so healthy
  * endpoints win immediately without wasting latency.
@@ -119,12 +147,12 @@ private object TranslationEndpointTracker {
 
     fun recordSuccess(endpointId: String) {
         cooldownUntil.remove(endpointId)
-        scores.compute(endpointId) { _, cur -> ((cur ?: 0) + 1).coerceAtMost(20) }
+        scores.compute(endpointId) { _, cur -> ((cur ?: 0) + 1).coerceAtMost(25) }
     }
 
     fun recordFailure(endpointId: String) {
         cooldownUntil[endpointId] = System.currentTimeMillis() + COOLDOWN_MS
-        scores.compute(endpointId) { _, cur -> ((cur ?: 0) - 2).coerceAtLeast(-10) }
+        scores.compute(endpointId) { _, cur -> ((cur ?: 0) - 2).coerceAtLeast(-12) }
     }
 
     fun isCoolingDown(endpointId: String): Boolean {
@@ -141,6 +169,158 @@ private object TranslationEndpointTracker {
     fun clear() {
         cooldownUntil.clear()
         scores.clear()
+    }
+}
+
+/**
+ * Morphological & Digraph Disambiguator:
+ * Provides high-precision tie-breaking between closely related languages that share
+ * vocabulary (e.g., Macedonian vs Serbian vs Bulgarian; Tagalog vs Cebuano vs Ilocano;
+ * Georgian vs Armenian vs Kazakh; Spanish vs Portuguese vs Italian).
+ */
+private object MorphologicalLanguageScorer {
+
+    fun scoreMorphology(lang: String, rawTokens: List<String>, normTokens: List<String>): Int {
+        var score = 0
+        when (lang) {
+            "mk" -> {
+                for (t in rawTokens) {
+                    if (t.endsWith("ot") || t.endsWith("ta") || t.endsWith("to") || t.endsWith("te")) {
+                        if (t.length >= 5) score += 1
+                    }
+                    if (t.contains("kj") || t.contains("gj") || t.contains("sh") || t == "kje" || t == "zoshto") score += 4
+                }
+            }
+            "sr" -> {
+                for (t in rawTokens) {
+                    if (t.contains('ć') || t.contains('đ') || t.contains("dj")) score += 5
+                    if (t == "sam" || t == "smo" || t == "ste" || t == "neću" || t == "hoću" || t == "zašto") score += 4
+                }
+            }
+            "bg" -> {
+                for (t in rawTokens) {
+                    if (t.contains("sht") || t == "shte" || t == "nyama" || t == "zashto" || t == "vinagi") score += 4
+                }
+            }
+            "tl" -> {
+                for (t in normTokens) {
+                    if (t.startsWith("nag") || t.startsWith("mag") || t.startsWith("nakiki") || t.startsWith("pinag") || t.startsWith("pag-")) {
+                        if (t.length >= 6) score += 3
+                    }
+                    if (t == "ang" || t == "mga" || t == "nang" || t == "hindi" || t == "kailangan" || t == "ngayon") score += 4
+                }
+            }
+            "ceb" -> {
+                for (t in normTokens) {
+                    if (t == "dili" || t == "gyud" || t == "jud" || t == "kaayo" || t == "ngano" || t == "unsaon" || t == "kanimo") score += 5
+                }
+            }
+            "ilo" -> {
+                for (t in normTokens) {
+                    if (t.startsWith("ag") && t.length >= 6) score += 2
+                    if (t == "siak" || t == "ngem" || t == "dagiti" || t == "iti" || t == "ken" || t == "apay" || t == "kasano") score += 5
+                }
+            }
+            "hil" -> {
+                for (t in normTokens) {
+                    if (t == "indi" || t == "gid" || t == "ngaa" || t == "subong" || t == "palangga" || t == "tagipusuon") score += 5
+                }
+            }
+            "ka" -> {
+                for (t in rawTokens) {
+                    if (t.contains("t'") || t.contains("ts'") || t.contains("ch'") || t.contains("gh") || t.contains("kh") || t.contains("q")) {
+                        score += 3
+                    }
+                    if (t.endsWith("shi") || t.endsWith("ebis") || t.endsWith("oba")) score += 2
+                }
+            }
+            "hy" -> {
+                for (t in rawTokens) {
+                    if (t.contains("ch'") || t.contains("p'") || t.contains("k'") || t.endsWith("utyun") || t.endsWith("er")) {
+                        if (t.length >= 5) score += 3
+                    }
+                }
+            }
+            "kk" -> {
+                for (t in normTokens) {
+                    if (t.startsWith("zh") || t.endsWith("myn") || t.endsWith("syn") || t.endsWith("dar") || t.endsWith("der")) {
+                        if (t.length >= 5) score += 3
+                    }
+                }
+            }
+            "es" -> {
+                for (t in rawTokens) {
+                    if (t.contains('ñ') || t.endsWith("ción") || t.endsWith("cion") || t == "que" || t == "por" || t == "para") score += 3
+                }
+            }
+            "pt" -> {
+                for (t in rawTokens) {
+                    if (t.contains('ã') || t.contains('õ') || t.contains('ç') || t.endsWith("ção") || t == "você" || t == "não") score += 5
+                }
+            }
+            "fr" -> {
+                for (t in rawTokens) {
+                    if (t.endsWith("eux") || t.endsWith("oir") || t.endsWith("ment") || t == "je" || t == "tu" || t == "nous" || t == "vous" || t == "avec") score += 3
+                }
+            }
+            "it" -> {
+                for (t in rawTokens) {
+                    if (t.endsWith("zione") || t.endsWith("iamo") || t == "che" || t == "sono" || t == "non" || t == "perché") score += 3
+                }
+            }
+            "ko" -> {
+                for (t in normTokens) {
+                    if (t.contains("eo") || t.contains("eu") || t.contains("ae") || t.endsWith("hae") || t.endsWith("neun") || t.endsWith("reul")) score += 3
+                }
+            }
+            "ja" -> {
+                for (t in normTokens) {
+                    if (t.endsWith("shite") || t.endsWith("koto") || t.endsWith("dake") || t.endsWith("kara") || t.contains("tsu")) score += 3
+                }
+            }
+        }
+        return score
+    }
+}
+
+/**
+ * Translation Quality & Hallucination Validator:
+ * Rejects untranslated copy-throughs, broken script leaks, extreme length-ratio anomalies,
+ * and corrupted provider responses before they ever reach the user's lyrics screen.
+ */
+private object TranslationQualityValidator {
+
+    fun isSuspicious(
+        original: String,
+        candidate: String,
+        targetLang: String,
+        strongEnglishWords: Set<String>,
+        hasNonLatinCheck: (String) -> Boolean
+    ): Boolean {
+        val orig = original.trim()
+        val cand = candidate.trim()
+        if (cand.isBlank()) return true
+        if (cand.equals(orig, ignoreCase = true)) return true
+        if (cand.contains("MYMEMORY WARNING", ignoreCase = true)) return true
+        if (cand.contains("QUERY LENGTH LIMIT", ignoreCase = true)) return true
+        if (cand.startsWith("<!DOCTYPE", ignoreCase = true) || cand.startsWith("<html", ignoreCase = true)) return true
+
+        // Length ratio guard: catch wild hallucinations (e.g., 10x expansion on a short line)
+        if (orig.length >= 6 && cand.length > orig.length * 6 + 40) return true
+
+        // Target English should not still contain non-Latin script
+        if (targetLang.equals("en", ignoreCase = true) && hasNonLatinCheck(cand)) return true
+
+        // Catch untranslated Latin copy-through when translating to English
+        if (!hasNonLatinCheck(orig) && targetLang.equals("en", ignoreCase = true)) {
+            val origWords = orig.lowercase(Locale.US).split(Regex("\\s+")).filter { it.length >= 4 }.toSet()
+            val candWords = cand.lowercase(Locale.US).split(Regex("\\s+")).filter { it.length >= 4 }.toSet()
+            if (origWords.size >= 2 && candWords.isNotEmpty()) {
+                val overlap = origWords.count { candWords.contains(it) && !strongEnglishWords.contains(it) }
+                if (overlap.toFloat() / origWords.size >= 0.65f) return true
+            }
+        }
+        return false
     }
 }
 
@@ -211,7 +391,7 @@ object LyricsTranslator {
     }
 
     /**
-     * Complete 700+ language global directory ordered with ALL 32 Global Major Languages FIRST,
+     * Complete 750+ language global directory ordered with ALL 32 Global Major Languages FIRST,
      * followed by cleanly grouped geographic regions.
      */
     val targetLanguages: List<TranslationLanguage> = listOf(
@@ -951,8 +1131,7 @@ object LyricsTranslator {
         "sreća" to PolyglotTokenEntry("sr", "срећа", "Happiness")
     )
 
-    // Note: č, š, ž, ć, đ are intentionally EXCLUDED here because Serbian (sr), Montenegrin (cnr),
-    // and Macedonian (mk) Romanization use them and MUST reach `romanizedNonLatinLangHints` to restore Cyrillic!
+    // č, š, ž, ć, đ intentionally excluded so Serbian/Montenegrin/Macedonian reach Cyrillic restoration
     private val latinExclusiveDiacritics = setOf(
         'á', 'é', 'í', 'ó', 'ú', 'à', 'è', 'ì', 'ò', 'ù', 'â', 'ê', 'î', 'ô', 'û',
         'ä', 'ë', 'ï', 'ö', 'ü', 'ã', 'õ', 'ñ', 'ç', 'ß', 'å', 'ø', 'æ', 'ð', 'þ',
@@ -1011,11 +1190,11 @@ object LyricsTranslator {
         "https://lingva.garudalinux.org"
     )
 
-    private val translationCache = ConcurrentHashMap<String, String>()
-    private val lineTranslationCache = ConcurrentHashMap<String, String>()
-    private val romanizationCache = ConcurrentHashMap<String, String>()
-    private val nativeScriptCache = ConcurrentHashMap<String, String>()
-    private val onlineLangDetectCache = ConcurrentHashMap<Int, String>()
+    private val translationCache = BoundedLruCache<String, String>(120)
+    private val lineTranslationCache = BoundedLruCache<String, String>(1200)
+    private val romanizationCache = BoundedLruCache<String, String>(120)
+    private val nativeScriptCache = BoundedLruCache<String, String>(1200)
+    private val onlineLangDetectCache = BoundedLruCache<Int, String>(200)
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -1058,13 +1237,14 @@ object LyricsTranslator {
         "kiss", "touch", "mine", "yours", "stop", "play", "game", "show", "high", "low", "fast",
         "slow", "loud", "wild", "crazy", "sweet", "good", "bad", "best", "better", "right", "left",
         "hot", "cool", "real", "true", "free", "yes", "nope", "yep", "nah", "mama", "papa",
-        "should", "must", "might", "while", "until", "since", "though", "enough", "little", "never",
+        "should", "must", "might", "while", "until", "since", "though", "enough", "little",
         "ever", "close", "open", "start", "begin", "end", "home", "life", "live", "alive", "dead",
         "strong", "weak", "deep", "far", "near", "long", "short", "bright", "shadow", "silence"
     )
 
     private val shortEnglishWords = setOf(
-        "i", "be", "we", "he", "us", "my", "is", "it", "of", "at", "by", "up", "go", "if", "or", "as", "on", "in", "to", "so", "no", "ok", "hi", "yo", "am", "do", "me", "an"
+        "i", "be", "we", "he", "us", "my", "is", "it", "of", "at", "by", "up", "go", "if", "or",
+        "as", "on", "in", "to", "so", "no", "ok", "hi", "yo", "am", "do", "me", "an"
     )
 
     private val universalVocalTokens = setOf(
@@ -1291,7 +1471,6 @@ object LyricsTranslator {
         "iw" to setOf("ohev", "ohevet", "ahava", "laila", "sheli", "shelcha", "shelach", "olam", "shemesh")
     )
 
-    // Exclusive discriminative markers that break ties between closely related languages
     private val discriminativeMarkers: Map<String, Set<String>> = mapOf(
         "mk" to setOf("zoshto", "sekogash", "nikogash", "blagodaram", "sakam", "nokj", "kje", "srceto", "ljubovta", "denot"),
         "sr" to setOf("zašto", "zasto", "volim", "uvek", "nikada", "hvala", "zajedno", "ovde", "neću", "hoću", "noć", "sreća"),
@@ -1343,10 +1522,6 @@ object LyricsTranslator {
         }
     }
 
-    /**
-     * Strict Pure-English Guard:
-     * Ensures English lines are NEVER misclassified as a foreign language or given foreign script.
-     */
     fun isPureEnglishLine(line: String): Boolean {
         if (hasNonLatinScript(line)) return false
         if (line.any { latinExclusiveDiacritics.contains(it.lowercaseChar()) }) return false
@@ -1497,7 +1672,8 @@ object LyricsTranslator {
         var bestLatinScore = 0
         for ((lang, hints) in nativeLatinLangHints) {
             val hits = rawTokens.count { hints.contains(it) || hints.contains(normalizeLatinToken(it)) }
-            val score = hits * 4 + discriminativeBonus(lang, rawTokens, normSet)
+            val score = hits * 4 + discriminativeBonus(lang, rawTokens, normSet) +
+                MorphologicalLanguageScorer.scoreMorphology(lang, rawTokens, normTokens)
             val threshold = if (songIsRomanizedNonLatin) 3 else if (rawTokens.size <= 3) 1 else 2
             if (hits >= threshold && score > bestLatinScore) {
                 bestLatinScore = score
@@ -1509,7 +1685,8 @@ object LyricsTranslator {
         var bestRomScore = 0
         for ((lang, hints) in romanizedNonLatinLangHints) {
             val hits = normSet.count { hints.contains(it) }
-            val score = hits * 4 + discriminativeBonus(lang, rawTokens, normSet)
+            val score = hits * 4 + discriminativeBonus(lang, rawTokens, normSet) +
+                MorphologicalLanguageScorer.scoreMorphology(lang, rawTokens, normTokens)
             val threshold = when {
                 songIsLatinLanguage -> 3
                 songIsRomanizedNonLatin && lang != songDefaultLang -> 3
@@ -1528,23 +1705,6 @@ object LyricsTranslator {
             songDefaultLang != "en" && songDefaultLang != "auto" -> songDefaultLang
             else -> "auto"
         }
-    }
-
-    private fun isSuspiciousTranslation(original: String, candidate: String, targetLang: String): Boolean {
-        val orig = original.trim()
-        val cand = candidate.trim()
-        if (cand.isBlank()) return true
-        if (cand.equals(orig, ignoreCase = true)) return true
-        if (targetLang.equals("en", ignoreCase = true) && hasNonLatinScript(cand)) return true
-        if (!hasNonLatinScript(orig) && targetLang.equals("en", ignoreCase = true)) {
-            val origWords = orig.lowercase(Locale.US).split(Regex("\\s+")).filter { it.length >= 4 }.toSet()
-            val candWords = cand.lowercase(Locale.US).split(Regex("\\s+")).filter { it.length >= 4 }.toSet()
-            if (origWords.size >= 2 && candWords.isNotEmpty()) {
-                val overlap = origWords.count { candWords.contains(it) && !strongEnglishWords.contains(it) }
-                if (overlap.toFloat() / origWords.size >= 0.65f) return true
-            }
-        }
-        return false
     }
 
     private suspend fun resolvePolyglotLineSegments(
@@ -1761,7 +1921,9 @@ object LyricsTranslator {
             val totalHits = rawTokens.count { hints.contains(it) || hints.contains(normalizeLatinToken(it)) }
             val distinctHits = normalizedSet.count { hints.contains(it) } +
                 rawTokens.toSet().count { hints.contains(it) && !normalizedSet.contains(it) }
-            val score = distinctHits * 4 + totalHits + discriminativeBonus(lang, rawTokens, normalizedSet)
+            val score = distinctHits * 4 + totalHits +
+                discriminativeBonus(lang, rawTokens, normalizedSet) +
+                MorphologicalLanguageScorer.scoreMorphology(lang, rawTokens, normalizedTokens)
             if (score > bestLatinScore && distinctHits >= 2) {
                 bestLatinScore = score
                 bestLatinDistinct = distinctHits
@@ -1790,7 +1952,9 @@ object LyricsTranslator {
         for ((lang, hints) in romanizedNonLatinLangHints) {
             val totalHits = normalizedTokens.count { hints.contains(it) }
             val distinctHits = normalizedSet.count { hints.contains(it) }
-            val score = distinctHits * 5 + totalHits + discriminativeBonus(lang, rawTokens, normalizedSet)
+            val score = distinctHits * 5 + totalHits +
+                discriminativeBonus(lang, rawTokens, normalizedSet) +
+                MorphologicalLanguageScorer.scoreMorphology(lang, rawTokens, normalizedTokens)
             if (score > bestRomScore && distinctHits >= 2) {
                 bestRomScore = score
                 bestRomLang = lang
@@ -1878,16 +2042,21 @@ object LyricsTranslator {
         }
         val key = "$sourceLang|$effectiveTarget|${clean.lowercase(Locale.US)}"
         lineTranslationCache[key]?.let { return@withContext it }
+
         var result = decodeHtmlEntities(
             translateChunkFastRace(clean, sourceLang, effectiveTarget, expectedLineCount = 1)
                 ?.lines()?.firstOrNull()?.trim().orEmpty()
         )
-        if (isSuspiciousTranslation(clean, result, effectiveTarget) && sourceLang != "auto") {
+        if (TranslationQualityValidator.isSuspicious(clean, result, effectiveTarget, strongEnglishWords, ::hasNonLatinScript) &&
+            sourceLang != "auto"
+        ) {
             val retry = decodeHtmlEntities(
                 translateChunkFastRace(clean, "auto", effectiveTarget, expectedLineCount = 1)
                     ?.lines()?.firstOrNull()?.trim().orEmpty()
             )
-            if (retry.isNotBlank() && !isSuspiciousTranslation(clean, retry, effectiveTarget)) {
+            if (retry.isNotBlank() &&
+                !TranslationQualityValidator.isSuspicious(clean, retry, effectiveTarget, strongEnglishWords, ::hasNonLatinScript)
+            ) {
                 result = retry
             }
         }
@@ -1905,7 +2074,7 @@ object LyricsTranslator {
         val effectiveTarget = targetLangCode.ifBlank { activeTargetLanguageCode }
         activeTargetLanguageCode = effectiveTarget
 
-        val cacheKey = "v22_smart_settings_polyglot|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget"
+        val cacheKey = "v23_ultra_polyglot|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
@@ -1942,11 +2111,8 @@ object LyricsTranslator {
                         if (poly.first.isNotBlank()) line2Map[orig] = poly.first
                         if (poly.second.isNotBlank()) line3Map[orig] = poly.second
                     } else if (!hasNonLatinScript(orig) && isUniversalVocalOrOnomatopoeiaLine(orig)) {
-                        // Universal vocal hooks ("oh", "yeah", "la la") -> keep clean 1-line
+                        // Universal vocal hooks stay clean 1-line
                     } else if (!hasNonLatinScript(orig) && isPureEnglishLine(orig)) {
-                        // Pure English line:
-                        // - If Settings target is English: keep clean 1-line English (never add script/translation)
-                        // - If Settings target is non-English: translate English -> target (NO foreign script on Line 2!)
                         if (!effectiveTarget.equals("en", ignoreCase = true)) {
                             synchronized(linePlans) {
                                 linePlans.add(LinePlan(orig, "en", LyricDisplayRule.LATIN_BILINGUAL))
@@ -2194,12 +2360,6 @@ object LyricsTranslator {
         }
     }.getOrNull()
 
-    /**
-     * Dedicated per-language Reverse Transliteration (Romanized -> Native Script):
-     * Exact Macedonian (ѓ, ќ, ѕ, љ, њ, џ, ј), Serbian/Montenegrin (ђ, ћ, љ, њ, џ, ј),
-     * Ukrainian (є, і, ї, ґ), Belarusian (ў, і), Bulgarian, Russian, Georgian, Armenian,
-     * Kazakh/Chechen/Kyrgyz/Mongolian, Greek, Arabic/Persian/Urdu, Hebrew, and Hindi.
-     */
     private fun offlineReverseTransliterate(line: String, langCode: String): String {
         val table: List<Pair<String, String>> = when (langCode) {
             "mk" -> listOf(
@@ -2372,8 +2532,7 @@ object LyricsTranslator {
         var translatedChunk = translateChunkFastRace(joined, sourceLang, targetLang, expectedLineCount = slice.size)
 
         val needsFallback = translatedChunk.isNullOrBlank() ||
-            translatedChunk.trim().equals(joined.trim(), ignoreCase = true) ||
-            (targetLang.equals("en", ignoreCase = true) && hasNonLatinScript(translatedChunk))
+            TranslationQualityValidator.isSuspicious(joined, translatedChunk, targetLang, strongEnglishWords, ::hasNonLatinScript)
 
         if (needsFallback) {
             val origJoined = origSlice.joinToString("\n")
@@ -2407,12 +2566,11 @@ object LyricsTranslator {
 
         fun isAcceptable(candidate: String?): Boolean {
             if (candidate.isNullOrBlank()) return false
-            if (candidate.trim().equals(text.trim(), ignoreCase = true)) return false
             if (expectedLineCount > 1 && candidate.split('\n').size != expectedLineCount) return false
-            return true
+            return !TranslationQualityValidator.isSuspicious(text, candidate, targetLang, strongEnglishWords, ::hasNonLatinScript)
         }
 
-        val fastWinner = withTimeoutOrNull(4500L) {
+        val fastWinner = withTimeoutOrNull(4200L) {
             coroutineScope {
                 val ch = Channel<String>(capacity = Channel.UNLIMITED)
                 val jobs = buildList {
@@ -2452,15 +2610,15 @@ object LyricsTranslator {
         if (!fastWinner.isNullOrBlank()) return fastWinner
 
         val gtxRetry = translateViaGtx(text, "auto", targetLang)
-        if (!gtxRetry.isNullOrBlank() && !gtxRetry.trim().equals(text.trim(), ignoreCase = true)) return gtxRetry
+        if (isAcceptable(gtxRetry)) return gtxRetry
 
         val mobileWeb = translateViaGoogleMobileWeb(text, sourceLang, targetLang)
-        if (!mobileWeb.isNullOrBlank() && !mobileWeb.trim().equals(text.trim(), ignoreCase = true)) return mobileWeb
+        if (isAcceptable(mobileWeb)) return mobileWeb
 
         val lingva = translateViaLingva(text, sourceLang, targetLang)
-        if (!lingva.isNullOrBlank() && !lingva.trim().equals(text.trim(), ignoreCase = true)) return lingva
+        if (isAcceptable(lingva)) return lingva
 
-        return translateViaMyMemory(text, sourceLang, targetLang)
+        return translateViaMyMemory(text, sourceLang, targetLang)?.takeIf { isAcceptable(it) }
     }
 
     private fun translateViaGtx(text: String, sourceLang: String, targetLang: String): String? = runCatching {
