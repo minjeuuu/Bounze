@@ -82,6 +82,8 @@ object WidgetKeys {
     val TRACK_ARTIST = stringPreferencesKey("w_track_artist")
     val TRACK_ART_PATH = stringPreferencesKey("w_track_art_path")
     val IS_PLAYING = booleanPreferencesKey("w_is_playing")
+    val IS_FAVORITE = booleanPreferencesKey("w_is_favorite")
+    val SHUFFLE_ON = booleanPreferencesKey("w_shuffle_on")
     val PROGRESS_FRAC = floatPreferencesKey("w_progress_frac")
     val TECH_BADGE = stringPreferencesKey("w_tech_badge")
     val LYRIC_CURRENT = stringPreferencesKey("w_lyric_current")
@@ -110,6 +112,8 @@ data class BounzeWidgetRenderState(
     val artist: String = "BOUNZE Studio",
     val artPath: String? = null,
     val isPlaying: Boolean = false,
+    val isFavorite: Boolean = false,
+    val shuffleOn: Boolean = false,
     val progressFrac: Float = 0.42f,
     val techBadge: String = "FLAC · 24-bit · 48 kHz",
     val lyricCurrent: String = "Synced lyric lines highlight live right on your home screen.",
@@ -138,7 +142,7 @@ private fun sanitizeWidgetLyric(raw: String): String {
 }
 
 /**
- * Lightweight thread-safe in-memory cache for the active decoded widget cover bitmap.
+ * Thread-safe in-memory cache for the active decoded widget cover bitmap (512x512 HD).
  * Prevents repeated disk decoding when progress or lyrics tick across all 15 widgets.
  */
 private object WidgetCoverMemoryCache {
@@ -290,7 +294,7 @@ object WidgetSyncManager {
         val top = (h - side) / 2
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(out)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         canvas.drawBitmap(src, Rect(left, top, left + side, top + side), Rect(0, 0, size, size), paint)
         return out
     }
@@ -303,7 +307,7 @@ object WidgetSyncManager {
     ): String = runCatching {
         val outFile = File(context.cacheDir, "widget_cover_active.png")
         val tmpFile = File(context.cacheDir, "widget_cover_active.tmp")
-        val size = 320
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(bmp)
         var decoded: Bitmap? = null
@@ -358,7 +362,7 @@ object WidgetSyncManager {
             BounzeWidgetArtRenderer.drawGenerativeSleeve(canvas, size, title, artist)
         }
         FileOutputStream(tmpFile).use { fos ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 94, fos)
+            bmp.compress(Bitmap.CompressFormat.PNG, 96, fos)
             fos.flush()
         }
         if (tmpFile.exists()) {
@@ -546,9 +550,28 @@ class WidgetControlActionCallback : ActionCallback {
                 }
                 playbackWidgets.forEach { w -> runCatching { w.updateAll(context) } }
             }
-            "PREV", "NEXT", "SHUFFLE", "TOGGLE_FAVORITE" -> {
+            "TOGGLE_FAVORITE" -> {
                 updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
                     val mutable = prefs.toMutablePreferences()
+                    mutable[WidgetKeys.IS_FAVORITE] = !(prefs[WidgetKeys.IS_FAVORITE] ?: false)
+                    mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                    mutable
+                }
+                playbackWidgets.forEach { w -> runCatching { w.updateAll(context) } }
+            }
+            "SHUFFLE" -> {
+                updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                    val mutable = prefs.toMutablePreferences()
+                    mutable[WidgetKeys.SHUFFLE_ON] = !(prefs[WidgetKeys.SHUFFLE_ON] ?: false)
+                    mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                    mutable
+                }
+                playbackWidgets.forEach { w -> runCatching { w.updateAll(context) } }
+            }
+            "PREV", "NEXT", "PLAY_ALBUM" -> {
+                updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                    val mutable = prefs.toMutablePreferences()
+                    mutable[WidgetKeys.IS_PLAYING] = true
                     mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
                     mutable
                 }
@@ -558,6 +581,16 @@ class WidgetControlActionCallback : ActionCallback {
                 updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
                     val mutable = prefs.toMutablePreferences()
                     mutable[WidgetKeys.TIMER_RUNNING] = !(prefs[WidgetKeys.TIMER_RUNNING] ?: false)
+                    mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                    mutable
+                }
+                runCatching { CompanionTimerGlanceWidget().updateAll(context) }
+            }
+            "RESET_TIMER" -> {
+                updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                    val mutable = prefs.toMutablePreferences()
+                    mutable[WidgetKeys.TIMER_RUNNING] = false
+                    mutable[WidgetKeys.TIMER_TEXT] = "25:00"
                     mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
                     mutable
                 }
@@ -577,6 +610,8 @@ private fun readWidgetRenderState(prefs: Preferences): BounzeWidgetRenderState {
         artist = prefs[WidgetKeys.TRACK_ARTIST]?.takeIf { it.isNotBlank() } ?: "BOUNZE Studio",
         artPath = prefs[WidgetKeys.TRACK_ART_PATH],
         isPlaying = prefs[WidgetKeys.IS_PLAYING] ?: false,
+        isFavorite = prefs[WidgetKeys.IS_FAVORITE] ?: false,
+        shuffleOn = prefs[WidgetKeys.SHUFFLE_ON] ?: false,
         progressFrac = (prefs[WidgetKeys.PROGRESS_FRAC] ?: 0.42f).coerceIn(0f, 1f),
         techBadge = prefs[WidgetKeys.TECH_BADGE]?.takeIf { it.isNotBlank() } ?: "FLAC · 24-bit · 48 kHz",
         lyricCurrent = sanitizeWidgetLyric(prefs[WidgetKeys.LYRIC_CURRENT].orEmpty())
@@ -681,10 +716,10 @@ object BounzeWidgetArtRenderer {
         val rawW = launcherSize?.width?.value?.takeIf { it >= 56f } ?: designW
         val rawH = launcherSize?.height?.value?.takeIf { it >= 56f } ?: designH
 
-        val maxPxBudget = 270_000f
-        val idealPxPerDp = sqrt(maxPxBudget / (rawW * rawH)).coerceIn(1.45f, 2.75f)
-        val wPx = (rawW * idealPxPerDp).roundToInt().coerceIn(220, 960)
-        val hPx = (rawH * idealPxPerDp).roundToInt().coerceIn(150, 960)
+        val maxPxBudget = 320_000f
+        val idealPxPerDp = sqrt(maxPxBudget / (rawW * rawH)).coerceIn(1.55f, 2.85f)
+        val wPx = (rawW * idealPxPerDp).roundToInt().coerceIn(220, 1024)
+        val hPx = (rawH * idealPxPerDp).roundToInt().coerceIn(150, 1024)
 
         val actualPxPerDp = wPx.toFloat() / rawW
         val unitScale = min(rawW / designW, rawH / designH).coerceIn(0.62f, 1.24f)
@@ -789,9 +824,6 @@ object BounzeWidgetArtRenderer {
         }
     }
 
-    /**
-     * Draws a crisp, subtle dot-matrix texture clipped inside `rect` for tactile Neo-Brutalist depth.
-     */
     private fun drawSubtleDotTexture(
         c: AndroidCanvas,
         rect: RectF,
@@ -840,6 +872,22 @@ object BounzeWidgetArtRenderer {
             val x = rightX - (3 - i) * barW - (2 - i) * gap
             c.drawRoundRect(RectF(x, bottomY - bh, x + barW, bottomY), barW / 2f, barW / 2f, paint)
         }
+    }
+
+    private fun drawHeartGlyph(c: AndroidCanvas, cx: Float, cy: Float, r: Float, filled: Boolean, color: Int) {
+        val path = Path().apply {
+            moveTo(cx, cy + r * 0.82f)
+            cubicTo(cx - r * 1.15f, cy + r * 0.12f, cx - r * 1.05f, cy - r * 0.85f, cx, cy - r * 0.28f)
+            cubicTo(cx + r * 1.05f, cy - r * 0.85f, cx + r * 1.15f, cy + r * 0.12f, cx, cy + r * 0.82f)
+            close()
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = if (filled) Paint.Style.FILL else Paint.Style.STROKE
+            strokeWidth = (r * 0.24f).coerceAtLeast(1.8f)
+            strokeJoin = Paint.Join.ROUND
+        }
+        c.drawPath(path, paint)
     }
 
     private fun drawPill(
@@ -1029,7 +1077,7 @@ object BounzeWidgetArtRenderer {
             val sr = RectF(rect.left + shadowOff, rect.top + shadowOff, rect.right + shadowOff, rect.bottom + shadowOff)
             c.drawRoundRect(sr, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor })
         }
-        val targetSize = max(rect.width(), rect.height()).roundToInt().coerceIn(64, 320)
+        val targetSize = max(rect.width(), rect.height()).roundToInt().coerceIn(80, 512)
         val cachedOrRaw = loadCoverBitmapOrNull(context, state.artPath)
         val squareBmp = if (cachedOrRaw != null && !cachedOrRaw.isRecycled) {
             val w = cachedOrRaw.width.coerceAtLeast(1)
@@ -1040,7 +1088,7 @@ object BounzeWidgetArtRenderer {
                 cachedOrRaw,
                 Rect((w - minSide) / 2, (h - minSide) / 2, (w + minSide) / 2, (h + minSide) / 2),
                 Rect(0, 0, targetSize, targetSize),
-                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
             )
             out
         } else {
@@ -1165,22 +1213,21 @@ object BounzeWidgetArtRenderer {
         c.rotate(rotationDeg, cx, cy)
         c.drawCircle(cx, cy, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF19181C.toInt() })
 
-        // Subtle vinyl specular sheen sweep
         val sheen = SweepGradient(
             cx, cy,
-            intArrayOf(0x00FFFFFF, 0x22FFFFFF, 0x00FFFFFF, 0x1AFFFFFF, 0x00FFFFFF),
+            intArrayOf(0x00FFFFFF, 0x26FFFFFF, 0x00FFFFFF, 0x1EFFFFFF, 0x00FFFFFF),
             floatArrayOf(0f, 0.14f, 0.30f, 0.64f, 1f)
         )
         c.drawCircle(cx, cy, discR * 0.96f, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = sheen })
 
         val grooveP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x26FFFFFF
+            color = 0x28FFFFFF
             style = Paint.Style.STROKE
             strokeWidth = strokeUnit
         }
-        c.drawCircle(cx, cy, discR * 0.84f, grooveP)
-        c.drawCircle(cx, cy, discR * 0.72f, grooveP)
-        c.drawCircle(cx, cy, discR * 0.58f, grooveP)
+        c.drawCircle(cx, cy, discR * 0.86f, grooveP)
+        c.drawCircle(cx, cy, discR * 0.74f, grooveP)
+        c.drawCircle(cx, cy, discR * 0.60f, grooveP)
         c.drawCircle(cx, cy, discR * 0.44f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = labelColor })
         c.drawCircle(cx, cy, discR * 0.44f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF141218.toInt(); style = Paint.Style.STROKE; strokeWidth = strokeUnit * 1.3f })
         c.drawCircle(cx, cy, discR * 0.13f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = spindleColor })
@@ -1228,7 +1275,7 @@ object BounzeWidgetArtRenderer {
         drawRoundedArtwork(context, c, artRect, m.dp(9f), st, ink, m.dp(1.8f))
 
         val textX = artRect.right + m.dp(11f)
-        val eqReserve = if (st.isPlaying) m.dp(20f) else 0f
+        val eqReserve = m.dp(22f)
         val textMaxW = (inner.right - innerPadH - eqReserve - textX).coerceAtLeast(m.dp(40f))
 
         val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14.5f); color = ink }
@@ -1248,6 +1295,15 @@ object BounzeWidgetArtRenderer {
 
         if (st.isPlaying) {
             drawLiveEqMiniIndicator(c, inner.right - innerPadH, artRect.centerY() + m.dp(6f), m.dp(14f), purpleBadge, true, st.revision)
+        } else {
+            drawHeartGlyph(
+                c,
+                inner.right - innerPadH - m.dp(8f),
+                artRect.centerY(),
+                m.dp(7f),
+                st.isFavorite,
+                if (st.isFavorite) 0xFFFF3B5C.toInt() else 0xFF8A8399.toInt()
+            )
         }
 
         val ctrlY = inner.bottom - innerPadV - ctrlBandH * 0.45f
@@ -1476,7 +1532,7 @@ object BounzeWidgetArtRenderer {
         drawDetailedVinylDisc(c, cx, cy, discR, coral, cream, rot, m.dp(1.1f))
 
         val armPivot = Pair(cx + discR * 0.88f, cy - discR * 0.76f)
-        val armTip = Pair(cx + discR * (if (st.isPlaying) 0.56f else 0.78f), cy + discR * 0.24f)
+        val armTip = Pair(cx + discR * (if (st.isPlaying) 0.54f else 0.80f), cy + discR * 0.24f)
         c.drawLine(armPivot.first, armPivot.second, armTip.first, armTip.second, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; strokeWidth = m.dp(2.6f); strokeCap = Paint.Cap.ROUND })
         c.drawCircle(armPivot.first, armPivot.second, m.dp(5f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
 
@@ -1911,7 +1967,6 @@ object BounzeWidgetArtRenderer {
                 tagTp
             )
             drawEllipsizedText(c, st.timerText, outer.left + pad, outer.centerY() + m.dp(20f), leftMaxW, clockTp)
-            // Subtle bottom status rail
             val barH = m.dp(4.5f)
             val barRect = RectF(outer.left + pad, outer.bottom - pad - barH, outer.right - pad, outer.bottom - pad)
             c.drawRoundRect(barRect, barH / 2f, barH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color(ink).copy(alpha = 0.14f).toArgb() })
@@ -2005,6 +2060,7 @@ private fun StudioSyncedGlanceBody(
     val prevAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV"))
     val playAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))
     val nextAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT"))
+    val favAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_FAVORITE"))
     val timerAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_TIMER"))
     val openApp = actionStartActivity<MainActivity>()
 
@@ -2019,7 +2075,11 @@ private fun StudioSyncedGlanceBody(
         when (hitLayout) {
             WidgetHitLayout.BOTTOM_THREE_TRANSPORT -> {
                 Column(modifier = GlanceModifier.fillMaxSize()) {
-                    Box(modifier = GlanceModifier.fillMaxWidth().defaultWeight().clickable(openApp)) {}
+                    Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+                        Box(modifier = GlanceModifier.fillMaxHeight().defaultWeight().clickable(openApp)) {}
+                        Box(modifier = GlanceModifier.fillMaxHeight().defaultWeight().clickable(openApp)) {}
+                        Box(modifier = GlanceModifier.fillMaxHeight().defaultWeight().clickable(favAction)) {}
+                    }
                     Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
                         Box(modifier = GlanceModifier.fillMaxHeight().defaultWeight().clickable(prevAction)) {}
                         Box(modifier = GlanceModifier.fillMaxHeight().defaultWeight().clickable(playAction)) {}
