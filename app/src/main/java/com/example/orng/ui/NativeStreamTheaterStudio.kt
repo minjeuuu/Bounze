@@ -33,14 +33,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -53,6 +51,8 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.OndemandVideo
@@ -86,6 +86,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -147,6 +148,7 @@ private data class StreamReactionBurst(
 
 /**
  * Complete Neo-Brutalist Native Stream Theater Overlay for BOUNZE!:
+ * - Tight top-pinned header and true fullscreen HUD (title & buttons sit cleanly at the top edge).
  * - Embeds the pure native Media3 ExoPlayer (`AdFreeYouTubeVideoStage`) with instant fullscreen & gestures.
  * - Live 32-bar beat-reactive Neo-Brutalist spectrum with peak caps driven by `AudioTelemetry`.
  * - Pure vector icon reaction bursts with combo counter, instant Previous/Next stream switching,
@@ -170,13 +172,27 @@ fun NativeStreamTheaterOverlay(
     val scope = rememberCoroutineScope()
     val reactions = remember { mutableStateListOf<StreamReactionBurst>() }
     var reactionCombo by remember { mutableIntStateOf(0) }
+    var isLocalFullscreen by remember(session.isFullscreenRequested) {
+        mutableStateOf(session.isFullscreenRequested)
+    }
+    var showFullscreenHud by remember { mutableStateOf(true) }
+
     val activeItem = session.activeItem
     val activeVid = session.activeVideoId ?: activeItem?.videoId
+    val displayTitle = activeItem?.title ?: session.resolvedStreams?.title ?: "Bounze Native Stream"
+    val displayArtist = activeItem?.artist ?: session.resolvedStreams?.artist ?: "Bounze"
 
     LaunchedEffect(reactionCombo) {
         if (reactionCombo > 0) {
             delay(2_200L)
             reactionCombo = 0
+        }
+    }
+
+    LaunchedEffect(isLocalFullscreen, showFullscreenHud) {
+        if (isLocalFullscreen && showFullscreenHud) {
+            delay(3_500L)
+            showFullscreenHud = false
         }
     }
 
@@ -197,15 +213,171 @@ fun NativeStreamTheaterOverlay(
         }
     }
 
+    // TRUE FULLSCREEN MODE: Video fills entire screen with top-pinned compact title & controls bar
+    if (isLocalFullscreen) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .clickable { showFullscreenHud = !showFullscreenHud }
+        ) {
+            AdFreeYouTubeVideoStage(
+                videoId = activeVid,
+                directVideoUrl = session.resolvedStreams?.videoStreamUrl,
+                trackTitle = displayTitle,
+                trackArtist = displayArtist,
+                onCloseVideo = { isLocalFullscreen = false },
+                onDownloadVideo = onDownloadVideo,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Compact Top-Pinned Fullscreen Header (zero wasted top margin)
+            AnimatedVisibility(
+                visible = showFullscreenHud,
+                enter = fadeIn(tween(140)),
+                exit = fadeOut(tween(180)),
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xDD000000), Color(0x88000000), Color.Transparent)
+                            )
+                        )
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    ) {
+                        Text(
+                            text = displayTitle,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = displayArtist,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontSize = 10.sp
+                            ),
+                            color = Color(0xFFCCFF00),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFFFFD84D))
+                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                                .bouncyClick { onEnterPiP() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = "Picture in Picture",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFFCCFF00))
+                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                                .bouncyClick { isLocalFullscreen = false },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.FullscreenExit,
+                                contentDescription = "Exit Fullscreen",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFF14151E))
+                                .border(1.8.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
+                                .bouncyClick { onClose() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Close Theater",
+                                tint = Color.White,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Resolving Stream Pill
+            AnimatedVisibility(
+                visible = session.isResolvingStream,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.Center)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xE614151E))
+                        .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = Color(0xFFCCFF00),
+                        strokeWidth = 2.4.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "LOADING OFFICIAL HD VIDEO...",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = Color.White
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    // STANDARD THEATER MODE: Tight top padding so title & buttons sit high and crisp
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .background(tokens.palette.bg)
             .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 144.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 144.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. TOP THEATER CONSOLE HEADER
+        // 1. TOP THEATER CONSOLE HEADER (High & Compact)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -230,10 +402,29 @@ fun NativeStreamTheaterOverlay(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFCCFF00))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .bouncyClick {
+                                showFullscreenHud = true
+                                isLocalFullscreen = true
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Fullscreen,
+                            contentDescription = "Fullscreen",
+                            tint = Color(0xFF111111),
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFFFFD84D))
                             .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
@@ -244,12 +435,12 @@ fun NativeStreamTheaterOverlay(
                             Icons.Rounded.PictureInPictureAlt,
                             contentDescription = "Picture in Picture",
                             tint = Color(0xFF111111),
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(36.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(tokens.palette.surface)
                             .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
@@ -260,7 +451,7 @@ fun NativeStreamTheaterOverlay(
                             Icons.Rounded.Close,
                             contentDescription = "Close Theater",
                             tint = tokens.palette.ink,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -273,8 +464,8 @@ fun NativeStreamTheaterOverlay(
                 AdFreeYouTubeVideoStage(
                     videoId = activeVid,
                     directVideoUrl = session.resolvedStreams?.videoStreamUrl,
-                    trackTitle = activeItem?.title ?: session.resolvedStreams?.title ?: "Bounze Native Stream",
-                    trackArtist = activeItem?.artist ?: session.resolvedStreams?.artist ?: "Bounze",
+                    trackTitle = displayTitle,
+                    trackArtist = displayArtist,
                     onCloseVideo = onClose,
                     onDownloadVideo = onDownloadVideo,
                     modifier = Modifier
@@ -295,7 +486,7 @@ fun NativeStreamTheaterOverlay(
                         exit = fadeOut(),
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 52.dp, end = 12.dp)
+                            .padding(top = 10.dp, end = 10.dp)
                     ) {
                         OrngPillBadge(
                             text = "HYPE ${reactionCombo}x",
@@ -303,6 +494,37 @@ fun NativeStreamTheaterOverlay(
                             contentColor = Color(0xFF111111),
                             useMono = true
                         )
+                    }
+                    AnimatedVisibility(
+                        visible = session.isResolvingStream,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.align(Alignment.Center)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xE614151E))
+                                .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = Color(0xFFCCFF00),
+                                strokeWidth = 2.4.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "RESOLVING OFFICIAL HD VIDEO...",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.5.sp
+                                ),
+                                color = Color.White
+                            )
+                        }
                     }
                 }
             }
@@ -334,7 +556,7 @@ fun NativeStreamTheaterOverlay(
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
-                                text = activeItem?.title ?: session.resolvedStreams?.title ?: "Ready to Stream",
+                                text = displayTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = tokens.displayFont,
                                     fontWeight = FontWeight.Black
@@ -354,7 +576,7 @@ fun NativeStreamTheaterOverlay(
                             )
                             Text(
                                 text = buildString {
-                                    append(activeItem?.artist ?: session.resolvedStreams?.artist ?: "Bounze Native")
+                                    append(displayArtist)
                                     val variants = session.resolvedStreams?.videoVariants.orEmpty()
                                     if (variants.isNotEmpty()) {
                                         append(" · MAX ${variants.first().label}")
