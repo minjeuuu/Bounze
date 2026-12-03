@@ -19,7 +19,6 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
 import android.media.AudioManager
 import android.net.Uri
 import android.net.wifi.WifiManager
@@ -147,14 +146,14 @@ class OrngPlaybackService : MediaSessionService() {
         val accentArgb: Int?
     )
 
-    private inner class StyledMediaSessionPlayer(
+    private inner class CleanMediaSessionPlayer(
         wrapped: ExoPlayer
     ) : ForwardingPlayer(wrapped) {
 
         private val sessionListeners = CopyOnWriteArraySet<Player.Listener>()
 
         @Volatile
-        private var styledArtworkJpeg: ByteArray? = null
+        private var cleanArtworkJpeg: ByteArray? = null
 
         override fun addListener(listener: Player.Listener) {
             sessionListeners.add(listener)
@@ -166,8 +165,8 @@ class OrngPlaybackService : MediaSessionService() {
             super.removeListener(listener)
         }
 
-        fun updateStyledArtworkBytes(bytes: ByteArray?) {
-            styledArtworkJpeg = bytes?.takeIf { it.isNotEmpty() && it.size <= MAX_BINDER_ARTWORK_BYTES }
+        fun updateArtworkBytes(bytes: ByteArray?) {
+            cleanArtworkJpeg = bytes?.takeIf { it.isNotEmpty() && it.size <= MAX_BINDER_ARTWORK_BYTES }
             val updatedMeta = runCatching { mediaMetadata }.getOrNull() ?: return
             sessionListeners.forEach { listener ->
                 runCatching { listener.onMediaMetadataChanged(updatedMeta) }
@@ -197,7 +196,7 @@ class OrngPlaybackService : MediaSessionService() {
                 .setArtist(resolvedArtist)
 
             if (lockScreenShowArt) {
-                val bytes = styledArtworkJpeg
+                val bytes = cleanArtworkJpeg
                 if (bytes != null && bytes.isNotEmpty()) {
                     builder.setArtworkUri(null)
                     builder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
@@ -219,7 +218,7 @@ class OrngPlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
-    private lateinit var sessionPlayer: StyledMediaSessionPlayer
+    private lateinit var sessionPlayer: CleanMediaSessionPlayer
     private lateinit var streamOkHttpClient: OkHttpClient
     private lateinit var launchPendingIntent: PendingIntent
     private var wifiLock: WifiManager.WifiLock? = null
@@ -354,7 +353,7 @@ class OrngPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         ensureNotificationChannel()
-        ensureNeoBrutalNotificationIcons()
+        ensureNotificationIcons()
         registerAudioRoutingReceiver()
         initWifiLock()
 
@@ -448,7 +447,7 @@ class OrngPlaybackService : MediaSessionService() {
             .build()
 
         StreamPlaybackModeController.applyToPlayer(player)
-        sessionPlayer = StyledMediaSessionPlayer(player)
+        sessionPlayer = CleanMediaSessionPlayer(player)
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -495,7 +494,7 @@ class OrngPlaybackService : MediaSessionService() {
                     when (customCommand.customAction) {
                         CMD_REFRESH_NOTIFICATION -> {
                             invalidateArtCache()
-                            pushStyledArtToSessionAndNotification()
+                            pushArtworkToSessionAndNotification()
                         }
 
                         CMD_SET_DSP_STUDIO_PRESET -> {
@@ -512,15 +511,13 @@ class OrngPlaybackService : MediaSessionService() {
                                     mode = KaraokeEngineMode.byId(modeId)
                                 )
                             }
-                            invalidateArtCache()
-                            pushStyledArtToSessionAndNotification()
+                            refreshSystemNotification()
                         }
 
                         CMD_SET_KARAOKE_PRESET -> {
                             val presetId = args.getString("preset", "studio_pop")
                             karaokeProcessor.applyPreset(KaraokeStudioPreset.byId(presetId))
-                            invalidateArtCache()
-                            pushStyledArtToSessionAndNotification()
+                            refreshSystemNotification()
                         }
 
                         CMD_CYCLE_KARAOKE_MODE -> {
@@ -528,8 +525,7 @@ class OrngPlaybackService : MediaSessionService() {
                             val curMode = karaokeProcessor.getConfig().mode
                             val nextMode = modes[(modes.indexOf(curMode) + 1) % modes.size]
                             karaokeProcessor.setMode(nextMode)
-                            invalidateArtCache()
-                            pushStyledArtToSessionAndNotification()
+                            refreshSystemNotification()
                         }
 
                         CMD_SET_SPEED -> {
@@ -669,7 +665,6 @@ class OrngPlaybackService : MediaSessionService() {
                         refreshSystemNotification()
                     }
                     Player.STATE_ENDED -> {
-                        // Premature-EOF Guard: catch YouTube CDN dropping a stream mid-song!
                         val uriStr = player.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
                         val isNet = uriStr.startsWith("http://") || uriStr.startsWith("https://")
                         val dur = player.duration
@@ -717,7 +712,7 @@ class OrngPlaybackService : MediaSessionService() {
                 liveIcySongArtist = null
                 stopAbLoopMonitor()
                 StreamPlaybackModeController.applyToPlayer(player)
-                pushStyledArtToSessionAndNotification()
+                pushArtworkToSessionAndNotification()
                 preloadTrackArtworkAsync(mediaItem)
                 syncWidgets(
                     title = mediaItem?.mediaMetadata?.title?.toString(),
@@ -727,7 +722,7 @@ class OrngPlaybackService : MediaSessionService() {
             }
 
             override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
-                pushStyledArtToSessionAndNotification()
+                pushArtworkToSessionAndNotification()
                 preloadTrackArtworkAsync(player.currentMediaItem)
                 syncWidgets(
                     title = mediaMetadata.title?.toString(),
@@ -753,7 +748,7 @@ class OrngPlaybackService : MediaSessionService() {
                                     artist = icyArtist ?: player.mediaMetadata.title?.toString(),
                                     isPlaying = player.isPlaying
                                 )
-                                pushStyledArtToSessionAndNotification()
+                                pushArtworkToSessionAndNotification()
                             }
                         }
                     }
@@ -844,7 +839,7 @@ class OrngPlaybackService : MediaSessionService() {
                 player.skipSilenceEnabled = settings.skipSilence
                 if (::player.isInitialized && player.mediaItemCount > 0) {
                     if (visualChanged) {
-                        pushStyledArtToSessionAndNotification()
+                        pushArtworkToSessionAndNotification()
                     } else {
                         refreshSystemNotification()
                     }
@@ -879,11 +874,6 @@ class OrngPlaybackService : MediaSessionService() {
         runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
     }
 
-    /**
-     * Continuous Playback Heartbeat Watchdog:
-     * Monitors network streams every 2.5 s while `playWhenReady` is true. If `currentPosition`
-     * silently freezes for two consecutive ticks (5 s), kicks a seamless prepare/seek recovery.
-     */
     private fun startHeartbeatWatchdogIfNetworkStream() {
         val uriStr = player.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
         if (!uriStr.startsWith("http://") && !uriStr.startsWith("https://")) return
@@ -922,7 +912,7 @@ class OrngPlaybackService : MediaSessionService() {
         heartbeatWatchdogJob = null
     }
 
-    private fun pushStyledArtToSessionAndNotification() {
+    private fun pushArtworkToSessionAndNotification() {
         if (!::player.isInitialized || !::sessionPlayer.isInitialized) return
         if (player.mediaItemCount == 0) return
 
@@ -933,7 +923,7 @@ class OrngPlaybackService : MediaSessionService() {
         } else {
             null
         }
-        sessionPlayer.updateStyledArtworkBytes(artEntry?.jpegBytes)
+        sessionPlayer.updateArtworkBytes(artEntry?.jpegBytes)
         refreshSystemNotification()
     }
 
@@ -942,7 +932,7 @@ class OrngPlaybackService : MediaSessionService() {
         actionFactory: MediaNotification.ActionFactory?
     ): Notification {
         ensureNotificationChannel()
-        ensureNeoBrutalNotificationIcons()
+        ensureNotificationIcons()
         val p = player
         val isRadio = p.currentMediaItem?.mediaId?.startsWith("stream_") == true
 
@@ -973,9 +963,9 @@ class OrngPlaybackService : MediaSessionService() {
             null
         }
         val accentArgb = if (notificationColoredAccent) {
-            palette.accent.toArgb()
-        } else {
             artEntry?.accentArgb ?: palette.accent.toArgb()
+        } else {
+            palette.accent.toArgb()
         }
 
         val playPauseIcon = if (p.isPlaying) iconPause else iconPlay
@@ -990,7 +980,6 @@ class OrngPlaybackService : MediaSessionService() {
             .setSmallIcon(R.drawable.ic_notif_brutal_play)
             .setContentTitle(displayTitle)
             .setContentText(displayArtist)
-            .setSubText(subStatus)
             .setColor(accentArgb)
             .setColorized(notificationColoredAccent)
             .setContentIntent(launchPendingIntent)
@@ -1002,6 +991,10 @@ class OrngPlaybackService : MediaSessionService() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+
+        if (subStatus.isNotBlank()) {
+            builder.setSubText(subStatus)
+        }
 
         if (artEntry != null && !artEntry.bitmap.isRecycled) {
             builder.setLargeIcon(artEntry.bitmap)
@@ -1079,31 +1072,30 @@ class OrngPlaybackService : MediaSessionService() {
         abLoopStartMs >= 0L && abLoopEndMs > abLoopStartMs -> "A-B LOOP"
         karaokeProcessor.getConfig().strength > 0.05f -> "KARAOKE ${(karaokeProcessor.getConfig().strength * 100).toInt()}%"
         abs(p.playbackParameters.speed - 1.0f) > 0.03f -> String.format(Locale.US, "%.2gx", p.playbackParameters.speed)
-        else -> "BOUNZE! HI-FI"
+        else -> ""
     }
 
-    private fun ensureNeoBrutalNotificationIcons() {
+    private fun ensureNotificationIcons() {
         if (iconsInitialized) return
         iconsInitialized = true
-        iconPrev = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.PREV))
-        iconPlay = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.PLAY))
-        iconPause = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.PAUSE))
-        iconNext = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.NEXT))
-        iconRew = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.REW10))
-        iconFwd = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.FWD10))
-        iconRepeatOff = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.REPEAT_OFF))
-        iconRepeatAll = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.REPEAT_ALL))
-        iconRepeatOne = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.REPEAT_ONE))
-        iconShuffleOff = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.SHUFFLE_OFF))
-        iconShuffleOn = IconCompat.createWithBitmap(renderNeoBrutalKeycapGlyph(NotifGlyph.SHUFFLE_ON))
+        iconPrev = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.PREV))
+        iconPlay = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.PLAY))
+        iconPause = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.PAUSE))
+        iconNext = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.NEXT))
+        iconRew = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.REW10))
+        iconFwd = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.FWD10))
+        iconRepeatOff = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.REPEAT_OFF))
+        iconRepeatAll = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.REPEAT_ALL))
+        iconRepeatOne = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.REPEAT_ONE))
+        iconShuffleOff = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.SHUFFLE_OFF))
+        iconShuffleOn = IconCompat.createWithBitmap(renderNotificationGlyph(NotifGlyph.SHUFFLE_ON))
     }
 
-    private fun renderNeoBrutalKeycapGlyph(glyph: NotifGlyph): Bitmap {
+    private fun renderNotificationGlyph(glyph: NotifGlyph): Bitmap {
         val s = 128
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
 
-        val isPrimary = glyph == NotifGlyph.PLAY || glyph == NotifGlyph.PAUSE
         val isDimmed = glyph == NotifGlyph.REPEAT_OFF || glyph == NotifGlyph.SHUFFLE_OFF
         val baseAlpha = if (isDimmed) 145 else 255
 
@@ -1111,58 +1103,24 @@ class OrngPlaybackService : MediaSessionService() {
             color = android.graphics.Color.argb(baseAlpha, 255, 255, 255)
             style = Paint.Style.FILL
         }
-        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(baseAlpha, 255, 255, 255)
-            style = Paint.Style.STROKE
-            strokeWidth = if (isPrimary) 8.5f else 6.5f
-            strokeCap = Paint.Cap.SQUARE
-            strokeJoin = Paint.Join.MITER
-        }
-        val shadowLedgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(if (isDimmed) 100 else 210, 255, 255, 255)
-            style = Paint.Style.STROKE
-            strokeWidth = 7.5f
-            strokeCap = Paint.Cap.SQUARE
-        }
         val innerStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.argb(baseAlpha, 255, 255, 255)
             style = Paint.Style.STROKE
-            strokeWidth = 7.5f
-            strokeCap = Paint.Cap.SQUARE
-            strokeJoin = Paint.Join.MITER
+            strokeWidth = 8.5f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
         }
 
-        val pad = if (isPrimary) 14f else 18f
-        val shOff = 8f
-        val keycap = RectF(pad, pad, s - pad - shOff, s - pad - shOff)
-        val corner = if (isPrimary) 18f else 14f
-        c.drawRoundRect(keycap, corner, corner, framePaint)
-
-        c.drawLine(
-            keycap.left + corner * 0.7f,
-            keycap.bottom + shOff,
-            keycap.right + shOff,
-            keycap.bottom + shOff,
-            shadowLedgePaint
-        )
-        c.drawLine(
-            keycap.right + shOff,
-            keycap.top + corner * 0.7f,
-            keycap.right + shOff,
-            keycap.bottom + shOff,
-            shadowLedgePaint
-        )
-
-        val cx = keycap.centerX()
-        val cy = keycap.centerY()
-        val r = keycap.width() * 0.28f
+        val cx = s * 0.5f
+        val cy = s * 0.5f
+        val r = s * 0.28f
 
         when (glyph) {
             NotifGlyph.PLAY -> {
                 val path = Path().apply {
-                    moveTo(cx - r * 0.62f, cy - r * 0.92f)
+                    moveTo(cx - r * 0.62f, cy - r * 0.95f)
                     lineTo(cx + r * 0.98f, cy)
-                    lineTo(cx - r * 0.62f, cy + r * 0.92f)
+                    lineTo(cx - r * 0.62f, cy + r * 0.95f)
                     close()
                 }
                 c.drawPath(path, fillPaint)
@@ -1170,15 +1128,15 @@ class OrngPlaybackService : MediaSessionService() {
 
             NotifGlyph.PAUSE -> {
                 val bw = r * 0.56f
-                val gap = r * 0.30f
-                val hh = r * 0.88f
-                c.drawRect(cx - gap * 0.5f - bw, cy - hh, cx - gap * 0.5f, cy + hh, fillPaint)
-                c.drawRect(cx + gap * 0.5f, cy - hh, cx + gap * 0.5f + bw, cy + hh, fillPaint)
+                val gap = r * 0.34f
+                val hh = r * 0.90f
+                c.drawRoundRect(cx - gap * 0.5f - bw, cy - hh, cx - gap * 0.5f, cy + hh, 6f, 6f, fillPaint)
+                c.drawRoundRect(cx + gap * 0.5f, cy - hh, cx + gap * 0.5f + bw, cy + hh, 6f, 6f, fillPaint)
             }
 
             NotifGlyph.PREV -> {
-                val hh = r * 0.82f
-                c.drawRect(cx - r * 0.94f, cy - hh, cx - r * 0.58f, cy + hh, fillPaint)
+                val hh = r * 0.84f
+                c.drawRoundRect(cx - r * 0.94f, cy - hh, cx - r * 0.58f, cy + hh, 5f, 5f, fillPaint)
                 val path = Path().apply {
                     moveTo(cx - r * 0.44f, cy)
                     lineTo(cx + r * 0.92f, cy - hh)
@@ -1189,8 +1147,8 @@ class OrngPlaybackService : MediaSessionService() {
             }
 
             NotifGlyph.NEXT -> {
-                val hh = r * 0.82f
-                c.drawRect(cx + r * 0.58f, cy - hh, cx + r * 0.94f, cy + hh, fillPaint)
+                val hh = r * 0.84f
+                c.drawRoundRect(cx + r * 0.58f, cy - hh, cx + r * 0.94f, cy + hh, 5f, 5f, fillPaint)
                 val path = Path().apply {
                     moveTo(cx + r * 0.44f, cy)
                     lineTo(cx - r * 0.92f, cy - hh)
@@ -1239,7 +1197,7 @@ class OrngPlaybackService : MediaSessionService() {
             }
 
             NotifGlyph.REPEAT_OFF, NotifGlyph.REPEAT_ALL, NotifGlyph.REPEAT_ONE -> {
-                c.drawRect(cx - r * 0.88f, cy - r * 0.65f, cx + r * 0.88f, cy + r * 0.65f, innerStrokePaint)
+                c.drawRoundRect(cx - r * 0.88f, cy - r * 0.65f, cx + r * 0.88f, cy + r * 0.65f, 12f, 12f, innerStrokePaint)
                 if (glyph == NotifGlyph.REPEAT_ONE) {
                     val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = android.graphics.Color.WHITE
@@ -1255,7 +1213,7 @@ class OrngPlaybackService : MediaSessionService() {
                 c.drawLine(cx - r * 0.85f, cy - r * 0.60f, cx + r * 0.85f, cy + r * 0.60f, innerStrokePaint)
                 c.drawLine(cx - r * 0.85f, cy + r * 0.60f, cx + r * 0.85f, cy - r * 0.60f, innerStrokePaint)
                 if (glyph == NotifGlyph.SHUFFLE_ON) {
-                    c.drawRect(cx - 5f, cy + r * 0.85f, cx + 5f, cy + r * 0.85f + 10f, fillPaint)
+                    c.drawCircle(cx, cy + r * 0.95f, 6f, fillPaint)
                 }
             }
         }
@@ -1292,9 +1250,7 @@ class OrngPlaybackService : MediaSessionService() {
     private fun resolveNotificationArtworkEntry(p: Player, title: String, artist: String): CachedArtEntry {
         val coverFile = File(cacheDir, "widget_cover_active.png")
         val artUri = p.mediaMetadata.artworkUri?.toString().orEmpty()
-        val isRadio = p.currentMediaItem?.mediaId?.startsWith("stream_") == true
-        val badgeText = resolveSubStatusLabel(p, isRadio)
-        val key = "$title|$artist|$artUri|${if (coverFile.exists()) coverFile.lastModified() else 0L}|$activeThemeId|$lockScreenBlurArt|$badgeText"
+        val key = "$title|$artist|$artUri|${if (coverFile.exists()) coverFile.lastModified() else 0L}|$lockScreenBlurArt"
         artLruCache[key]?.let { cached ->
             if (!cached.bitmap.isRecycled) return cached
         }
@@ -1307,12 +1263,12 @@ class OrngPlaybackService : MediaSessionService() {
                 ?.let { f -> runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() }
 
         val entry = if (rawBmp != null && !rawBmp.isRecycled) {
-            val styled = renderStyledNotificationCover(rawBmp, ARTWORK_TARGET_PX, badgeText)
-            val accent = extractVibrantAccentArgb(styled)
-            val finalBmp = if (lockScreenBlurArt) fastDownscaleBlur(styled) else styled
+            val cleanCover = renderFullBleedNotificationCover(rawBmp, ARTWORK_TARGET_PX)
+            val accent = extractVibrantAccentArgb(cleanCover)
+            val finalBmp = if (lockScreenBlurArt) fastDownscaleBlur(cleanCover) else cleanCover
             CachedArtEntry(finalBmp, compressBitmapToJpeg(finalBmp), accent)
         } else {
-            val fallback = renderFallbackStudioCover(title, artist, badgeText)
+            val fallback = renderFallbackStudioCover()
             CachedArtEntry(fallback, compressBitmapToJpeg(fallback), null)
         }
 
@@ -1322,7 +1278,7 @@ class OrngPlaybackService : MediaSessionService() {
 
     private fun compressBitmapToJpeg(bmp: Bitmap): ByteArray {
         val baos = ByteArrayOutputStream()
-        runCatching { bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos) }
+        runCatching { bmp.compress(Bitmap.CompressFormat.JPEG, 86, baos) }
         return baos.toByteArray()
     }
 
@@ -1342,85 +1298,26 @@ class OrngPlaybackService : MediaSessionService() {
         }.getOrNull()
     }
 
-    private fun renderStyledNotificationCover(
-        src: Bitmap,
-        targetSize: Int,
-        badgeText: String
-    ): Bitmap {
+    /**
+     * Clean, edge-to-edge full-bleed center-cropped square album artwork with zero frames,
+     * zero borders, and zero baked-in text stamps.
+     */
+    private fun renderFullBleedNotificationCover(src: Bitmap, targetSize: Int): Bitmap {
         val w = src.width.coerceAtLeast(1)
         val h = src.height.coerceAtLeast(1)
         val minDim = min(w, h)
         val left = (w - minDim) / 2
         val top = (h - minDim) / 2
 
-        val palette = OrngThemes.byId(activeThemeId)
-        val bgArgb = palette.bg.toArgb()
-        val accentArgb = palette.accent.toArgb()
-        val inkArgb = palette.ink.toArgb()
-
         val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-
-        canvas.drawColor(bgArgb)
-
-        val pad = targetSize * 0.055f
-        val shadowOff = targetSize * 0.036f
-        val artRect = RectF(pad, pad, targetSize - pad - shadowOff, targetSize - pad - shadowOff)
-        val shadowRect = RectF(
-            artRect.left + shadowOff,
-            artRect.top + shadowOff,
-            artRect.right + shadowOff,
-            artRect.bottom + shadowOff
-        )
-
-        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = inkArgb
-            style = Paint.Style.FILL
-        }
-        canvas.drawRect(shadowRect, shadowPaint)
-
         val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(
             src,
             Rect(left, top, left + minDim, top + minDim),
-            Rect(artRect.left.toInt(), artRect.top.toInt(), artRect.right.toInt(), artRect.bottom.toInt()),
+            Rect(0, 0, targetSize, targetSize),
             imgPaint
         )
-
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accentArgb
-            style = Paint.Style.STROKE
-            strokeWidth = targetSize * 0.030f
-        }
-        canvas.drawRect(artRect, borderPaint)
-
-        val cleanBadge = badgeText.take(14).uppercase(Locale.US)
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.rgb(17, 17, 17)
-            textSize = targetSize * 0.058f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        }
-        val textW = textPaint.measureText(cleanBadge)
-        val pillPadH = targetSize * 0.032f
-        val pillH = targetSize * 0.11f
-        val pillLeft = artRect.left + targetSize * 0.035f
-        val pillBottom = artRect.bottom - targetSize * 0.035f
-        val pillRect = RectF(pillLeft, pillBottom - pillH, pillLeft + textW + pillPadH * 2f, pillBottom)
-
-        val pillFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accentArgb
-            style = Paint.Style.FILL
-        }
-        val pillBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.BLACK
-            style = Paint.Style.STROKE
-            strokeWidth = targetSize * 0.012f
-        }
-        canvas.drawRect(pillRect, pillFill)
-        canvas.drawRect(pillRect, pillBorder)
-        val textY = pillRect.centerY() - ((textPaint.descent() + textPaint.ascent()) / 2f)
-        canvas.drawText(cleanBadge, pillRect.left + pillPadH, textY, textPaint)
-
         return out
     }
 
@@ -1491,14 +1388,14 @@ class OrngPlaybackService : MediaSessionService() {
                     }
                     withContext(Dispatchers.Main) {
                         invalidateArtCache()
-                        pushStyledArtToSessionAndNotification()
+                        pushArtworkToSessionAndNotification()
                     }
                 }
             }
         }
     }
 
-    private fun renderFallbackStudioCover(title: String, artist: String, badgeText: String): Bitmap {
+    private fun renderFallbackStudioCover(): Bitmap {
         val size = ARTWORK_TARGET_PX
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -1525,7 +1422,7 @@ class OrngPlaybackService : MediaSessionService() {
         c.drawCircle(size * 0.5f, size * 0.5f, size * 0.08f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
         })
-        return renderStyledNotificationCover(bmp, size, badgeText)
+        return bmp
     }
 
     private fun invalidateArtCache() {
