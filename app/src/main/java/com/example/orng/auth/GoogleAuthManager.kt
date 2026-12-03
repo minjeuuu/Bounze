@@ -91,13 +91,13 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 /**
- * Full-stack Auth Manager supporting:
+ * Full-stack BOUNZE! Auth Manager supporting:
  * 1. Native Google OIDC via Jetpack Credential Manager (with SHA-256 nonce + 2-tier option fallback).
- * 2. Supabase GoTrue Auth: ID-Token Exchange, OAuth 2.0 PKCE (`?code=...`), Implicit (`#access_token=...`),
+ * 2. Cloud Auth: ID-Token Exchange, OAuth 2.0 PKCE (`?code=...`), Implicit (`#access_token=...`),
  *    YouTube Music (`youtube.readonly`) provider token capture, Email/Password, and mutex-guarded
  *    automatic refresh token rotation.
- * 3. Automatic Supabase URL normalization & pre-flight DNS/health checks to eliminate NXDOMAIN crashes.
- * 4. Instant local session persistence with NonCancellable sign-out cleanup.
+ * 3. Automatic host normalization, typo repair, and pre-flight DNS/health checks to eliminate NXDOMAIN crashes.
+ * 4. Zero backend/key exposure to end users + NonCancellable sign-out cleanup.
  */
 object GoogleAuthManager {
 
@@ -121,10 +121,9 @@ object GoogleAuthManager {
     private const val OAUTH_REDIRECT_URI = "bounze://auth/callback"
     private const val YOUTUBE_READONLY_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
 
-    // Verified active Supabase project host + automatic typo repair for legacy misspelled ref
-    private const val VERIFIED_SUPABASE_HOST = "ufqtcbcxewldpchxrhsi.supabase.co"
-    private const val LEGACY_TYPO_SUPABASE_HOST = "ufqtebcxewldpchxrhsl.supabase.co"
-    private const val DEFAULT_SUPABASE_URL = "https://$VERIFIED_SUPABASE_HOST"
+    private const val VERIFIED_CLOUD_HOST = "ufqtcbcxewldpchxrhsi.supabase.co"
+    private const val DEFAULT_CLOUD_URL = "https://$VERIFIED_CLOUD_HOST"
+    private val legacyTypoHostRegex = Regex("""ufqt[a-z0-9]{10,24}\.supabase\.co""", RegexOption.IGNORE_CASE)
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val secureRandom = SecureRandom()
@@ -149,20 +148,18 @@ object GoogleAuthManager {
     }
 
     /**
-     * Normalizes any pasted Supabase URL:
-     * - Forces lowercase `https://`
-     * - Strips `/rest/v1`, `/auth/v1`, `/storage/v1`, and trailing slashes
-     * - Auto-repairs the legacy `ufqtebcxewldpchxrhsl` typo to `ufqtcbcxewldpchxrhsi`
+     * Normalizes any backend URL and automatically repairs legacy misspelled hostnames
+     * (e.g., `ufqtebcxewldpchxrhsl.supabase.co` -> `ufqtcbcxewldpchxrhsi.supabase.co`).
      */
     fun normalizeSupabaseBaseUrl(rawUrl: String): String {
         val trimmed = rawUrl.trim()
-        if (trimmed.isBlank()) return DEFAULT_SUPABASE_URL
+        if (trimmed.isBlank()) return DEFAULT_CLOUD_URL
         val withScheme = when {
             trimmed.startsWith("https://", ignoreCase = true) -> "https://" + trimmed.substring(8)
             trimmed.startsWith("http://", ignoreCase = true) -> "https://" + trimmed.substring(7)
             else -> "https://$trimmed"
         }
-        val repaired = withScheme.replace(LEGACY_TYPO_SUPABASE_HOST, VERIFIED_SUPABASE_HOST, ignoreCase = true)
+        val repaired = withScheme.replace(legacyTypoHostRegex, VERIFIED_CLOUD_HOST)
         val parsed = runCatching { Uri.parse(repaired) }.getOrNull()
         val host = parsed?.host?.lowercase(Locale.US)?.trim().orEmpty()
         return if (host.isNotBlank() && host.contains(".")) {
@@ -186,6 +183,8 @@ object GoogleAuthManager {
             .apply()
     }
 
+    fun isCloudSyncAvailable(context: Context): Boolean = resolveSupabaseConfig(context) != null
+
     internal fun resolveSupabaseConfig(context: Context): Pair<String, String>? {
         val appCtx = context.applicationContext
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -202,7 +201,7 @@ object GoogleAuthManager {
         val keyRes = getOptionalStringResource(appCtx, "supabase_publishable_key").trim()
             .ifBlank { getOptionalStringResource(appCtx, "supabase_anon_key").trim() }
         return if (keyRes.isNotBlank()) {
-            normalizeSupabaseBaseUrl(urlRes.ifBlank { DEFAULT_SUPABASE_URL }) to keyRes
+            normalizeSupabaseBaseUrl(urlRes.ifBlank { DEFAULT_CLOUD_URL }) to keyRes
         } else null
     }
 
@@ -325,18 +324,20 @@ object GoogleAuthManager {
     }
 
     /**
-     * Verifies DNS resolution & Supabase GoTrue reachability before launching the browser.
+     * Verifies DNS resolution & cloud auth reachability before launching the browser.
+     * Never exposes internal backend provider names or raw hostnames to end users.
      */
-    private suspend fun preflightCheckSupabaseHost(supabaseBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
-        val cleanBase = normalizeSupabaseBaseUrl(supabaseBaseUrl)
+    private suspend fun preflightCheckCloudAuthHost(baseUrl: String): Result<String> = withContext(Dispatchers.IO) {
+        val cleanBase = normalizeSupabaseBaseUrl(baseUrl)
         val host = runCatching { Uri.parse(cleanBase).host.orEmpty() }.getOrDefault("")
         if (host.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("Invalid Supabase URL"))
+            return@withContext Result.failure(IllegalArgumentException("Cloud sign-in is temporarily unavailable"))
         }
         val dnsOk = runCatching { InetAddress.getAllByName(host).isNotEmpty() }.getOrDefault(false)
         if (!dnsOk) {
+            Log.e(TAG, "Cloud auth host DNS resolution failed: $host")
             return@withContext Result.failure(
-                IllegalStateException("Cannot reach $host (DNS NXDOMAIN). Check that your Supabase project is active.")
+                IllegalStateException("Unable to connect to BOUNZE! Cloud. Check your internet connection and try again.")
             )
         }
         val healthCode = runCatching {
@@ -347,15 +348,16 @@ object GoogleAuthManager {
         if (healthCode in 200..299 || healthCode == 401) {
             Result.success(cleanBase)
         } else {
+            Log.e(TAG, "Cloud auth health check returned HTTP $healthCode")
             Result.failure(
-                IllegalStateException("Supabase Auth at $host returned HTTP $healthCode. Project may be paused.")
+                IllegalStateException("BOUNZE! Cloud sign-in is temporarily busy. Please try again in a moment.")
             )
         }
     }
 
     /**
      * Dedicated YouTube Music OAuth Linker (called by "CONNECT" / "LINK YOUTUBE MUSIC" in MY HUB).
-     * Requests `youtube.readonly` scope + offline refresh access after verifying Supabase DNS/health.
+     * Requests `youtube.readonly` scope + offline refresh access after verifying host health.
      */
     fun launchYouTubeMusicLink(
         context: Context,
@@ -370,13 +372,13 @@ object GoogleAuthManager {
             onError("Unable to open browser from current screen")
             return
         }
-        val baseUrl = resolveSupabaseConfig(appCtx)?.first ?: DEFAULT_SUPABASE_URL
+        val baseUrl = normalizeSupabaseBaseUrl(resolveSupabaseConfig(appCtx)?.first ?: DEFAULT_CLOUD_URL)
         scope.launch {
-            val check = preflightCheckSupabaseHost(baseUrl)
+            val check = preflightCheckCloudAuthHost(baseUrl)
             check.onSuccess { verifiedBase ->
-                val opened = launchSupabaseGoogleOAuthBrowser(
+                val opened = launchCloudGoogleOAuthBrowser(
                     activity = activity,
-                    supabaseUrl = verifiedBase,
+                    cloudBaseUrl = verifiedBase,
                     requestYouTubeScope = true
                 )
                 if (opened) {
@@ -385,7 +387,7 @@ object GoogleAuthManager {
                     onError("No browser available to complete YouTube Music sign-in")
                 }
             }.onFailure { err ->
-                onError(err.message ?: "Supabase auth server unreachable")
+                onError(err.message ?: "BOUNZE! Cloud is currently unreachable")
             }
         }
     }
@@ -476,14 +478,14 @@ object GoogleAuthManager {
         }
 
         val clientId = getOptionalStringResource(appCtx, "default_web_client_id").trim()
-        val supabaseCfg = resolveSupabaseConfig(appCtx)
+        val cloudCfg = resolveSupabaseConfig(appCtx)
 
         if (clientId.isBlank()) {
-            if (supabaseCfg != null) {
+            if (cloudCfg != null) {
                 scope.launch {
-                    val check = preflightCheckSupabaseHost(supabaseCfg.first)
+                    val check = preflightCheckCloudAuthHost(cloudCfg.first)
                     check.onSuccess { verifiedBase ->
-                        val opened = launchSupabaseGoogleOAuthBrowser(activity, verifiedBase, requestYouTubeScope = true)
+                        val opened = launchCloudGoogleOAuthBrowser(activity, verifiedBase, requestYouTubeScope = true)
                         if (opened) {
                             onAuthError("Complete Google sign-in in your browser and return to BOUNZE!")
                         } else {
@@ -492,7 +494,7 @@ object GoogleAuthManager {
                             onAuthSuccess(localSession.toSnapshot())
                         }
                     }.onFailure { err ->
-                        onAuthError(err.message ?: "Supabase auth server unreachable")
+                        onAuthError(err.message ?: "BOUNZE! Cloud is currently unreachable")
                     }
                 }
             } else {
@@ -537,17 +539,17 @@ object GoogleAuthManager {
                     onAuthCancelled()
                 } catch (tier2Err: Exception) {
                     Log.w(TAG, "Tier-2 GoogleIdOption failed: ${tier2Err.message}")
-                    if (supabaseCfg != null) {
-                        val check = preflightCheckSupabaseHost(supabaseCfg.first)
+                    if (cloudCfg != null) {
+                        val check = preflightCheckCloudAuthHost(cloudCfg.first)
                         check.onSuccess { verifiedBase ->
-                            val opened = launchSupabaseGoogleOAuthBrowser(activity, verifiedBase, requestYouTubeScope = true)
+                            val opened = launchCloudGoogleOAuthBrowser(activity, verifiedBase, requestYouTubeScope = true)
                             if (opened) {
                                 onAuthError("Opened browser for Google sign-in — return to BOUNZE! after signing in")
                             } else {
                                 onAuthError(tier2Err.localizedMessage ?: "Sign-In unavailable on this device")
                             }
                         }.onFailure { err ->
-                            onAuthError(err.message ?: "Auth server unreachable")
+                            onAuthError(err.message ?: "Cloud sign-in is currently unreachable")
                         }
                     } else if (tier2Err is NoCredentialException) {
                         val localSession = createOfflineSyncSession(appCtx)
@@ -583,7 +585,7 @@ object GoogleAuthManager {
     }
 
     /**
-     * Handles BOTH Supabase OAuth redirect formats on `bounze://auth/callback`:
+     * Handles BOTH OAuth redirect formats on `bounze://auth/callback`:
      * 1. PKCE Authorization Code (`bounze://auth/callback?code=...`) -> exchanges with stored `code_verifier`.
      * 2. Implicit Token Fragment (`bounze://auth/callback#access_token=...&provider_token=...`).
      */
@@ -629,7 +631,7 @@ object GoogleAuthManager {
         scope.launch {
             val claims = decodeJwtPayload(accessToken)
             val userMeta = claims?.optJSONObject("user_metadata")
-            val uid = claims?.optString("sub").orEmpty().ifBlank { "sb_${UUID.randomUUID().toString().take(12)}" }
+            val uid = claims?.optString("sub").orEmpty().ifBlank { "bz_${UUID.randomUUID().toString().take(12)}" }
             val email = claims?.optString("email").orEmpty()
             val name = userMeta?.optString("full_name")?.takeIf { it.isNotBlank() }
                 ?: userMeta?.optString("name")?.takeIf { it.isNotBlank() }
@@ -668,7 +670,7 @@ object GoogleAuthManager {
                 val session = currentSession(ctx)
                 try {
                     if (ctx != null && session != null && session.accessToken.isNotBlank()) {
-                        revokeSupabaseSession(ctx, session.accessToken)
+                        revokeCloudSession(ctx, session.accessToken)
                     }
                     credentialManager.clearCredentialState(ClearCredentialStateRequest())
                 } catch (e: Exception) {
@@ -694,11 +696,11 @@ object GoogleAuthManager {
         val jwtPic = claims?.optString("picture")?.takeIf { it.isNotBlank() }
         val jwtExp = claims?.optLong("exp", 0L) ?: 0L
 
-        val supabaseCfg = resolveSupabaseConfig(context)
-        if (supabaseCfg != null) {
-            val exchanged = exchangeGoogleIdTokenWithSupabase(
-                supabaseUrl = supabaseCfg.first,
-                publishableKey = supabaseCfg.second,
+        val cloudCfg = resolveSupabaseConfig(context)
+        if (cloudCfg != null) {
+            val exchanged = exchangeGoogleIdTokenWithCloud(
+                cloudBaseUrl = cloudCfg.first,
+                publishableKey = cloudCfg.second,
                 idToken = rawJwt,
                 rawNonce = rawNonce
             )
@@ -726,13 +728,13 @@ object GoogleAuthManager {
         )
     }
 
-    private fun exchangeGoogleIdTokenWithSupabase(
-        supabaseUrl: String,
+    private fun exchangeGoogleIdTokenWithCloud(
+        cloudBaseUrl: String,
         publishableKey: String,
         idToken: String,
         rawNonce: String
     ): StoredAuthSession? = runCatching {
-        val cleanBase = normalizeSupabaseBaseUrl(supabaseUrl)
+        val cleanBase = normalizeSupabaseBaseUrl(cloudBaseUrl)
         val bodyJson = JSONObject().apply {
             put("provider", "google")
             put("id_token", idToken)
@@ -747,11 +749,11 @@ object GoogleAuthManager {
 
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
-                Log.w(TAG, "Supabase id_token exchange HTTP ${resp.code}")
+                Log.w(TAG, "Cloud id_token exchange HTTP ${resp.code}")
                 return@runCatching null
             }
             val raw = resp.body?.string().orEmpty()
-            parseSupabaseAuthResponse(raw, idToken)
+            parseCloudAuthResponse(raw, idToken)
         }
     }.getOrNull()
 
@@ -780,7 +782,7 @@ object GoogleAuthManager {
                     Log.w(TAG, "PKCE exchange failed HTTP ${resp.code}")
                     return@runCatching null
                 }
-                parseSupabaseAuthResponse(resp.body?.string().orEmpty(), "")
+                parseCloudAuthResponse(resp.body?.string().orEmpty(), "")
             }
         }.getOrNull()
     }
@@ -802,7 +804,7 @@ object GoogleAuthManager {
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
-                val parsed = parseSupabaseAuthResponse(resp.body?.string().orEmpty(), current.idToken)
+                val parsed = parseCloudAuthResponse(resp.body?.string().orEmpty(), current.idToken)
                 parsed?.copy(
                     providerToken = parsed.providerToken.ifBlank { current.providerToken },
                     providerRefreshToken = parsed.providerRefreshToken.ifBlank { current.providerRefreshToken }
@@ -811,7 +813,7 @@ object GoogleAuthManager {
         }.getOrNull()
     }
 
-    private fun revokeSupabaseSession(context: Context, accessToken: String) {
+    private fun revokeCloudSession(context: Context, accessToken: String) {
         val cfg = resolveSupabaseConfig(context) ?: return
         runCatching {
             val req = Request.Builder()
@@ -824,7 +826,7 @@ object GoogleAuthManager {
         }
     }
 
-    private fun parseSupabaseAuthResponse(raw: String, originalIdToken: String): StoredAuthSession? {
+    private fun parseCloudAuthResponse(raw: String, originalIdToken: String): StoredAuthSession? {
         if (raw.isBlank()) return null
         val root = JSONObject(raw)
         val accessToken = root.optString("access_token")
@@ -857,12 +859,12 @@ object GoogleAuthManager {
         )
     }
 
-    private fun launchSupabaseGoogleOAuthBrowser(
+    private fun launchCloudGoogleOAuthBrowser(
         activity: Activity,
-        supabaseUrl: String,
+        cloudBaseUrl: String,
         requestYouTubeScope: Boolean = false
     ): Boolean {
-        val cleanBase = normalizeSupabaseBaseUrl(supabaseUrl)
+        val cleanBase = normalizeSupabaseBaseUrl(cloudBaseUrl)
         val verifier = generateRandomUrlSafeString(48)
         val challenge = sha256Base64Url(verifier)
         activity.applicationContext
@@ -1036,13 +1038,25 @@ class YouTubeCloudRepository(context: Context) {
         }
     }
 
+    suspend fun syncNow(uid: String): Boolean = withContext(Dispatchers.IO) {
+        if (uid.isBlank()) return@withContext false
+        val stateFlow = flowFor(uid)
+        val remote = fetchCloudTracks(uid) ?: return@withContext false
+        val merged = (remote + stateFlow.value)
+            .distinctBy { it.videoId }
+            .sortedByDescending { it.updatedAtMs }
+        writeLocalVault(uid, merged)
+        stateFlow.value = merged
+        true
+    }
+
     fun observeSavedTracks(uid: String): Flow<List<SavedYouTubeTrackDoc>> = flow {
         if (uid.isBlank()) {
             emit(emptyList())
             return@flow
         }
         val stateFlow = flowFor(uid)
-        val remote = withContext(Dispatchers.IO) { fetchSupabaseTracks(uid) }
+        val remote = withContext(Dispatchers.IO) { fetchCloudTracks(uid) }
         if (remote != null) {
             val merged = (remote + stateFlow.value)
                 .distinctBy { it.videoId }
@@ -1077,7 +1091,7 @@ class YouTubeCloudRepository(context: Context) {
             writeLocalVault(uid, updated)
             flow.value = updated
 
-            upsertSupabaseTrackWithRetry(doc)
+            upsertCloudTrackWithRetry(doc)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1097,7 +1111,7 @@ class YouTubeCloudRepository(context: Context) {
             writeLocalVault(uid, updated)
             flow.value = updated
 
-            deleteSupabaseTrackWithRetry(uid, docId)
+            deleteCloudTrackWithRetry(uid, docId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1107,7 +1121,7 @@ class YouTubeCloudRepository(context: Context) {
         }
     }
 
-    private suspend fun fetchSupabaseTracks(uid: String): List<SavedYouTubeTrackDoc>? {
+    private suspend fun fetchCloudTracks(uid: String): List<SavedYouTubeTrackDoc>? {
         val cfg = GoogleAuthManager.resolveSupabaseConfig(appContext) ?: return null
         val token = GoogleAuthManager.ensureValidAccessToken(appContext) ?: return null
         return try {
@@ -1133,7 +1147,7 @@ class YouTubeCloudRepository(context: Context) {
         }
     }
 
-    private suspend fun upsertSupabaseTrackWithRetry(doc: SavedYouTubeTrackDoc) {
+    private suspend fun upsertCloudTrackWithRetry(doc: SavedYouTubeTrackDoc) {
         val cfg = GoogleAuthManager.resolveSupabaseConfig(appContext) ?: return
         val token = GoogleAuthManager.ensureValidAccessToken(appContext) ?: return
         for (attempt in 1..3) {
@@ -1152,7 +1166,7 @@ class YouTubeCloudRepository(context: Context) {
         }
     }
 
-    private suspend fun deleteSupabaseTrackWithRetry(uid: String, docId: String) {
+    private suspend fun deleteCloudTrackWithRetry(uid: String, docId: String) {
         val cfg = GoogleAuthManager.resolveSupabaseConfig(appContext) ?: return
         val token = GoogleAuthManager.ensureValidAccessToken(appContext) ?: return
         val encodedUid = URLEncoder.encode(uid, "UTF-8")
