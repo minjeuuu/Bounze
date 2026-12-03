@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -148,6 +149,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -182,10 +184,6 @@ private data class CompleteBroadcastLyricsBundle(
     val pronunciationLrc: String = ""
 )
 
-/**
- * Resolves complete, every-line 3-line lyrics (Original + Pronunciation/Native Script/Baybayin +
- * Target Translation) for any song airing on World Radio or Live TV.
- */
 private suspend fun buildCompleteBroadcastLyrics(
     songTitle: String,
     songArtist: String,
@@ -315,7 +313,6 @@ fun ExploreStudioHub(
     ) { currentDest ->
         if (currentDest != null) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Zero-Crop Edge-to-Edge Sub-Screen Header
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -822,6 +819,12 @@ private fun ExploreYouTubeAccountStrip(
     )
 }
 
+/**
+ * Clean, zero-truncation Country & Territory Picker:
+ * - Short header ("SELECT COUNTRY") that never clips.
+ * - Worldwide at top + strict A–Z ordering for all countries & territories.
+ * - Instant A–Z quick-letter filter bar + live search.
+ */
 @Composable
 private fun WorldwideCountryPickerModal(
     selectedCountry: RadioCountryOption,
@@ -831,12 +834,28 @@ private fun WorldwideCountryPickerModal(
     val tokens = LocalOrngTokens.current
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var filter by remember { mutableStateOf("") }
+    var activeLetter by remember { mutableStateOf<Char?>(null) }
+
     val allCountries = remember { BounzeOnlineService.allCountriesAndDependencies }
-    val filtered = remember(filter, allCountries) {
+    val letters = remember { ('A'..'Z').toList() }
+
+    fun normalizedFirstChar(name: String): Char {
+        val norm = Normalizer.normalize(name, Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .trim()
+        return norm.firstOrNull()?.uppercaseChar() ?: '#'
+    }
+
+    val filtered = remember(filter, activeLetter, allCountries) {
         val q = filter.trim().lowercase(Locale.US)
-        if (q.isEmpty()) allCountries
-        else allCountries.filter {
-            it.name.lowercase(Locale.US).contains(q) || it.code.lowercase(Locale.US).contains(q)
+        allCountries.filter { opt ->
+            val matchesQuery = q.isEmpty() ||
+                opt.name.lowercase(Locale.US).contains(q) ||
+                opt.code.lowercase(Locale.US).contains(q)
+            val matchesLetter = activeLetter == null ||
+                opt.code == "ALL" ||
+                normalizedFirstChar(opt.name) == activeLetter
+            matchesQuery && matchesLetter
         }
     }
 
@@ -844,8 +863,8 @@ private fun WorldwideCountryPickerModal(
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 BrutalModalTopHeader(
-                    title = "SELECT COUNTRY OR TERRITORY",
-                    subtitle = "WORLDWIDE BROADCAST DIRECTORY",
+                    title = "SELECT COUNTRY",
+                    subtitle = "${(allCountries.size - 1).coerceAtLeast(0)} REGIONS · A–Z",
                     headerBg = Color(0xFFCCFF00),
                     onClose = onDismiss
                 )
@@ -869,11 +888,14 @@ private fun WorldwideCountryPickerModal(
                             Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.ink, modifier = Modifier.size(18.dp))
                             Box(modifier = Modifier.weight(1f)) {
                                 if (filter.isEmpty()) {
-                                    Text("Search", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
+                                    Text("Search country or code...", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
                                 }
                                 BasicTextField(
                                     value = filter,
-                                    onValueChange = { filter = it },
+                                    onValueChange = {
+                                        filter = it
+                                        if (it.isNotBlank()) activeLetter = null
+                                    },
                                     singleLine = true,
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.Black),
                                     cursorBrush = SolidColor(tokens.palette.accent),
@@ -882,6 +904,54 @@ private fun WorldwideCountryPickerModal(
                             }
                             if (filter.isNotEmpty()) {
                                 Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = tokens.palette.ink, modifier = Modifier.size(16.dp).clickable { filter = "" })
+                            }
+                        }
+                    }
+
+                    // A–Z Quick Letter Filter Bar
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            item {
+                                val allSelected = activeLetter == null
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (allSelected) Color(0xFF111111) else tokens.palette.surface2)
+                                        .border(1.6.dp, tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                                        .bouncyClick { activeLetter = null }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "ALL",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.5.sp
+                                        ),
+                                        color = if (allSelected) Color(0xFFCCFF00) else tokens.palette.ink
+                                    )
+                                }
+                            }
+                            items(letters, key = { "ltr_$it" }) { ch ->
+                                val isSel = activeLetter == ch
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isSel) Color(0xFFCCFF00) else tokens.palette.surface)
+                                        .border(1.6.dp, tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                                        .bouncyClick { activeLetter = if (isSel) null else ch }
+                                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = ch.toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.5.sp
+                                        ),
+                                        color = if (isSel) Color(0xFF111111) else tokens.palette.ink
+                                    )
+                                }
                             }
                         }
                     }
@@ -906,6 +976,8 @@ private fun WorldwideCountryPickerModal(
                                 text = option.name,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
                                 color = if (active) Color(0xFF111111) else tokens.palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             OrngPillBadge(
@@ -954,7 +1026,6 @@ private fun LiveWebRadioScreen(
     var favoriteStationIds by remember { mutableStateOf(setOf<String>()) }
     var showFavoritesOnly by remember { mutableStateOf(false) }
 
-    // Live ICY + Shazam Acoustic Song Detector + Complete Every-Line 3-Line Lyrics State
     var liveIcyInfo by remember(currentStreamUrl) { mutableStateOf<IcyNowPlayingInfo?>(null) }
     var streamHealth by remember(currentStreamUrl) { mutableStateOf<StreamHealthProbeResult?>(null) }
     var radioLyricsBundle by remember(currentStreamUrl) { mutableStateOf(CompleteBroadcastLyricsBundle()) }
@@ -1054,7 +1125,6 @@ private fun LiveWebRadioScreen(
         loadStations(selectedGenre, searchQuery, selectedCountry.code)
     }
 
-    // Poll live ICY metadata & build complete every-line 3-line lyrics (Original + Pronunciation/Baybayin + Target Translation)
     LaunchedEffect(currentStreamUrl, isPlaying, targetLangCode, lyricsRefreshNonce) {
         val isHttpStream = currentStreamUrl.startsWith("http://") || currentStreamUrl.startsWith("https://")
         if (!isHttpStream) {
@@ -1307,7 +1377,6 @@ private fun LiveWebRadioScreen(
                         }
                     }
 
-                    // Shazam-Style Song Detector + Complete Every-Line 3-Line Lyrics Toggle Bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1356,7 +1425,6 @@ private fun LiveWebRadioScreen(
                         }
                     }
 
-                    // Expandable Complete Every-Line 3-Line Radio Lyrics Reader (with Tap-to-Sync Clock + Fullscreen!)
                     AnimatedVisibility(
                         visible = showRadioLyricsPanel,
                         enter = expandVertically() + fadeIn(),
@@ -1375,7 +1443,6 @@ private fun LiveWebRadioScreen(
                                 onRefreshLyrics = { lyricsRefreshNonce++ }
                             )
 
-                            // Manual fallback search when a station does not send ICY Song Title
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1431,7 +1498,6 @@ private fun LiveWebRadioScreen(
                         }
                     }
 
-                    // Live Analog + Spectrum Radio Dial
                     val liveLevel = ((telemetry.leftVu + telemetry.rightVu) * 0.5f).coerceIn(0f, 1f)
                     Canvas(
                         modifier = Modifier
@@ -1481,7 +1547,6 @@ private fun LiveWebRadioScreen(
                         drawCircle(Color(0xFFCCFF00), radius = 5.dp.toPx(), center = Offset(nx, 10.dp.toPx()))
                     }
 
-                    // Country + Search + Go + Favorites + Random Bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1648,7 +1713,6 @@ private fun LiveWebRadioScreen(
             }
         }
 
-        // Direct Custom Audio Stream URL Tuner
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                 Box(
