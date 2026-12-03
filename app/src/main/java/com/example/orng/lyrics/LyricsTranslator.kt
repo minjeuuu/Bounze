@@ -20,8 +20,6 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import kotlin.math.max
-import kotlin.math.min
 
 data class TranslationLanguage(
     val code: String,
@@ -196,7 +194,7 @@ object LyricsTranslator {
     }
 
     /**
-     * Complete 650+ language global directory ordered with ALL 32 Global Major Languages FIRST,
+     * Complete 700+ language global directory ordered with ALL 32 Global Major Languages FIRST,
      * followed by cleanly grouped geographic regions.
      */
     val targetLanguages: List<TranslationLanguage> = listOf(
@@ -373,6 +371,16 @@ object LyricsTranslator {
         TranslationLanguage("gmq-osw", "Gutnish", "Gutamål", REGION_EUROPE),
         TranslationLanguage("wym", "Vilamovian", "Wymysiöeryś", REGION_EUROPE),
         TranslationLanguage("prg", "Old Prussian", "Prūsiskan", REGION_EUROPE),
+        TranslationLanguage("cu", "Church Slavonic", "Словѣньскъ", REGION_EUROPE),
+        TranslationLanguage("dlm", "Dalmatian", "Langhe dalmata", REGION_EUROPE),
+        TranslationLanguage("fax", "Fala", "Fala", REGION_EUROPE),
+        TranslationLanguage("gsc", "Gascon", "Gascon", REGION_EUROPE),
+        TranslationLanguage("prv", "Provençal", "Provençau", REGION_EUROPE),
+        TranslationLanguage("lnc", "Languedocien", "Lengadocian", REGION_EUROPE),
+        TranslationLanguage("lms", "Limousin", "Lemosin", REGION_EUROPE),
+        TranslationLanguage("auv", "Auvergnat", "Auvernhat", REGION_EUROPE),
+        TranslationLanguage("gallo", "Gallo", "Galo", REGION_EUROPE),
+        TranslationLanguage("bgn", "Western Balochi", "بلوچی", REGION_SOUTH_ASIA),
 
         // =========================================================================
         // CAUCASUS, TURKIC & CENTRAL ASIA
@@ -448,6 +456,10 @@ object LyricsTranslator {
         TranslationLanguage("niv", "Nivkh", "Нивхгу диф", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("ket", "Ket", "Остыганна ӄа'", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("sel", "Selkup", "Шӧльӄумыт әты", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("bbl", "Batsbi", "ბაცბური", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("kdr", "Karaim", "Къарай тили", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("uum", "Urum", "Урум тили", REGION_CAUCASUS_TURKIC),
+        TranslationLanguage("jct", "Krymchak", "Кърымчах тыльы", REGION_CAUCASUS_TURKIC),
 
         // =========================================================================
         // EAST & SOUTHEAST ASIA
@@ -865,7 +877,8 @@ object LyricsTranslator {
         "hne", "raj", "mwr", "bgc", "doi", "kok", "ks", "brx", "syr", "ber", "tzm", "shi", "sat",
         "mni-Mtei", "krc", "kum", "nog", "pi", "sa", "sd", "bal", "brh", "ckb", "sdh", "evn",
         "eve", "ckt", "yrk", "kca", "mns", "cjm", "khb", "kjp", "ksw", "tdd", "blt", "sgh", "wbl",
-        "rut", "tkr", "agx", "abq", "dlg", "kpy", "niv", "ket", "sel", "lis", "rhg", "hoc", "taq"
+        "rut", "tkr", "agx", "abq", "dlg", "kpy", "niv", "ket", "sel", "lis", "rhg", "hoc", "taq",
+        "cu", "bbl", "kdr", "uum", "jct"
     )
 
     private val polyglotSegmentLexicon: Map<String, PolyglotTokenEntry> = mapOf(
@@ -914,14 +927,18 @@ object LyricsTranslator {
         "luys" to PolyglotTokenEntry("hy", "լույս", "Light"),
         "urakhutyun" to PolyglotTokenEntry("hy", "ուրախություն", "Joy"),
         "svitlo" to PolyglotTokenEntry("uk", "світло", "Light"),
-        "radist" to PolyglotTokenEntry("uk", "радість", "Joy")
+        "radist" to PolyglotTokenEntry("uk", "радість", "Joy"),
+        "svetlina" to PolyglotTokenEntry("mk", "светлина", "Light"),
+        "radost" to PolyglotTokenEntry("mk", "радост", "Joy")
     )
 
+    // Note: č, š, ž, ć, đ are intentionally EXCLUDED here because Serbian (sr) & Macedonian (mk)
+    // Romanization use them and MUST still reach `romanizedNonLatinLangHints` to restore Cyrillic!
     private val latinExclusiveDiacritics = setOf(
         'á', 'é', 'í', 'ó', 'ú', 'à', 'è', 'ì', 'ò', 'ù', 'â', 'ê', 'î', 'ô', 'û',
         'ä', 'ë', 'ï', 'ö', 'ü', 'ã', 'õ', 'ñ', 'ç', 'ß', 'å', 'ø', 'æ', 'ð', 'þ',
-        'ł', 'ą', 'ę', 'ś', 'ć', 'ź', 'ż', 'ń', 'č', 'š', 'ž', 'ř', 'ě', 'ů', 'ő', 'ű',
-        'ă', 'ș', 'ț', 'ğ', 'ş', 'ı', 'đ', 'ơ', 'ư', 'ệ', 'ộ', 'ả', 'ạ', 'ấ', 'ầ', 'ễ'
+        'ł', 'ą', 'ę', 'ś', 'ź', 'ż', 'ń', 'ř', 'ě', 'ů', 'ő', 'ű',
+        'ă', 'ș', 'ț', 'ğ', 'ş', 'ı', 'ơ', 'ư', 'ệ', 'ộ', 'ả', 'ạ', 'ấ', 'ầ', 'ễ'
     )
 
     private val inputToolsCodeMap = mapOf(
@@ -1154,6 +1171,48 @@ object LyricsTranslator {
     )
 
     private val romanizedNonLatinLangHints: List<Pair<String, Set<String>>> = listOf(
+        "mk" to setOf(
+            "sakam", "tebe", "srce", "srceto", "ljubov", "ljubovta", "nokj", "nokjta", "nok",
+            "sekogash", "nikogash", "zvezdi", "svetlina", "tvoja", "tvoj", "tvoeto", "moeto",
+            "tuka", "koga", "zoshto", "blagodaram", "shto", "zhivot", "zhivotot", "son", "sonuvam",
+            "sonce", "nebo", "neboto", "ochi", "ochite", "pesna", "peam", "chekam", "dojdov",
+            "odi", "odam", "zaminuvam", "ostani", "vrati", "kade", "kako", "sega", "utre",
+            "vchera", "zaedno", "sama", "samo", "nema", "ima", "znam", "neznam", "mozham",
+            "sakash", "gori", "bolka", "radost", "dusha", "dusata", "dushata", "makedonija",
+            "skopje", "glas", "glasot", "pat", "patot", "raka", "race", "den", "denot"
+        ),
+        "sr" to setOf(
+            "volim", "tebe", "srce", "ljubav", "uvek", "nikad", "nikada", "zvezde", "svetlo",
+            "tvoja", "tvoj", "moja", "moje", "ovde", "kada", "zasto", "zašto", "hvala", "kako",
+            "zivot", "život", "nema", "zajedno", "noć", "noc", "noći", "noci", "dan", "dana",
+            "san", "sanjam", "sunce", "nebo", "oči", "oci", "pesma", "pevam", "čekam", "cekam",
+            "dođi", "dodji", "ostani", "vrati", "gde", "sada", "sutra", "juče", "juce", "samo",
+            "znam", "neću", "necu", "hoću", "hocu", "može", "moze", "duša", "dusa", "dušu",
+            "suze", "bol", "sreća", "sreca", "beograd", "srbija", "glas", "put", "ruke", "svet"
+        ),
+        "bg" to setOf(
+            "obicham", "sartse", "surce", "nosht", "vinagi", "nikoga", "zvezdi", "svetlina",
+            "tvoya", "kogato", "zashto", "blagodarya", "kakvo", "mechta", "zhivot", "lyubov",
+            "slance", "nebe", "ochi", "pesen", "peya", "chakam", "ostani", "varni", "kade",
+            "sega", "utre", "zaedno", "samo", "nyama", "znam", "moga", "dusha", "salzi", "radost"
+        ),
+        "uk" to setOf(
+            "kokhayu", "kohayu", "tebe", "sertse", "serce", "zavzhdy", "nikoly", "zori", "misto",
+            "svitlo", "tvoya", "koly", "chomu", "dyakuyu", "shcho", "mriya", "mriyi", "sontse",
+            "nebo", "ochi", "pisnya", "nich", "den", "razom", "zalyshys", "povernys", "lyubov",
+            "dusha", "slozy", "zhyttya", "svit", "ukrayina", "kyiv", "holos", "shlyakh", "ruky"
+        ),
+        "be" to setOf(
+            "kakhayu", "kahayu", "cyabe", "tsyabe", "myane", "zaysyody", "nikoli", "zorki",
+            "horad", "svyatlo", "tvaya", "chamu", "dzyakuy", "shto", "sontsa", "razam", "pesnya",
+            "noch", "dzen", "neba", "vochy", "dusha", "zhytsyo", "svet", "belarus", "holas"
+        ),
+        "ru" to setOf(
+            "lyublyu", "tebya", "menya", "serdtse", "vsegda", "nikogda", "zvezdy", "gorod",
+            "svet", "tvoya", "zdes", "kogda", "pochemu", "spasibo", "privet", "proshchai",
+            "noch", "den", "solntse", "nebo", "glaza", "pesnya", "dusha", "zhizn", "lyubov",
+            "vmeste", "ostansya", "vernis", "slyozy", "mechta", "golos", "put", "ruki", "mir"
+        ),
         "ka" to setOf(
             "chven", "tkven", "isini", "guli", "gulis", "gulshi", "siyvaruli", "miyvarxar",
             "miyvarhar", "miyvarkhar", "ghame", "dghe", "dghes", "zghva", "varskvlavi", "rotsa",
@@ -1174,7 +1233,8 @@ object LyricsTranslator {
         ),
         "el" to setOf(
             "thelo", "thelw", "agapi", "agaph", "kardia", "nyxta", "nichta", "nyhta", "panta",
-            "twra", "einai", "poso", "sagapo", "ksero", "psichi", "psihi", "thalassa", "egw"
+            "twra", "einai", "poso", "sagapo", "ksero", "psichi", "psihi", "thalassa", "egw",
+            "eimai", "polla", "fovos", "afise", "oneirefto", "oneiro", "dromos", "diarkos"
         ),
         "kk" to setOf(
             "sender", "zhurek", "jurek", "zhuregim", "juregim", "arman", "armanym", "armanyng",
@@ -1184,19 +1244,15 @@ object LyricsTranslator {
             "zharq", "zharqyn", "zharyq", "qazaq", "kazak", "dostarym", "erkin", "qanat", "samga"
         ),
         "ce" to setOf("hwo", "hwan", "bezam", "noxchi", "nokhchi", "noxchiycho", "marshalla", "barkalla"),
-        "uk" to setOf("kokhayu", "kohayu", "tebe", "sertse", "serce", "zavzhdy", "nikoly", "zori", "misto"),
-        "be" to setOf("kakhayu", "kahayu", "cyabe", "tsyabe", "myane", "zaysyody", "nikoli", "zorki"),
-        "bg" to setOf("obicham", "sartse", "surce", "nosht", "vinagi", "nikoga", "zvezdi", "svetlina"),
-        "sr" to setOf("volim", "tebe", "srce", "ljubav", "uvek", "nikad", "zvezde", "svetlo", "tvoja"),
-        "mk" to setOf("sakam", "tebe", "srce", "ljubov", "nokj", "sekogash", "nikogash", "zvezdi"),
-        "ru" to setOf("lyublyu", "tebya", "menya", "serdtse", "vsegda", "nikogda", "zvezdy", "gorod"),
         "ko" to setOf(
             "sarang", "saranghae", "neoreul", "naega", "neoga", "geudae", "jigeum", "bogo",
-            "sipeo", "hajima", "gwaenchana", "michyeo", "yeogi", "jeogi", "haru", "maeum"
+            "sipeo", "hajima", "gwaenchana", "michyeo", "yeogi", "jeogi", "haru", "maeum",
+            "naneun", "neoneun", "eodiseo", "geurae", "johahae", "modeun", "sigan", "byeol"
         ),
         "ja" to setOf(
             "kimi", "boku", "watashi", "anata", "kokoro", "daisuki", "suki", "arigatou",
-            "sekai", "yume", "sora", "kaze", "hikari", "zutto", "dake", "koto", "nani"
+            "sekai", "yume", "sora", "kaze", "hikari", "zutto", "dake", "koto", "nani",
+            "itsumo", "ashita", "namida", "egao", "hitori", "futari", "dakara", "kedo"
         ),
         "zh-CN" to setOf(
             "women", "nimen", "aini", "xiang", "shuo", "zhege", "nage", "meiyou", "keyi",
@@ -1354,14 +1410,6 @@ object LyricsTranslator {
         )
     }
 
-    /**
-     * Song-Script-Guarded Per-Line Language Detector:
-     * - Native non-Latin script on a line always wins immediately.
-     * - Pure English lines stay English.
-     * - If the song is a Latin-script language (e.g., Tagalog `tl`, Spanish `es`), NO line can
-     *   accidentally flip to Romanized Cyrillic/Armenian/Kazakh unless it has 3+ exclusive
-     *   Romanized lexicon hits AND 0 Latin hits.
-     */
     private fun detectSingleLineLanguage(line: String, songDefaultLang: String): String {
         val clean = line.trim()
         if (clean.isBlank()) return "en"
@@ -1786,7 +1834,7 @@ object LyricsTranslator {
         targetLangCode: String = "en"
     ): String = withContext(Dispatchers.IO) {
         if (lrcText.isBlank()) return@withContext ""
-        val cacheKey = "v20_master_polyglot|${lrcText.hashCode()}|${lrcText.length}|$targetLangCode"
+        val cacheKey = "v21_balkan_slavic_polyglot|${lrcText.hashCode()}|${lrcText.length}|$targetLangCode"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
@@ -2060,8 +2108,64 @@ object LyricsTranslator {
         }
     }.getOrNull()
 
+    /**
+     * Dedicated per-language Reverse Transliteration (Romanized -> Native Script):
+     * Includes exact Macedonian (ѓ, ќ, ѕ, љ, њ, џ, ј), Serbian (ђ, ћ, љ, њ, џ, ј),
+     * Ukrainian (є, і, ї, ґ), Belarusian (ў, і), Bulgarian, Russian, Georgian, Armenian,
+     * Kazakh/Chechen, Greek, Arabic/Persian/Urdu, Hebrew, and Hindi tables.
+     */
     private fun offlineReverseTransliterate(line: String, langCode: String): String {
         val table: List<Pair<String, String>> = when (langCode) {
+            "mk" -> listOf(
+                "dzh" to "џ", "dž" to "џ", "gj" to "ѓ", "kj" to "ќ", "lj" to "љ", "nj" to "њ",
+                "zh" to "ж", "sh" to "ш", "ch" to "ч", "dz" to "ѕ", "ts" to "ц",
+                "ž" to "ж", "š" to "ш", "č" to "ч", "ć" to "ќ", "đ" to "ѓ",
+                "a" to "а", "b" to "б", "v" to "в", "g" to "г", "d" to "д", "e" to "е",
+                "z" to "з", "i" to "и", "j" to "ј", "k" to "к", "l" to "л", "m" to "м",
+                "n" to "н", "o" to "о", "p" to "п", "r" to "р", "s" to "с", "t" to "т",
+                "u" to "у", "f" to "ф", "h" to "х", "c" to "ц"
+            )
+            "sr" -> listOf(
+                "dž" to "џ", "dzh" to "џ", "dj" to "ђ", "lj" to "љ", "nj" to "њ",
+                "ž" to "ж", "š" to "ш", "č" to "ч", "ć" to "ћ", "đ" to "ђ",
+                "zh" to "ж", "sh" to "ш", "ch" to "ч",
+                "a" to "а", "b" to "б", "v" to "в", "g" to "г", "d" to "д", "e" to "е",
+                "z" to "з", "i" to "и", "j" to "ј", "k" to "к", "l" to "л", "m" to "м",
+                "n" to "н", "o" to "о", "p" to "п", "r" to "р", "s" to "с", "t" to "т",
+                "u" to "у", "f" to "ф", "h" to "х", "c" to "ц"
+            )
+            "uk" -> listOf(
+                "shch" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х", "ts" to "ц",
+                "ya" to "я", "yu" to "ю", "ye" to "є", "yi" to "ї",
+                "a" to "а", "b" to "б", "v" to "в", "h" to "г", "g" to "ґ", "d" to "д", "e" to "е",
+                "z" to "з", "y" to "и", "i" to "і", "k" to "к", "l" to "л", "m" to "м",
+                "n" to "н", "o" to "о", "p" to "п", "r" to "р", "s" to "с", "t" to "т",
+                "u" to "у", "f" to "ф", "j" to "й"
+            )
+            "be" -> listOf(
+                "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х", "ts" to "ц",
+                "ya" to "я", "yu" to "ю", "yo" to "ё", "ye" to "е",
+                "a" to "а", "b" to "б", "v" to "в", "h" to "г", "g" to "г", "d" to "д", "e" to "е",
+                "z" to "з", "i" to "і", "y" to "ы", "w" to "ў", "k" to "к", "l" to "л", "m" to "м",
+                "n" to "н", "o" to "о", "p" to "п", "r" to "р", "s" to "с", "t" to "т",
+                "u" to "у", "f" to "ф", "j" to "й"
+            )
+            "bg" -> listOf(
+                "sht" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х", "ts" to "ц",
+                "ya" to "я", "yu" to "ю",
+                "a" to "а", "b" to "б", "v" to "в", "g" to "г", "d" to "д", "e" to "е",
+                "z" to "з", "i" to "и", "y" to "й", "k" to "к", "l" to "л", "m" to "м",
+                "n" to "н", "o" to "о", "p" to "п", "r" to "р", "s" to "с", "t" to "т",
+                "u" to "у", "f" to "ф", "h" to "х"
+            )
+            "ru" -> listOf(
+                "shch" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х", "ts" to "ц",
+                "ya" to "я", "yu" to "ю", "yo" to "ё", "ye" to "е",
+                "a" to "а", "b" to "б", "v" to "в", "g" to "г", "d" to "д", "e" to "е",
+                "z" to "з", "i" to "и", "y" to "ы", "k" to "к", "l" to "л", "m" to "м",
+                "n" to "н", "o" to "о", "p" to "п", "r" to "р", "s" to "с", "t" to "т",
+                "u" to "у", "f" to "ф", "h" to "х", "j" to "й"
+            )
             "ka" -> listOf(
                 "ts'" to "წ", "ch'" to "ჭ", "t'" to "თ", "p'" to "ფ", "k'" to "ქ",
                 "sh" to "შ", "ch" to "ჩ", "zh" to "ჟ", "kh" to "ხ", "gh" to "ღ", "ts" to "ც",
@@ -2085,7 +2189,7 @@ object LyricsTranslator {
                 "l" to "ل", "m" to "م", "n" to "ن", "w" to "و", "o" to "و", "u" to "و",
                 "y" to "ي", "i" to "ي", "e" to "ي"
             )
-            "kk", "ce" -> listOf(
+            "kk", "ce", "ky", "mn", "tg" -> listOf(
                 "shch" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х", "gh" to "ғ",
                 "ng" to "ң", "ya" to "я", "yu" to "ю", "yo" to "ё", "ts" to "ц", "hw" to "хь",
                 "a" to "а", "b" to "б", "v" to "в", "g" to "г", "d" to "д", "e" to "е",
@@ -2101,14 +2205,6 @@ object LyricsTranslator {
                 "i" to "ի", "l" to "լ", "k" to "կ", "h" to "հ", "m" to "մ", "y" to "ը",
                 "n" to "ն", "o" to "ո", "p" to "պ", "j" to "ջ", "r" to "ր", "s" to "ս",
                 "v" to "վ", "t" to "տ", "u" to "ու", "q" to "ք", "f" to "ֆ", "x" to "խ"
-            )
-            "ru", "uk", "be", "bg", "sr", "mk" -> listOf(
-                "shch" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х", "ts" to "ц",
-                "ya" to "я", "yu" to "ю", "yo" to "ё", "ye" to "е", "lj" to "љ", "nj" to "њ",
-                "a" to "а", "b" to "б", "v" to "в", "g" to "г", "d" to "д", "e" to "е",
-                "z" to "з", "i" to "и", "y" to "ы", "k" to "к", "l" to "л", "m" to "м",
-                "n" to "н", "o" to "о", "p" to "п", "r" to "р", "s" to "с", "t" to "т",
-                "u" to "у", "f" to "ф", "h" to "х", "j" to "й"
             )
             "el" -> listOf(
                 "th" to "θ", "ch" to "χ", "ps" to "ψ", "ks" to "ξ", "ou" to "ου", "ei" to "ει",
@@ -2561,13 +2657,14 @@ object LyricsTranslator {
         )
         val cyrillicMap = mapOf(
             'а' to "a", 'ә' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'ғ' to "gh", 'ґ' to "g",
-            'д' to "d", 'ђ' to "dj", 'е' to "e", 'є' to "ye", 'ё' to "yo", 'ж' to "zh", 'з' to "z",
-            'и' to "i", 'і' to "i", 'ї' to "yi", 'й' to "y", 'ј' to "j", 'к' to "k", 'қ' to "q",
-            'л' to "l", 'љ' to "lj", 'м' to "m", 'н' to "n", 'ң' to "ng", 'њ' to "nj", 'о' to "o",
-            'ө' to "o", 'п' to "p", 'р' to "r", 'с' to "s", 'т' to "t", 'ћ' to "c", 'у' to "u",
-            'ў' to "w", 'ұ' to "u", 'ү' to "u", 'ф' to "f", 'х' to "kh", 'һ' to "h", 'ц' to "ts",
-            'ч' to "ch", 'џ' to "dz", 'ш' to "sh", 'щ' to "shch", 'ъ' to "a", 'ы' to "y", 'ь' to "",
-            'э' to "e", 'ю' to "yu", 'я' to "ya", 'ӏ' to "'"
+            'ѓ' to "gj", 'д' to "d", 'ђ' to "dj", 'е' to "e", 'є' to "ye", 'ё' to "yo", 'ж' to "zh",
+            'з' to "z", 'ѕ' to "dz", 'и' to "i", 'і' to "i", 'ї' to "yi", 'й' to "y", 'ј' to "j",
+            'к' to "k", 'қ' to "q", 'ќ' to "kj", 'л' to "l", 'љ' to "lj", 'м' to "m", 'н' to "n",
+            'ң' to "ng", 'њ' to "nj", 'о' to "o", 'ө' to "o", 'п' to "p", 'р' to "r", 'с' to "s",
+            'т' to "t", 'ћ' to "c", 'у' to "u", 'ў' to "w", 'ұ' to "u", 'ү' to "u", 'ф' to "f",
+            'х' to "kh", 'һ' to "h", 'ц' to "ts", 'ч' to "ch", 'џ' to "dzh", 'ш' to "sh",
+            'щ' to "shch", 'ъ' to "a", 'ы' to "y", 'ь' to "", 'э' to "e", 'ю' to "yu", 'я' to "ya",
+            'ӏ' to "'"
         )
         val greekMap = mapOf(
             'α' to "a", 'ά' to "a", 'β' to "v", 'γ' to "g", 'δ' to "d", 'ε' to "e", 'έ' to "e",
