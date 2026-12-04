@@ -2,6 +2,8 @@ package com.example.orng.online
 
 import com.example.orng.data.TrackEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
@@ -42,18 +44,20 @@ data class EnrichedTrackMetadata(
 )
 
 /**
- * Official Audio Priority & Multi-Source Metadata Engine for BOUNZE!:
- * - Classifies streams into Official Audio vs. Music Video so audio streams receive full studio tags.
+ * Official Audio Priority & Parallel Multi-Source Metadata Engine for BOUNZE!:
+ * - Strictly separates Official Audio (Audius / YouTube Music "- Topic" / Official Audio)
+ *   from Video Mode (Official MV -> Performance Video -> Artist-Official Visualizer).
  * - Multi-host Audius Open Audio discovery with automatic failover and HTTP/2 pooling.
  * - Priority ranking scores official studio tracks higher than slowed/reverb re-uploads,
  *   covers, reactions, nightcore, and karaoke rips.
- * - Multi-source metadata enrichment combining Apple Music / iTunes + Deezer API + MusicBrainz
- *   (1000x1000 cover art, ISRC, BPM, Composer, Producer, Label) with 0ms TTL caching.
+ * - Parallel 3-source metadata enrichment combining Apple Music / iTunes + Deezer API +
+ *   Extended Credits (1000x1000 cover art, ISRC, BPM, Composer, Producer, Label) with TTL caching.
  */
 object OfficialAudioPriorityService {
 
     private const val APP_NAME = "BOUNZE"
     private const val CACHE_TTL_MS = 15 * 60 * 1000L
+    private const val MAX_CACHE_ENTRIES = 300
 
     private val audiusHosts = listOf(
         "https://api.audius.co/v1",
@@ -68,7 +72,7 @@ object OfficialAudioPriorityService {
             .readTimeout(10, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
-            .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
             .build()
     }
 
@@ -108,22 +112,31 @@ object OfficialAudioPriorityService {
         "m/v",
         " mv",
         "live performance",
+        "performance video",
         "concert",
         "behind the scenes",
         "dance practice",
+        "visualizer",
+        "visualiser",
         "trailer",
         "vlog"
     )
 
+    fun clearCaches() {
+        searchCache.clear()
+        trendingCache.clear()
+        metadataCache.clear()
+    }
+
     /**
-     * Classifies whether a stream item is likely a pure audio track (e.g. Topic channel / Official Audio)
+     * Classifies whether a stream item is likely a pure audio track (Topic channel / Official Audio)
      * vs. a visual music video / live performance.
      */
     fun isLikelyOfficialAudio(rawTitle: String, rawArtist: String = "", explicitVideoFlag: Boolean = false): Boolean {
         if (explicitVideoFlag) return false
         val tLow = rawTitle.lowercase(Locale.US)
         val aLow = rawArtist.lowercase(Locale.US)
-        if (aLow.endsWith("- topic") || tLow.contains("official audio") || tLow.contains("audio only")) {
+        if (aLow.endsWith("- topic") || aLow.contains(" - topic") || tLow.contains("official audio") || tLow.contains("audio only")) {
             return true
         }
         return videoIndicatorKeywords.none { kw -> tLow.contains(kw) }
@@ -145,6 +158,7 @@ object OfficialAudioPriorityService {
             val parsed = parseAudiusTrackArray(body, base, queryContext = clean)
             if (parsed.isNotEmpty()) {
                 val ranked = parsed.sortedByDescending { it.priorityScore }
+                trimCacheIfNeeded(searchCache)
                 searchCache[cacheKey] = System.currentTimeMillis() to ranked
                 return@withContext ranked
             }
@@ -169,6 +183,7 @@ object OfficialAudioPriorityService {
             val parsed = parseAudiusTrackArray(body, base, queryContext = cleanGenre)
             if (parsed.isNotEmpty()) {
                 val ranked = parsed.sortedByDescending { it.priorityScore }
+                trimCacheIfNeeded(trendingCache)
                 trendingCache[cacheKey] = System.currentTimeMillis() to ranked
                 return@withContext ranked
             }
@@ -176,6 +191,10 @@ object OfficialAudioPriorityService {
         emptyList()
     }
 
+    /**
+     * AUDIO MODE: Resolves the clean Official Audio track (Audius studio master or
+     * YouTube Music "- Topic" / Official Audio routed via [YouTubeStreamVersionRouter]).
+     */
     suspend fun resolveBestOfficialAudio(
         title: String,
         artist: String
@@ -183,17 +202,37 @@ object OfficialAudioPriorityService {
         val (cTitle, cArtist) = YouTubeMusicService.cleanTrackMetadata(title, artist)
         val audiusHits = searchOfficialAudio("$cArtist $cTitle".trim())
         val exactAudius = audiusHits.firstOrNull { hit ->
-            hit.title.contains(cTitle, ignoreCase = true) &&
-                (cArtist.isBlank() || hit.artist.contains(cArtist, ignoreCase = true))
+            val normHitTitle = YouTubeOfficialMetadataResolver.normalizeText(hit.title)
+            val normTargetTitle = YouTubeOfficialMetadataResolver.normalizeText(cTitle)
+            val normHitArtist = YouTubeOfficialMetadataResolver.normalizeText(hit.artist)
+            val normTargetArtist = YouTubeOfficialMetadataResolver.normalizeText(cArtist)
+            normHitTitle.contains(normTargetTitle) &&
+                (normTargetArtist.isBlank() || normHitArtist.contains(normTargetArtist))
         }
         if (exactAudius != null) {
             return@withContext exactAudius.toTrackEntity()
         }
 
-        val ytMatch = YouTubeMusicService.findVideoIdForTrack(cTitle, cArtist) ?: return@withContext null
-        val resolved = YouTubeMusicService.resolveStreams(ytMatch.videoId) ?: return@withContext null
-        val audioUrl = resolved.audioStreamUrl ?: resolved.videoStreamUrl ?: return@withContext null
-        val enriched = enrichMetadata(resolved.title.ifBlank { ytMatch.title }, resolved.artist.ifBlank { ytMatch.artist })
+        val seedItem = YouTubeMusicService.findVideoIdForTrack(cTitle, cArtist) ?: return@withContext null
+        // Strictly route to Official Audio / "- Topic" version (never an MV with intro skits)
+        val officialAudioItem = YouTubeStreamVersionRouter.resolveBestOfficialAudioItem(
+            sourceItem = seedItem,
+            officialMeta = OfficialTrackMetadata(
+                title = cTitle,
+                artist = cArtist,
+                album = seedItem.album,
+                artworkUrl = seedItem.thumbnailUrl
+            )
+        )
+
+        val (resolved, enriched) = coroutineScope {
+            val streamDef = async { YouTubeMusicService.resolveStreams(officialAudioItem.videoId) }
+            val metaDef = async { enrichMetadata(cTitle.ifBlank { officialAudioItem.title }, cArtist.ifBlank { officialAudioItem.artist }) }
+            streamDef.await() to metaDef.await()
+        }
+
+        val resolvedStreams = resolved ?: return@withContext null
+        val audioUrl = resolvedStreams.audioStreamUrl ?: resolvedStreams.videoStreamUrl ?: return@withContext null
 
         val linerNotes = buildList {
             enriched?.composer?.takeIf { it.isNotBlank() }?.let { add("Composer: $it") }
@@ -203,84 +242,139 @@ object OfficialAudioPriorityService {
         }.joinToString(" · ")
 
         TrackEntity(
-            id = "yt_${ytMatch.videoId}",
+            id = "yt_${officialAudioItem.videoId}",
             uriString = audioUrl,
-            title = enriched?.title?.ifBlank { resolved.title } ?: resolved.title.ifBlank { ytMatch.title },
-            artist = enriched?.artist?.ifBlank { resolved.artist } ?: resolved.artist.ifBlank { ytMatch.artist },
-            album = enriched?.album?.ifBlank { ytMatch.album } ?: ytMatch.album.ifBlank { "Official Audio" },
+            title = enriched?.title?.ifBlank { resolvedStreams.title } ?: resolvedStreams.title.ifBlank { officialAudioItem.title },
+            artist = enriched?.artist?.ifBlank { resolvedStreams.artist } ?: resolvedStreams.artist.ifBlank { officialAudioItem.artist },
+            album = enriched?.album?.ifBlank { officialAudioItem.album } ?: officialAudioItem.album.ifBlank { "Official Audio" },
             genre = enriched?.genre?.ifBlank { "Official Audio" } ?: "Official Audio",
             year = enriched?.year ?: 2026,
-            durationMs = (resolved.durationSec.takeIf { it > 0L } ?: ytMatch.durationSec).coerceAtLeast(180L) * 1000L,
+            durationMs = (resolvedStreams.durationSec.takeIf { it > 0L } ?: officialAudioItem.durationSec).coerceAtLeast(180L) * 1000L,
             codec = "NATIVE OPUS/AAC",
             sampleRateHz = 48000,
             bitDepth = 24,
             bitrateKbps = 256,
             bpm = enriched?.bpm?.takeIf { it in 55..220 } ?: 112,
             artUri = enriched?.artworkUrl?.takeIf { it.startsWith("http") }
-                ?: resolved.thumbnailUrl.ifBlank { ytMatch.thumbnailUrl },
+                ?: resolvedStreams.thumbnailUrl.ifBlank { officialAudioItem.thumbnailUrl },
             linerNotes = linerNotes,
             folderLabel = "Official Stream"
         )
     }
 
     /**
-     * Multi-source canonical metadata enrichment:
+     * VIDEO MODE: Resolves the real video counterpart for any playing audio track
+     * (Official MV -> Performance Video -> Artist-Official Visualizer).
+     */
+    suspend fun resolveBestOfficialVideoForTrack(
+        title: String,
+        artist: String,
+        fallbackVideoId: String,
+        durationSec: Long = 0L,
+        thumbnailUrl: String = ""
+    ): RoutedStreamCandidate = withContext(Dispatchers.IO) {
+        val (cTitle, cArtist) = YouTubeMusicService.cleanTrackMetadata(title, artist)
+        val source = YtMusicItem(
+            videoId = fallbackVideoId,
+            title = cTitle.ifBlank { title },
+            artist = cArtist.ifBlank { artist },
+            album = "",
+            durationSec = durationSec,
+            thumbnailUrl = thumbnailUrl,
+            isVideo = false
+        )
+        YouTubeStreamVersionRouter.resolveDetailedVideoCandidate(
+            sourceItem = source,
+            officialMeta = OfficialTrackMetadata(
+                title = cTitle.ifBlank { title },
+                artist = cArtist.ifBlank { artist },
+                album = "",
+                artworkUrl = thumbnailUrl
+            )
+        )
+    }
+
+    /**
+     * Parallel 3-source canonical metadata enrichment:
      * 1. Apple Music / iTunes Search API (Title, Artist, Album, Genre, Year, 1000x1000 Art)
      * 2. Deezer Public API (1000x1000 XL Cover fallback, ISRC, exact BPM)
-     * 3. MusicBrainz / Extended Credits (Composer, Producer, Label)
+     * 3. Extended Credits (Composer, Producer, Label)
      */
     suspend fun enrichMetadata(rawTitle: String, rawArtist: String): EnrichedTrackMetadata? = withContext(Dispatchers.IO) {
         val (cleanTitle, cleanArtist) = YouTubeMusicService.cleanTrackMetadata(rawTitle, rawArtist)
-        val cacheKey = "${cleanArtist.lowercase(Locale.US)}|${cleanTitle.lowercase(Locale.US)}"
+        val cacheKey = "${YouTubeOfficialMetadataResolver.normalizeText(cleanArtist)}|${YouTubeOfficialMetadataResolver.normalizeText(cleanTitle)}"
         metadataCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
 
         val term = URLEncoder.encode("$cleanArtist $cleanTitle".trim(), "UTF-8")
 
-        var title = cleanTitle
-        var artist = cleanArtist
-        var album = "Single"
-        var artworkUrl = ""
-        var genre = "Music"
-        var year = 2026
-        var isrc = ""
-        var bpm = 0
-        var composer = ""
-        var producer = ""
-        var label = ""
-        var matchedAny = false
+        coroutineScope {
+            val itunesDef = async {
+                runCatching {
+                    val body = httpGet("https://itunes.apple.com/search?term=$term&media=music&entity=song&limit=6")
+                    val results = body?.let { JSONObject(it).optJSONArray("results") }
+                    if (results != null && results.length() > 0) {
+                        pickBestItunesCandidate(results, cleanTitle, cleanArtist)
+                    } else null
+                }.getOrNull()
+            }
 
-        // 1. Apple Music / iTunes
-        runCatching {
-            val body = httpGet("https://itunes.apple.com/search?term=$term&media=music&entity=song&limit=4")
-            if (body != null) {
-                val results = JSONObject(body).optJSONArray("results")
-                val best = if (results != null && results.length() > 0) {
-                    pickBestItunesCandidate(results, cleanTitle, cleanArtist)
-                } else null
-                if (best != null) {
-                    matchedAny = true
-                    title = best.optString("trackName").ifBlank { title }
-                    artist = best.optString("artistName").ifBlank { artist }
-                    album = best.optString("collectionName").ifBlank { album }
-                    genre = best.optString("primaryGenreName").ifBlank { genre }
-                    year = best.optString("releaseDate").take(4).toIntOrNull() ?: year
-                    val art100 = best.optString("artworkUrl100")
-                    if (art100.isNotBlank()) {
-                        artworkUrl = art100.replace("100x100bb", "1000x1000bb").replace("100x100", "1000x1000")
-                    }
+            val deezerDef = async {
+                runCatching {
+                    val dzSearch = httpGet("https://api.deezer.com/search?q=$term&limit=4")
+                    val data = dzSearch?.let { JSONObject(it).optJSONArray("data") }
+                    val bestDz = if (data != null && data.length() > 0) {
+                        pickBestDeezerCandidate(data, cleanTitle, cleanArtist)
+                    } else null
+                    val dzId = bestDz?.optLong("id", 0L) ?: 0L
+                    val detailObj = if (dzId > 0L) {
+                        httpGet("https://api.deezer.com/track/$dzId")?.let { JSONObject(it) }
+                    } else null
+                    bestDz to detailObj
+                }.getOrNull()
+            }
+
+            val creditsDef = async {
+                runCatching {
+                    BounzeOnlineService.fetchExtendedTrackCredits(cleanTitle, cleanArtist)
+                }.getOrNull()
+            }
+
+            val itunesBest = itunesDef.await()
+            val dzPair = deezerDef.await()
+            val credits = creditsDef.await()
+
+            var title = cleanTitle
+            var artist = cleanArtist
+            var album = "Single"
+            var artworkUrl = ""
+            var genre = "Music"
+            var year = 2026
+            var isrc = ""
+            var bpm = 0
+            var composer = ""
+            var producer = ""
+            var label = ""
+            var matchedAny = false
+
+            if (itunesBest != null) {
+                matchedAny = true
+                title = itunesBest.optString("trackName").ifBlank { title }
+                artist = itunesBest.optString("artistName").ifBlank { artist }
+                album = itunesBest.optString("collectionName").ifBlank { album }
+                genre = itunesBest.optString("primaryGenreName").ifBlank { genre }
+                year = itunesBest.optString("releaseDate").take(4).toIntOrNull() ?: year
+                val art100 = itunesBest.optString("artworkUrl100")
+                if (art100.isNotBlank()) {
+                    artworkUrl = art100.replace("100x100bb", "1000x1000bb").replace("100x100", "1000x1000")
                 }
             }
-        }
 
-        // 2. Deezer API (1000x1000 XL Cover fallback, ISRC & BPM)
-        runCatching {
-            val dzSearch = httpGet("https://api.deezer.com/search?q=$term&limit=2")
-            val dzTrack = dzSearch?.let { JSONObject(it).optJSONArray("data")?.optJSONObject(0) }
+            val dzTrack = dzPair?.first
+            val dzDetail = dzPair?.second
             if (dzTrack != null) {
                 matchedAny = true
-                val dzId = dzTrack.optLong("id", 0L)
                 if (album == "Single") {
                     dzTrack.optJSONObject("album")?.optString("title")?.takeIf { it.isNotBlank() }?.let { album = it }
                 }
@@ -288,47 +382,42 @@ object OfficialAudioPriorityService {
                     val xl = dzTrack.optJSONObject("album")?.optString("cover_xl").orEmpty()
                     if (xl.startsWith("http")) artworkUrl = xl
                 }
-                if (dzId > 0L) {
-                    val detailBody = httpGet("https://api.deezer.com/track/$dzId")
-                    if (detailBody != null) {
-                        val dObj = JSONObject(detailBody)
-                        if (isrc.isBlank()) isrc = dObj.optString("isrc").trim()
-                        val dzBpm = dObj.optDouble("bpm", 0.0).toInt()
-                        if (dzBpm in 55..220) bpm = dzBpm
-                        if (year == 2026) {
-                            dObj.optString("release_date").take(4).toIntOrNull()?.let { year = it }
-                        }
+                if (dzDetail != null) {
+                    if (isrc.isBlank()) isrc = dzDetail.optString("isrc").trim()
+                    val dzBpm = dzDetail.optDouble("bpm", 0.0).toInt()
+                    if (dzBpm in 55..220) bpm = dzBpm
+                    if (year == 2026) {
+                        dzDetail.optString("release_date").take(4).toIntOrNull()?.let { year = it }
                     }
                 }
             }
+
+            if (credits != null) {
+                if (credits.composer.isNotBlank()) composer = credits.composer
+                if (credits.producer.isNotBlank()) producer = credits.producer
+                if (credits.distributor.isNotBlank()) label = credits.distributor
+                if (isrc.isBlank() && credits.isrc.isNotBlank()) isrc = credits.isrc
+            }
+
+            if (!matchedAny) return@coroutineScope null
+
+            val enriched = EnrichedTrackMetadata(
+                title = title,
+                artist = artist,
+                album = album,
+                artworkUrl = artworkUrl,
+                genre = genre,
+                year = year,
+                isrc = isrc,
+                bpm = bpm,
+                composer = composer,
+                producer = producer,
+                label = label
+            )
+            trimCacheIfNeeded(metadataCache)
+            metadataCache[cacheKey] = System.currentTimeMillis() to enriched
+            enriched
         }
-
-        // 3. Extended Credits (Composer, Producer, Label, ISRC)
-        runCatching {
-            val credits = BounzeOnlineService.fetchExtendedTrackCredits(title, artist)
-            if (credits.composer.isNotBlank()) composer = credits.composer
-            if (credits.producer.isNotBlank()) producer = credits.producer
-            if (credits.distributor.isNotBlank()) label = credits.distributor
-            if (isrc.isBlank() && credits.isrc.isNotBlank()) isrc = credits.isrc
-        }
-
-        if (!matchedAny) return@withContext null
-
-        val enriched = EnrichedTrackMetadata(
-            title = title,
-            artist = artist,
-            album = album,
-            artworkUrl = artworkUrl,
-            genre = genre,
-            year = year,
-            isrc = isrc,
-            bpm = bpm,
-            composer = composer,
-            producer = producer,
-            label = label
-        )
-        metadataCache[cacheKey] = System.currentTimeMillis() to enriched
-        enriched
     }
 
     fun cleanTrackTitle(raw: String): String {
@@ -458,25 +547,61 @@ object OfficialAudioPriorityService {
         cleanTitle: String,
         cleanArtist: String
     ): JSONObject? {
-        val tLow = cleanTitle.lowercase(Locale.US)
-        val aLow = cleanArtist.lowercase(Locale.US)
+        val tNorm = YouTubeOfficialMetadataResolver.normalizeText(cleanTitle)
+        val aNorm = YouTubeOfficialMetadataResolver.normalizeText(cleanArtist)
         var bestObj: JSONObject? = null
         var bestScore = Int.MIN_VALUE
 
         for (i in 0 until results.length()) {
             val obj = results.optJSONObject(i) ?: continue
-            val name = obj.optString("trackName").lowercase(Locale.US)
-            val art = obj.optString("artistName").lowercase(Locale.US)
+            val rawName = obj.optString("trackName")
+            val name = YouTubeOfficialMetadataResolver.normalizeText(rawName)
+            val art = YouTubeOfficialMetadataResolver.normalizeText(obj.optString("artistName"))
             var s = 0
-            if (name == tLow) s += 80 else if (name.contains(tLow)) s += 40
-            if (aLow.isNotBlank() && (art == aLow || art.contains(aLow))) s += 50
-            if (penaltyKeywords.any { name.contains(it) && !tLow.contains(it) }) s -= 60
+            if (name == tNorm) s += 80 else if (name.contains(tNorm) || tNorm.contains(name)) s += 45
+            if (aNorm.isNotBlank() && (art == aNorm || art.contains(aNorm) || aNorm.contains(art))) s += 55
+            val rawLow = rawName.lowercase(Locale.US)
+            if (penaltyKeywords.any { rawLow.contains(it) && !tNorm.contains(it) }) s -= 65
             if (s > bestScore) {
                 bestScore = s
                 bestObj = obj
             }
         }
         return bestObj ?: results.optJSONObject(0)
+    }
+
+    private fun pickBestDeezerCandidate(
+        data: JSONArray,
+        cleanTitle: String,
+        cleanArtist: String
+    ): JSONObject? {
+        val tNorm = YouTubeOfficialMetadataResolver.normalizeText(cleanTitle)
+        val aNorm = YouTubeOfficialMetadataResolver.normalizeText(cleanArtist)
+        var bestObj: JSONObject? = null
+        var bestScore = Int.MIN_VALUE
+
+        for (i in 0 until data.length()) {
+            val obj = data.optJSONObject(i) ?: continue
+            val rawName = obj.optString("title")
+            val name = YouTubeOfficialMetadataResolver.normalizeText(rawName)
+            val art = YouTubeOfficialMetadataResolver.normalizeText(obj.optJSONObject("artist")?.optString("name").orEmpty())
+            var s = 0
+            if (name == tNorm) s += 80 else if (name.contains(tNorm) || tNorm.contains(name)) s += 45
+            if (aNorm.isNotBlank() && (art == aNorm || art.contains(aNorm) || aNorm.contains(art))) s += 55
+            val rawLow = rawName.lowercase(Locale.US)
+            if (penaltyKeywords.any { rawLow.contains(it) && !tNorm.contains(it) }) s -= 65
+            if (s > bestScore) {
+                bestScore = s
+                bestObj = obj
+            }
+        }
+        return bestObj ?: data.optJSONObject(0)
+    }
+
+    private fun <V> trimCacheIfNeeded(map: ConcurrentHashMap<String, V>) {
+        if (map.size >= MAX_CACHE_ENTRIES) {
+            map.keys.take(60).forEach { map.remove(it) }
+        }
     }
 
     private fun httpGet(url: String): String? = runCatching {
