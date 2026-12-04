@@ -138,7 +138,7 @@ data class AlbumTracklistItem(
 
 object BounzeOnlineService {
 
-    private const val BOUNZE_UA = "BounzeAudioStudio/3.2 (Android; contact@bounze.app)"
+    private const val BOUNZE_UA = "BounzeAudioStudio/3.3 (Android; contact@bounze.app)"
     private const val CACHE_TTL_MS = 25 * 60 * 1000L
 
     private val artworkCache = ConcurrentHashMap<String, Pair<Long, List<OnlineMetadataMatch>>>()
@@ -163,24 +163,52 @@ object BounzeOnlineService {
     )
 
     /**
-     * 14 publicly maintained global FAST & IPTV M3U8 playlist aggregators.
-     * Aggregates thousands of live HLS (.m3u8) TV channels across major free streaming networks.
+     * 22 publicly maintained global FAST & IPTV M3U8 playlist aggregators.
+     * Aggregates tens of thousands of live HLS (.m3u8) TV channels across major free streaming networks.
      */
     private val globalIptvPlaylistSources = listOf(
         "IPTV-ORG" to "https://iptv-org.github.io/iptv/index.m3u",
         "IPTV-CAT" to "https://iptv-org.github.io/iptv/index.category.m3u",
+        "IPTV-COUNTRY" to "https://iptv-org.github.io/iptv/index.country.m3u",
+        "IPTV-LANG" to "https://iptv-org.github.io/iptv/index.language.m3u",
+        "IPTV-REGION" to "https://iptv-org.github.io/iptv/index.region.m3u",
+        "IPTV-CDN" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/index.m3u",
         "FREE-TV" to "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
+        "FREE-TV-CDN" to "https://cdn.jsdelivr.net/gh/Free-TV/IPTV@master/playlist.m3u8",
         "SAMSUNG-TV+" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_all.m3u",
         "PLUTO-TV" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_all.m3u",
         "PLEX-LIVE" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plex_all.m3u",
         "DISTRO-TV" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/distrotv_all.m3u",
         "RAKUTEN" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/rakutentv_all.m3u",
+        "LG-CHANNELS" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/lgchannels_all.m3u",
+        "SLING-FREE" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/sling_all.m3u",
+        "VIZIO-FREE" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/vizio_all.m3u",
+        "TIVO-PLUS" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/tivo_all.m3u",
         "STIRR" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/stirr_all.m3u",
         "LOCALNOW" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/localnow_all.m3u",
         "ROKU" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/roku_all.m3u",
         "TUBI" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/tubi_all.m3u",
-        "XUMO" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/xumo_all.m3u",
-        "IPTV-CDN" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/index.m3u"
+        "XUMO" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/xumo_all.m3u"
+    )
+
+    val iptvProviderOptions: List<Pair<String, String>> = listOf(
+        "ALL" to "All Networks",
+        "SAMSUNG-TV+" to "Samsung TV Plus",
+        "PLUTO-TV" to "Pluto TV",
+        "PLEX-LIVE" to "Plex Live TV",
+        "ROKU" to "The Roku Channel",
+        "TUBI" to "Tubi Live",
+        "XUMO" to "Xumo Play",
+        "RAKUTEN" to "Rakuten TV",
+        "DISTRO-TV" to "DistroTV",
+        "LG-CHANNELS" to "LG Channels",
+        "SLING-FREE" to "Sling Freestream",
+        "VIZIO-FREE" to "Vizio WatchFree+",
+        "TIVO-PLUS" to "TiVo+",
+        "STIRR" to "Stirr",
+        "LOCALNOW" to "LocalNow",
+        "FREE-TV" to "Free-TV Global",
+        "IPTV-ORG" to "IPTV-Org Open"
     )
 
     private val titleCleanupRegex = Regex(
@@ -201,6 +229,7 @@ object BounzeOnlineService {
         RadioGenrePack("electronic", "Electronic & EDM", "CLUB", 0xFF4BE3B0),
         RadioGenrePack("house", "House & Deep", "DECK", 0xFF38BDF8),
         RadioGenrePack("techno", "Techno & Rave", "PULSE", 0xFFA78BFA),
+        RadioGenrePack("dnb", "Drum & Bass / Dubstep", "BASS", 0xFF34D399),
         RadioGenrePack("synthwave", "Synthwave", "NEON", 0xFFFF9DE2),
         RadioGenrePack("jazz", "Jazz Lounge", "VINYL", 0xFFFFD84D),
         RadioGenrePack("bossa", "Bossa & Samba", "RIO", 0xFF6EE7B7),
@@ -494,10 +523,13 @@ object BounzeOnlineService {
     private const val KEXP_LOGO = "https://www.google.com/s2/favicons?domain=kexp.org&sz=128"
     private const val KCRW_LOGO = "https://www.google.com/s2/favicons?domain=kcrw.com&sz=128"
     private const val NPR_LOGO = "https://www.google.com/s2/favicons?domain=npr.org&sz=128"
+    private const val WNYC_LOGO = "https://www.google.com/s2/favicons?domain=wnyc.org&sz=128"
+    private const val WQXR_LOGO = "https://www.google.com/s2/favicons?domain=wqxr.org&sz=128"
     private const val TSF_LOGO = "https://www.google.com/s2/favicons?domain=tsfjazz.com&sz=128"
     private const val ESC_LOGO = "https://www.google.com/s2/favicons?domain=escradio.com&sz=128"
     private const val BIGB_LOGO = "https://www.google.com/s2/favicons?domain=bigbradio.net&sz=128"
     private const val ASIADREAM_LOGO = "https://www.google.com/s2/favicons?domain=asiadreamradio.com&sz=128"
+    private const val J1_LOGO = "https://www.google.com/s2/favicons?domain=j1fm.tokyo&sz=128"
     private const val BBC_LOGO = "https://www.google.com/s2/favicons?domain=bbc.co.uk&sz=128"
     private const val PARADISE_LOGO = "https://www.google.com/s2/favicons?domain=radioparadise.com&sz=128"
     private const val WISH_LOGO = "https://www.google.com/s2/favicons?domain=wish1075.com&sz=128"
@@ -509,6 +541,14 @@ object BounzeOnlineService {
     private const val NOVA_LOGO = "https://www.google.com/s2/favicons?domain=nova.fr&sz=128"
     private const val WFMU_LOGO = "https://www.google.com/s2/favicons?domain=wfmu.org&sz=128"
     private const val DUBLAB_LOGO = "https://www.google.com/s2/favicons?domain=dublab.com&sz=128"
+    private const val ABC_AU_LOGO = "https://www.google.com/s2/favicons?domain=abc.net.au&sz=128"
+    private const val BASSDRIVE_LOGO = "https://www.google.com/s2/favicons?domain=bassdrive.com&sz=128"
+    private const val SUBFM_LOGO = "https://www.google.com/s2/favicons?domain=sub.fm&sz=128"
+    private const val IBIZA_LOGO = "https://www.google.com/s2/favicons?domain=ibizaglobalradio.com&sz=128"
+    private const val MEUH_LOGO = "https://www.google.com/s2/favicons?domain=radiomeuh.com&sz=128"
+    private const val RTS_LOGO = "https://www.google.com/s2/favicons?domain=rts.ch&sz=128"
+    private const val KBS_LOGO = "https://www.google.com/s2/favicons?domain=world.kbs.co.kr&sz=128"
+    private const val RTHK_LOGO = "https://www.google.com/s2/favicons?domain=rthk.hk&sz=128"
 
     private val curatedGlobalStations: List<OnlineRadioStation> = listOf(
         // Philippines (OPM, Manila FM & News Radio)
@@ -536,6 +576,7 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_somafm_gsclassic", "SomaFM · Groove Salad Classic", "https://ice1.somafm.com/gsclassic-128-mp3", "lofi", "US", 128, SOMAFM_LOGO, "https://somafm.com/gsclassic/"),
         OnlineRadioStation("rg_rp_mellow", "Radio Paradise · Mellow Mix", "https://stream.radioparadise.com/mellow-320", "lofi", "US", 320, PARADISE_LOGO, "https://radioparadise.com"),
         OnlineRadioStation("rg_flux_chillhop", "FluxFM · Chillhop Berlin", "https://streams.fluxfm.de/Chillhop/mp3-320/streams.fluxfm.de/", "lofi", "DE", 320, FLUX_LOGO, "https://www.fluxfm.de"),
+        OnlineRadioStation("rg_radio_meuh", "Radio Meuh · French Alps Chill", "https://radiomeuh.ice.infomaniak.ch/radiomeuh-128.mp3", "lofi", "FR", 128, MEUH_LOGO, "https://www.radiomeuh.com"),
 
         // Ambient & Focus
         OnlineRadioStation("rg_somafm_dronezone", "SomaFM · Drone Zone", "https://ice1.somafm.com/dronezone-128-mp3", "ambient", "US", 128, "https://somafm.com/img3/dronezone-400.jpg", "https://somafm.com/dronezone/"),
@@ -544,6 +585,7 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_somafm_synphaera", "SomaFM · Synphaera Ambient", "https://ice1.somafm.com/synphaera-128-mp3", "ambient", "US", 128, "https://somafm.com/img3/synphaera-400.jpg", "https://somafm.com/synphaera/"),
         OnlineRadioStation("rg_somafm_darkzone", "SomaFM · Dark Zone", "https://ice1.somafm.com/darkzone-128-mp3", "ambient", "US", 128, "https://somafm.com/img3/darkzone-400.jpg", "https://somafm.com/darkzone/"),
         OnlineRadioStation("rg_somafm_missioncontrol", "SomaFM · Mission Control NASA", "https://ice1.somafm.com/missioncontrol-128-mp3", "ambient", "US", 128, "https://somafm.com/img3/missioncontrol-400.jpg", "https://somafm.com/missioncontrol/"),
+        OnlineRadioStation("rg_flux_yogafm", "FluxFM · Yoga & Ambient", "https://streams.fluxfm.de/yogasounds/mp3-320/streams.fluxfm.de/", "ambient", "DE", 320, FLUX_LOGO, "https://www.fluxfm.de"),
 
         // Synthwave & Retro
         OnlineRadioStation("rg_nightride_fm", "Nightride FM · Synthwave", "https://stream.nightride.fm/nightride.m4a", "synthwave", "EU", 192, NIGHTRIDE_LOGO, "https://nightride.fm"),
@@ -553,21 +595,25 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_nightride_horrorsynth", "Nightride FM · Dark Synth", "https://stream.nightride.fm/darksynth.m4a", "synthwave", "EU", 192, NIGHTRIDE_LOGO, "https://nightride.fm"),
         OnlineRadioStation("rg_nightride_ebsm", "Nightride FM · EBSM Industrial", "https://stream.nightride.fm/ebsm.m4a", "synthwave", "EU", 192, NIGHTRIDE_LOGO, "https://nightride.fm"),
 
-        // Electronic, House, Techno & Club
+        // Electronic, House, Techno, DnB & Club
         OnlineRadioStation("rg_nts_1", "NTS Radio · Channel 1 London", "https://stream-relay-geo.ntslive.net/stream", "electronic", "GB", 128, NTS_LOGO, "https://nts.live"),
         OnlineRadioStation("rg_nts_2", "NTS Radio · Channel 2 London", "https://stream-relay-geo.ntslive.net/stream2", "electronic", "GB", 128, NTS_LOGO, "https://nts.live"),
         OnlineRadioStation("rg_rinse_fm", "Rinse FM · London Underground", "https://admin.stream.rinse.fm/proxy/rinse_uk/stream", "house", "GB", 128, RINSE_LOGO, "https://rinse.fm"),
+        OnlineRadioStation("rg_ibiza_global", "Ibiza Global Radio · Balearic", "https://ibizaglobalradio.streaming-pro.com:8024/stream", "house", "ES", 128, IBIZA_LOGO, "https://ibizaglobalradio.com"),
+        OnlineRadioStation("rg_bassdrive", "Bassdrive · Drum & Bass 24/7", "https://bassdrive.radioca.st/stream", "dnb", "US", 128, BASSDRIVE_LOGO, "https://www.bassdrive.com"),
+        OnlineRadioStation("rg_sub_fm", "Sub.FM · Dubstep & UK Garage", "https://subfm.radioca.st/stream", "dnb", "GB", 128, SUBFM_LOGO, "https://www.sub.fm"),
         OnlineRadioStation("rg_fip_electro", "FIP Electro · Paris", "https://icecast.radiofrance.fr/fipelectro-midfi.mp3", "electronic", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
         OnlineRadioStation("rg_flux_techno", "FluxFM · Techno Underground", "https://streams.fluxfm.de/techno/mp3-320/streams.fluxfm.de/", "techno", "DE", 320, FLUX_LOGO, "https://www.fluxfm.de"),
         OnlineRadioStation("rg_flux_clubsandwich", "FluxFM · Clubsandwich House", "https://streams.fluxfm.de/clubsandwich/mp3-320/streams.fluxfm.de/", "house", "DE", 320, FLUX_LOGO, "https://www.fluxfm.de"),
         OnlineRadioStation("rg_dublab_la", "dublab · Los Angeles Future", "https://dublab.out.airtime.pro/dublab_a", "electronic", "US", 128, DUBLAB_LOGO, "https://www.dublab.com"),
         OnlineRadioStation("rg_somafm_defcon", "SomaFM · DEF CON Radio", "https://ice1.somafm.com/defcon-128-mp3", "electronic", "US", 128, "https://somafm.com/img3/defcon-400.jpg", "https://somafm.com/defcon/"),
         OnlineRadioStation("rg_somafm_cliqhop", "SomaFM · cliqhop idm", "https://ice1.somafm.com/cliqhop-128-mp3", "electronic", "US", 128, "https://somafm.com/img3/cliqhop-400.jpg", "https://somafm.com/cliqhop/"),
-        OnlineRadioStation("rg_somafm_dubstep", "SomaFM · Dub Step Beyond", "https://ice1.somafm.com/dubstep-128-mp3", "electronic", "US", 128, "https://somafm.com/img3/dubstep-400.jpg", "https://somafm.com/dubstep/"),
+        OnlineRadioStation("rg_somafm_dubstep", "SomaFM · Dub Step Beyond", "https://ice1.somafm.com/dubstep-128-mp3", "dnb", "US", 128, "https://somafm.com/img3/dubstep-400.jpg", "https://somafm.com/dubstep/"),
         OnlineRadioStation("rg_somafm_thetrip", "SomaFM · The Trip Progressive", "https://ice1.somafm.com/thetrip-128-mp3", "house", "US", 128, "https://somafm.com/img3/thetrip-400.jpg", "https://somafm.com/thetrip/"),
 
         // Jazz, Bossa, Soul & Funk
         OnlineRadioStation("rg_fip_jazz", "FIP Jazz · Paris", "https://icecast.radiofrance.fr/fipjazz-midfi.mp3", "jazz", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
+        OnlineRadioStation("rg_france_musique_jazz", "France Musique · La Jazz", "https://icecast.radiofrance.fr/francemusiquelajazz-midfi.mp3", "jazz", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/francemusique"),
         OnlineRadioStation("rg_swiss_jazz", "Radio Swiss Jazz · Bern", "https://stream.srg-ssr.ch/m/rsj/mp3_128", "jazz", "CH", 128, SWISS_LOGO, "https://www.radioswissjazz.ch"),
         OnlineRadioStation("rg_somafm_sonicuniverse", "SomaFM · Sonic Universe Jazz", "https://ice1.somafm.com/sonicuniverse-128-mp3", "jazz", "US", 128, "https://somafm.com/img3/sonicuniverse-400.jpg", "https://somafm.com/sonicuniverse/"),
         OnlineRadioStation("rg_fip_groove", "FIP Groove · Soul & Funk", "https://icecast.radiofrance.fr/fipgroove-midfi.mp3", "soul", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
@@ -575,10 +621,14 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_somafm_bossa", "SomaFM · Bossa Beyond", "https://ice1.somafm.com/bossa-128-mp3", "bossa", "US", 128, "https://somafm.com/img3/bossa-400.jpg", "https://somafm.com/bossa/"),
         OnlineRadioStation("rg_somafm_secretagent", "SomaFM · Secret Agent", "https://ice1.somafm.com/secretagent-128-mp3", "jazz", "US", 128, "https://somafm.com/img3/secretagent-400.jpg", "https://somafm.com/secretagent/"),
         OnlineRadioStation("rg_radio_nova", "Radio Nova · Paris Eclectic", "https://novazz.ice.infomaniak.ch/novazz-128.mp3", "soul", "FR", 128, NOVA_LOGO, "https://www.nova.fr"),
+        OnlineRadioStation("rg_flux_jazz", "FluxFM · Jazzradio Schwarzenstein", "https://streams.fluxfm.de/jazzschwarzenstein/mp3-320/streams.fluxfm.de/", "jazz", "DE", 320, FLUX_LOGO, "https://www.fluxfm.de"),
 
-        // Indie, Rock & Eclectic
+        // Indie, Rock & Alternative
         OnlineRadioStation("rg_kexp_seattle", "KEXP 90.3 FM Seattle", "https://kexp-mp3-128.streamguys1.com/kexp128.mp3", "rock", "US", 128, KEXP_LOGO, "https://kexp.org"),
         OnlineRadioStation("rg_kcrw_eclectic24", "KCRW · Eclectic 24 LA", "https://kcrw.streamguys1.com/kcrw_192k_mp3_e24", "rock", "US", 192, KCRW_LOGO, "https://www.kcrw.com"),
+        OnlineRadioStation("rg_abc_triplej", "ABC Triple J · Sydney", "https://live-radio01.mediahubaustralia.com/2TJW/mp3/", "rock", "AU", 128, ABC_AU_LOGO, "https://www.abc.net.au/triplej"),
+        OnlineRadioStation("rg_abc_doublej", "ABC Double J · Australia", "https://live-radio01.mediahubaustralia.com/DJDW/mp3/", "rock", "AU", 128, ABC_AU_LOGO, "https://www.abc.net.au/doublej"),
+        OnlineRadioStation("rg_rts_couleur3", "RTS Couleur 3 · Switzerland", "https://stream.srg-ssr.ch/m/couleur3/mp3_128", "rock", "CH", 128, RTS_LOGO, "https://www.rts.ch/couleur3"),
         OnlineRadioStation("rg_wfmu_freeform", "WFMU · Freeform Radio NYC", "https://stream0.wfmu.org/freeform-128k", "rock", "US", 128, WFMU_LOGO, "https://wfmu.org"),
         OnlineRadioStation("rg_somafm_indiepop", "SomaFM · Indie Pop Rocks!", "https://ice1.somafm.com/indiepop-128-mp3", "rock", "US", 128, "https://somafm.com/img3/indiepop-400.jpg", "https://somafm.com/indiepop/"),
         OnlineRadioStation("rg_fip_rock", "FIP Rock · Paris", "https://icecast.radiofrance.fr/fiprock-midfi.mp3", "rock", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
@@ -596,15 +646,20 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_somafm_poptron", "SomaFM · PopTron Electropop", "https://ice1.somafm.com/poptron-128-mp3", "pop", "US", 128, "https://somafm.com/img3/poptron-400.jpg", "https://somafm.com/poptron/"),
         OnlineRadioStation("rg_somafm_u80s", "SomaFM · Underground 80s", "https://ice1.somafm.com/u80s-128-mp3", "disco", "US", 128, "https://somafm.com/img3/u80s-400.jpg", "https://somafm.com/u80s/"),
         OnlineRadioStation("rg_somafm_seventies", "SomaFM · Left Coast 70s", "https://ice1.somafm.com/seventies-128-mp3", "disco", "US", 128, "https://somafm.com/img3/seventies-400.jpg", "https://somafm.com/seventies/"),
+        OnlineRadioStation("rg_flux_80s", "FluxFM · 80s Pop & Wave", "https://streams.fluxfm.de/80er/mp3-320/streams.fluxfm.de/", "disco", "DE", 320, FLUX_LOGO, "https://www.fluxfm.de"),
 
-        // K-Pop, J-Pop, City Pop & Anime
+        // K-Pop, J-Pop, City Pop, C-Pop & Anime
         OnlineRadioStation("rg_asia_dream_jpop", "Asia DREAM · J-Pop Sakura", "https://igor.torontocast.com:1710/;", "citypop", "JP", 128, ASIADREAM_LOGO, "https://asiadreamradio.com"),
+        OnlineRadioStation("rg_j1_hits", "J1 Hits · Tokyo Top 40", "https://jenny.torontocast.com:8056/stream", "citypop", "JP", 128, J1_LOGO, "https://j1fm.tokyo"),
+        OnlineRadioStation("rg_j1_gold", "J1 Gold · 80s & 90s City Pop", "https://jenny.torontocast.com:8062/stream", "citypop", "JP", 128, J1_LOGO, "https://j1fm.tokyo"),
         OnlineRadioStation("rg_big_b_kpop", "Big B Radio · K-Pop Station", "https://antares.dribbcast.com/proxy/kpop?mp=/s", "kpop", "KR", 128, BIGB_LOGO, "https://bigbradio.net"),
         OnlineRadioStation("rg_big_b_jpop", "Big B Radio · J-Pop Station", "https://antares.dribbcast.com/proxy/jpop?mp=/s", "citypop", "JP", 128, BIGB_LOGO, "https://bigbradio.net"),
         OnlineRadioStation("rg_big_b_cpop", "Big B Radio · C-Pop Station", "https://antares.dribbcast.com/proxy/cpop?mp=/s", "kpop", "TW", 128, BIGB_LOGO, "https://bigbradio.net"),
         OnlineRadioStation("rg_big_b_apop", "Big B Radio · Asian Pop", "https://antares.dribbcast.com/proxy/apop?mp=/s", "opm", "SG", 128, BIGB_LOGO, "https://bigbradio.net"),
         OnlineRadioStation("rg_listen_moe_jpop", "LISTEN.moe · J-Pop Live", "https://listen.moe/fallback", "anime", "JP", 192, "https://www.google.com/s2/favicons?domain=listen.moe&sz=128", "https://listen.moe"),
         OnlineRadioStation("rg_listen_moe_kpop", "LISTEN.moe · K-Pop Live", "https://listen.moe/kpop/fallback", "kpop", "KR", 192, "https://www.google.com/s2/favicons?domain=listen.moe&sz=128", "https://listen.moe"),
+        OnlineRadioStation("rg_kbs_world", "KBS World Radio · Seoul", "https://stream.zeno.fm/4g27392052zuv", "kpop", "KR", 128, KBS_LOGO, "https://world.kbs.co.kr"),
+        OnlineRadioStation("rg_rthk_radio2", "RTHK Radio 2 · Hong Kong Pop", "https://rthkaudio2-lh.akamaihd.net/i/radio2_1@355865/master.m3u8", "pop", "HK", 128, RTHK_LOGO, "https://www.rthk.hk"),
 
         // Hip-Hop, Reggae, Latin & World
         OnlineRadioStation("rg_fip_hiphop", "FIP Hip-Hop · Paris", "https://icecast.radiofrance.fr/fiphiphop-midfi.mp3", "hiphop", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
@@ -612,52 +667,69 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_fip_world", "FIP World · Paris", "https://icecast.radiofrance.fr/fipworld-midfi.mp3", "latin", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
         OnlineRadioStation("rg_fip_reggae", "FIP Reggae · Paris", "https://icecast.radiofrance.fr/fipreggae-midfi.mp3", "reggae", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
         OnlineRadioStation("rg_rp_global", "Radio Paradise · Global Mix", "https://stream.radioparadise.com/global-320", "latin", "US", 320, PARADISE_LOGO, "https://radioparadise.com"),
+        OnlineRadioStation("rg_france_musique_ocora", "France Musique · Ocora World", "https://icecast.radiofrance.fr/francemusiqueocoramonde-midfi.mp3", "latin", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/francemusique"),
 
         // Country, Blues, Metal & Soundtrack
         OnlineRadioStation("rg_somafm_bootliquor", "SomaFM · Boot Liquor Country", "https://ice1.somafm.com/bootliquor-128-mp3", "country", "US", 128, "https://somafm.com/img3/bootliquor-400.jpg", "https://somafm.com/bootliquor/"),
         OnlineRadioStation("rg_somafm_folkfwd", "SomaFM · Folk Forward", "https://ice1.somafm.com/folkfwd-128-mp3", "country", "US", 128, "https://somafm.com/img3/folkfwd-400.jpg", "https://somafm.com/folkfwd/"),
         OnlineRadioStation("rg_somafm_metal", "SomaFM · Metal Detector", "https://ice1.somafm.com/metal-128-mp3", "metal", "US", 128, "https://somafm.com/img3/metal-400.jpg", "https://somafm.com/metal/"),
+        OnlineRadioStation("rg_fip_metal", "FIP Metal · Paris", "https://icecast.radiofrance.fr/fipmetal-midfi.mp3", "metal", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
         OnlineRadioStation("rg_flux_metal", "FluxFM · MetalFM", "https://streams.fluxfm.de/metalfm/mp3-320/streams.fluxfm.de/", "metal", "DE", 320, FLUX_LOGO, "https://www.fluxfm.de"),
+        OnlineRadioStation("rg_france_musique_bo", "France Musique · Cinema OST", "https://icecast.radiofrance.fr/francemusiquelabo-midfi.mp3", "soundtrack", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/francemusique"),
 
         // Classical
+        OnlineRadioStation("rg_wqxr_nyc", "WQXR 105.9 FM · New York Classical", "https://stream.wqxr.org/wqxr-web", "classical", "US", 128, WQXR_LOGO, "https://www.wqxr.org"),
         OnlineRadioStation("rg_swiss_classic", "Radio Swiss Classic · Bern", "https://stream.srg-ssr.ch/m/rsc_de/mp3_128", "classical", "CH", 128, SWISS_LOGO, "https://www.radioswissclassic.ch"),
         OnlineRadioStation("rg_france_musique", "France Musique · Classique", "https://icecast.radiofrance.fr/francemusiqueclassiqueeasy-midfi.mp3", "classical", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/francemusique"),
         OnlineRadioStation("rg_france_musique_conc", "France Musique · Concerts", "https://icecast.radiofrance.fr/francemusiqueconcertsradiofrance-midfi.mp3", "classical", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/francemusique"),
         OnlineRadioStation("rg_france_musique_baroque", "France Musique · Baroque", "https://icecast.radiofrance.fr/francemusiquebaroque-midfi.mp3", "classical", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/francemusique"),
+        OnlineRadioStation("rg_abc_classic", "ABC Classic · Australia", "https://live-radio01.mediahubaustralia.com/2FMW/mp3/", "classical", "AU", 128, ABC_AU_LOGO, "https://www.abc.net.au/classic"),
 
         // World News & Talk
         OnlineRadioStation("rg_france_info", "France Info · Live News", "https://icecast.radiofrance.fr/franceinfo-midfi.mp3", "news", "FR", 128, FIP_LOGO, "https://www.francetvinfo.fr"),
         OnlineRadioStation("rg_npr_live", "NPR Program Stream", "https://npr-ice.streamguys1.com/live.mp3", "news", "US", 128, NPR_LOGO, "https://npr.org"),
-        OnlineRadioStation("rg_bbc_world", "BBC World Service", "https://stream.live.vc.bbcmedia.co.uk/bbc_world_service", "news", "GB", 96, BBC_LOGO, "https://www.bbc.co.uk/worldserviceradio")
+        OnlineRadioStation("rg_wnyc_fm", "WNYC 93.9 FM · New York", "https://fm939.wnyc.org/wnycfm-web", "news", "US", 128, WNYC_LOGO, "https://www.wnyc.org"),
+        OnlineRadioStation("rg_bbc_world", "BBC World Service", "https://stream.live.vc.bbcmedia.co.uk/bbc_world_service", "news", "GB", 96, BBC_LOGO, "https://www.bbc.co.uk/worldserviceradio"),
+        OnlineRadioStation("rg_abc_newsradio", "ABC NewsRadio · Australia", "https://live-radio01.mediahubaustralia.com/PBW/mp3/", "news", "AU", 96, ABC_AU_LOGO, "https://www.abc.net.au/newsradio")
     )
 
     /**
-     * 22 verified, globally accessible official HLS (.m3u8) fallback streams across News, Music,
-     * Science, Sports, and Entertainment.
+     * 32 verified, globally accessible official HLS (.m3u8) fallback streams across News, Business,
+     * Music, Science, Sports, and Entertainment.
      */
     private val verifiedFallbackIptvChannels: List<IptvChannel> = listOf(
         IptvChannel("tv_france24_en", "France 24 English", "https://static.france24.com/live/F24_EN_HI_HLS/live_web.m3u8", "https://www.google.com/s2/favicons?domain=france24.com&sz=128", "NEWS", "FR", "OFFICIAL"),
         IptvChannel("tv_france24_fr", "France 24 Français", "https://static.france24.com/live/F24_FR_HI_HLS/live_web.m3u8", "https://www.google.com/s2/favicons?domain=france24.com&sz=128", "NEWS", "FR", "OFFICIAL"),
         IptvChannel("tv_france24_es", "France 24 Español", "https://static.france24.com/live/F24_ES_HI_HLS/live_web.m3u8", "https://www.google.com/s2/favicons?domain=france24.com&sz=128", "NEWS", "ES", "OFFICIAL"),
+        IptvChannel("tv_france24_ar", "France 24 Arabic", "https://static.france24.com/live/F24_AR_HI_HLS/live_web.m3u8", "https://www.google.com/s2/favicons?domain=france24.com&sz=128", "NEWS", "FR", "OFFICIAL"),
         IptvChannel("tv_dw_en", "DW News English", "https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/index.m3u8", "https://www.google.com/s2/favicons?domain=dw.com&sz=128", "NEWS", "DE", "OFFICIAL"),
         IptvChannel("tv_dw_es", "DW Español", "https://dwamdstream104.akamaized.net/hls/live/2015530/dwstream104/index.m3u8", "https://www.google.com/s2/favicons?domain=dw.com&sz=128", "NEWS", "DE", "OFFICIAL"),
+        IptvChannel("tv_dw_de", "DW Deutsch+", "https://dwamdstream106.akamaized.net/hls/live/2015532/dwstream106/index.m3u8", "https://www.google.com/s2/favicons?domain=dw.com&sz=128", "NEWS", "DE", "OFFICIAL"),
         IptvChannel("tv_nhk_world", "NHK World Japan", "https://nhkwlive-ojp.akamaized.net/hls/live/2003459/nhkwlive-ojp-en/index.m3u8", "https://www.google.com/s2/favicons?domain=nhk.or.jp&sz=128", "NEWS", "JP", "OFFICIAL"),
         IptvChannel("tv_arirang", "Arirang TV Korea", "https://amdlive-ch01-ctnd-com.akamaized.net/arirang_1ch/smil:arirang_1ch.smil/playlist.m3u8", "https://www.google.com/s2/favicons?domain=arirang.com&sz=128", "ENTERTAINMENT", "KR", "OFFICIAL"),
         IptvChannel("tv_euronews", "Euronews English", "https://euronews-euronews-world-1-au.samsung.wurl.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=euronews.com&sz=128", "NEWS", "EU", "OFFICIAL"),
         IptvChannel("tv_aljazeera_en", "Al Jazeera English", "https://live-hls-web-aje.getaj.net/AJE/index.m3u8", "https://www.google.com/s2/favicons?domain=aljazeera.com&sz=128", "NEWS", "QA", "OFFICIAL"),
+        IptvChannel("tv_aljazeera_ar", "Al Jazeera Arabic", "https://live-hls-web-aja.getaj.net/AJA/index.m3u8", "https://www.google.com/s2/favicons?domain=aljazeera.net&sz=128", "NEWS", "QA", "OFFICIAL"),
         IptvChannel("tv_cna_asia", "CNA News Asia", "https://d2e1asnsl7br7b.cloudfront.net/7782e205e72f43aeb4a48ec97f66ebbe/index.m3u8", "https://www.google.com/s2/favicons?domain=channelnewsasia.com&sz=128", "NEWS", "SG", "OFFICIAL"),
         IptvChannel("tv_trt_world", "TRT World HD", "https://tv-trtworld.medya.trt.com.tr/master.m3u8", "https://www.google.com/s2/favicons?domain=trtworld.com&sz=128", "NEWS", "TR", "OFFICIAL"),
         IptvChannel("tv_africanews", "Africanews English", "https://cdn-euronews.akamaized.net/live/eds/africanews-en/25050/index.m3u8", "https://www.google.com/s2/favicons?domain=africanews.com&sz=128", "NEWS", "FR", "OFFICIAL"),
+        IptvChannel("tv_abc_news_au", "ABC News Australia", "https://abc-iview-mediapackagestreams-2.akamaized.net/out/v1/6e1cc6d25ec0480ea099a5399d73bc4b/index.m3u8", "https://www.google.com/s2/favicons?domain=abc.net.au&sz=128", "NEWS", "AU", "OFFICIAL"),
+        IptvChannel("tv_cbc_news", "CBC News Canada", "https://cbcnewshd-f.akamaihd.net/i/cbcnews_1@8981/master.m3u8", "https://www.google.com/s2/favicons?domain=cbc.ca&sz=128", "NEWS", "CA", "OFFICIAL"),
         IptvChannel("tv_bloomberg", "Bloomberg TV Global", "https://www.bloomberg.com/media-manifest/streams/us.m3u8", "https://www.google.com/s2/favicons?domain=bloomberg.com&sz=128", "BUSINESS", "US", "OFFICIAL"),
         IptvChannel("tv_cbs_news", "CBS News 24/7", "https://cbsn-us.cbsnstream.cbsnews.com/out/v1/55a8648e8f134e82a470f83d562deeca/master.m3u8", "https://www.google.com/s2/favicons?domain=cbsnews.com&sz=128", "NEWS", "US", "OFFICIAL"),
         IptvChannel("tv_abc_news", "ABC News Live", "https://content.uplynk.com/channel/3324f2467c414329b3b0cc5cd987b6be.m3u8", "https://www.google.com/s2/favicons?domain=abcnews.go.com&sz=128", "NEWS", "US", "OFFICIAL"),
+        IptvChannel("tv_nbc_news", "NBC News NOW", "https://nbcnews2.akamaized.net/hls/live/723426/NBCNewsPlaymaker24x7Linear99a3a827-ua/VIDEO_1_4596000.m3u8", "https://www.google.com/s2/favicons?domain=nbcnews.com&sz=128", "NEWS", "US", "OFFICIAL"),
         IptvChannel("tv_nasa_plus", "NASA+ Live TV", "https://ntv1.akamaized.net/hls/live/2014075/NASA-NTV1-HLS/master.m3u8", "https://www.google.com/s2/favicons?domain=nasa.gov&sz=128", "SCIENCE", "US", "OFFICIAL"),
         IptvChannel("tv_redbull_tv", "Red Bull TV Global", "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8", "https://www.google.com/s2/favicons?domain=redbull.com&sz=128", "SPORTS", "AT", "OFFICIAL"),
         IptvChannel("tv_trace_urban", "Trace Urban Music", "https://lightning-traceurban-samsungau.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=trace.tv&sz=128", "MUSIC", "FR", "OFFICIAL"),
         IptvChannel("tv_trace_latina", "Trace Latina Music", "https://lightning-tracelatina-samsungau.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=trace.tv&sz=128", "MUSIC", "FR", "OFFICIAL"),
+        IptvChannel("tv_trace_brazuca", "Trace Brazuca Music", "https://lightning-tracebrazuca-samsungau.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=trace.tv&sz=128", "MUSIC", "BR", "OFFICIAL"),
         IptvChannel("tv_clubbing_tv", "Clubbing TV HD", "https://clubbingtv-rakuten.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=clubbingtv.com&sz=128", "MUSIC", "FR", "OFFICIAL"),
         IptvChannel("tv_deluxe_music", "Deluxe Music TV", "https://sdn-global-live-streaming-packager-cache.3qsdn.com/13456/13456_264_live.m3u8", "https://www.google.com/s2/favicons?domain=deluxemusic.de&sz=128", "MUSIC", "DE", "OFFICIAL"),
-        IptvChannel("tv_fashion_tv", "FashionTV Global", "https://fashiontv-fashiontv-1-eu.rakuten.wurl.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=fashiontv.com&sz=128", "LIFESTYLE", "FR", "OFFICIAL")
+        IptvChannel("tv_vevo_pop", "Vevo Pop Music", "https://5dcc6a54d90e8c5dc4345c16-s-1.ssai.zype.com/5dcc6a54d90e8c5dc4345c16-s-1/manifest.m3u8", "https://www.google.com/s2/favicons?domain=vevo.com&sz=128", "MUSIC", "US", "OFFICIAL"),
+        IptvChannel("tv_fashion_tv", "FashionTV Global", "https://fashiontv-fashiontv-1-eu.rakuten.wurl.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=fashiontv.com&sz=128", "LIFESTYLE", "FR", "OFFICIAL"),
+        IptvChannel("tv_tastemade", "Tastemade Food & Travel", "https://tastemade-int16-rakuten.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=tastemade.com&sz=128", "COOKING", "US", "OFFICIAL"),
+        IptvChannel("tv_bon_appetit", "Bon Appétit Live", "https://bonappetit-samsung.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=bonappetit.com&sz=128", "COOKING", "US", "OFFICIAL")
     )
 
     fun clearCaches() {
@@ -1035,9 +1107,6 @@ object BounzeOnlineService {
         list
     }
 
-    /**
-     * Fetches an artist's top songs via Deezer + Apple Music fallback.
-     */
     suspend fun fetchArtistTopTracks(artist: String): List<OnlineMetadataMatch> = withContext(Dispatchers.IO) {
         val clean = artist.replace(artistCleanupRegex, "").trim()
         if (clean.isBlank()) return@withContext emptyList()
@@ -1083,9 +1152,6 @@ object BounzeOnlineService {
         finalTracks
     }
 
-    /**
-     * Fetches similar / related artists via Deezer Public API.
-     */
     suspend fun fetchRelatedArtists(artist: String): List<String> = withContext(Dispatchers.IO) {
         val clean = artist.replace(artistCleanupRegex, "").trim()
         if (clean.isBlank()) return@withContext emptyList()
@@ -1157,8 +1223,89 @@ object BounzeOnlineService {
     }
 
     /**
+     * Fetches top-voted global radio stations from Radio-Browser.
+     */
+    suspend fun fetchTopVotedRadioStations(limit: Int = 200): List<OnlineRadioStation> = withContext(Dispatchers.IO) {
+        val safeLimit = limit.coerceIn(20, 1000)
+        val cacheKey = "topvoted_$safeLimit"
+        radioCache[cacheKey]?.let { (ts, cached) ->
+            if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
+        }
+        for (host in radioBrowserHosts.take(4)) {
+            val body = httpGet("$host/json/stations/topvote/$safeLimit?hidebroken=true", readTimeoutMs = 10_000) ?: continue
+            val parsed = parseRadioBrowserJson(body, defaultGenre = "pop", defaultCountry = "INTL", offset = 0)
+            if (parsed.isNotEmpty()) {
+                radioCache[cacheKey] = System.currentTimeMillis() to parsed
+                return@withContext parsed
+            }
+        }
+        curatedGlobalStations
+    }
+
+    /**
+     * Fetches live radio stations filtered by spoken/broadcast language (e.g. "english", "japanese", "korean", "filipino", "spanish").
+     */
+    suspend fun fetchRadioStationsByLanguage(language: String, limit: Int = 500): List<OnlineRadioStation> = withContext(Dispatchers.IO) {
+        val cleanLang = language.trim().lowercase(Locale.US)
+        if (cleanLang.isBlank()) return@withContext fetchLiveRadioStations()
+        val cacheKey = "lang_${cleanLang}_$limit"
+        radioCache[cacheKey]?.let { (ts, cached) ->
+            if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
+        }
+        val encoded = URLEncoder.encode(cleanLang, "UTF-8")
+        for (host in radioBrowserHosts.take(4)) {
+            val body = httpGet(
+                "$host/json/stations/bylanguage/$encoded?limit=${limit.coerceIn(50, 2000)}&hidebroken=true&order=clickcount&reverse=true",
+                readTimeoutMs = 11_000
+            ) ?: continue
+            val parsed = parseRadioBrowserJson(body, defaultGenre = "radio", defaultCountry = "INTL", offset = 0)
+            if (parsed.isNotEmpty()) {
+                radioCache[cacheKey] = System.currentTimeMillis() to parsed
+                return@withContext parsed
+            }
+        }
+        curatedGlobalStations
+    }
+
+    private fun parseRadioBrowserJson(
+        body: String,
+        defaultGenre: String,
+        defaultCountry: String,
+        offset: Int
+    ): List<OnlineRadioStation> = runCatching {
+        val arr = JSONArray(body)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val resolved = o.optString("url_resolved").trim().ifBlank { o.optString("url").trim() }
+                val name = o.optString("name").trim()
+                if (name.isBlank() || (!resolved.startsWith("http://") && !resolved.startsWith("https://"))) continue
+                val rawFav = o.optString("favicon").trim()
+                val homepage = o.optString("homepage").trim().takeIf { it.startsWith("http") }
+                val logo = resolveStationLogoUrl(rawFav, homepage, resolved)
+                val codec = o.optString("codec").trim().uppercase(Locale.US).ifBlank { "MP3" }
+                add(
+                    OnlineRadioStation(
+                        id = o.optString("stationuuid").ifBlank { "rad_${offset}_$i" },
+                        name = name,
+                        streamUrl = resolved,
+                        genre = o.optString("tags").split(',').firstOrNull()?.trim().orEmpty().ifBlank { defaultGenre },
+                        country = o.optString("countrycode").trim().ifBlank { defaultCountry },
+                        bitrateKbps = o.optInt("bitrate", 128).coerceAtLeast(64),
+                        faviconUrl = logo,
+                        homepageUrl = homepage,
+                        codec = codec,
+                        language = o.optString("language").trim(),
+                        votes = o.optInt("votes", 0)
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    /**
      * Fetches comprehensive global Radio-Browser stations (racing 5 mirrors concurrently)
-     * merged with live SomaFM channels and curated flagship broadcasters.
+     * merged with live SomaFM channels and 115+ curated flagship broadcasters.
      */
     suspend fun fetchLiveRadioStations(
         tag: String = "all",
@@ -1173,7 +1320,7 @@ object BounzeOnlineService {
         val safeLimit = limit.coerceIn(100, 5000)
         val safeOffset = offset.coerceAtLeast(0)
 
-        val cacheKey = "v5|$cleanTag|$cleanQuery|$cleanCountry|$safeLimit|$safeOffset"
+        val cacheKey = "v6|$cleanTag|$cleanQuery|$cleanCountry|$safeLimit|$safeOffset"
         radioCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -1227,39 +1374,13 @@ object BounzeOnlineService {
                         val ch = Channel<List<OnlineRadioStation>>(capacity = Channel.UNLIMITED)
                         val jobs = radioBrowserHosts.take(5).map { host ->
                             launch(Dispatchers.IO) {
-                                val parsed = runCatching {
-                                    val body = httpGet(buildRadioUrl(host), readTimeoutMs = 13_000) ?: return@runCatching emptyList()
-                                    val arr = JSONArray(body)
-                                    buildList {
-                                        for (i in 0 until arr.length()) {
-                                            val o = arr.optJSONObject(i) ?: continue
-                                            val resolved = o.optString("url_resolved").trim().ifBlank { o.optString("url").trim() }
-                                            val name = o.optString("name").trim()
-                                            if (name.isBlank() || (!resolved.startsWith("http://") && !resolved.startsWith("https://"))) continue
-                                            val rawFav = o.optString("favicon").trim()
-                                            val homepage = o.optString("homepage").trim().takeIf { it.startsWith("http") }
-                                            val logo = resolveStationLogoUrl(rawFav, homepage, resolved)
-                                            val codec = o.optString("codec").trim().uppercase(Locale.US).ifBlank { "MP3" }
-                                            add(
-                                                OnlineRadioStation(
-                                                    id = o.optString("stationuuid").ifBlank { "rad_${safeOffset}_$i" },
-                                                    name = name,
-                                                    streamUrl = resolved,
-                                                    genre = o.optString("tags").split(',').firstOrNull()?.trim().orEmpty()
-                                                        .ifBlank { cleanTag.takeIf { it != "all" } ?: "radio" },
-                                                    country = o.optString("countrycode").trim()
-                                                        .ifBlank { cleanCountry.takeIf { it != "ALL" } ?: "INTL" },
-                                                    bitrateKbps = o.optInt("bitrate", 128).coerceAtLeast(64),
-                                                    faviconUrl = logo,
-                                                    homepageUrl = homepage,
-                                                    codec = codec,
-                                                    language = o.optString("language").trim(),
-                                                    votes = o.optInt("votes", 0)
-                                                )
-                                            )
-                                        }
-                                    }
-                                }.getOrDefault(emptyList())
+                                val body = httpGet(buildRadioUrl(host), readTimeoutMs = 13_000) ?: return@launch
+                                val parsed = parseRadioBrowserJson(
+                                    body = body,
+                                    defaultGenre = cleanTag.takeIf { it != "all" } ?: "radio",
+                                    defaultCountry = cleanCountry.takeIf { it != "ALL" } ?: "INTL",
+                                    offset = safeOffset
+                                )
                                 if (parsed.isNotEmpty()) ch.trySend(parsed)
                             }
                         }
@@ -1304,10 +1425,10 @@ object BounzeOnlineService {
     }
 
     /**
-     * Loads the complete worldwide IPTV master index across 14 public M3U8 aggregators.
+     * Loads the complete worldwide IPTV master index across 22 public M3U8 aggregators.
      */
     suspend fun fetchAllGlobalIptvChannels(): List<IptvChannel> = withContext(Dispatchers.IO) {
-        val cacheKey = "iptv_all_worldwide_v4"
+        val cacheKey = "iptv_all_worldwide_v5"
         iptvCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -1315,7 +1436,7 @@ object BounzeOnlineService {
         val fetchedLists = coroutineScope {
             globalIptvPlaylistSources.map { (provider, url) ->
                 async(Dispatchers.IO) {
-                    val raw = httpGet(url, accept = "*/*", readTimeoutMs = 15_000) ?: return@async emptyList()
+                    val raw = httpGet(url, accept = "*/*", readTimeoutMs = 13_000) ?: return@async emptyList()
                     parseM3uChannels(
                         m3uText = raw,
                         defaultCountry = "WORLD",
@@ -1334,12 +1455,42 @@ object BounzeOnlineService {
         verifiedFallbackIptvChannels
     }
 
+    /**
+     * Fetches live channels from a specific FAST/IPTV provider (e.g. "PLUTO-TV", "SAMSUNG-TV+",
+     * "PLEX-LIVE", "ROKU", "TUBI", "XUMO", "RAKUTEN", "DISTRO-TV", "LG-CHANNELS", "SLING-FREE").
+     */
+    suspend fun fetchIptvByProvider(providerTag: String): List<IptvChannel> = withContext(Dispatchers.IO) {
+        val tag = providerTag.trim().uppercase(Locale.US)
+        if (tag.isBlank() || tag == "ALL") return@withContext fetchAllGlobalIptvChannels()
+        val cacheKey = "prov_v5_$tag"
+        iptvCache[cacheKey]?.let { (ts, cached) ->
+            if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
+        }
+        val matchingSources = globalIptvPlaylistSources.filter { it.first.equals(tag, ignoreCase = true) }
+        if (matchingSources.isEmpty()) return@withContext fetchAllGlobalIptvChannels()
+
+        val fetched = coroutineScope {
+            matchingSources.map { (prov, url) ->
+                async(Dispatchers.IO) {
+                    val raw = httpGet(url, accept = "*/*", readTimeoutMs = 14_000) ?: return@async emptyList()
+                    parseM3uChannels(raw, defaultCountry = "WORLD", defaultCategory = "LIVE TV", providerTag = prov)
+                }
+            }.awaitAll()
+        }.flatten().distinctBy { it.streamUrl }
+
+        if (fetched.isNotEmpty()) {
+            iptvCache[cacheKey] = System.currentTimeMillis() to fetched
+            return@withContext fetched
+        }
+        verifiedFallbackIptvChannels
+    }
+
     suspend fun fetchIptvChannelsByCountry(countryCode: String): List<IptvChannel> = withContext(Dispatchers.IO) {
         val cc = countryCode.trim().lowercase(Locale.US)
         if (cc.isBlank() || cc == "all") {
             return@withContext fetchAllGlobalIptvChannels()
         }
-        val cacheKey = "country_v4_$cc"
+        val cacheKey = "country_v5_$cc"
         iptvCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -1372,7 +1523,7 @@ object BounzeOnlineService {
         if (cat == "all") {
             return@withContext fetchAllGlobalIptvChannels()
         }
-        val cacheKey = "cat_v4_$cat"
+        val cacheKey = "cat_v5_$cat"
         iptvCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -1403,7 +1554,7 @@ object BounzeOnlineService {
     suspend fun fetchIptvChannelsByLanguage(langCode: String): List<IptvChannel> = withContext(Dispatchers.IO) {
         val lang = langCode.trim().lowercase(Locale.US)
         if (lang.isBlank()) return@withContext fetchAllGlobalIptvChannels()
-        val cacheKey = "lang_v4_$lang"
+        val cacheKey = "lang_v5_$lang"
         iptvCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -1417,9 +1568,6 @@ object BounzeOnlineService {
         parsed
     }
 
-    /**
-     * Loads and parses any user-supplied `.m3u` or `.m3u8` IPTV playlist URL.
-     */
     suspend fun fetchCustomM3uPlaylist(m3uUrl: String): List<IptvChannel> = withContext(Dispatchers.IO) {
         val clean = m3uUrl.trim()
         if (!clean.startsWith("http://") && !clean.startsWith("https://")) return@withContext emptyList()
