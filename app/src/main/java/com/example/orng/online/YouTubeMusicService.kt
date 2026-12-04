@@ -167,6 +167,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.lang.ref.WeakReference
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -559,7 +560,7 @@ object YouTubeMusicService {
     private val streamRoleByUrlKey = ConcurrentHashMap<String, Pair<String, Boolean>>() // urlKey -> (sourceClient, isVideoUrl)
 
     init {
-        // Wire transparent mid-stream 403/410/expiry recovery into YouTubeChunkedDataSource
+        // Wire transparent mid-stream 403/410/EOF/expiry recovery into YouTubeChunkedDataSource
         StreamUrlRefreshRegistry.onRefreshExpiredUrl = { expiredUrl ->
             refreshExpiredStreamUrlBlocking(expiredUrl)
         }
@@ -597,7 +598,7 @@ object YouTubeMusicService {
         OkHttpClient.Builder()
             .protocols(listOf(Protocol.HTTP_1_1, Protocol.HTTP_2))
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(12, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .followRedirects(true)
@@ -695,6 +696,20 @@ object YouTubeMusicService {
         "music bank", "inkigayo", "m countdown", "fancam"
     )
 
+    private val officialVideoBoostTerms = listOf(
+        "official music video", "official video", "official mv", "official m/v",
+        "performance video", "live performance", "official live", "dance performance",
+        "stage performance", "music video", "vevo", "tiny desk"
+    )
+
+    private val randomVideoRejectTerms = listOf(
+        "reaction", "reacts", "review", "cover", "karaoke", "instrumental",
+        "lyric video", "lyrics", "color coded", "slowed", "sped up", "nightcore",
+        "1 hour", "10 hours", "looped", "tutorial", "piano", "guitar lesson",
+        "fancam", "shorts", "#shorts", "podcast", "interview", "unboxing",
+        "teaser", "trailer", "making of", "behind the scenes", "explained"
+    )
+
     private val unsupportedAudioCodecs = listOf("ec-3", "ac-3", "ac-4", "dtse", "dtsx", "iamf", "mlpa")
     private val unstableVideoCodecs = listOf("av01", "vp09.02", "vp09.03", "hev1", "hvc1")
 
@@ -760,6 +775,16 @@ object YouTubeMusicService {
         val tracks = items.filter { !it.isVideo }
         val videos = items.filter { it.isVideo }
         return tracks + videos
+    }
+
+    private fun normalizeMatchText(raw: String): String {
+        val nfd = Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
+        return nfd
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase(Locale.US)
+            .replace(Regex("[^a-z0-9\\s\\u3040-\\u30ff\\u4e00-\\u9fff\\uac00-\\ud7af]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
     }
 
     fun cleanTrackMetadata(rawTitle: String, rawArtist: String): Pair<String, String> {
@@ -890,6 +915,76 @@ object YouTubeMusicService {
             )
         }
     }
+
+    /**
+     * Strict Official Music Video / Performance Video / Live Performance resolver:
+     * 1. Searches for an official MV, performance video, or live performance that matches
+     *    the exact title & artist, rejecting reactions, covers, lyric videos, and fan edits.
+     * 2. If no verified official video exists, falls back cleanly to Official Audio
+     *    (`isVideo = false`) so the player displays the Album Cover deck instead of a random video.
+     */
+    suspend fun findBestOfficialVideoOrAudio(title: String, artist: String): YtMusicItem? = withContext(Dispatchers.IO) {
+        val cleanArtist = artist.takeIf {
+            it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true)
+        }.orEmpty()
+        val normTitle = normalizeMatchText(title)
+        val normArtist = normalizeMatchText(cleanArtist)
+        val titleTokens = normTitle.split(' ').filter { it.length >= 2 }
+        val artistTokens = normArtist.split(' ').filter { it.length >= 2 }
+
+        val videoCandidates = searchMusic("$cleanArtist $title official music video performance".trim(), videosOnly = true)
+            .filter { !it.videoId.startsWith("search_") && it.videoId.length == 11 }
+
+        val bestOfficialVideo = videoCandidates
+            .mapNotNull { item ->
+                val rawLow = "${item.title} ${item.artist}".lowercase(Locale.US)
+                if (randomVideoRejectTerms.any { term -> rawLow.contains(term) && !normTitle.contains(term) }) {
+                    return@mapNotNull null
+                }
+
+                val nt = normalizeMatchText(item.title)
+                val na = normalizeMatchText(item.artist)
+                val titleMatchCount = titleTokens.count { nt.contains(it) }
+                val titleMatches = nt.contains(normTitle) ||
+                    (titleTokens.isNotEmpty() && titleMatchCount >= ((titleTokens.size + 1) / 2))
+                val artistMatches = normArtist.isBlank() ||
+                    na.contains(normArtist) ||
+                    nt.contains(normArtist) ||
+                    (artistTokens.isNotEmpty() && artistTokens.any { na.contains(it) || nt.contains(it) })
+
+                if (!titleMatches || !artistMatches) return@mapNotNull null
+
+                var score = titleMatchCount * 30
+                if (nt == normTitle) score += 110 else if (nt.contains(normTitle)) score += 80
+                if (na.contains(normArtist)) score += 65
+                if (officialVideoBoostTerms.any { rawLow.contains(it) }) score += 95
+                if (item.durationSec in 80L..600L) score += 25
+                item.copy(isVideo = true) to score
+            }
+            .maxByOrNull { it.second }
+            ?.takeIf { it.second >= 115 }
+            ?.first
+
+        if (bestOfficialVideo != null) {
+            return@withContext bestOfficialVideo
+        }
+
+        val audioCandidates = searchMusic("$cleanArtist $title official audio".trim(), videosOnly = false)
+            .filter { !it.videoId.startsWith("search_") && it.videoId.length == 11 }
+
+        val bestAudio = audioCandidates.firstOrNull { item ->
+            val nt = normalizeMatchText(item.title)
+            val na = normalizeMatchText(item.artist)
+            val titleOk = nt.contains(normTitle) || (titleTokens.isNotEmpty() && titleTokens.any { nt.contains(it) })
+            val artistOk = normArtist.isBlank() || na.contains(normArtist) || nt.contains(normArtist)
+            titleOk && artistOk
+        } ?: audioCandidates.firstOrNull()
+
+        bestAudio?.copy(isVideo = false)
+    }
+
+    suspend fun findVideoIdForTrack(title: String, artist: String): YtMusicItem? =
+        findBestOfficialVideoOrAudio(title, artist)
 
     suspend fun fetchRelatedTracks(videoId: String): List<YtMusicItem> = withContext(Dispatchers.IO) {
         if (videoId.isBlank() || videoId.startsWith("search_")) return@withContext emptyList()
@@ -1250,8 +1345,8 @@ object YouTubeMusicService {
             val key = StreamUserAgentRegistry.extractKey(url)
             if (key.isNotBlank()) {
                 streamRoleByUrlKey[key] = streams.sourceClient to isVideoUrl
-                if (streamRoleByUrlKey.size > 200) {
-                    streamRoleByUrlKey.keys.take(50).forEach { streamRoleByUrlKey.remove(it) }
+                if (streamRoleByUrlKey.size > 300) {
+                    streamRoleByUrlKey.keys.take(60).forEach { streamRoleByUrlKey.remove(it) }
                 }
             }
         }
@@ -1431,14 +1526,6 @@ object YouTubeMusicService {
         }
     }.getOrDefault(false)
 
-    suspend fun findVideoIdForTrack(title: String, artist: String): YtMusicItem? {
-        val cleanArtist = artist.takeIf { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }.orEmpty()
-        val audioHits = searchMusic("$cleanArtist $title official audio".trim(), videosOnly = false)
-        return audioHits.firstOrNull { !it.videoId.startsWith("search_") }
-            ?: searchMusic("$cleanArtist $title official music video".trim(), videosOnly = true)
-                .firstOrNull { !it.videoId.startsWith("search_") }
-    }
-
     private fun searchInnerTube(query: String, videosOnly: Boolean): List<YtMusicItem> {
         val payload = JSONObject().apply {
             put("query", if (videosOnly) "$query official video" else "$query official audio")
@@ -1572,20 +1659,9 @@ object YouTubeMusicService {
         val thirdPartyEmbedUrl: String? = null
     )
 
+    // ANDROID_VR_171 leads so progressive/adaptive streams use unlimited chunked recovery,
+    // with IOS/TVHTML5/WEB_EMBEDDED/VISIONOS as instant parallel backups.
     private val playerProfiles = listOf(
-        InnerTubeClientProfile(
-            profileKey = "IOS",
-            clientName = "IOS",
-            clientVersion = "20.14.2",
-            clientIdHeader = "5",
-            userAgent = IOS_YT_UA,
-            extraFields = mapOf(
-                "deviceMake" to "Apple",
-                "deviceModel" to "iPhone16,2",
-                "osName" to "iPhone",
-                "osVersion" to "18.4.0.22E240"
-            )
-        ),
         InnerTubeClientProfile(
             profileKey = "ANDROID_VR_171",
             clientName = "ANDROID_VR",
@@ -1598,6 +1674,19 @@ object YouTubeMusicService {
                 "androidSdkVersion" to 32,
                 "osName" to "Android",
                 "osVersion" to "12L"
+            )
+        ),
+        InnerTubeClientProfile(
+            profileKey = "IOS",
+            clientName = "IOS",
+            clientVersion = "20.14.2",
+            clientIdHeader = "5",
+            userAgent = IOS_YT_UA,
+            extraFields = mapOf(
+                "deviceMake" to "Apple",
+                "deviceModel" to "iPhone16,2",
+                "osName" to "iPhone",
+                "osVersion" to "18.4.0.22E240"
             )
         ),
         InnerTubeClientProfile(
@@ -1802,7 +1891,6 @@ object YouTubeMusicService {
 
         val hls = streaming.optString("hlsManifestUrl").takeIf { it.startsWith("http") }
         val sortedMuxed = muxedVariants.sortedByDescending { it.height * 10 + it.bitrateKbps }
-        // On iOS/VisionOS, HLS manifests bypass YouTube's progressive ~55s cutoff completely
         val preferHlsFirst = hls != null && (clientKey == "IOS" || clientKey == "VISIONOS")
         if (bestAudio == null) bestAudio = hls ?: sortedMuxed.firstOrNull()?.videoUrl
 
@@ -2265,7 +2353,7 @@ fun AdFreeYouTubeVideoStage(
     }
 
     val resilientPolicy = remember {
-        object : DefaultLoadErrorHandlingPolicy(4) {
+        object : DefaultLoadErrorHandlingPolicy(6) {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
                 val err = loadErrorInfo.exception
                 if (err is HttpDataSource.InvalidResponseCodeException &&
@@ -2275,7 +2363,7 @@ fun AdFreeYouTubeVideoStage(
                 }
                 val base = super.getRetryDelayMsFor(loadErrorInfo)
                 if (base == C.TIME_UNSET) {
-                    return (loadErrorInfo.errorCount * 500L).coerceAtMost(2_500L)
+                    return (loadErrorInfo.errorCount * 450L).coerceAtMost(2_500L)
                 }
                 return base.coerceAtMost(2_500L)
             }
@@ -2485,7 +2573,7 @@ fun AdFreeYouTubeVideoStage(
         playbackError: PlaybackException? = null
     ) {
         val now = System.currentTimeMillis()
-        if (now - lastRecoveryWallMs < 2_000L) return
+        if (now - lastRecoveryWallMs < 1_800L) return
         lastRecoveryWallMs = now
 
         if (playbackError != null) {
@@ -2499,7 +2587,7 @@ fun AdFreeYouTubeVideoStage(
                     return
                 }
                 StreamRecoveryAction.RETRY_FORCE_HLS_MIME -> {
-                    if (!forceHlsMime && sessionRecoveryTotal < 6) {
+                    if (!forceHlsMime && sessionRecoveryTotal < 8) {
                         sessionRecoveryTotal += 1
                         forceHlsMime = true
                         showGestureFeedback("FORCING HLS (.M3U8)...", Icons.Rounded.LiveTv)
@@ -2508,7 +2596,7 @@ fun AdFreeYouTubeVideoStage(
                     }
                 }
                 StreamRecoveryAction.RETRY_ROTATE_HEADERS -> {
-                    if (!directVideoUrl.isNullOrBlank() && headerRetryIndex < 3 && sessionRecoveryTotal < 6) {
+                    if (!directVideoUrl.isNullOrBlank() && headerRetryIndex < 3 && sessionRecoveryTotal < 8) {
                         sessionRecoveryTotal += 1
                         headerRetryIndex += 1
                         showGestureFeedback("ROTATING HEADERS ($headerRetryIndex/3)...", Icons.Rounded.Refresh)
@@ -2520,7 +2608,7 @@ fun AdFreeYouTubeVideoStage(
             }
         }
 
-        if (sessionRecoveryTotal >= 6) {
+        if (sessionRecoveryTotal >= 8) {
             isBuffering = false
             exoPlayer.playWhenReady = false
             errorMessage = "$reason — tap Reload"
@@ -2540,14 +2628,14 @@ fun AdFreeYouTubeVideoStage(
             forceMergedAudioOverlay = false
             showGestureFeedback("SWITCHING TO ${variants[nextUntriedVariantIdx].label}", Icons.Rounded.HighQuality)
             prepareNativeMedia(preservePosition = true)
-        } else if (serverSwitchCount < 3 && !resolvedVideoId.isNullOrBlank()) {
+        } else if (serverSwitchCount < 4 && !resolvedVideoId.isNullOrBlank()) {
             if (failedClient.isNotBlank()) {
                 StreamClientReliabilityTracker.recordFailure(failedClient)
                 excludedClients = excludedClients + failedClient
             }
             serverSwitchCount += 1
             isBuffering = true
-            showGestureFeedback("REFRESHING SERVER ($serverSwitchCount/3)...", Icons.Rounded.Refresh)
+            showGestureFeedback("REFRESHING SERVER ($serverSwitchCount/4)...", Icons.Rounded.Refresh)
             reloadNonce += 1
         } else if (!audioOnlyMode && !resolvedStreams?.audioStreamUrl.isNullOrBlank()) {
             audioOnlyMode = true
@@ -2557,6 +2645,19 @@ fun AdFreeYouTubeVideoStage(
             isBuffering = false
             exoPlayer.playWhenReady = false
             errorMessage = "$reason — tap Reload"
+        }
+    }
+
+    // Reset recovery budgets after 12s of continuous healthy playback so long tracks never hit a lifetime cap
+    LaunchedEffect(isPlaying, streamKey) {
+        if (isPlaying) {
+            delay(12_000L)
+            if (isPlaying) {
+                sessionRecoveryTotal = 0
+                serverSwitchCount = 0
+                prematureEndRetryCount = 0
+                excludedClients = emptySet()
+            }
         }
     }
 
@@ -2589,7 +2690,7 @@ fun AdFreeYouTubeVideoStage(
                     val dur = exoPlayer.duration
                     val pos = maxOf(exoPlayer.currentPosition, positionMs)
                     val isPrematureDrop = dur > 20_000L && pos in 3_000L..(dur - 6_500L)
-                    if (isPrematureDrop && prematureEndRetryCount < 4) {
+                    if (isPrematureDrop && prematureEndRetryCount < 6) {
                         prematureEndRetryCount += 1
                         if (prematureEndRetryCount == 1) {
                             exoPlayer.seekTo(pos)
@@ -2722,12 +2823,14 @@ fun AdFreeYouTubeVideoStage(
 
         resolving = true
         var targetId = cleanInputId
+        var matchedOfficialVideo = true
         if (targetId.isNullOrBlank()) {
-            val found = withTimeoutOrNull(4500L) {
-                YouTubeMusicService.findVideoIdForTrack(cleanTitle, cleanArtist)
+            val found = withTimeoutOrNull(5000L) {
+                YouTubeMusicService.findBestOfficialVideoOrAudio(cleanTitle, cleanArtist)
             }
             if (myGen != ActiveNativePlayerCoordinator.currentGeneration()) return@LaunchedEffect
             targetId = found?.videoId
+            matchedOfficialVideo = found?.isVideo ?: false
             resolvedVideoId = targetId
         } else {
             resolvedVideoId = targetId
@@ -2748,7 +2851,7 @@ fun AdFreeYouTubeVideoStage(
                     videoId = targetId,
                     forceRefresh = reloadNonce > 0,
                     excludeClients = excludedClients,
-                    requireVideo = true
+                    requireVideo = matchedOfficialVideo
                 )
             }
             if (myGen != ActiveNativePlayerCoordinator.currentGeneration()) return@LaunchedEffect
@@ -2759,7 +2862,8 @@ fun AdFreeYouTubeVideoStage(
                 isBuffering = false
             } else {
                 val hasVideo = streams.videoVariants.isNotEmpty() || !streams.videoStreamUrl.isNullOrBlank()
-                audioOnlyMode = !hasVideo
+                // If no official MV / performance video exists, play Official Audio with the Album Cover deck
+                audioOnlyMode = !matchedOfficialVideo || !hasVideo
                 prepareNativeMedia(preservePosition = reloadNonce > 0)
             }
         } else {
