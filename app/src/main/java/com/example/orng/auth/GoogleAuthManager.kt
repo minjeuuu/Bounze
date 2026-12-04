@@ -61,6 +61,14 @@ data class GoogleAccountSnapshot(
     val isSignedIn: Boolean get() = uid.isNotBlank()
 }
 
+data class CloudHealthSnapshot(
+    val isReachable: Boolean,
+    val host: String,
+    val httpStatus: Int,
+    val latencyMs: Long,
+    val message: String
+)
+
 internal data class StoredAuthSession(
     val uid: String,
     val displayName: String,
@@ -92,11 +100,12 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 
 /**
  * Full-stack BOUNZE! Auth Manager supporting:
- * 1. Native Google OIDC via Jetpack Credential Manager (with SHA-256 nonce + 2-tier option fallback).
+ * 1. Native Google OIDC via Jetpack Credential Manager (SHA-256 nonce + 2-tier option fallback).
  * 2. Cloud Auth: ID-Token Exchange, OAuth 2.0 PKCE (`?code=...`), Implicit (`#access_token=...`),
- *    YouTube Music (`youtube.readonly`) provider token capture, Email/Password, and mutex-guarded
- *    automatic refresh token rotation.
- * 3. Automatic host normalization, typo repair, and pre-flight DNS/health checks to eliminate NXDOMAIN crashes.
+ *    YouTube Music (`youtube.readonly`) provider token capture, Email/Password auth, and
+ *    mutex-guarded automatic refresh token rotation.
+ * 3. Automatic host normalization, typo repair (`ufqtcbcxewldpchxrhsi.supabase.co`), and
+ *    pre-flight DNS/health checks to eliminate NXDOMAIN browser errors.
  * 4. Zero backend/key exposure to end users + NonCancellable sign-out cleanup.
  */
 object GoogleAuthManager {
@@ -121,8 +130,10 @@ object GoogleAuthManager {
     private const val OAUTH_REDIRECT_URI = "bounze://auth/callback"
     private const val YOUTUBE_READONLY_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
 
-    private const val VERIFIED_CLOUD_HOST = "ufqtcbcxewldpchxrhsi.supabase.co"
-    private const val DEFAULT_CLOUD_URL = "https://$VERIFIED_CLOUD_HOST"
+    const val VERIFIED_CLOUD_HOST = "ufqtcbcxewldpchxrhsi.supabase.co"
+    const val DEFAULT_CLOUD_URL = "https://$VERIFIED_CLOUD_HOST"
+    const val DEFAULT_REST_URL = "$DEFAULT_CLOUD_URL/rest/v1/"
+
     private val legacyTypoHostRegex = Regex("""ufqt[a-z0-9]{10,24}\.supabase\.co""", RegexOption.IGNORE_CASE)
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -149,7 +160,7 @@ object GoogleAuthManager {
 
     /**
      * Normalizes any backend URL and automatically repairs legacy misspelled hostnames
-     * (e.g., `ufqtebcxewldpchxrhsl.supabase.co` -> `ufqtcbcxewldpchxrhsi.supabase.co`).
+     * (e.g., `ufqtebcxeeldpchxrhsl.supabase.co` -> `ufqtcbcxewldpchxrhsi.supabase.co`).
      */
     fun normalizeSupabaseBaseUrl(rawUrl: String): String {
         val trimmed = rawUrl.trim()
@@ -172,6 +183,12 @@ object GoogleAuthManager {
                 .trimEnd('/')
         }
     }
+
+    fun getVerifiedBaseUrl(context: Context): String =
+        normalizeSupabaseBaseUrl(resolveSupabaseConfig(context)?.first ?: DEFAULT_CLOUD_URL)
+
+    fun getVerifiedRestBaseUrl(context: Context): String =
+        "${getVerifiedBaseUrl(context)}/rest/v1/"
 
     fun configureSupabase(context: Context, supabaseUrl: String, publishableKey: String) {
         val appCtx = context.applicationContext
@@ -323,10 +340,35 @@ object GoogleAuthManager {
             .apply()
     }
 
-    /**
-     * Verifies DNS resolution & cloud auth reachability before launching the browser.
-     * Never exposes internal backend provider names or raw hostnames to end users.
-     */
+    suspend fun verifyCloudConnection(context: Context): CloudHealthSnapshot = withContext(Dispatchers.IO) {
+        val cleanBase = getVerifiedBaseUrl(context)
+        val host = runCatching { Uri.parse(cleanBase).host.orEmpty() }.getOrDefault(VERIFIED_CLOUD_HOST)
+        val start = System.currentTimeMillis()
+        val dnsOk = runCatching { InetAddress.getAllByName(host).isNotEmpty() }.getOrDefault(false)
+        if (!dnsOk) {
+            return@withContext CloudHealthSnapshot(
+                isReachable = false,
+                host = host,
+                httpStatus = -1,
+                latencyMs = System.currentTimeMillis() - start,
+                message = "Unable to resolve BOUNZE! Cloud host"
+            )
+        }
+        val code = runCatching {
+            val req = Request.Builder().url("$cleanBase/auth/v1/health").get().build()
+            httpClient.newCall(req).execute().use { it.code }
+        }.getOrDefault(-1)
+        val latency = (System.currentTimeMillis() - start).coerceAtLeast(1L)
+        val ok = code in 200..299 || code == 401
+        CloudHealthSnapshot(
+            isReachable = ok,
+            host = host,
+            httpStatus = code,
+            latencyMs = latency,
+            message = if (ok) "Connected (${latency}ms)" else "Cloud returned HTTP $code"
+        )
+    }
+
     private suspend fun preflightCheckCloudAuthHost(baseUrl: String): Result<String> = withContext(Dispatchers.IO) {
         val cleanBase = normalizeSupabaseBaseUrl(baseUrl)
         val host = runCatching { Uri.parse(cleanBase).host.orEmpty() }.getOrDefault("")
@@ -372,7 +414,7 @@ object GoogleAuthManager {
             onError("Unable to open browser from current screen")
             return
         }
-        val baseUrl = normalizeSupabaseBaseUrl(resolveSupabaseConfig(appCtx)?.first ?: DEFAULT_CLOUD_URL)
+        val baseUrl = getVerifiedBaseUrl(appCtx)
         scope.launch {
             val check = preflightCheckCloudAuthHost(baseUrl)
             check.onSuccess { verifiedBase ->
@@ -388,6 +430,88 @@ object GoogleAuthManager {
                 }
             }.onFailure { err ->
                 onError(err.message ?: "BOUNZE! Cloud is currently unreachable")
+            }
+        }
+    }
+
+    suspend fun signInWithEmail(
+        context: Context,
+        email: String,
+        password: String
+    ): Result<GoogleAccountSnapshot> = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        appContextRef = appCtx
+        val cfg = resolveSupabaseConfig(appCtx)
+            ?: return@withContext Result.failure(IllegalStateException("Cloud sign-in is not configured"))
+        runCatching {
+            val bodyJson = JSONObject().apply {
+                put("email", email.trim())
+                put("password", password)
+            }
+            val req = Request.Builder()
+                .url("${cfg.first}/auth/v1/token?grant_type=password")
+                .header("apikey", cfg.second)
+                .header("Content-Type", "application/json")
+                .post(bodyJson.toString().toRequestBody(jsonMediaType))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val errMsg = runCatching { JSONObject(raw).optString("error_description").ifBlank { JSONObject(raw).optString("msg") } }.getOrDefault("")
+                    throw IllegalStateException(errMsg.ifBlank { "Invalid email or password" })
+                }
+                val session = parseCloudAuthResponse(raw, "")?.copy(provider = "email")
+                    ?: throw IllegalStateException("Could not parse account session")
+                saveSession(appCtx, session)
+                session.toSnapshot()
+            }
+        }
+    }
+
+    suspend fun signUpWithEmail(
+        context: Context,
+        email: String,
+        password: String,
+        displayName: String = ""
+    ): Result<GoogleAccountSnapshot> = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        appContextRef = appCtx
+        val cfg = resolveSupabaseConfig(appCtx)
+            ?: return@withContext Result.failure(IllegalStateException("Cloud sign-up is not configured"))
+        runCatching {
+            val bodyJson = JSONObject().apply {
+                put("email", email.trim())
+                put("password", password)
+                if (displayName.isNotBlank()) {
+                    put("data", JSONObject().put("full_name", displayName.trim()))
+                }
+            }
+            val req = Request.Builder()
+                .url("${cfg.first}/auth/v1/signup")
+                .header("apikey", cfg.second)
+                .header("Content-Type", "application/json")
+                .post(bodyJson.toString().toRequestBody(jsonMediaType))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val errMsg = runCatching { JSONObject(raw).optString("msg").ifBlank { JSONObject(raw).optString("error_description") } }.getOrDefault("")
+                    throw IllegalStateException(errMsg.ifBlank { "Sign-up failed (HTTP ${resp.code})" })
+                }
+                val session = parseCloudAuthResponse(raw, "")?.copy(provider = "email")
+                    ?: StoredAuthSession(
+                        uid = "pending_${UUID.randomUUID().toString().take(8)}",
+                        displayName = displayName.ifBlank { email.substringBefore('@') },
+                        email = email.trim(),
+                        photoUrl = null,
+                        idToken = "",
+                        accessToken = "",
+                        refreshToken = "",
+                        expiresAtEpochSec = 0L,
+                        provider = "email"
+                    )
+                saveSession(appCtx, session)
+                session.toSnapshot()
             }
         }
     }
@@ -585,9 +709,9 @@ object GoogleAuthManager {
     }
 
     /**
-     * Handles BOTH OAuth redirect formats on `bounze://auth/callback`:
-     * 1. PKCE Authorization Code (`bounze://auth/callback?code=...`) -> exchanges with stored `code_verifier`.
-     * 2. Implicit Token Fragment (`bounze://auth/callback#access_token=...&provider_token=...`).
+     * Handles BOTH OAuth redirect formats on `bounze://auth/callback` and `bounze://oauth/callback`:
+     * 1. PKCE Authorization Code (`?code=...`) -> exchanges with stored `code_verifier`.
+     * 2. Implicit Token Fragment (`#access_token=...&provider_token=...`).
      */
     fun handleOAuthCallbackUri(
         context: Context,
@@ -595,7 +719,12 @@ object GoogleAuthManager {
         scope: CoroutineScope,
         onAuthSuccess: (GoogleAccountSnapshot) -> Unit
     ): Boolean {
-        if (uri == null || uri.scheme != "bounze" || uri.host != "auth") return false
+        if (uri == null) return false
+        val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+        val host = uri.host?.lowercase(Locale.US).orEmpty()
+        if ((scheme != "bounze" && scheme != "com.anmnso.bounze") || (host != "auth" && host != "oauth")) {
+            return false
+        }
         val appCtx = context.applicationContext
         appContextRef = appCtx
 
@@ -631,14 +760,29 @@ object GoogleAuthManager {
         scope.launch {
             val claims = decodeJwtPayload(accessToken)
             val userMeta = claims?.optJSONObject("user_metadata")
-            val uid = claims?.optString("sub").orEmpty().ifBlank { "bz_${UUID.randomUUID().toString().take(12)}" }
-            val email = claims?.optString("email").orEmpty()
-            val name = userMeta?.optString("full_name")?.takeIf { it.isNotBlank() }
+            var uid = claims?.optString("sub").orEmpty().ifBlank { "bz_${UUID.randomUUID().toString().take(12)}" }
+            var email = claims?.optString("email").orEmpty()
+            var name = userMeta?.optString("full_name")?.takeIf { it.isNotBlank() }
                 ?: userMeta?.optString("name")?.takeIf { it.isNotBlank() }
                 ?: email.substringBefore('@').ifBlank { "BOUNZE Listener" }
-            val photo = userMeta?.optString("avatar_url")?.takeIf { it.isNotBlank() }
+            var photo = userMeta?.optString("avatar_url")?.takeIf { it.isNotBlank() }
                 ?: userMeta?.optString("picture")?.takeIf { it.isNotBlank() }
             val exp = claims?.optLong("exp", 0L) ?: 0L
+
+            if (email.isBlank() || name == "BOUNZE Listener") {
+                val hydrated = fetchUserProfileFromCloud(appCtx, accessToken)
+                if (hydrated != null) {
+                    uid = hydrated.optString("id").ifBlank { uid }
+                    email = hydrated.optString("email").ifBlank { email }
+                    val hMeta = hydrated.optJSONObject("user_metadata")
+                    name = hMeta?.optString("full_name")?.takeIf { it.isNotBlank() }
+                        ?: hMeta?.optString("name")?.takeIf { it.isNotBlank() }
+                        ?: name
+                    photo = hMeta?.optString("avatar_url")?.takeIf { it.isNotBlank() }
+                        ?: hMeta?.optString("picture")?.takeIf { it.isNotBlank() }
+                        ?: photo
+                }
+            }
 
             val session = StoredAuthSession(
                 uid = uid,
@@ -658,6 +802,23 @@ object GoogleAuthManager {
         }
         return true
     }
+
+    private suspend fun fetchUserProfileFromCloud(context: Context, accessToken: String): JSONObject? =
+        withContext(Dispatchers.IO) {
+            val cfg = resolveSupabaseConfig(context) ?: return@withContext null
+            runCatching {
+                val req = Request.Builder()
+                    .url("${cfg.first}/auth/v1/user")
+                    .header("apikey", cfg.second)
+                    .header("Authorization", "Bearer $accessToken")
+                    .get()
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    JSONObject(resp.body?.string().orEmpty())
+                }
+            }.getOrNull()
+        }
 
     fun signOut(
         credentialManager: CredentialManager,
@@ -1099,6 +1260,15 @@ class YouTubeCloudRepository(context: Context) {
             Log.e(TAG, "Save track failed: ${e.message}")
             Result.failure(e)
         }
+    }
+
+    suspend fun batchSaveTracks(items: List<YtMusicItem>): Result<Int> = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext Result.success(0)
+        var saved = 0
+        for (item in items) {
+            if (saveTrack(item).isSuccess) saved++
+        }
+        Result.success(saved)
     }
 
     suspend fun removeTrack(videoId: String): Result<Unit> = withContext(Dispatchers.IO) {
