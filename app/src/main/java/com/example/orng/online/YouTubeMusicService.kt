@@ -1656,28 +1656,15 @@ object YouTubeMusicService {
         val clientIdHeader: String,
         val userAgent: String,
         val extraFields: Map<String, Any> = emptyMap(),
-        val thirdPartyEmbedUrl: String? = null
+        val thirdPartyEmbedUrl: String? = null,
+        val playerParams: String? = null
     )
 
     // ANDROID_VR_171 leads so progressive/adaptive streams use unlimited chunked recovery,
     // with IOS/TVHTML5/WEB_EMBEDDED/VISIONOS as instant parallel backups.
     private val playerProfiles = listOf(
         InnerTubeClientProfile(
-            profileKey = "ANDROID_VR_171",
-            clientName = "ANDROID_VR",
-            clientVersion = "1.71.26",
-            clientIdHeader = "28",
-            userAgent = ANDROID_VR_UA,
-            extraFields = mapOf(
-                "deviceMake" to "Oculus",
-                "deviceModel" to "Quest 3",
-                "androidSdkVersion" to 32,
-                "osName" to "Android",
-                "osVersion" to "12L"
-            )
-        ),
-        InnerTubeClientProfile(
-            profileKey = "IOS",
+            profileKey = "IOS_2AMB",
             clientName = "IOS",
             clientVersion = "20.14.2",
             clientIdHeader = "5",
@@ -1687,7 +1674,23 @@ object YouTubeMusicService {
                 "deviceModel" to "iPhone16,2",
                 "osName" to "iPhone",
                 "osVersion" to "18.4.0.22E240"
-            )
+            ),
+            playerParams = "2AMB"
+        ),
+        InnerTubeClientProfile(
+            profileKey = "ANDROID_2AMB",
+            clientName = "ANDROID",
+            clientVersion = "20.10.38",
+            clientIdHeader = "3",
+            userAgent = "com.google.android.youtube/20.10.38 (Linux; U; Android 15; Pixel 9) gzip",
+            extraFields = mapOf(
+                "deviceMake" to "Google",
+                "deviceModel" to "Pixel 9",
+                "androidSdkVersion" to 35,
+                "osName" to "Android",
+                "osVersion" to "15"
+            ),
+            playerParams = "2AMB"
         ),
         InnerTubeClientProfile(
             profileKey = "TVHTML5_EMBED",
@@ -1716,21 +1719,8 @@ object YouTubeMusicService {
                 "deviceModel" to "RealityDevice14,1",
                 "osName" to "visionOS",
                 "osVersion" to "2.0"
-            )
-        ),
-        InnerTubeClientProfile(
-            profileKey = "ANDROID_VR_165",
-            clientName = "ANDROID_VR",
-            clientVersion = "1.65.10",
-            clientIdHeader = "28",
-            userAgent = ANDROID_VR_LEGACY_UA,
-            extraFields = mapOf(
-                "deviceMake" to "Oculus",
-                "deviceModel" to "Quest 3",
-                "androidSdkVersion" to 32,
-                "osName" to "Android",
-                "osVersion" to "12L"
-            )
+            ),
+            playerParams = "2AMB"
         ),
         InnerTubeClientProfile(
             profileKey = "ANDROID_MUSIC",
@@ -1738,7 +1728,8 @@ object YouTubeMusicService {
             clientVersion = "7.29.52",
             clientIdHeader = "21",
             userAgent = "com.google.android.apps.youtube.music/7.29.52 (Linux; U; Android 14) gzip",
-            extraFields = mapOf("androidSdkVersion" to 34, "osName" to "Android", "osVersion" to "14")
+            extraFields = mapOf("androidSdkVersion" to 34, "osName" to "Android", "osVersion" to "14"),
+            playerParams = "2AMB"
         )
     )
 
@@ -1760,6 +1751,9 @@ object YouTubeMusicService {
             .put("contentCheckOk", true)
             .put("racyCheckOk", true)
             .put("context", contextObj)
+        profile.playerParams?.takeIf { it.isNotBlank() }?.let { p ->
+            payload.put("params", p)
+        }
 
         val headers = mapOf(
             "X-YouTube-Client-Name" to profile.clientIdHeader,
@@ -1891,7 +1885,7 @@ object YouTubeMusicService {
 
         val hls = streaming.optString("hlsManifestUrl").takeIf { it.startsWith("http") }
         val sortedMuxed = muxedVariants.sortedByDescending { it.height * 10 + it.bitrateKbps }
-        val preferHlsFirst = hls != null && (clientKey == "IOS" || clientKey == "VISIONOS")
+        val preferHlsFirst = hls != null && (clientKey.startsWith("IOS") || clientKey == "VISIONOS")
         if (bestAudio == null) bestAudio = hls ?: sortedMuxed.firstOrNull()?.videoUrl
 
         val hlsVariant = hls?.let {
@@ -1934,7 +1928,7 @@ object YouTubeMusicService {
 
         YtResolvedStreams(
             videoId = videoId,
-            audioStreamUrl = if (preferHlsFirst && bestAudio == null) hls else bestAudio,
+            audioStreamUrl = if (preferHlsFirst) hls else bestAudio,
             videoStreamUrl = primaryVideo,
             title = details?.optString("title").orEmpty(),
             artist = details?.optString("author").orEmpty(),
