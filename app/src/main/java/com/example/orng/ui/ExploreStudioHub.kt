@@ -301,6 +301,7 @@ fun ExploreStudioHub(
 ) {
     val tokens = LocalOrngTokens.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val safeTop = rememberSafeEdgeTopPadding()
     val targetLangCode = settings.lyricsTranslationTargetLang.ifBlank { "en" }
     var activeDestination by remember { mutableStateOf<ExploreDestination?>(requestedDestination) }
@@ -478,7 +479,7 @@ fun ExploreStudioHub(
 
                     ExploreDestination.SETTINGS -> LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 156.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = navBarBottom + 200.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item {
@@ -515,7 +516,7 @@ fun ExploreStudioHub(
                 modifier = Modifier
                     .fillMaxSize()
                     .brutalElasticOverscroll(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = 160.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = navBarBottom + 200.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
@@ -952,7 +953,6 @@ private fun WorldwideCountryPickerModal(
             0
         } else {
             letterToIndex[letter] ?: run {
-                // Find the closest next available letter if this letter has no countries
                 var fallback: Int? = null
                 for (nextCh in letter..'Z') {
                     val found = letterToIndex[nextCh]
@@ -1054,7 +1054,7 @@ private fun WorldwideCountryPickerModal(
                             }
                         }
 
-                        // Vertical A–Z Side Slider Rail (no horizontal scroll!)
+                        // Vertical A–Z Side Slider Rail (no horizontal scroll)
                         if (filter.isBlank()) {
                             Column(
                                 modifier = Modifier
@@ -1113,7 +1113,7 @@ private fun WorldwideCountryPickerModal(
                     }
 
                     // Floating Letter Preview Bubble while scrubbing the side slider
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = scrubbedLetter != null,
                         enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(90)),
                         exit = scaleOut(tween(120)) + fadeOut(tween(120)),
@@ -1169,6 +1169,7 @@ private fun LiveWebRadioScreen(
     onShowToast: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val scope = rememberCoroutineScope()
     val genrePacks = remember { BounzeOnlineService.radioGenrePacks }
 
@@ -1385,7 +1386,7 @@ private fun LiveWebRadioScreen(
         modifier = Modifier
             .fillMaxSize()
             .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 156.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = navBarBottom + 200.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -2305,6 +2306,7 @@ private fun AestheticLiveTvScreen(
     onShowToast: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val scope = rememberCoroutineScope()
     val categories = remember { BounzeOnlineService.iptvCategories }
     val providerOptions = remember { BounzeOnlineService.iptvProviderOptions }
@@ -2427,7 +2429,7 @@ private fun AestheticLiveTvScreen(
         modifier = Modifier
             .fillMaxSize()
             .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 156.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = navBarBottom + 200.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         activeChannel?.let { ch ->
