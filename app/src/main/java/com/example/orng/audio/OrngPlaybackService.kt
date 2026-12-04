@@ -65,6 +65,8 @@ import com.example.orng.data.parseFloatList
 import com.example.orng.online.ActiveNativePlayerCoordinator
 import com.example.orng.online.OkHttpStreamDataSource
 import com.example.orng.online.YouTubeChunkedDataSource
+import com.example.orng.wearable.SmartwatchDisplayBridge
+import com.example.orng.wearable.WatchTrackPayload
 import com.example.orng.widgets.WidgetSyncManager
 import com.example.ui.theme.OrngThemes
 import com.google.common.collect.ImmutableList
@@ -370,6 +372,9 @@ class OrngPlaybackService : MediaSessionService() {
         ensureNotificationIcons()
         registerAudioRoutingReceiver()
         initWifiLock()
+        SmartwatchDisplayBridge.initialize(applicationContext) {
+            pushArtworkToSessionAndNotification()
+        }
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -1849,6 +1854,23 @@ class OrngPlaybackService : MediaSessionService() {
         lastSyncedArtist = resolvedArtist
         lastSyncedPlaying = isPlaying
 
+        runCatching {
+            SmartwatchDisplayBridge.pushPlaybackSync(
+                context = applicationContext,
+                payload = WatchTrackPayload(
+                    trackId = player.currentMediaItem?.mediaId.orEmpty(),
+                    title = resolvedTitle,
+                    artist = resolvedArtist,
+                    album = player.mediaMetadata.albumTitle?.toString().orEmpty(),
+                    durationMs = player.duration.coerceAtLeast(0L),
+                    positionMs = player.currentPosition.coerceAtLeast(0L),
+                    isPlaying = isPlaying,
+                    playbackSpeed = player.playbackParameters.speed,
+                    isKaraokeActive = karaokeProcessor.getConfig().strength > 0.1f,
+                    isLiveRadio = player.currentMediaItem?.mediaId?.startsWith("stream_") == true
+                )
+            )
+        }
         serviceScope.launch {
             runCatching {
                 WidgetSyncManager.syncFromService(
@@ -1892,6 +1914,7 @@ class OrngPlaybackService : MediaSessionService() {
         }
         runCatching { streamOkHttpClient.connectionPool.evictAll() }
         AudioAnalysisBus.reset()
+        SmartwatchDisplayBridge.release(applicationContext)
         super.onDestroy()
     }
 }
