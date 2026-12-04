@@ -174,19 +174,104 @@ private object TranslationEndpointTracker {
 }
 
 /**
- * Morphological, Substring, Phonotactic, Ejective & Digraph Disambiguator:
+ * Morphological, Orthographic, Substring, Phonotactic, Ejective & Digraph Disambiguator:
  * Accurately identifies BOTH native Latin languages and Romanized Non-Latin scripts
- * (Greeklish, Romanized Korean, Romaji, Pinyin, Arabizi, Hinglish, Cyrillic transliterations,
- * Georgian ejectives, Armenian aspirates) before any network request is made.
+ * (Kazakh 2021 Latin + BGN/PCGN, Armenian Western/Eastern Romanization, Georgian ejectives,
+ * Greeklish, Romanized Korean, Romaji, Pinyin, Arabizi, Hinglish, and Cyrillic transliterations)
+ * before any network request is made.
  */
 private object MorphologicalLanguageScorer {
 
     fun scoreMorphology(lang: String, rawTokens: List<String>, normTokens: List<String>): Int {
         var score = 0
         when (lang) {
+            "kk" -> {
+                var hasKazakhSpecChar = false
+                for (t in rawTokens) {
+                    // Kazakh 2021 Latin Alphabet signature characters: ä, ğ, q, ñ, ö, ü, ş, ı, ń, ú, ý
+                    if (t.contains('ğ') || t.contains('ñ') || t.contains('ń') || t.contains('ä') || t.contains('q')) {
+                        score += 8
+                        hasKazakhSpecChar = true
+                    }
+                    if ((t.contains('ş') || t.contains('ı') || t.contains('ö') || t.contains('ü')) &&
+                        (t.contains('q') || t.contains('ğ') || t.contains('ñ') || t.contains('ä') ||
+                            t.endsWith("ıñ") || t.endsWith("iñ") || t.endsWith("ın") || t.endsWith("in") ||
+                            t.endsWith("ğan") || t.endsWith("gen") || t.endsWith("qan") || t.endsWith("ken") ||
+                            t.endsWith("lıq") || t.endsWith("lik") || t.endsWith("dıq") || t.endsWith("dik"))
+                    ) {
+                        score += 9
+                        hasKazakhSpecChar = true
+                    }
+                    // Kazakh vowel harmony & possessive/genitive/participle suffixes
+                    if (t.endsWith("ıñ") || t.endsWith("iñ") || t.endsWith("nıñ") || t.endsWith("niñ") ||
+                        t.endsWith("dıñ") || t.endsWith("diñ") || t.endsWith("tıñ") || t.endsWith("tiñ") ||
+                        t.endsWith("ğan") || t.endsWith("gen") || t.endsWith("qan") || t.endsWith("ken") ||
+                        t.endsWith("lıq") || t.endsWith("lik") || t.endsWith("sıñ") || t.endsWith("siñ") ||
+                        t.endsWith("sın") || t.endsWith("sin") || t.endsWith("dey") || t.endsWith("day")
+                    ) {
+                        if (t.length >= 4) score += 7
+                    }
+                    // Kazakh BGN/PCGN & Latin roots
+                    if (t.startsWith("zh") || t.startsWith("ş") || t.startsWith("sh") ||
+                        t.endsWith("myn") || t.endsWith("syn") || t.endsWith("dar") ||
+                        t.endsWith("der") || t.endsWith("lar") || t.endsWith("ler") ||
+                        t.endsWith("tar") || t.endsWith("ter")
+                    ) {
+                        if (t.length >= 4) score += 4
+                    }
+                }
+                if (hasKazakhSpecChar) score += 10
+            }
+            "hy", "hyw" -> {
+                for (t in rawTokens) {
+                    // Armenian Western/Eastern Romanization signature clusters:
+                    // kh-, -nq, -nk, -tq, -tk, -ner, -er, -utyun, -em, -es, -enk, -eq, -um, -ts-, -dz-, -gh-
+                    if (t.contains("ch'") || t.contains("p'") || t.contains("k'") || t.contains("t'") || t.contains("ts'")) {
+                        score += 7
+                    }
+                    if (t.startsWith("kh") || t.startsWith("gh") || t.startsWith("ts") || t.startsWith("dz")) {
+                        if (t.length >= 4) score += 5
+                    }
+                    if (t.endsWith("nq") || t.endsWith("nk") || t.endsWith("ner") || t.endsWith("utyun") ||
+                        t.endsWith("ut'yun") || t.endsWith("totsi") || t.endsWith("anum") || t.endsWith("vum") ||
+                        t.endsWith("em") || t.endsWith("es") || t.endsWith("um") || t.endsWith("erk") || t.endsWith("erq")
+                    ) {
+                        if (t.length >= 4) score += 6
+                    }
+                }
+                for (t in normTokens) {
+                    if (t == "ari" || t == "irar" || t == "het" || t == "khaganq" || t == "khagank" ||
+                        t == "mer" || t == "tanq" || t == "tank" || t == "pahmtotsi" || t == "taknvum" ||
+                        t == "kem" || t == "em" || t == "ko" || t == "qo" || t == "achkerk" || t == "achqerq" ||
+                        t == "mi" || t == "bakir" || t == "batsir" || t == "sirum" || t == "menq" || t == "menk" ||
+                        t == "qez" || t == "kez" || t == "indz" || t == "gisher" || t == "arev" || t == "luys" ||
+                        t == "kyanq" || t == "kyank" || t == "hogi" || t == "yeraz" || t == "barev" || t == "uzum"
+                    ) {
+                        score += 9
+                    }
+                }
+            }
+            "ka" -> {
+                for (t in rawTokens) {
+                    if (t.contains("t'") || t.contains("ts'") || t.contains("ch'") || t.contains("p'") || t.contains("k'") || t.contains("q'")) {
+                        score += 6
+                    }
+                    // Distinctive Georgian consonant clusters (tskh, mshv, varsk, tskh, grdzn, tsv, tkv, chv, zgh)
+                    if (t.contains("tskh") || t.contains("mshv") || t.contains("varsk") ||
+                        t.contains("grdzn") || t.contains("tkv") || t.contains("chv") || t.contains("zgh") ||
+                        t.contains("tsv") || t.contains("samq") || t.contains("dedam")
+                    ) {
+                        score += 8
+                    }
+                    if (t.endsWith("shi") || t.endsWith("ebis") || t.endsWith("oba") || t.endsWith("ebi") ||
+                        t.endsWith("ebs") || t.endsWith("ebze") || t.endsWith("pers") || t.endsWith("it")
+                    ) {
+                        if (t.length >= 5) score += 3
+                    }
+                }
+            }
             "el" -> {
                 for (t in normTokens) {
-                    // Greeklish verb endings (-oudo, -izo, -azo, -evo, -ono, -ao, -ome, -ete, -oun)
                     if ((t.endsWith("oudo") || t.endsWith("izo") || t.endsWith("azo") ||
                         t.endsWith("evo") || t.endsWith("ono") || t.endsWith("gelo") ||
                         t.endsWith("ome") || t.endsWith("oume") || t.endsWith("ete") ||
@@ -194,7 +279,6 @@ private object MorphologicalLanguageScorer {
                     ) {
                         score += 5
                     }
-                    // Characteristic Greeklish vowel clusters & digraphs (ou, oi, ei, ai, ch, th, ps, ks, mp, nt, gk)
                     if (t.contains("ou") && t.length >= 4) score += 3
                     if (t.contains("ch") && (t.startsWith("ch") || t.contains("echo") || t.contains("choro") || t.contains("cham"))) {
                         score += 4
@@ -205,7 +289,6 @@ private object MorphologicalLanguageScorer {
                     if (t.endsWith("iki") || t.endsWith("aki") || t.endsWith("oula") || t.endsWith("os") || t.endsWith("is") || t.endsWith("as")) {
                         if (t.length >= 5) score += 2
                     }
-                    // Exact high-frequency Greeklish function words & lyric roots
                     if (t == "tha" || t == "ke" || t == "kai" || t == "echo" || t == "eho" ||
                         t == "pantote" || t == "tragoudo" || t == "mousiki" || t == "choro" ||
                         t == "horo" || t == "gelo" || t == "zoi" || t == "chamogela" ||
@@ -276,26 +359,6 @@ private object MorphologicalLanguageScorer {
                     if (t == "chto" || t == "kak" || t == "tolko" || t == "vsegda" || t == "lyublyu" || t == "serdtse" || t == "tebya" || t == "menya") score += 5
                 }
             }
-            "ka" -> {
-                for (t in rawTokens) {
-                    if (t.contains("t'") || t.contains("ts'") || t.contains("ch'") || t.contains("p'") || t.contains("k'") || t.contains("q'")) {
-                        score += 6
-                    }
-                    if (t.contains("gh") || t.contains("kh") || t.contains("tskh") || t.contains("mshv") || t.contains("varsk")) {
-                        score += 5
-                    }
-                    if (t.endsWith("shi") || t.endsWith("ebis") || t.endsWith("oba") || t.endsWith("ebi") || t.endsWith("ebs") || t.endsWith("ebze") || t.endsWith("pers")) {
-                        score += 3
-                    }
-                }
-            }
-            "hy", "hyw" -> {
-                for (t in rawTokens) {
-                    if (t.contains("ch'") || t.contains("p'") || t.contains("k'") || t.contains("t'") || t.endsWith("utyun") || t.endsWith("er") || t.endsWith("um") || t.endsWith("anq")) {
-                        if (t.length >= 4) score += 4
-                    }
-                }
-            }
             "tl" -> {
                 for (t in normTokens) {
                     if ((t.startsWith("nag") || t.startsWith("mag") || t.startsWith("nakiki") ||
@@ -344,28 +407,31 @@ private object MorphologicalLanguageScorer {
                     if (t == "inaro" || t == "komon" || t == "panon" || t == "angapo" || t == "agew" || t == "natan" || t == "bitewen") score += 6
                 }
             }
-            "kk" -> {
-                for (t in normTokens) {
-                    if (t.startsWith("zh") || t.endsWith("myn") || t.endsWith("syn") || t.endsWith("dar") || t.endsWith("der") || t.endsWith("lar")) {
-                        if (t.length >= 5) score += 4
-                    }
-                }
-            }
             "tr" -> {
-                for (t in rawTokens) {
-                    if (t.contains('ğ') || t.contains('ş') || t.contains('ı') || t.endsWith("yorum") || t.endsWith("sin") || t.endsWith("lar")) {
-                        score += 4
+                // Penalize Turkish if Kazakh-exclusive characters (q, ñ, ń, ä, ğ+q) are present
+                val hasKazakhOrtho = rawTokens.any { it.contains('q') || it.contains('ñ') || it.contains('ń') || it.contains('ä') }
+                if (!hasKazakhOrtho) {
+                    for (t in rawTokens) {
+                        if (t.contains('ğ') || t.contains('ş') || t.contains('ı') || t.endsWith("yorum") || t.endsWith("sin") || t.endsWith("lar")) {
+                            score += 4
+                        }
                     }
                 }
             }
             "az" -> {
-                for (t in rawTokens) {
-                    if (t.contains('ə') || t.endsWith("irəm") || t.endsWith("sən") || t.endsWith("lər")) score += 6
+                val hasKazakhOrtho = rawTokens.any { it.contains('q') && (it.contains('ñ') || it.contains('ń') || it.contains('ä') || it.contains('ğ')) }
+                if (!hasKazakhOrtho) {
+                    for (t in rawTokens) {
+                        if (t.contains('ə') || t.endsWith("irəm") || t.endsWith("sən") || t.endsWith("lər")) score += 6
+                    }
                 }
             }
             "es" -> {
+                // Only score 'ñ' as Spanish when not accompanied by Kazakh letters (q, ş, ğ, ı, ä, ö, ü)
+                val hasKazakhOrtho = rawTokens.any { it.contains('q') || it.contains('ş') || it.contains('ğ') || it.contains('ı') || it.contains('ä') }
                 for (t in rawTokens) {
-                    if (t.contains('ñ') || t.endsWith("ción") || t.endsWith("cion") || t.endsWith("ando") || t.endsWith("iendo") || t == "que" || t == "por" || t == "para") score += 4
+                    if (!hasKazakhOrtho && t.contains('ñ')) score += 4
+                    if (t.endsWith("ción") || t.endsWith("cion") || t.endsWith("ando") || t.endsWith("iendo") || t == "que" || t == "por" || t == "para") score += 4
                 }
             }
             "pt" -> {
@@ -1575,7 +1641,7 @@ object LyricsTranslator {
         "bahagia" to PolyglotTokenEntry("id", "", "Happiness"),
         "harapan" to PolyglotTokenEntry("id", "", "Hope"),
 
-        // Georgian / Armenian / Slavic / Greek / African
+        // Georgian / Armenian / Slavic / Greek / African / Kazakh
         "sinatle" to PolyglotTokenEntry("ka", "სინათლე", "Light"),
         "sikharuli" to PolyglotTokenEntry("ka", "სიხარული", "Joy"),
         "siyvaruli" to PolyglotTokenEntry("ka", "სიყვარული", "Love"),
@@ -1600,15 +1666,19 @@ object LyricsTranslator {
         "furaha" to PolyglotTokenEntry("sw", "", "Joy"),
         "nuru" to PolyglotTokenEntry("sw", "", "Light"),
         "amani" to PolyglotTokenEntry("sw", "", "Peace"),
-        "ubuntu" to PolyglotTokenEntry("zu", "", "Humanity")
+        "ubuntu" to PolyglotTokenEntry("zu", "", "Humanity"),
+        "zhurek" to PolyglotTokenEntry("kk", "жүрек", "Heart"),
+        "arman" to PolyglotTokenEntry("kk", "арман", "Dream"),
+        "mahabbat" to PolyglotTokenEntry("kk", "махаббат", "Love")
     )
 
-    // č, š, ž, ć, đ intentionally excluded so Serbian/Montenegrin/Macedonian reach Cyrillic restoration
+    // č, š, ž, ć, đ intentionally excluded so Serbian/Montenegrin/Macedonian reach Cyrillic restoration.
+    // ä, ö, ü, ñ, ş, ğ, ı, ń, ú, ý intentionally excluded so Kazakh 2021 Latin reaches Cyrillic restoration.
     private val latinExclusiveDiacritics = setOf(
-        'á', 'é', 'í', 'ó', 'ú', 'à', 'è', 'ì', 'ò', 'ù', 'â', 'ê', 'î', 'ô', 'û',
-        'ä', 'ë', 'ï', 'ö', 'ü', 'ã', 'õ', 'ñ', 'ç', 'ß', 'å', 'ø', 'æ', 'ð', 'þ',
-        'ł', 'ą', 'ę', 'ś', 'ź', 'ż', 'ń', 'ř', 'ě', 'ů', 'ő', 'ű',
-        'ă', 'ș', 'ț', 'ğ', 'ş', 'ı', 'ơ', 'ư', 'ệ', 'ộ', 'ả', 'ạ', 'ấ', 'ầ', 'ễ', 'ə'
+        'á', 'é', 'í', 'ó', 'à', 'è', 'ì', 'ò', 'ù', 'â', 'ê', 'î', 'ô', 'û',
+        'ë', 'ï', 'ã', 'õ', 'ç', 'ß', 'å', 'ø', 'æ', 'ð', 'þ',
+        'ł', 'ą', 'ę', 'ś', 'ź', 'ż', 'ř', 'ě', 'ů', 'ő', 'ű',
+        'ă', 'ș', 'ț', 'ơ', 'ư', 'ệ', 'ộ', 'ả', 'ạ', 'ấ', 'ầ', 'ễ', 'ə'
     )
 
     private val inputToolsCodeMap = mapOf(
@@ -1867,6 +1937,28 @@ object LyricsTranslator {
     )
 
     private val romanizedNonLatinLangHints: List<Pair<String, Set<String>>> = listOf(
+        "kk" to setOf(
+            // Kazakh 2021 Latin Alphabet & BGN/PCGN Romanization
+            "qayta", "oralmas", "balalıq", "balalyq", "şağıñ", "şagyñ", "shagyn", "anaşıñnıñ",
+            "anashynnyn", "jılwıñ", "jyluyn", "zhyluyn", "umıtpadıñ", "umytpadyn", "är", "ar",
+            "küniñ", "kunin", "bügindey", "bugindey", "bolsın", "bolsyn", "qaşan", "qashan",
+            "şwaqqa", "shuaqqa", "tolı", "toly", "kezderiñ", "kezderin", "esiñde", "esinde",
+            "qalğan", "qalgan", "tağdırıñ", "tagdyryn", "öziñe", "ozine", "sen", "sender",
+            "zhurek", "jurek", "zhuregim", "juregim", "arman", "armanym", "armanyng",
+            "armanynnan", "alem", "alemdi", "mahabbat", "suyemin", "suiemin", "zhuldyz", "juldyz",
+            "aspan", "omirim", "bakytty", "bakyt", "zhanym", "janym", "zhandy", "mening", "sening",
+            "bolady", "bolsa", "bolmay", "kerek", "zhok", "zhoq", "birge", "alga", "algha",
+            "zharq", "zharqyn", "zharyq", "qazaq", "kazak", "dostarym", "erkin", "qanat", "samga"
+        ),
+        "hy" to setOf(
+            "sirts", "sirty", "sirum", "sirel", "sirelis", "sirov", "menq", "menk", "duq", "nranq",
+            "qez", "kez", "indz", "dzez", "irar", "kianq", "kyanq", "kyank", "kyanqs", "luys",
+            "luysy", "luysery", "gisher", "arev", "ashxarh", "ashkharh", "chka", "chkar", "chuni",
+            "hogi", "hogis", "achqer", "achqery", "achker", "achkerk", "yeraz", "misht", "inchu", "barev",
+            "gnum", "uzum", "karot", "hayastan", "qami", "tkhur", "urakh", "miayn", "astgh",
+            "ari", "het", "khaganq", "khagank", "mer", "tanq", "tank", "pahmtotsi", "taknvum",
+            "kem", "ko", "qo", "mi", "bakir", "batsir", "lusiny", "lusine", "senyakum", "katakum"
+        ),
         "el" to setOf(
             "thelo", "thelw", "agapi", "agaph", "kardia", "nyxta", "nichta", "nyhta", "panta",
             "twra", "tora", "einai", "ine", "poso", "sagapo", "ksero", "xero", "psichi", "psihi",
@@ -1940,20 +2032,6 @@ object LyricsTranslator {
             "sizmrebs", "tsaighebs", "datovebs", "isev", "dadis", "qoveldghe", "kalakshi", "mze",
             "sakhuravebze", "chagkideb", "khels", "tskhovreba", "mshvenieria", "musika", "paravs"
         ),
-        "hy" to setOf(
-            "sirts", "sirty", "sirum", "sirel", "sirelis", "sirov", "menq", "menk", "duq", "nranq",
-            "qez", "kez", "indz", "dzez", "irar", "kianq", "kyanq", "kyank", "kyanqs", "luys",
-            "luysy", "luysery", "gisher", "arev", "ashxarh", "ashkharh", "chka", "chkar", "chuni",
-            "hogi", "hogis", "achqer", "achqery", "achker", "yeraz", "misht", "inchu", "barev",
-            "gnum", "uzum", "karot", "hayastan", "qami", "tkhur", "urakh", "miayn", "astgh"
-        ),
-        "kk" to setOf(
-            "sender", "zhurek", "jurek", "zhuregim", "juregim", "arman", "armanym", "armanyng",
-            "armanynnan", "alem", "alemdi", "mahabbat", "suyemin", "suiemin", "zhuldyz", "juldyz",
-            "aspan", "omirim", "bakytty", "bakyt", "zhanym", "janym", "zhandy", "mening", "sening",
-            "bolady", "bolsyn", "bolsa", "bolmay", "kerek", "zhok", "zhoq", "birge", "alga", "algha",
-            "zharq", "zharqyn", "zharyq", "qazaq", "kazak", "dostarym", "erkin", "qanat", "samga"
-        ),
         "ce" to setOf("hwo", "hwan", "bezam", "noxchi", "nokhchi", "noxchiycho", "marshalla", "barkalla"),
         "ko" to setOf(
             "sarang", "saranghae", "neoreul", "naega", "neoga", "geudae", "jigeum", "bogo",
@@ -1980,6 +2058,15 @@ object LyricsTranslator {
     )
 
     private val discriminativeMarkers: Map<String, Set<String>> = mapOf(
+        "kk" to setOf(
+            "qayta", "oralmas", "balalıq", "şağıñ", "anaşıñnıñ", "jılwıñ", "umıtpadıñ",
+            "küniñ", "bügindey", "bolsın", "qaşan", "şwaqqa", "tolı", "kezderiñ", "esiñde",
+            "qalğan", "tağdırıñ", "öziñe", "zhurek", "suyemin", "qazaq", "bolady", "zhanym", "armanym", "zhuldyz"
+        ),
+        "hy" to setOf(
+            "sirum", "menq", "menk", "ashxarh", "ashkharh", "chka", "gisher", "hayastan", "achqer", "achkerk",
+            "khaganq", "khagank", "pahmtotsi", "taknvum", "irar", "tanq", "tank", "bakir", "batsir", "lusiny", "senyakum"
+        ),
         "el" to setOf(
             "pantote", "tragoudo", "mousiki", "chamogela", "onira", "dynami", "choro",
             "agapi", "kardia", "nyxta", "sagapo", "psichi", "thalassa", "ourano", "asteria"
@@ -1994,9 +2081,7 @@ object LyricsTranslator {
         "ceb" to setOf("dili", "gyud", "kaayo", "kasingkasing", "higugma", "ngano", "unsaon", "gugma"),
         "ilo" to setOf("siak", "ngem", "dagiti", "ayaten", "naragsak", "apay", "kasano"),
         "hil" to setOf("indi", "gid", "palangga", "tagipusuon", "subong", "ngaa"),
-        "ka" to setOf("siyvaruli", "miyvarxar", "chven", "tkven", "zghva", "sinatlit", "samqaros", "akhla", "sizmrebs", "tsaighebs", "varskvlavebs", "qoveldghe", "kalakshi", "sakhuravebze", "tskhovreba", "mshvenieria", "qvelapers"),
-        "hy" to setOf("sirum", "menq", "ashxarh", "chka", "gisher", "hayastan", "achqer"),
-        "kk" to setOf("zhurek", "suyemin", "qazaq", "bolady", "zhanym", "armanym", "zhuldyz")
+        "ka" to setOf("siyvaruli", "miyvarxar", "chven", "tkven", "zghva", "sinatlit", "samqaros", "akhla", "sizmrebs", "tsaighebs", "varskvlavebs", "qoveldghe", "kalakshi", "sakhuravebze", "tskhovreba", "mshvenieria", "qvelapers")
     )
 
     fun clearCaches() {
@@ -2162,10 +2247,10 @@ object LyricsTranslator {
         val markers = discriminativeMarkers[lang] ?: return 0
         var bonus = 0
         for (tok in rawTokens) {
-            if (markers.contains(tok) || markers.contains(normalizeLatinToken(tok))) bonus += 7
+            if (markers.contains(tok) || markers.contains(normalizeLatinToken(tok))) bonus += 8
         }
         for (nt in normSet) {
-            if (markers.contains(nt)) bonus += 5
+            if (markers.contains(nt)) bonus += 6
         }
         return bonus
     }
@@ -2220,9 +2305,17 @@ object LyricsTranslator {
         var bestRom = "auto"
         var bestRomScore = 0
         for ((lang, hints) in romanizedNonLatinLangHints) {
-            val hits = normSet.count { hints.contains(it) }
-            val score = hits * 4 + discriminativeBonus(lang, rawTokens, normSet) +
+            val hits = normSet.count { hints.contains(it) } +
+                rawTokens.count { hints.contains(it) && !normSet.contains(it) }
+            var score = hits * 5 + discriminativeBonus(lang, rawTokens, normSet) +
                 MorphologicalLanguageScorer.scoreMorphology(lang, rawTokens, normTokens)
+
+            // Song-level coherence boost: prevent Georgian/Armenian or Russian/Kazakh cross-bleed
+            // when the song's dominant romanized language already matched!
+            if (songIsRomanizedNonLatin && lang == songDefaultLang && score > 0) {
+                score += 12
+            }
+
             val threshold = when {
                 songIsLatinLanguage -> 3
                 songIsRomanizedNonLatin && lang != songDefaultLang -> 3
@@ -2247,8 +2340,8 @@ object LyricsTranslator {
      * Multi-Stage Polyglot Resolver:
      * Only activates when a line genuinely mixes TWO OR MORE DISTINCT languages across segments
      * (e.g., "Saranghae my love, mahal kita" or "Claridad, alegria, kasanag, kasadya").
-     * Single-language lines with commas (e.g. Greeklish "Echo dynami, echo fos") bypass the polyglot
-     * splitter so the ENTIRE line receives full native script restoration!
+     * Single-language lines with commas bypass the polyglot splitter so the ENTIRE line receives
+     * full native script restoration!
      */
     private suspend fun resolvePolyglotLineSegments(
         line: String,
@@ -2297,8 +2390,6 @@ object LyricsTranslator {
             }
         }
 
-        // Guard: If all segments belong to the SAME language (e.g., Greeklish "Echo dynami, echo fos"),
-        // let the full-line native script restorer handle the entire line cleanly!
         if (lexiconHits == 0 || distinctDetectedLangs.size < 2) return null
 
         val line2Parts = mutableListOf<String>()
@@ -2524,8 +2615,10 @@ object LyricsTranslator {
         var bestRomScore = 0
         var bestRomDistinct = 0
         for ((lang, hints) in romanizedNonLatinLangHints) {
-            val totalHits = normalizedTokens.count { hints.contains(it) }
-            val distinctHits = normalizedSet.count { hints.contains(it) }
+            val totalHits = normalizedTokens.count { hints.contains(it) } +
+                rawTokens.count { hints.contains(it) && !normalizedSet.contains(it) }
+            val distinctHits = normalizedSet.count { hints.contains(it) } +
+                rawTokens.toSet().count { hints.contains(it) && !normalizedSet.contains(it) }
             val score = distinctHits * 5 + totalHits +
                 discriminativeBonus(lang, rawTokens, normalizedSet) +
                 MorphologicalLanguageScorer.scoreMorphology(lang, rawTokens, normalizedTokens)
@@ -2675,7 +2768,7 @@ object LyricsTranslator {
         val effectiveTarget = targetLangCode.ifBlank { activeTargetLanguageCode }
         activeTargetLanguageCode = effectiveTarget
 
-        val cacheKey = "v26_greeklish_triline_master|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget"
+        val cacheKey = "v27_kk_hy_alignment_master|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
@@ -2896,6 +2989,8 @@ object LyricsTranslator {
             }
         }
 
+        // CRITICAL FIX: Always emit every line's timestamp (even when outputLine is empty for
+        // ENGLISH_ONLY lines) so 1-to-1 line alignment in LrcParser NEVER shifts subsequent lines!
         val formatted = buildString {
             parsed.lines.forEach { line ->
                 val rawOrig = cleanInputText(line.text)
@@ -2926,19 +3021,21 @@ object LyricsTranslator {
                     else -> ""
                 }
 
-                if (outputLine.isNotBlank()) {
-                    if (parsed.isSynced) {
-                        val ms = line.timestampMs.coerceAtLeast(0L)
-                        val mins = ms / 60_000L
-                        val secs = (ms % 60_000L) / 1000L
-                        val cs = (ms % 1000L) / 10L
-                        append(String.format(Locale.US, "[%02d:%02d.%02d]", mins, secs, cs))
-                    }
+                if (parsed.isSynced) {
+                    val ms = line.timestampMs.coerceAtLeast(0L)
+                    val mins = ms / 60_000L
+                    val secs = (ms % 60_000L) / 1000L
+                    val cs = (ms % 1000L) / 10L
+                    append(String.format(Locale.US, "[%02d:%02d.%02d]", mins, secs, cs))
                     append(outputLine)
+                    append('\n')
+                } else {
+                    // For unsynced lyrics, preserve exact line count with a single space placeholder when empty
+                    append(outputLine.ifBlank { " " })
                     append('\n')
                 }
             }
-        }.trim()
+        }.trimEnd()
 
         if (formatted.isNotBlank()) {
             translationCache[cacheKey] = formatted
@@ -2991,9 +3088,24 @@ object LyricsTranslator {
                 val key = "$langCode|${clean.lowercase(Locale.US)}"
                 nativeScriptCache[key]?.let { return@async it }
 
-                val inputToolsQuery = if (langCode == "hy" || langCode == "ka") {
-                    clean.replace("'", "")
-                } else clean
+                // Normalize Kazakh 2021 Latin letters (q -> k, ğ -> g, ñ/ń -> n, ş -> sh, ä -> a, ı -> y, ö -> o, ü -> u)
+                // so Google Input Tools (`kk-t-i0-und`) restores accurate Kazakh Cyrillic!
+                val inputToolsQuery = when (langCode) {
+                    "hy", "hyw", "ka" -> clean.replace("'", "")
+                    "kk" -> clean
+                        .replace("ş", "sh").replace("Ş", "Sh")
+                        .replace("ğ", "g").replace("Ğ", "G")
+                        .replace("q", "k").replace("Q", "K")
+                        .replace("ñ", "n").replace("Ñ", "N")
+                        .replace("ń", "n").replace("Ń", "N")
+                        .replace("ä", "a").replace("Ä", "A")
+                        .replace("ö", "o").replace("Ö", "O")
+                        .replace("ü", "u").replace("Ü", "U")
+                        .replace("ı", "y").replace("İ", "I")
+                        .replace("ú", "u").replace("Ú", "U")
+                        .replace("ý", "y").replace("Ý", "Y")
+                    else -> clean
+                }
 
                 val online = if (itc != null) {
                     sem.withPermit {
@@ -3042,6 +3154,16 @@ object LyricsTranslator {
 
     private fun offlineReverseTransliterate(line: String, langCode: String): String {
         val table: List<Pair<String, String>> = when (langCode) {
+            "kk" -> listOf(
+                "shch" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х", "gh" to "ғ",
+                "ng" to "ң", "ya" to "я", "yu" to "ю", "yo" to "ё", "ts" to "ц",
+                "ş" to "ш", "ğ" to "ғ", "ñ" to "ң", "ń" to "ң", "ä" to "ә", "ö" to "ө",
+                "ü" to "ү", "ı" to "ы", "ú" to "ұ", "ý" to "у", "q" to "қ",
+                "a" to "а", "b" to "б", "v" to "в", "w" to "у", "g" to "г", "d" to "д", "e" to "е",
+                "z" to "з", "i" to "і", "y" to "ы", "k" to "к", "l" to "л",
+                "m" to "м", "n" to "н", "o" to "о", "p" to "п", "r" to "р", "s" to "с",
+                "t" to "т", "u" to "у", "f" to "ф", "h" to "һ", "j" to "ж"
+            )
             "mk" -> listOf(
                 "dzh" to "џ", "dž" to "џ", "gj" to "ѓ", "kj" to "ќ", "lj" to "љ", "nj" to "њ",
                 "zh" to "ж", "sh" to "ш", "ch" to "ч", "dz" to "ѕ", "ts" to "ц",
@@ -3115,7 +3237,7 @@ object LyricsTranslator {
                 "l" to "ل", "m" to "م", "n" to "ن", "w" to "و", "o" to "و", "u" to "و",
                 "y" to "ي", "i" to "ي", "e" to "ي"
             )
-            "kk", "ce", "ky", "mn", "tg" -> listOf(
+            "ce", "ky", "mn", "tg" -> listOf(
                 "shch" to "щ", "zh" to "ж", "sh" to "ш", "ch" to "ч", "kh" to "х", "gh" to "ғ",
                 "ng" to "ң", "ya" to "я", "yu" to "ю", "yo" to "ё", "ts" to "ц", "hw" to "хь",
                 "a" to "а", "b" to "б", "v" to "в", "g" to "г", "d" to "д", "e" to "е",
@@ -3498,19 +3620,21 @@ object LyricsTranslator {
             parsed.lines.forEach { line ->
                 val orig = cleanInputText(line.text)
                 val pron = romMap[orig].orEmpty()
-                if (pron.isNotBlank() && !pron.equals(orig, ignoreCase = true)) {
-                    if (parsed.isSynced) {
-                        val ms = line.timestampMs.coerceAtLeast(0L)
-                        val mins = ms / 60_000L
-                        val secs = (ms % 60_000L) / 1000L
-                        val cs = (ms % 1000L) / 10L
-                        append(String.format(Locale.US, "[%02d:%02d.%02d]", mins, secs, cs))
-                    }
-                    append(pron)
+                val validPron = if (pron.isNotBlank() && !pron.equals(orig, ignoreCase = true)) pron else ""
+                if (parsed.isSynced) {
+                    val ms = line.timestampMs.coerceAtLeast(0L)
+                    val mins = ms / 60_000L
+                    val secs = (ms % 60_000L) / 1000L
+                    val cs = (ms % 1000L) / 10L
+                    append(String.format(Locale.US, "[%02d:%02d.%02d]", mins, secs, cs))
+                    append(validPron)
+                    append('\n')
+                } else if (validPron.isNotBlank()) {
+                    append(validPron)
                     append('\n')
                 }
             }
-        }.trim()
+        }.trimEnd()
 
         if (formatted.isNotBlank()) {
             romanizationCache[cacheKey] = formatted
