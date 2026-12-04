@@ -735,20 +735,30 @@ fun LibraryAndShelvesScreen(
                 ) {
                     item {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().coachAnchor("coach_library_top"),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "LIBRARY",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 1.sp
-                                ),
-                                color = tokens.palette.ink,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                InteractiveBounzyBuddy(
+                                    defaultMood = BounzyMood.HAPPY_BOUNCE,
+                                    size = 42.dp
+                                )
+                                Text(
+                                    text = "LIBRARY",
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 1.sp
+                                    ),
+                                    color = tokens.palette.ink,
+                                    maxLines = 1
+                                )
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 NeoBrutalCircleButton(
                                     onClick = { showStudioToolsSheet = true },
@@ -1427,15 +1437,33 @@ fun LibraryAndShelvesScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .background(catMeta.badgeColor)
-                                            .border(2.2.dp, Color(0xFF111111), CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(catMeta.icon, contentDescription = null, tint = Color(0xFF1A1525), modifier = Modifier.size(24.dp))
+                                    when {
+                                        cat == LibraryFilterTab.ARTISTS && selectedGroupKey != null && selectedArtistAlbumKey == null -> {
+                                            LibraryArtistPortraitAvatar(
+                                                artistName = selectedGroupKey.orEmpty(),
+                                                artistTracks = currentTrackListForActions,
+                                                size = 54.dp
+                                            )
+                                        }
+                                        (cat == LibraryFilterTab.ALBUMS || selectedArtistAlbumKey != null) && currentTrackListForActions.isNotEmpty() -> {
+                                            AlbumMultiCoverArtwork(
+                                                albumTracks = currentTrackListForActions,
+                                                size = 54.dp,
+                                                cornerRadius = 12.dp
+                                            )
+                                        }
+                                        else -> {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(CircleShape)
+                                                    .background(catMeta.badgeColor)
+                                                    .border(2.2.dp, Color(0xFF111111), CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(catMeta.icon, contentDescription = null, tint = Color(0xFF1A1525), modifier = Modifier.size(24.dp))
+                                            }
+                                        }
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
@@ -1825,10 +1853,10 @@ fun LibraryAndShelvesScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                                             ) {
-                                                AlbumMultiCoverArtwork(
-                                                    albumTracks = artistTracks,
-                                                    size = 64.dp,
-                                                    cornerRadius = 12.dp
+                                                LibraryArtistPortraitAvatar(
+                                                    artistName = selectedGroupKey.orEmpty(),
+                                                    artistTracks = artistTracks,
+                                                    size = 68.dp
                                                 )
                                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                                     OrngPillBadge(
@@ -1965,6 +1993,7 @@ fun LibraryAndShelvesScreen(
                                         query = query,
                                         currentTrackId = currentTrackId,
                                         lyricsByTrack = lyricsByTrack,
+                                        isArtistMode = true,
                                         showRawSpecs = showRawSpecs,
                                         selectMode = selectMode,
                                         selectedIds = selectedTrackIds,
@@ -4560,6 +4589,7 @@ private fun LazyListScope.PastelGroupOrDrilldown(
     currentTrackId: String?,
     lyricsByTrack: Map<String, LyricsEntity>,
     isFolderMode: Boolean = false,
+    isArtistMode: Boolean = false,
     showTrackNumbers: Boolean = false,
     showRawSpecs: Boolean = true,
     selectMode: Boolean = false,
@@ -4638,6 +4668,7 @@ private fun LazyListScope.PastelGroupOrDrilldown(
                     albumTracks = list,
                     compact = groupViewMode == "COMPACT",
                     isFolderMode = isFolderMode,
+                    isArtistMode = isArtistMode,
                     onOpen = { onSelectKey(title) },
                     onPlayAll = { onPlayTrack(list.first(), list) }
                 )
@@ -4659,6 +4690,7 @@ private fun LazyListScope.PastelGroupOrDrilldown(
                             albumTracks = list,
                             pastelIndex = colorIdx,
                             isFolderMode = isFolderMode,
+                            isArtistMode = isArtistMode,
                             dense = cols >= 3,
                             onOpen = { onSelectKey(title) },
                             onPlayAll = { onPlayTrack(list.first(), list) },
@@ -4680,6 +4712,7 @@ private fun PastelGroupListRow(
     albumTracks: List<TrackEntity>,
     compact: Boolean,
     isFolderMode: Boolean,
+    isArtistMode: Boolean = false,
     onOpen: () -> Unit,
     onPlayAll: () -> Unit
 ) {
@@ -4692,23 +4725,28 @@ private fun PastelGroupListRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (isFolderMode) {
-                Box(
-                    modifier = Modifier
-                        .size(if (compact) 36.dp else 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(tokens.palette.surface2)
-                        .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Folder, contentDescription = null, tint = tokens.palette.accent)
+            when {
+                isArtistMode -> {
+                    LibraryArtistPortraitAvatar(
+                        artistName = title,
+                        artistTracks = albumTracks,
+                        size = if (compact) 40.dp else 52.dp
+                    )
                 }
-            } else {
-                AlbumMultiCoverArtwork(
-                    albumTracks = albumTracks,
-                    size = if (compact) 38.dp else 50.dp,
-                    cornerRadius = 10.dp
-                )
+                isFolderMode -> {
+                    AlbumMultiCoverArtwork(
+                        albumTracks = albumTracks,
+                        size = if (compact) 38.dp else 50.dp,
+                        cornerRadius = 10.dp
+                    )
+                }
+                else -> {
+                    AlbumMultiCoverArtwork(
+                        albumTracks = albumTracks,
+                        size = if (compact) 38.dp else 50.dp,
+                        cornerRadius = 10.dp
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -4753,6 +4791,7 @@ private fun PastelBentoCard(
     albumTracks: List<TrackEntity>,
     pastelIndex: Int,
     isFolderMode: Boolean,
+    isArtistMode: Boolean = false,
     dense: Boolean = false,
     onOpen: () -> Unit,
     onPlayAll: () -> Unit,
@@ -4783,19 +4822,14 @@ private fun PastelBentoCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isFolderMode) {
-                        Box(
-                            modifier = Modifier
-                                .size(if (dense) 32.dp else 40.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(tokens.palette.surface)
-                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Folder, contentDescription = null, tint = tokens.palette.accent, modifier = Modifier.size(if (dense) 17.dp else 22.dp))
-                        }
+                    if (isArtistMode) {
+                        LibraryArtistPortraitAvatar(
+                            artistName = title,
+                            artistTracks = albumTracks,
+                            size = if (dense) 42.dp else 54.dp
+                        )
                     } else {
-                        AlbumMultiCoverArtwork(albumTracks = albumTracks, size = if (dense) 38.dp else 48.dp, cornerRadius = 8.dp)
+                        AlbumMultiCoverArtwork(albumTracks = albumTracks, size = if (dense) 40.dp else 52.dp, cornerRadius = 9.dp)
                     }
                     Box(
                         modifier = Modifier

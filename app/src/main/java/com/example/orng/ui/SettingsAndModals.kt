@@ -2289,6 +2289,14 @@ private fun LookAndFeelSettingsPage(
             subtitle = "Animate geometric poster visualizers",
             checked = settings.cartoonTheaterAutoPlay
         ) { on -> onUpdateSettings { it.copy(cartoonTheaterAutoPlay = on) } }
+        val guideCtx = LocalContext.current
+        NeoBrutalOptionPill(
+            label = "REPLAY SCREEN ARROW GUIDES",
+            selected = true,
+            selectedColor = Color(0xFF7CD4FF),
+            onClick = { BounzeCoachMarkStore.resetAll(guideCtx) },
+            modifier = Modifier.fillMaxWidth().testTag("replay_coach_guides_btn")
+        )
         NeoBrutalOptionPill(
             label = "REPLAY WALKTHROUGH",
             selected = true,
@@ -2850,7 +2858,7 @@ private fun LyricsSettingsPage(
         ) { on -> onUpdateSettings { it.copy(autoFetchOnlineLyrics = on) } }
         NeoSettingChoiceBlock(
             title = "Preferred Provider",
-            options = LyricsProvider.entries.map { it.id to it.label },
+            options = LyricsProvider.userVisibleProviders.map { it.id to it.label },
             selectedId = settings.preferredLyricsProviderId,
             onSelect = { id -> onUpdateSettings { it.copy(preferredLyricsProviderId = id) } }
         )
@@ -5001,7 +5009,7 @@ fun LyricsSourceFullScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            LyricsProvider.entries.forEach { prov ->
+                            LyricsProvider.userVisibleProviders.forEach { prov ->
                                 NeoBrutalOptionPill(
                                     label = prov.label,
                                     selected = preferredProviderId == prov.id,

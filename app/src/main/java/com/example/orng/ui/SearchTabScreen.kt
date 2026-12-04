@@ -1129,6 +1129,7 @@ fun SearchTabScreen(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .coachAnchor("coach_search_bar")
                                     .testTag("library_search_input")
                             )
                         }
@@ -1329,7 +1330,7 @@ fun SearchTabScreen(
             // 3. SCOPE PILLS
             item {
                 FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().coachAnchor("coach_search_filters"),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -2032,15 +2033,40 @@ fun SearchTabScreen(
                             }
                         }
                         item {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(onlineArtists, key = { "on_art_${it.browseId}_${it.name}" }) { art ->
-                                    CatalogArtistChipCard(
-                                        artist = art,
-                                        onClick = {
-                                            recordRecent(query)
-                                            activeOnlineArtist = art
+                            if (activeScope == SearchScope.ARTISTS) {
+                                // Dedicated rich 2-column Artist Discovery Grid when user selects Artists tab!
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    onlineArtists.chunked(2).forEach { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            pair.forEach { art ->
+                                                Box(modifier = Modifier.weight(1f)) {
+                                                    CatalogArtistChipCard(
+                                                        artist = art,
+                                                        onClick = {
+                                                            recordRecent(query)
+                                                            activeOnlineArtist = art
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                                         }
-                                    )
+                                    }
+                                }
+                            } else {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    items(onlineArtists, key = { "on_art_${it.browseId}_${it.name}" }) { art ->
+                                        CatalogArtistChipCard(
+                                            artist = art,
+                                            onClick = {
+                                                recordRecent(query)
+                                                activeOnlineArtist = art
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }

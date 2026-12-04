@@ -730,25 +730,28 @@ object YouTubeCatalogService {
             val (dzAlbums, dzSingles) = deezerDiscogDef.await()
             val ytAlbums = fullAlbumsDef.await()
             val ytSingles = fullSinglesDef.await()
-            val seenAlbumNorms = ytAlbums.map { normalizeText(it.title) }.toSet()
-            val allAlbums = (ytAlbums + dzAlbums.filter { normalizeText(it.title) !in seenAlbumNorms })
+            fun baseReleaseKey(title: String): String = normalizeText(
+                title.replace(Regex("""\s*[\(\[](?:deluxe|remaster(?:ed)?|expanded|special|edition|explicit|clean|bonus|anniversary)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE), "")
+            )
+            val seenAlbumNorms = ytAlbums.map { baseReleaseKey(it.title) }.toSet()
+            val allAlbums = (ytAlbums + dzAlbums.filter { baseReleaseKey(it.title) !in seenAlbumNorms })
                 .sortedByDescending { it.year.toIntOrNull() ?: 0 }
-            val seenSingleNorms = ytSingles.map { normalizeText(it.title) }.toSet()
-            val allSingles = (ytSingles + dzSingles.filter { normalizeText(it.title) !in seenSingleNorms })
+            val seenSingleNorms = ytSingles.map { baseReleaseKey(it.title) }.toSet()
+            val allSingles = (ytSingles + dzSingles.filter { baseReleaseKey(it.title) !in seenSingleNorms })
                 .sortedByDescending { it.year.toIntOrNull() ?: 0 }
             val allVideos = fullVideosDef.await()
             val (enrichedBio, deezerPortraitXl) = bioAndPortraitDef.await()
 
-            // Break the YouTube Music VLOLAK5uy_ ~100-song ceiling by fanning out across the
-            // artist's full album & EP catalog in parallel when the main playlist capped out.
+            // Break the YouTube Music VLOLAK5uy_ ~100-song ceiling using lightweight single-POST
+            // album track fetches (ZERO video searches, ZERO noisy search fallbacks!).
             val albumHarvestedSongs = if (expandedSongs.size <= 115 && (ytAlbums.isNotEmpty() || ytSingles.isNotEmpty())) {
-                val harvestReleases = (ytAlbums.filter { it.browseId.startsWith("MPREb_") }.take(16) +
-                    ytSingles.filter { it.browseId.startsWith("MPREb_") }.take(12))
+                val harvestReleases = (ytAlbums.filter { it.browseId.startsWith("MPREb_") }.take(18) +
+                    ytSingles.filter { it.browseId.startsWith("MPREb_") }.take(14))
                     .distinctBy { it.browseId }
-                harvestReleases.chunked(6).flatMap { batch ->
+                harvestReleases.chunked(8).flatMap { batch ->
                     batch.map { rel ->
                         async {
-                            runCatching { fetchAlbumDetails(rel).tracks }.getOrDefault(emptyList())
+                            runCatching { fetchAlbumTracksOnly(rel) }.getOrDefault(emptyList())
                         }
                     }.flatMap { it.await() }
                 }
@@ -962,6 +965,7 @@ object YouTubeCatalogService {
                         trackCountHint = obj.optInt("nb_tracks", 0),
                         releaseType = labelType
                     )
+                    if (recType == "compile") continue // Don't pollute Studio Albums with random compilations
                     if (recType == "single" || recType == "ep") singles.add(item) else albums.add(item)
                 }
                 nextUrl = root.optString("next").takeIf { it.startsWith("http") }
@@ -971,8 +975,18 @@ object YouTubeCatalogService {
     }
 
     /**
-     * Fetches ALL songs from a YouTube Music `VL...` / `MPAD...` browse endpoint, following
-     * continuation tokens across up to 25 pages so the artist's entire song catalog loads.
+     * Ultra-fast single-POST album tracklist fetcher used during artist catalog expansion.
+     * Never triggers video searches or noisy keyword fallbacks!
+     */
+    private fun fetchAlbumTracksOnly(album: YtAlbumItem): List<YtMusicItem> {
+        if (!album.browseId.startsWith("MPREb_")) return emptyList()
+        val body = postWebRemix("browse", JSONObject().put("browseId", album.browseId)) ?: return emptyList()
+        return parseRemixAlbumTracks(body, album)
+    }
+
+    /**
+     * Fetches ALL songs from a YouTube Music `VL...` / `OLAK5uy_...` / `MPAD...` browse endpoint,
+     * following continuation tokens across up to 40 pages so the artist's entire song catalog loads.
      */
     private fun fetchAllSongsFromBrowseEndpoint(
         endpoint: RemixBrowseEndpoint,
@@ -983,7 +997,13 @@ object YouTubeCatalogService {
         val seen = mutableSetOf<String>()
         val usedTokens = mutableSetOf<String>()
 
-        val firstPayload = JSONObject().put("browseId", endpoint.browseId).apply {
+        // YouTube Music /browse requires OLAK5uy_ playlists to be prefixed with "VL"
+        val normalizedBrowseId = if (endpoint.browseId.startsWith("OLAK5uy_")) {
+            "VL${endpoint.browseId}"
+        } else {
+            endpoint.browseId
+        }
+        val firstPayload = JSONObject().put("browseId", normalizedBrowseId).apply {
             if (endpoint.params.isNotBlank()) put("params", endpoint.params)
         }
         var body = postWebRemix("browse", firstPayload) ?: return emptyList()
@@ -1437,22 +1457,37 @@ object YouTubeCatalogService {
                 is JSONObject -> {
                     val songShelf = node.optJSONObject("musicShelfRenderer")
                     if (songShelf != null) {
-                        val bottomEp = extractBrowseEndpoint(songShelf.optJSONObject("bottomEndpoint"))
-                            ?: extractBrowseEndpoint(
-                                songShelf.optJSONObject("title")
-                                    ?.optJSONArray("runs")
-                                    ?.optJSONObject(0)
-                                    ?.optJSONObject("navigationEndpoint")
-                            )
-                        if (allSongsEp == null && bottomEp != null) {
-                            allSongsEp = bottomEp
-                        }
-                        val contents = songShelf.optJSONArray("contents")
-                        if (contents != null) {
-                            for (i in 0 until contents.length()) {
-                                val r = contents.optJSONObject(i)?.optJSONObject("musicResponsiveListItemRenderer") ?: continue
-                                parseResponsiveSongItem(r, defaultArtist = officialName, defaultAlbum = "Top Song")?.let { song ->
-                                    if (seenSongs.add(song.videoId)) topTracks.add(song)
+                        val shelfTitle = extractRunsText(songShelf.optJSONObject("title")).lowercase(Locale.US)
+                        val isSongsShelf = shelfTitle.isBlank() || shelfTitle.contains("song") || shelfTitle.contains("top")
+                        if (isSongsShelf) {
+                            val bottomEp = extractBrowseEndpoint(songShelf.optJSONObject("bottomEndpoint"))
+                                ?: extractBrowseEndpoint(
+                                    songShelf.optJSONObject("bottomText")
+                                        ?.optJSONArray("runs")
+                                        ?.optJSONObject(0)
+                                        ?.optJSONObject("navigationEndpoint")
+                                )
+                                ?: extractBrowseEndpoint(
+                                    songShelf.optJSONObject("moreContentButton")
+                                        ?.optJSONObject("buttonRenderer")
+                                        ?.optJSONObject("navigationEndpoint")
+                                )
+                                ?: extractBrowseEndpoint(
+                                    songShelf.optJSONObject("title")
+                                        ?.optJSONArray("runs")
+                                        ?.optJSONObject(0)
+                                        ?.optJSONObject("navigationEndpoint")
+                                )
+                            if (allSongsEp == null && bottomEp != null) {
+                                allSongsEp = bottomEp
+                            }
+                            val contents = songShelf.optJSONArray("contents")
+                            if (contents != null) {
+                                for (i in 0 until contents.length()) {
+                                    val r = contents.optJSONObject(i)?.optJSONObject("musicResponsiveListItemRenderer") ?: continue
+                                    parseResponsiveSongItem(r, defaultArtist = officialName, defaultAlbum = "Top Song")?.let { song ->
+                                        if (seenSongs.add(song.videoId)) topTracks.add(song)
+                                    }
                                 }
                             }
                         }
@@ -1463,21 +1498,27 @@ object YouTubeCatalogService {
                         val headerRenderer = carousel.optJSONObject("header")
                             ?.optJSONObject("musicCarouselShelfBasicHeaderRenderer")
                         val shelfTitle = extractRunsText(headerRenderer?.optJSONObject("title")).lowercase(Locale.US)
-                        val moreEp = extractBrowseEndpoint(
-                            headerRenderer?.optJSONObject("moreContentButton")
-                                ?.optJSONObject("buttonRenderer")
-                                ?.optJSONObject("navigationEndpoint")
-                        ) ?: extractBrowseEndpoint(
-                            headerRenderer?.optJSONObject("title")
-                                ?.optJSONArray("runs")
-                                ?.optJSONObject(0)
-                                ?.optJSONObject("navigationEndpoint")
-                        )
+                        val isExternalCarousel = shelfTitle.contains("featured on") ||
+                            shelfTitle.contains("appears on") ||
+                            shelfTitle.contains("playlist") ||
+                            shelfTitle.contains("live performance") ||
+                            shelfTitle.contains("podcast") ||
+                            shelfTitle.contains("episode")
+                        val moreBtn = headerRenderer?.optJSONObject("moreContentButton")?.optJSONObject("buttonRenderer")
+                        val moreEp = extractBrowseEndpoint(moreBtn?.optJSONObject("navigationEndpoint"))
+                            ?: extractBrowseEndpoint(moreBtn?.optJSONObject("command"))
+                            ?: extractBrowseEndpoint(
+                                headerRenderer?.optJSONObject("title")
+                                    ?.optJSONArray("runs")
+                                    ?.optJSONObject(0)
+                                    ?.optJSONObject("navigationEndpoint")
+                            )
 
-                        if (moreEp != null) {
+                        val epWordRegex = Regex("""\bep\b|\beps\b""", RegexOption.IGNORE_CASE)
+                        if (moreEp != null && !isExternalCarousel) {
                             when {
                                 shelfTitle.contains("album") -> if (allAlbumsEp == null) allAlbumsEp = moreEp
-                                shelfTitle.contains("single") || shelfTitle.contains("ep") -> if (allSinglesEp == null) allSinglesEp = moreEp
+                                shelfTitle.contains("single") || epWordRegex.containsMatchIn(shelfTitle) -> if (allSinglesEp == null) allSinglesEp = moreEp
                                 shelfTitle.contains("video") -> if (allVideosEp == null) allVideosEp = moreEp
                             }
                         }
@@ -1499,18 +1540,20 @@ object YouTubeCatalogService {
                                 )
 
                                 when {
-                                    browseId.startsWith("MPREb_") && title.isNotBlank() && seenAlbums.add(browseId) -> {
+                                    browseId.startsWith("MPREb_") && !isExternalCarousel && title.isNotBlank() && seenAlbums.add(browseId) -> {
                                         val year = Regex("""\b(19|20)\d{2}\b""").find(subtitle)?.value.orEmpty()
+                                        val hasWordEp = epWordRegex.containsMatchIn(subtitle)
                                         val isSingleOrEp = shelfTitle.contains("single") ||
+                                            epWordRegex.containsMatchIn(shelfTitle) ||
                                             subtitle.contains("Single", ignoreCase = true) ||
-                                            subtitle.contains("EP", ignoreCase = true)
+                                            hasWordEp
                                         val albumObj = YtAlbumItem(
                                             browseId = browseId,
                                             title = title,
                                             artist = officialName,
                                             year = year,
                                             thumbnailUrl = upgradeArtworkUrl(thumb, 600),
-                                            releaseType = if (subtitle.contains("EP", ignoreCase = true)) "EP" else if (isSingleOrEp) "Single" else "Album"
+                                            releaseType = if (hasWordEp) "EP" else if (isSingleOrEp) "Single" else "Album"
                                         )
                                         if (isSingleOrEp) singles.add(albumObj) else albums.add(albumObj)
                                     }
@@ -1701,12 +1744,61 @@ object YouTubeCatalogService {
         if (out.size >= 14 || node == null) return
         when (node) {
             is JSONObject -> {
+                // Capture YouTube Music #1 Top Result Artist Card (`musicCardShelfRenderer`)!
+                val cardShelf = node.optJSONObject("musicCardShelfRenderer")
+                if (cardShelf != null) {
+                    val titleObj = cardShelf.optJSONObject("title")
+                    val browseId = titleObj?.optJSONArray("runs")?.optJSONObject(0)
+                        ?.optJSONObject("navigationEndpoint")
+                        ?.optJSONObject("browseEndpoint")
+                        ?.optString("browseId").orEmpty()
+                        .ifBlank {
+                            cardShelf.optJSONObject("onTap")
+                                ?.optJSONObject("browseEndpoint")
+                                ?.optString("browseId").orEmpty()
+                        }
+                    if (browseId.startsWith("UC") && seen.add(browseId)) {
+                        val name = extractRunsText(titleObj).trim()
+                        val subtitle = extractRunsText(cardShelf.optJSONObject("subtitle")).trim()
+                        val thumb = upgradeArtworkUrl(
+                            extractBestThumbFromArray(
+                                cardShelf.optJSONObject("thumbnail")
+                                    ?.optJSONObject("musicThumbnailRenderer")
+                                    ?.optJSONObject("thumbnail")
+                                    ?.optJSONArray("thumbnails")
+                            ),
+                            720,
+                            portraitFocus = true
+                        )
+                        if (name.isNotBlank()) {
+                            out.add(
+                                YtArtistItem(
+                                    browseId = browseId,
+                                    name = name,
+                                    subscribersText = subtitle.ifBlank { "Official Artist" },
+                                    thumbnailUrl = thumb
+                                )
+                            )
+                        }
+                    }
+                }
                 val item = node.optJSONObject("musicResponsiveListItemRenderer")
                 if (item != null) {
-                    val nav = item.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")
-                    val browseId = nav?.optString("browseId").orEmpty()
+                    val cols = item.optJSONArray("flexColumns")
+                    val browseId = item.optJSONObject("navigationEndpoint")
+                        ?.optJSONObject("browseEndpoint")
+                        ?.optString("browseId").orEmpty()
+                        .ifBlank {
+                            cols?.optJSONObject(0)
+                                ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                                ?.optJSONObject("text")
+                                ?.optJSONArray("runs")
+                                ?.optJSONObject(0)
+                                ?.optJSONObject("navigationEndpoint")
+                                ?.optJSONObject("browseEndpoint")
+                                ?.optString("browseId").orEmpty()
+                        }
                     if (browseId.startsWith("UC") && seen.add(browseId)) {
-                        val cols = item.optJSONArray("flexColumns")
                         val name = extractFlexColText(cols, 0).trim()
                         val subtitle = extractFlexColText(cols, 1).trim()
                         val thumb = upgradeArtworkUrl(extractRemixThumb(item), 720, portraitFocus = true)
@@ -2614,6 +2706,7 @@ fun StreamArtistDetailScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {

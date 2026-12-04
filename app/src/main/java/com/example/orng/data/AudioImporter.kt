@@ -255,9 +255,19 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         }
         val audioUris = mutableListOf<Uri>()
         val lrcMap = mutableMapOf<String, Uri>()
-        collectTreeDocuments(treeUri, audioUris, lrcMap)
+        val folderCoverMap = mutableMapOf<String, Uri>()
+        collectTreeDocuments(treeUri, audioUris, lrcMap, folderCoverMap)
 
         val folderName = resolveDisplayName(treeUri).ifBlank { "Local / Cloud Folder" }
+        // Register any folder cover images discovered inside the SAF tree (works 100% on Android 10-15!)
+        folderCoverMap.forEach { (dirLabel, imgUri) ->
+            AlbumFolderCoverRegistry.registerFolderCoverUri(
+                context = context,
+                folderLabel = dirLabel,
+                albumName = dirLabel,
+                imageUri = imgUri
+            )
+        }
         val result = importDocumentUris(audioUris, folderName, onProgress)
         if (lrcMap.isNotEmpty()) {
             pairLrcUriMapToTracks(lrcMap)
@@ -816,20 +826,24 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
     private fun collectTreeDocuments(
         treeUri: Uri,
         audioOut: MutableList<Uri>,
-        lrcOut: MutableMap<String, Uri>
+        lrcOut: MutableMap<String, Uri>,
+        folderCoversOut: MutableMap<String, Uri> = mutableMapOf()
     ) {
         runCatching {
             val docId = DocumentsContract.getTreeDocumentId(treeUri)
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
-            collectRecursive(treeUri, childrenUri, audioOut, lrcOut, depth = 0)
+            val rootLabel = resolveDisplayName(treeUri).ifBlank { "Local Folder" }
+            collectRecursive(treeUri, childrenUri, rootLabel, audioOut, lrcOut, folderCoversOut, depth = 0)
         }
     }
 
     private fun collectRecursive(
         rootTreeUri: Uri,
         childrenUri: Uri,
+        currentDirLabel: String,
         audioOut: MutableList<Uri>,
         lrcOut: MutableMap<String, Uri>,
+        folderCoversOut: MutableMap<String, Uri>,
         depth: Int
     ) {
         if (depth > 12) return
@@ -839,6 +853,8 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             DocumentsContract.Document.COLUMN_MIME_TYPE
         )
         runCatching {
+            var preferredCoverInDir: Uri? = null
+            var fallbackImageInDir: Uri? = null
             context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
                 val idCol = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                 val nameCol = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
@@ -852,7 +868,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                         val lowerDir = name.lowercase(Locale.US)
                         if (lowerDir !in setOf("alarms", "notifications", "ringtones", "ui", "system", ".cache", ".trash")) {
                             val sub = DocumentsContract.buildChildDocumentsUriUsingTree(rootTreeUri, docId)
-                            collectRecursive(rootTreeUri, sub, audioOut, lrcOut, depth + 1)
+                            collectRecursive(rootTreeUri, sub, name.ifBlank { currentDirLabel }, audioOut, lrcOut, folderCoversOut, depth + 1)
                         }
                     } else {
                         val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
@@ -865,9 +881,22 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                             if (base.isNotEmpty()) {
                                 lrcOut[base] = docUri
                             }
+                        } else if (mime.startsWith("image/") || ext in setOf("jpg", "jpeg", "png", "webp")) {
+                            val low = name.lowercase(Locale.US)
+                            val isNamedCover = low.startsWith("cover") || low.startsWith("folder") ||
+                                low.startsWith("front") || low.startsWith("album") || low.startsWith("artwork")
+                            if (isNamedCover && preferredCoverInDir == null) {
+                                preferredCoverInDir = docUri
+                            } else if (fallbackImageInDir == null) {
+                                fallbackImageInDir = docUri
+                            }
                         }
                     }
                 }
+            }
+            val chosenCover = preferredCoverInDir ?: fallbackImageInDir
+            if (chosenCover != null && currentDirLabel.isNotBlank()) {
+                folderCoversOut[currentDirLabel] = chosenCover
             }
         }
     }
@@ -935,8 +964,19 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         }
         runCatching { retriever.release() }
 
-        // Folder artwork detection (cover.jpg / folder.jpg / front.jpg / album.jpg, case-insensitive).
-        // Always register the folder cover for Album/CD views while keeping each track's individual embedded artUri!
+        // Fast 5-format binary header parser (FLAC, ID3v2, MP4/M4A, WAV RIFF INFO, OGG Vorbis)
+        // Run BEFORE folder cover registration so `album` has the real album tag!
+        val richTags = parseRichBinaryTags(uri)
+        richTags.title?.let { if (title == rawBaseName || title == "Untitled") title = it }
+        richTags.artist?.let { if (artist == "Unknown Artist") artist = it }
+        richTags.album?.let { if (album == "Imported Collection" || album == "Device Library") album = it }
+        richTags.genre?.let { if (genre == "Local Audio") genre = it }
+        richTags.year?.takeIf { it > 1900 }?.let { year = it }
+        richTags.trackNumber?.let { if (trackNum <= 0) trackNum = it }
+        richTags.discNumber?.let { discNumber = it }
+
+        // Folder artwork detection (cover.jpg / folder.jpg / front.jpg / album.jpg or any image in album folder).
+        // Registers folder cover for Album/CD views while keeping each track's individual embedded artUri!
         val rawPath = hints["path"]
         if (!rawPath.isNullOrBlank()) {
             findFolderCoverArt(File(rawPath).parentFile)?.let { coverFile ->
@@ -951,16 +991,6 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                 }
             }
         }
-
-        // Fast 5-format binary header parser (FLAC, ID3v2, MP4/M4A, WAV RIFF INFO, OGG Vorbis)
-        val richTags = parseRichBinaryTags(uri)
-        richTags.title?.let { if (title == rawBaseName || title == "Untitled") title = it }
-        richTags.artist?.let { if (artist == "Unknown Artist") artist = it }
-        richTags.album?.let { if (album == "Imported Collection" || album == "Device Library") album = it }
-        richTags.genre?.let { if (genre == "Local Audio") genre = it }
-        richTags.year?.takeIf { it > 1900 }?.let { year = it }
-        richTags.trackNumber?.let { if (trackNum <= 0) trackNum = it }
-        richTags.discNumber?.let { discNumber = it }
 
         // Smart filename fallback ("01. Artist - Song Title") when artist tag is still Unknown
         if (artist == "Unknown Artist") {
@@ -1494,30 +1524,107 @@ object AlbumFolderCoverRegistry {
                 }
             }.onFailure { return null }
         }
-        val uriStr = Uri.fromFile(cached).toString()
-        val fKey = "f:${folderLabel.trim().lowercase(Locale.US)}"
-        val aKey = "a:${albumName.trim().lowercase(Locale.US)}"
-        if (folderLabel.isNotBlank() && folderLabel != "Local") map[fKey] = uriStr
-        if (albumName.isNotBlank() && albumName != "Unknown Album") map[aKey] = uriStr
-        probedMisses.remove(fKey)
-        probedMisses.remove(aKey)
+        return storeMapping(context, folderLabel, albumName, Uri.fromFile(cached).toString())
+    }
+
+    /**
+     * Copies a SAF or MediaStore image URI into app-private covers storage so Album/CD views
+     * can display folder artwork reliably across app restarts & Android 10–15 Scoped Storage!
+     */
+    fun registerFolderCoverUri(
+        context: Context,
+        folderLabel: String,
+        albumName: String,
+        imageUri: Uri
+    ): String? {
+        ensureLoaded(context)
+        val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
+        val hash = abs(imageUri.toString().lowercase(Locale.US).hashCode())
+        val cached = File(coversDir, "folder_u_$hash.jpg")
+        if (!cached.exists() || cached.length() < 1024L) {
+            val saved = runCatching {
+                context.contentResolver.openInputStream(imageUri)?.use { inp ->
+                    val bmp = BitmapFactory.decodeStream(inp)
+                    if (bmp != null) {
+                        FileOutputStream(cached).use { fos ->
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+                        }
+                        bmp.recycle()
+                        true
+                    } else false
+                } ?: false
+            }.getOrDefault(false)
+            if (!saved) return null
+        }
+        return storeMapping(context, folderLabel, albumName, Uri.fromFile(cached).toString())
+    }
+
+    private fun storeMapping(
+        context: Context,
+        folderLabel: String,
+        albumName: String,
+        uriStr: String
+    ): String {
+        val cleanAlbum = albumName.trim().lowercase(Locale.US)
+        val cleanFolder = folderLabel.trim().lowercase(Locale.US)
+        if (cleanAlbum.isNotBlank() && cleanAlbum !in setOf("unknown album", "imported collection", "device library")) {
+            map["a:$cleanAlbum"] = uriStr
+            probedMisses.remove("a:$cleanAlbum")
+        }
+        // Only map folderLabel when it is a specific album folder (not top-level Music/Download)
+        if (cleanFolder.isNotBlank() && cleanFolder !in setOf("local", "music", "download", "downloads", "audio", "songs", "imported")) {
+            map["f:$cleanFolder"] = uriStr
+            probedMisses.remove("f:$cleanFolder")
+        }
         persist(context)
         return uriStr
+    }
+
+    private val preferredCoverNames = setOf(
+        "cover.jpg", "cover.jpeg", "cover.png", "cover.webp",
+        "folder.jpg", "folder.jpeg", "folder.png", "folder.webp",
+        "front.jpg", "front.jpeg", "front.png", "front.webp",
+        "album.jpg", "album.jpeg", "album.png", "album.webp",
+        "albumart.jpg", "albumart.jpeg", "albumart.png", "albumartsmall.jpg",
+        "artwork.jpg", "artwork.jpeg", "artwork.png", "artwork.webp"
+    )
+
+    private fun isNamedCoverFile(fileName: String): Boolean {
+        val low = fileName.lowercase(Locale.US)
+        if (low in preferredCoverNames) return true
+        val isImg = low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".webp")
+        return isImg && (low.startsWith("cover") || low.startsWith("folder") || low.startsWith("front") || low.startsWith("album") || low.startsWith("artwork"))
     }
 
     suspend fun resolveForAlbum(context: Context, albumTracks: List<TrackEntity>): String? = withContext(Dispatchers.IO) {
         if (albumTracks.isEmpty()) return@withContext null
         ensureLoaded(context)
         val lead = albumTracks.first()
-        val fKey = "f:${lead.folderLabel.trim().lowercase(Locale.US)}"
         val aKey = "a:${lead.album.trim().lowercase(Locale.US)}"
-        map[fKey]?.let { return@withContext it }
+        val fKey = "f:${lead.folderLabel.trim().lowercase(Locale.US)}"
+        // Prioritize exact album key FIRST before folder label to prevent shared-folder collisions
         map[aKey]?.let { return@withContext it }
-        if (probedMisses.containsKey(aKey)) return@withContext null
+        map[fKey]?.let { return@withContext it }
 
-        // Probe MediaStore _DATA path for tracks imported before registry existed
         for (trk in albumTracks.take(2)) {
             val uri = runCatching { Uri.parse(trk.uriString) }.getOrNull() ?: continue
+
+            // Strategy 1: Android 10–15 Scoped Storage MediaStore.Images query matching RELATIVE_PATH!
+            if (uri.scheme == "content" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val relPath = runCatching {
+                    context.contentResolver.query(uri, arrayOf(MediaStore.Audio.Media.RELATIVE_PATH), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                }.getOrNull()
+                if (!relPath.isNullOrBlank()) {
+                    val imgMatch = queryMediaStoreImageInRelativePath(context, relPath)
+                    if (imgMatch != null) {
+                        return@withContext registerFolderCoverUri(context, trk.folderLabel, trk.album, imgMatch)
+                    }
+                }
+            }
+
+            // Strategy 2: Direct File folder scan (prefers cover/folder/front/album OR any single image in an album subfolder)
             val parentDir: File? = when (uri.scheme) {
                 "file" -> File(uri.path.orEmpty()).parentFile
                 "content" -> runCatching {
@@ -1531,24 +1638,49 @@ object AlbumFolderCoverRegistry {
                 else -> null
             }
             if (parentDir != null && parentDir.exists() && parentDir.isDirectory) {
-                val files = parentDir.listFiles().orEmpty()
-                val preferred = setOf(
-                    "cover.jpg", "cover.jpeg", "cover.png", "cover.webp",
-                    "folder.jpg", "folder.jpeg", "folder.png", "folder.webp",
-                    "front.jpg", "front.jpeg", "front.png", "front.webp",
-                    "album.jpg", "album.jpeg", "album.png", "album.webp",
-                    "artwork.jpg", "artwork.jpeg", "artwork.png", "artwork.webp"
-                )
-                val found = files.firstOrNull { f ->
-                    f.isFile && f.canRead() && f.length() in 1024L..16_000_000L &&
-                        f.name.lowercase(Locale.US) in preferred
+                val imgFiles = parentDir.listFiles().orEmpty().filter { f ->
+                    if (!f.isFile || !f.canRead() || f.length() !in 1024L..16_000_000L) return@filter false
+                    val low = f.name.lowercase(Locale.US)
+                    low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".webp")
                 }
-                if (found != null) {
-                    return@withContext registerFolderCoverFile(context, trk.folderLabel, trk.album, found)
+                val exactMatch = imgFiles.firstOrNull { it.name.lowercase(Locale.US) in preferredCoverNames }
+                    ?: imgFiles.firstOrNull { isNamedCoverFile(it.name) }
+                    ?: imgFiles.singleOrNull() // If an album folder has 1 image (e.g. "MyAlbumCover.png"), use it!
+                if (exactMatch != null) {
+                    return@withContext registerFolderCoverFile(context, trk.folderLabel, trk.album, exactMatch)
                 }
             }
         }
-        probedMisses[aKey] = true
         null
     }
+
+    private fun queryMediaStoreImageInRelativePath(context: Context, relativePath: String): Uri? = runCatching {
+        val normalized = if (relativePath.endsWith("/")) relativePath else "$relativePath/"
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME
+        )
+        val selection = "${MediaStore.Images.Media.RELATIVE_PATH} = ?"
+        val candidates = mutableListOf<Pair<Uri, String>>()
+        context.contentResolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            selection,
+            arrayOf(normalized),
+            null
+        )?.use { c ->
+            val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+            while (c.moveToNext()) {
+                val id = c.getLong(idCol)
+                val name = c.getString(nameCol) ?: ""
+                val imgUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+                candidates.add(imgUri to name)
+            }
+        }
+        if (candidates.isEmpty()) return@runCatching null
+        candidates.firstOrNull { it.second.lowercase(Locale.US) in preferredCoverNames }?.first
+            ?: candidates.firstOrNull { isNamedCoverFile(it.second) }?.first
+            ?: if (candidates.size <= 2) candidates.first().first else null
+    }.getOrNull()
 }

@@ -15,6 +15,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -327,29 +329,75 @@ fun BrutalRotaryKnob(
         )
         Box(
             modifier = Modifier
-                .size(66.dp)
+                .size(72.dp)
                 .pointerInput(valueRange) {
-                    detectTapGestures(onDoubleTap = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        latestOnReset()
-                    })
-                }
-                .pointerInput(valueRange) {
-                    val dragSpanPx = 136.dp.toPx()
-                    detectVerticalDragGestures(
-                        onDragStart = { dragNormalized = latestNormalized },
-                        onVerticalDrag = { change, dragAmount ->
+                    var lastTapMs = 0L
+                    val dragSpanPx = 124.dp.toPx()
+                    val slopPx = 3.dp.toPx()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        down.consume()
+                        val cx = size.width * 0.5f
+                        val cy = size.height * 0.5f
+                        val startPos = down.position
+                        var prevPos = startPos
+                        var prevAngleDeg = Math.toDegrees(
+                            kotlin.math.atan2((startPos.y - cy).toDouble(), (startPos.x - cx).toDouble())
+                        ).toFloat()
+                        dragNormalized = latestNormalized
+                        var moved = false
+
+                        while (true) {
+                            val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             change.consume()
-                            dragNormalized = (dragNormalized - dragAmount / dragSpanPx).coerceIn(0f, 1f)
-                            val detent = (dragNormalized * notches).roundToInt()
-                            if (detent != lastDetent) {
-                                lastDetent = detent
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (!change.pressed) break
+                            val pos = change.position
+                            val distFromStart = kotlin.math.hypot((pos.x - startPos.x).toDouble(), (pos.y - startPos.y).toDouble()).toFloat()
+                            if (!moved && distFromStart < slopPx) continue
+                            moved = true
+
+                            val dx = pos.x - prevPos.x
+                            val dy = pos.y - prevPos.y
+                            val curDist = kotlin.math.hypot((pos.x - cx).toDouble(), (pos.y - cy).toDouble()).toFloat()
+                            val curAngleDeg = Math.toDegrees(
+                                kotlin.math.atan2((pos.y - cy).toDouble(), (pos.x - cx).toDouble())
+                            ).toFloat()
+
+                            val delta = if (curDist > size.width * 0.14f) {
+                                var dAngle = curAngleDeg - prevAngleDeg
+                                if (dAngle > 180f) dAngle -= 360f
+                                if (dAngle < -180f) dAngle += 360f
+                                (dAngle / 270f).coerceIn(-0.22f, 0.22f)
+                            } else {
+                                ((-dy + dx * 0.45f) / dragSpanPx).coerceIn(-0.18f, 0.18f)
                             }
-                            val mapped = valueRange.start + dragNormalized * (valueRange.endInclusive - valueRange.start)
-                            latestOnValueChange(mapped)
+
+                            if (kotlin.math.abs(delta) > 0.0005f) {
+                                dragNormalized = (dragNormalized + delta).coerceIn(0f, 1f)
+                                val detent = (dragNormalized * notches).roundToInt()
+                                if (detent != lastDetent) {
+                                    lastDetent = detent
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                val mapped = valueRange.start + dragNormalized * (valueRange.endInclusive - valueRange.start)
+                                latestOnValueChange(mapped)
+                                prevPos = pos
+                                prevAngleDeg = curAngleDeg
+                            }
                         }
-                    )
+
+                        if (!moved) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastTapMs < 340L) {
+                                lastTapMs = 0L
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                latestOnReset()
+                            } else {
+                                lastTapMs = now
+                            }
+                        }
+                    }
                 },
             contentAlignment = Alignment.Center
         ) {

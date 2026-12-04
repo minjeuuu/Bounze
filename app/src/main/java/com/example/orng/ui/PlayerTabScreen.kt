@@ -559,46 +559,50 @@ fun PlayerTabScreen(
         }
     }
 
-    // Real-Time Local/Stream Vocal Formant Offset Calibrator (overrides inaccurate LRC timestamps!)
+    // Real-Time 60fps Hybrid Vocal Syllable & Micro-Drift Sync Engine
     val playerVocalTracker = remember(track?.id, lyricsEntity?.lrcText) { com.example.orng.lyrics.LiveVocalSyncTracker() }
     var playerAutoVocalOffsetMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(0L) }
+    var playerActiveLinePlan by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf<com.example.orng.lyrics.TimedLyricLinePlan?>(null) }
+    var playerVocalSnap by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf(com.example.orng.lyrics.LiveVocalSyncSnapshot()) }
     val offsetMs = lyricsEntity?.offsetMs ?: 0L
 
-    LaunchedEffect(track?.id, triLineBundle, isRadioStream, playback.isPlaying, offsetMs) {
+    LaunchedEffect(track?.id, triLineBundle, isRadioStream, playback.isPlaying, offsetMs, lyricsLatencyPreset) {
         if (isRadioStream || !triLineBundle.parsed.isSynced) {
             playerAutoVocalOffsetMs = 0L
+            playerActiveLinePlan = null
+            playerVocalSnap = com.example.orng.lyrics.LiveVocalSyncSnapshot()
             return@LaunchedEffect
         }
         while (isActive) {
-            if (playback.isPlaying) {
-                val pos = playback.positionMs
-                val basePos = (pos + lyricsLatencyPreset.leadMs + offsetMs).coerceAtLeast(0L)
-                val curIdx = LrcParser.activeLineIndex(
-                    parsed = triLineBundle.parsed,
-                    positionMs = basePos,
-                    userOffsetMs = 0L,
-                    autoOffsetMs = playerAutoVocalOffsetMs
-                )
-                val curLine = triLineBundle.parsed.lines.getOrNull(curIdx)
-                val nextStart = triLineBundle.parsed.lines.getOrNull(curIdx + 1)?.timestampMs ?: (basePos + 4_000L)
-                val plan = if (curLine != null && curIdx >= 0) {
-                    com.example.orng.lyrics.VocalSyncLyricsEngine.buildLinePlan(curIdx, curLine, nextStart)
-                } else null
-                val snap = playerVocalTracker.step(
-                    plan = plan,
-                    positionMs = basePos,
-                    telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
-                    isPlaying = true,
-                    voiceSyncEnabled = true,
-                    parsedLyrics = triLineBundle.parsed,
-                    isRadioMode = false
-                )
-                val combinedOff = (snap.recommendedGlobalOffsetMs + snap.autoDriftMs).coerceIn(-15_000L, 15_000L)
-                if (combinedOff != playerAutoVocalOffsetMs) {
-                    playerAutoVocalOffsetMs = combinedOff
-                }
+            val pos = playback.positionMs
+            val basePos = (pos + lyricsLatencyPreset.leadMs + offsetMs).coerceAtLeast(0L)
+            val curIdx = LrcParser.activeLineIndex(
+                parsed = triLineBundle.parsed,
+                positionMs = basePos,
+                userOffsetMs = 0L,
+                autoOffsetMs = playerAutoVocalOffsetMs
+            )
+            val curLine = triLineBundle.parsed.lines.getOrNull(curIdx)
+            val nextStart = triLineBundle.parsed.lines.getOrNull(curIdx + 1)?.timestampMs ?: (basePos + 4_000L)
+            val plan = if (curLine != null && curIdx >= 0) {
+                com.example.orng.lyrics.VocalSyncLyricsEngine.buildLinePlan(curIdx, curLine, nextStart)
+            } else null
+            val snap = playerVocalTracker.step(
+                plan = plan,
+                positionMs = basePos,
+                telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
+                isPlaying = playback.isPlaying,
+                voiceSyncEnabled = true,
+                parsedLyrics = triLineBundle.parsed,
+                isRadioMode = false
+            )
+            playerActiveLinePlan = plan
+            playerVocalSnap = snap
+            val singleOff = snap.recommendedGlobalOffsetMs.coerceIn(-380L, 380L)
+            if (singleOff != playerAutoVocalOffsetMs) {
+                playerAutoVocalOffsetMs = singleOff
             }
-            delay(30L)
+            delay(if (playback.isPlaying) 18L else 90L)
         }
     }
 
@@ -903,6 +907,7 @@ fun PlayerTabScreen(
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(tokens.palette.cardHighlight)
                                     .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
+                                    .coachAnchor("coach_player_stage_pill")
                                     .bouncyClick { showStageGridSheet = true }
                                     .padding(horizontal = 14.dp, vertical = 7.dp)
                                     .testTag("np_stage_grid_btn"),
@@ -1349,24 +1354,34 @@ fun PlayerTabScreen(
                                             )
                                         }
 
-                                        FlowRow(
+                                        // Uniform Icon-Only Neo-Brutal Keycap Action Row (Source, Translate, Pronunciation, Karaoke, Sync)
+                                        Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            LyricsActionChip(
-                                                icon = Icons.Rounded.CloudDownload,
-                                                label = "Source",
-                                                active = false,
-                                                activeColor = Color(0xFF7CD4FF),
-                                                onClick = { showLyricsSourceDialog = true }
-                                            )
                                             Box(
                                                 modifier = Modifier
-                                                    .size(36.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .size(38.dp)
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .background(Color(0xFF7CD4FF))
+                                                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(11.dp))
+                                                    .bouncyClick { showLyricsSourceDialog = true },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.CloudDownload,
+                                                    contentDescription = "Lyrics Source",
+                                                    tint = Color(0xFF111111),
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(RoundedCornerShape(11.dp))
                                                     .background(if (showTranslation) Color(0xFFFFD84D) else tokens.palette.surface)
-                                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(11.dp))
                                                     .bouncyClick {
                                                         val next = !showTranslation
                                                         showTranslation = next
@@ -1381,15 +1396,15 @@ fun PlayerTabScreen(
                                                     imageVector = Icons.Rounded.Translate,
                                                     contentDescription = "Translate",
                                                     tint = if (showTranslation) Color(0xFF111111) else tokens.palette.ink,
-                                                    modifier = Modifier.size(18.dp)
+                                                    modifier = Modifier.size(19.dp)
                                                 )
                                             }
                                             Box(
                                                 modifier = Modifier
-                                                    .size(36.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .size(38.dp)
+                                                    .clip(RoundedCornerShape(11.dp))
                                                     .background(if (showPronunciation) Color(0xFFC7B8FF) else tokens.palette.surface)
-                                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(11.dp))
                                                     .bouncyClick {
                                                         val next = !showPronunciation
                                                         showPronunciation = next
@@ -1404,28 +1419,46 @@ fun PlayerTabScreen(
                                                     imageVector = Icons.Rounded.RecordVoiceOver,
                                                     contentDescription = "Pronunciation",
                                                     tint = if (showPronunciation) Color(0xFF111111) else tokens.palette.ink,
-                                                    modifier = Modifier.size(18.dp)
+                                                    modifier = Modifier.size(19.dp)
                                                 )
                                             }
-                                            LyricsActionChip(
-                                                icon = Icons.Rounded.MicOff,
-                                                label = if (settings.karaokeStrength > 0.05f) "Karaoke ${(settings.karaokeStrength * 100).toInt()}%" else "Karaoke",
-                                                active = showKaraokeBar || settings.karaokeStrength > 0.05f,
-                                                activeColor = Color(0xFFFF9DE2),
-                                                onClick = {
-                                                    showKaraokeBar = !showKaraokeBar
-                                                    if (showKaraokeBar && settings.karaokeStrength <= 0.05f) {
-                                                        onKaraokeChange(1.0f)
-                                                    }
-                                                }
-                                            )
-                                            LyricsActionChip(
-                                                icon = Icons.Rounded.Speed,
-                                                label = if (offsetMs == 0L) "Sync" else "${if (offsetMs > 0) "+" else ""}${offsetMs}ms",
-                                                active = showLyricsSyncBar || offsetMs != 0L,
-                                                activeColor = Color(0xFFCCFF00),
-                                                onClick = { showLyricsSyncBar = !showLyricsSyncBar }
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .background(if (showKaraokeBar || settings.karaokeStrength > 0.05f) Color(0xFFFF9DE2) else tokens.palette.surface)
+                                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(11.dp))
+                                                    .bouncyClick {
+                                                        showKaraokeBar = !showKaraokeBar
+                                                        if (showKaraokeBar && settings.karaokeStrength <= 0.05f) {
+                                                            onKaraokeChange(1.0f)
+                                                        }
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.MicOff,
+                                                    contentDescription = "Karaoke Vocal Removal",
+                                                    tint = if (showKaraokeBar || settings.karaokeStrength > 0.05f) Color(0xFF111111) else tokens.palette.ink,
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .background(if (showLyricsSyncBar || offsetMs != 0L) Color(0xFFCCFF00) else tokens.palette.surface)
+                                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(11.dp))
+                                                    .bouncyClick { showLyricsSyncBar = !showLyricsSyncBar },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Speed,
+                                                    contentDescription = "Lyrics Sync Timing",
+                                                    tint = if (showLyricsSyncBar || offsetMs != 0L) Color(0xFF111111) else tokens.palette.ink,
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            }
                                         }
 
                                         // Live 3-Line Rule & Healing Status Strip
@@ -1777,17 +1810,34 @@ fun PlayerTabScreen(
                                                             }
                                                         }
 
-                                                        // LINE 1: Original (or Romanized) Lyrics
-                                                        Text(
-                                                            text = line1Primary,
-                                                            style = MaterialTheme.typography.titleLarge.copy(
-                                                                fontFamily = tokens.displayFont,
-                                                                fontWeight = if (isCurrent) FontWeight.Black else FontWeight.Bold,
-                                                                fontSize = if (isCurrent) (settings.lyricsFontSizeSp + 3f).sp else (settings.lyricsFontSizeSp - 1f).coerceAtLeast(15f).sp,
-                                                                lineHeight = (settings.lyricsFontSizeSp + 7f).sp
-                                                            ),
-                                                            color = primaryInk
-                                                        )
+                                                        // LINE 1: Live Syllable-by-Syllable Voice-Synced Lyrics on active line!
+                                                        if (isCurrent && playerActiveLinePlan != null && playerActiveLinePlan?.lineIndex == idx && !isRadioStream) {
+                                                            VoiceSyncedSyllableLine(
+                                                                plan = playerActiveLinePlan,
+                                                                fallbackText = line1Primary,
+                                                                snapshot = playerVocalSnap,
+                                                                granularity = com.example.orng.lyrics.VoiceSyncGranularity.SYLLABLE,
+                                                                isActiveLine = true,
+                                                                isPassedLine = false,
+                                                                fontSize = (settings.lyricsFontSizeSp + 3f).sp,
+                                                                activeColor = Color(0xFF111111),
+                                                                sungColor = Color(0xFF111111),
+                                                                upcomingColor = Color(0xFF111111).copy(alpha = 0.42f),
+                                                                activePillBg = Color(0xFFFFD84D),
+                                                                activePillInk = Color(0xFF111111)
+                                                            )
+                                                        } else {
+                                                            Text(
+                                                                text = line1Primary,
+                                                                style = MaterialTheme.typography.titleLarge.copy(
+                                                                    fontFamily = tokens.displayFont,
+                                                                    fontWeight = if (isCurrent) FontWeight.Black else FontWeight.Bold,
+                                                                    fontSize = if (isCurrent) (settings.lyricsFontSizeSp + 3f).sp else (settings.lyricsFontSizeSp - 1f).coerceAtLeast(15f).sp,
+                                                                    lineHeight = (settings.lyricsFontSizeSp + 7f).sp
+                                                                ),
+                                                                color = primaryInk
+                                                            )
+                                                        }
 
                                                         // LINE 2: Pronunciation / Restored Native Script / Baybayin
                                                         val showLine2 = line2Secondary.isNotBlank() &&
@@ -3036,6 +3086,7 @@ fun PlayerTabScreen(
                 // 4 & 5. ALL 12 SEEKBARS + TRANSPORT ROW
                 if (!isFullScreenPanel && !isDominantIpodMode) {
                     if (!hideExternalProgressBar) {
+                        Box(modifier = Modifier.fillMaxWidth().coachAnchor("coach_player_seekbar")) {
                         BounzeMultiStyleScrubber(
                             seekbarStyle = activeSeekbar,
                             peaksJson = extractedWaveformJson,
@@ -3050,6 +3101,7 @@ fun PlayerTabScreen(
                             onScrubbingChanged = onScrubbingChanged,
                             onSeekMs = onSeekMs
                         )
+                        }
                     }
 
                     Row(

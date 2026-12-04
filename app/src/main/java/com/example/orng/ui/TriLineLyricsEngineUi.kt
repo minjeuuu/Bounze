@@ -103,9 +103,9 @@ import kotlin.math.abs
 
 enum class AudioLatencyPreset(val id: String, val label: String, val leadMs: Long) {
     RAW("raw", "RAW 0ms", 0L),
-    WIRED("wired", "WIRED +120ms", 120L),
-    SPEAKER("speaker", "SPEAKER +220ms", 220L),
-    BLUETOOTH("bluetooth", "BT +360ms", 360L);
+    WIRED("wired", "WIRED +40ms", 40L),
+    SPEAKER("speaker", "SPEAKER 0ms", 0L),
+    BLUETOOTH("bluetooth", "BT +260ms", 260L);
 
     fun next(): AudioLatencyPreset {
         val all = entries
@@ -494,10 +494,9 @@ fun TriLineKaraokeLyricsStage(
         parsedLyrics = bundle.parsed
     )
 
-    LaunchedEffect(vocalSnap.recommendedGlobalOffsetMs, vocalSnap.autoDriftMs, voiceSyncEnabled) {
+    LaunchedEffect(vocalSnap.recommendedGlobalOffsetMs, voiceSyncEnabled) {
         if (voiceSyncEnabled) {
-            autoDriftCarryMs = (vocalSnap.recommendedGlobalOffsetMs + vocalSnap.autoDriftMs)
-                .coerceIn(-15_000L, 15_000L)
+            autoDriftCarryMs = vocalSnap.recommendedGlobalOffsetMs.coerceIn(-450L, 450L)
         } else {
             autoDriftCarryMs = 0L
         }

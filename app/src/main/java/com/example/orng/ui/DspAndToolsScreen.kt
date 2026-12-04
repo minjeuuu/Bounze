@@ -189,10 +189,15 @@ fun DspAndToolsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .coachAnchor("coach_dsp_tabs")
                         .padding(horizontal = horizPad, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    InteractiveBounzyBuddy(
+                        defaultMood = BounzyMood.DJ_SCRATCH,
+                        size = 42.dp
+                    )
                     val segs = listOf(
                         Triple("EQ", Icons.Rounded.Equalizer, Color(0xFFCCFF00)),
                         Triple("EFFECTS", Icons.Rounded.Tune, Color(0xFFFF9DE2)),
@@ -232,10 +237,13 @@ fun DspAndToolsScreen(
                 )
             }
 
+            var isKnobInteracting by remember { mutableStateOf(false) }
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .brutalElasticOverscroll(),
+                userScrollEnabled = !isKnobInteracting,
                 contentPadding = PaddingValues(start = horizPad, end = horizPad, top = 12.dp, bottom = 160.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -512,6 +520,7 @@ fun DspAndToolsScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .coachAnchor("coach_dsp_knobs")
                                             .padding(top = 4.dp),
                                         horizontalArrangement = Arrangement.SpaceEvenly,
                                         verticalAlignment = Alignment.CenterVertically
@@ -520,15 +529,17 @@ fun DspAndToolsScreen(
                                             label = "BASS",
                                             value = settings.bassBoostLevel.coerceIn(0f, 1f),
                                             accentColor = Color(0xFFFF785A),
-                                            onValueChange = { v -> onUpdateSettings { it.copy(bassBoostLevel = v) } },
-                                            onReset = { onUpdateSettings { it.copy(bassBoostLevel = 0f) } }
+                                            onValueChange = { v -> onUpdateSettings { it.copy(bassBoostLevel = v, toneEnabled = true) } },
+                                            onReset = { onUpdateSettings { it.copy(bassBoostLevel = 0f) } },
+                                            onInteractionChange = { active -> isKnobInteracting = active }
                                         )
                                         DspPrecisionToneKnob(
                                             label = "TREBLE",
                                             value = settings.trebleBoostLevel.coerceIn(0f, 1f),
                                             accentColor = Color(0xFFC59BFF),
-                                            onValueChange = { v -> onUpdateSettings { it.copy(trebleBoostLevel = v) } },
-                                            onReset = { onUpdateSettings { it.copy(trebleBoostLevel = 0f) } }
+                                            onValueChange = { v -> onUpdateSettings { it.copy(trebleBoostLevel = v, toneEnabled = true) } },
+                                            onReset = { onUpdateSettings { it.copy(trebleBoostLevel = 0f) } },
+                                            onInteractionChange = { active -> isKnobInteracting = active }
                                         )
                                     }
 
@@ -1130,6 +1141,7 @@ private fun DspPrecisionToneKnob(
     accentColor: Color,
     onValueChange: (Float) -> Unit,
     onReset: () -> Unit,
+    onInteractionChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
@@ -1137,12 +1149,14 @@ private fun DspPrecisionToneKnob(
     val clamped = value.coerceIn(0f, 1f)
     val latestValue by rememberUpdatedState(clamped)
     val latestOnChange by rememberUpdatedState(onValueChange)
-    var lastHapticBucket by remember { mutableIntStateOf((clamped * 20f).roundToInt()) }
+    val latestOnReset by rememberUpdatedState(onReset)
+    val latestOnInteract by rememberUpdatedState(onInteractionChange)
+    var lastHapticBucket by remember { mutableIntStateOf((clamped * 24f).roundToInt()) }
     var isSpinning by remember { mutableStateOf(false) }
 
     fun applyValue(next: Float) {
         val c = next.coerceIn(0f, 1f)
-        val bucket = (c * 20f).roundToInt()
+        val bucket = (c * 24f).roundToInt()
         if (bucket != lastHapticBucket) {
             lastHapticBucket = bucket
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -1157,13 +1171,15 @@ private fun DspPrecisionToneKnob(
     ) {
         Box(
             modifier = Modifier
-                .size(124.dp)
+                .size(132.dp)
                 .pointerInput(Unit) {
                     var lastTapMs = 0L
-                    val sweepPx = 148.dp.toPx()
-                    val touchSlopPx = 5.dp.toPx()
+                    val sweepPx = 120.dp.toPx()
+                    val touchSlopPx = 3.dp.toPx()
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        down.consume()
+                        latestOnInteract(true)
                         val cx = size.width * 0.5f
                         val cy = size.height * 0.5f
                         val startPos = down.position
@@ -1171,55 +1187,56 @@ private fun DspPrecisionToneKnob(
                         var prevAngleDeg = Math.toDegrees(
                             atan2((startPos.y - cy).toDouble(), (startPos.x - cx).toDouble())
                         ).toFloat()
-                        val startDist = hypot((startPos.x - cx).toDouble(), (startPos.y - cy).toDouble()).toFloat()
-                        // Lock into circular rim-orbit ONLY if finger begins on the outer dial ring;
-                        // otherwise use ultra-accurate density-independent vertical/horizontal console drag!
-                        val useCircularOrbit = startDist > size.width * 0.34f
                         var currentVal = latestValue
                         var moved = false
                         isSpinning = true
 
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            val pos = change.position
-                            val totalMoved = hypot((pos.x - startPos.x).toDouble(), (pos.y - startPos.y).toDouble()).toFloat()
-                            if (!moved && totalMoved < touchSlopPx) continue
-                            moved = true
-                            change.consume()
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                change.consume()
+                                if (!change.pressed) break
+                                val pos = change.position
+                                val totalMoved = hypot((pos.x - startPos.x).toDouble(), (pos.y - startPos.y).toDouble()).toFloat()
+                                if (!moved && totalMoved < touchSlopPx) continue
+                                moved = true
 
-                            val dx = pos.x - prevPos.x
-                            val dy = pos.y - prevPos.y
-                            val curDist = hypot((pos.x - cx).toDouble(), (pos.y - cy).toDouble()).toFloat()
-                            val curAngleDeg = Math.toDegrees(
-                                atan2((pos.y - cy).toDouble(), (pos.x - cx).toDouble())
-                            ).toFloat()
+                                val dx = pos.x - prevPos.x
+                                val dy = pos.y - prevPos.y
+                                val curDist = hypot((pos.x - cx).toDouble(), (pos.y - cy).toDouble()).toFloat()
+                                val curAngleDeg = Math.toDegrees(
+                                    atan2((pos.y - cy).toDouble(), (pos.x - cx).toDouble())
+                                ).toFloat()
 
-                            val deltaFraction = if (useCircularOrbit && curDist > size.width * 0.24f) {
-                                var dAngle = curAngleDeg - prevAngleDeg
-                                if (dAngle > 180f) dAngle -= 360f
-                                if (dAngle < -180f) dAngle += 360f
-                                (dAngle / 270f).coerceIn(-0.08f, 0.08f)
-                            } else {
-                                ((-dy + dx * 0.45f) / sweepPx).coerceIn(-0.08f, 0.08f)
+                                // True 360° circular spinning anywhere outside tiny center dot (10% radius)!
+                                val deltaFraction = if (curDist > size.width * 0.10f) {
+                                    var dAngle = curAngleDeg - prevAngleDeg
+                                    if (dAngle > 180f) dAngle -= 360f
+                                    if (dAngle < -180f) dAngle += 360f
+                                    (dAngle / 270f).coerceIn(-0.22f, 0.22f)
+                                } else {
+                                    ((-dy + dx * 0.5f) / sweepPx).coerceIn(-0.18f, 0.18f)
+                                }
+
+                                if (abs(deltaFraction) > 0.0005f) {
+                                    currentVal = (currentVal + deltaFraction).coerceIn(0f, 1f)
+                                    applyValue(currentVal)
+                                    prevPos = pos
+                                    prevAngleDeg = curAngleDeg
+                                }
                             }
-
-                            if (abs(deltaFraction) > 0.001f) {
-                                currentVal = (currentVal + deltaFraction).coerceIn(0f, 1f)
-                                applyValue(currentVal)
-                                prevPos = pos
-                                prevAngleDeg = curAngleDeg
-                            }
+                        } finally {
+                            isSpinning = false
+                            latestOnInteract(false)
                         }
 
-                        isSpinning = false
                         if (!moved) {
                             val nowMs = System.currentTimeMillis()
-                            if (nowMs - lastTapMs < 320L) {
+                            if (nowMs - lastTapMs < 340L) {
                                 lastTapMs = 0L
                                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                onReset()
+                                latestOnReset()
                             } else {
                                 lastTapMs = nowMs
                             }

@@ -74,7 +74,8 @@ fun rememberLiveVocalSyncState(
     voiceSyncEnabled: Boolean,
     parsedLyrics: ParsedLyrics? = null
 ): Pair<TimedLyricLinePlan?, LiveVocalSyncSnapshot> {
-    val tracker = remember { LiveVocalSyncTracker() }
+    val trackResetKey = parsedLyrics?.lines?.firstOrNull()?.text.orEmpty() + "_" + (parsedLyrics?.lines?.size ?: 0)
+    val tracker = remember(trackResetKey) { LiveVocalSyncTracker() }
     val latestPositionMs by rememberUpdatedState(positionMs)
     val latestIsPlaying by rememberUpdatedState(isPlaying)
     val latestParsed by rememberUpdatedState(parsedLyrics)

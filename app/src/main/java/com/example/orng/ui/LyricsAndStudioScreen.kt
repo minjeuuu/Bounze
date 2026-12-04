@@ -434,7 +434,7 @@ fun LyricsAndStudioScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        LyricsProvider.entries.forEach { provider ->
+                        LyricsProvider.userVisibleProviders.forEach { provider ->
                             val isActive = selectedProvider == provider
                             val isMatched = fetchStatus.lastProviderUsed == provider
                             NeoBrutalOptionPill(

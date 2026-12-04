@@ -647,6 +647,210 @@
                 android:resource="@xml/widget_karaoke_stage_info" />
         </receiver>
 
+        <receiver
+            android:name="com.example.orng.widgets.SwissPosterWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Swiss Poster Deck">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_swiss_poster_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.BauhausGridWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Bauhaus Kinetic Grid">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_bauhaus_grid_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.RisoPrintWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Riso Halftone Zine">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_riso_print_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.MiniDiscDeckWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Hi-Res MiniDisc">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_minidisc_deck_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.HandheldDmgWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Handheld 8-Bit LCD">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_handheld_dmg_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.ReelToReelWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Reel-to-Reel Tape">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_reel_to_reel_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.Boombox80sWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! 80s Boombox">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_boombox_80s_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.RetroFmRadioWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Retro FM Radio">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_retro_fm_radio_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.VuConsoleWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Analog VU Console">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_vu_console_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.MpcDrumPadWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! MPC Drum Pad">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_mpc_drum_pad_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.DualDjDeckWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Dual DJ Deck">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_dual_dj_deck_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.CrtMonitorWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! CRT Phosphor Scope">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_crt_monitor_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.NeonJukeboxWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Neon Jukebox">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_neon_jukebox_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.PolaroidCardWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Polaroid Snapshot">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_polaroid_card_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.PhotocardHoloWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Holo Photocard">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_photocard_holo_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.Coverflow3dWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Vinyl Coverflow 3D">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_coverflow_3d_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.BounzyMascotWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Bounzy Mascot Deck">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_bounzy_mascot_info" />
+        </receiver>
+
     </application>
 
 </manifest>

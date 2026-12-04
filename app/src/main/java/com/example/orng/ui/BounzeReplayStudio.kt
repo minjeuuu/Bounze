@@ -114,34 +114,63 @@ object BounzeReplayAnalyzer {
         tracks: List<TrackEntity>,
         history: List<ListeningEventEntity>
     ): BounzeReplayData {
-        val year = Calendar.getInstance().get(Calendar.YEAR).toString()
+        val cal = Calendar.getInstance()
+        val currentYear = cal.get(Calendar.YEAR)
+        val year = currentYear.toString()
         val trackById = tracks.associateBy { it.id }
 
-        val totalMs = if (history.isNotEmpty()) {
-            history.sumOf { it.durationMs.coerceAtLeast(15_000L) }
-        } else {
-            tracks.sumOf { (it.playCount.coerceAtLeast(0) * it.durationMs.coerceAtLeast(180_000L)) }
-        }
-        val totalMinutes = (totalMs / 60_000L).coerceAtLeast(tracks.size.toLong() * 3L)
-        val totalPlays = if (history.isNotEmpty()) history.size else tracks.sumOf { it.playCount }.coerceAtLeast(tracks.size)
+        // Group real 10-second ListeningEventEntity chunks into actual distinct listening sessions
+        // (never counting 18 chunks of one 3-minute song as 18 separate plays!)
+        val yearHistory = history.filter { ev ->
+            cal.timeInMillis = ev.timestamp
+            cal.get(Calendar.YEAR) == currentYear
+        }.ifEmpty { history }
 
+        val sessionsByTrack = mutableMapOf<String, Int>()
+        val durationMsByTrack = mutableMapOf<String, Long>()
+        val sortedHistory = yearHistory.sortedBy { it.timestamp }
+        var lastTrackId: String? = null
+        var lastTs = 0L
+        sortedHistory.forEach { ev ->
+            durationMsByTrack[ev.trackId] = (durationMsByTrack[ev.trackId] ?: 0L) + ev.durationMs.coerceAtLeast(0L)
+            val isNewSpin = ev.trackId != lastTrackId || (ev.timestamp - lastTs) > 90_000L
+            if (isNewSpin) {
+                sessionsByTrack[ev.trackId] = (sessionsByTrack[ev.trackId] ?: 0) + 1
+            }
+            lastTrackId = ev.trackId
+            lastTs = ev.timestamp
+        }
+
+        // Exact listening time: sum real ListeningEventEntity milliseconds OR real played track durations (ZERO fake floor!)
+        val eventTotalMs = sortedHistory.sumOf { it.durationMs.coerceAtLeast(0L) }
+        val playCountTotalMs = tracks.filter { it.playCount > 0 }.sumOf { it.playCount.toLong() * it.durationMs.coerceAtLeast(0L) }
+        val totalMs = maxOf(eventTotalMs, playCountTotalMs)
+        val totalMinutes = totalMs / 60_000L
+
+        // Merge real session spins + Room playCount ONLY for tracks that were actually played (> 0)
         val playCountsByTrack = mutableMapOf<String, Int>()
-        if (history.isNotEmpty()) {
-            history.forEach { h -> playCountsByTrack[h.trackId] = (playCountsByTrack[h.trackId] ?: 0) + 1 }
+        sessionsByTrack.forEach { (id, spins) ->
+            if (spins > 0) playCountsByTrack[id] = spins
         }
         tracks.forEach { t ->
-            val current = playCountsByTrack[t.id] ?: 0
-            playCountsByTrack[t.id] = maxOf(current, t.playCount.coerceAtLeast(if (history.isEmpty()) 1 else 0))
+            if (t.playCount > 0) {
+                val cur = playCountsByTrack[t.id] ?: 0
+                playCountsByTrack[t.id] = maxOf(cur, t.playCount)
+            }
         }
 
+        val totalPlays = playCountsByTrack.values.sum()
+
         val topTracks = playCountsByTrack.entries
+            .filter { it.value > 0 }
             .mapNotNull { (id, cnt) -> trackById[id]?.let { it to cnt } }
-            .sortedByDescending { it.second }
+            .sortedWith(compareByDescending<Pair<TrackEntity, Int>> { it.second }.thenByDescending { durationMsByTrack[it.first.id] ?: 0L })
             .take(5)
 
         val artistCounts = mutableMapOf<String, Int>()
         playCountsByTrack.forEach { (id, cnt) ->
-            val artist = trackById[id]?.artist?.takeIf { it.isNotBlank() } ?: return@forEach
+            if (cnt <= 0) return@forEach
+            val artist = trackById[id]?.artist?.takeIf { it.isNotBlank() && !it.equals("Unknown Artist", true) } ?: return@forEach
             artistCounts[artist] = (artistCounts[artist] ?: 0) + cnt
         }
         val topArtists = artistCounts.entries
@@ -149,33 +178,36 @@ object BounzeReplayAnalyzer {
             .map { it.key to it.value }
             .take(5)
 
+        val playedTracks = playCountsByTrack.keys.mapNotNull { trackById[it] }
         val genreCounts = mutableMapOf<String, Int>()
-        tracks.forEach { t ->
-            val g = t.genre.takeIf { it.isNotBlank() } ?: "Alternative"
-            genreCounts[g] = (genreCounts[g] ?: 0) + (playCountsByTrack[t.id] ?: 1).coerceAtLeast(1)
+        playedTracks.forEach { t ->
+            val g = t.genre.takeIf { it.isNotBlank() && !it.equals("Lo-Fi Pastel", true) } ?: return@forEach
+            genreCounts[g] = (genreCounts[g] ?: 0) + (playCountsByTrack[t.id] ?: 0)
         }
         val topGenres = genreCounts.entries
             .sortedByDescending { it.value }
             .map { it.key to it.value }
             .take(5)
 
-        val validBpms = tracks.mapNotNull { it.bpm.takeIf { b -> b in 55..210 } }
-        val avgBpm = if (validBpms.isNotEmpty()) validBpms.average().roundToInt() else 118
+        val bpmSource = playedTracks.ifEmpty { tracks }
+        val validBpms = bpmSource.mapNotNull { it.bpm.takeIf { b -> b in 55..210 && b != 92 } }
+        val avgBpm = if (validBpms.isNotEmpty()) validBpms.average().roundToInt() else 0
 
-        val losslessCount = tracks.count {
-            it.codec.contains("FLAC", true) || it.codec.contains("WAV", true) ||
-                it.codec.contains("ALAC", true) || it.bitDepth >= 24
+        val formatSource = playedTracks.ifEmpty { tracks }
+        val losslessCount = formatSource.count {
+            it.isHiRes || it.codec.contains("FLAC", true) || it.codec.contains("WAV", true) || it.codec.contains("ALAC", true)
         }
-        val losslessPct = if (tracks.isNotEmpty()) ((losslessCount * 100f) / tracks.size).roundToInt() else 0
+        val losslessPct = if (formatSource.isNotEmpty()) ((losslessCount * 100f) / formatSource.size).roundToInt() else 0
 
         val hours = IntArray(24)
-        val cal = Calendar.getInstance()
-        history.forEach { h ->
+        sortedHistory.forEach { h ->
             cal.timeInMillis = h.timestamp
             hours[cal.get(Calendar.HOUR_OF_DAY).coerceIn(0, 23)]++
         }
-        val peakHour = hours.indices.maxByOrNull { hours[it] } ?: 21
+        val hasHourlyData = hours.any { it > 0 }
+        val peakHour = if (hasHourlyData) hours.indices.maxByOrNull { hours[it] } ?: -1 else -1
         val peakHourLabel = when {
+            !hasHourlyData -> "No sessions logged yet"
             peakHour == 0 -> "12 AM · Midnight"
             peakHour < 12 -> "$peakHour AM · Morning"
             peakHour == 12 -> "12 PM · Midday"
@@ -184,10 +216,11 @@ object BounzeReplayAnalyzer {
         }
 
         val (personaTitle, personaTagline) = when {
+            totalPlays == 0 -> "READY TO SPIN" to "Play your favorite songs to unlock your 100% real listening personality and stats!"
             losslessPct >= 45 -> "THE AUDIOPHILE ARCHITECT" to "You crave studio-grade depth, wide soundstages, and zero-compromise fidelity."
-            avgBpm >= 126 -> "THE HIGH-VOLTAGE BOUNZER" to "Fast tempos, heavy drops, and unstoppable late-night momentum define your soundtrack."
-            peakHour >= 21 || peakHour <= 3 -> "THE MIDNIGHT VINYL DREAMER" to "Your best discoveries happen after dark with warm headphones and glowing lyrics."
-            artistCounts.size >= 18 -> "THE SONIC EXPLORER" to "You hop effortlessly across genres, eras, and borders without ever repeating a vibe."
+            avgBpm >= 126 -> "THE HIGH-VOLTAGE BOUNZER" to "Fast tempos, heavy drops, and unstoppable momentum define your real soundtrack."
+            hasHourlyData && (peakHour >= 21 || peakHour <= 3) -> "THE MIDNIGHT VINYL DREAMER" to "Your real peak listening happens after dark with warm headphones and glowing lyrics."
+            artistCounts.size >= 15 -> "THE SONIC EXPLORER" to "You hop effortlessly across artists, albums, and genres without ever repeating a vibe."
             else -> "THE LOYAL ANTHEM KEEPER" to "When a song hits your soul, you put it on heavy rotation and know every single syllable."
         }
 
@@ -195,8 +228,8 @@ object BounzeReplayAnalyzer {
             yearLabel = year,
             totalMinutes = totalMinutes,
             totalPlays = totalPlays,
-            uniqueArtists = artistCounts.size.coerceAtLeast(topArtists.size),
-            uniqueTracks = tracks.size,
+            uniqueArtists = artistCounts.size,
+            uniqueTracks = playCountsByTrack.count { it.value > 0 },
             topTracks = topTracks,
             topArtists = topArtists,
             topGenres = topGenres,
@@ -267,6 +300,14 @@ fun BounzeReplayStoryOverlay(
         label = "geo_phase"
     )
 
+    // True edge-to-edge full-screen Dialog above ALL app headers, bottom docks, and mini-players!
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
     val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val botPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -493,6 +534,7 @@ fun BounzeReplayStoryOverlay(
                 color = Color.White.copy(alpha = 0.55f)
             )
         }
+    }
     }
 }
 

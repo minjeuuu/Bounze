@@ -82,14 +82,23 @@ fun ListeningAnalyticsDashboard(
     var selectedHeatmapIdx by remember { mutableIntStateOf(27) }
 
     val totalMinutes = remember(listeningEvents, tracks) {
-        val fromEvents = listeningEvents.sumOf { it.durationMs } / 60_000L
-        val fromPlays = tracks.sumOf { it.playCount.toLong() * it.durationMs.coerceAtLeast(180_000L) } / 60_000L
+        val fromEvents = listeningEvents.sumOf { it.durationMs.coerceAtLeast(0L) } / 60_000L
+        val fromPlays = tracks.filter { it.playCount > 0 }.sumOf { it.playCount.toLong() * it.durationMs.coerceAtLeast(0L) } / 60_000L
         maxOf(fromEvents, fromPlays)
     }
     val totalHours = totalMinutes / 60L
     val remMinutes = totalMinutes % 60L
     val totalPlays = remember(listeningEvents, tracks) {
-        maxOf(listeningEvents.size, tracks.sumOf { it.playCount })
+        // Count real distinct listening sessions (not 10s chunks!)
+        var sessions = 0
+        var prevId: String? = null
+        var prevTs = 0L
+        listeningEvents.sortedBy { it.timestamp }.forEach { ev ->
+            if (ev.trackId != prevId || ev.timestamp - prevTs > 90_000L) sessions++
+            prevId = ev.trackId
+            prevTs = ev.timestamp
+        }
+        maxOf(sessions, tracks.sumOf { it.playCount })
     }
     val uniqueDays = remember(listeningEvents) {
         listeningEvents.map { it.dayKey }.distinct().size
@@ -125,20 +134,21 @@ fun ListeningAnalyticsDashboard(
         val monthNames = listOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
         val cal = Calendar.getInstance()
         val currentYear = cal.get(Calendar.YEAR)
-        val buckets = IntArray(12)
+        val bucketsMs = LongArray(12)
         listeningEvents.forEach { ev ->
             cal.timeInMillis = ev.timestamp
             if (cal.get(Calendar.YEAR) == currentYear) {
                 val m = cal.get(Calendar.MONTH).coerceIn(0, 11)
-                buckets[m] += (ev.durationMs / 60_000L).toInt().coerceAtLeast(1)
+                bucketsMs[m] += ev.durationMs.coerceAtLeast(0L)
             }
         }
+        val buckets = IntArray(12) { idx -> (bucketsMs[idx] / 60_000L).toInt() }
         tracks.filter { it.lastPlayedAt > 0L && it.playCount > 0 }.forEach { tr ->
             cal.timeInMillis = tr.lastPlayedAt
             if (cal.get(Calendar.YEAR) == currentYear) {
                 val m = cal.get(Calendar.MONTH).coerceIn(0, 11)
                 if (buckets[m] == 0) {
-                    buckets[m] += ((tr.playCount * tr.durationMs.coerceAtLeast(180_000L)) / 60_000L).toInt().coerceAtLeast(1)
+                    buckets[m] += ((tr.playCount * tr.durationMs.coerceAtLeast(0L)) / 60_000L).toInt()
                 }
             }
         }
@@ -169,17 +179,19 @@ fun ListeningAnalyticsDashboard(
     }
 
     val topTracks = remember(tracks) {
-        tracks.sortedWith(compareByDescending<TrackEntity> { it.playCount }.thenByDescending { it.rating }).take(6)
+        tracks.filter { it.playCount > 0 }.sortedWith(compareByDescending<TrackEntity> { it.playCount }.thenByDescending { it.rating }).take(6)
     }
     val topArtists = remember(tracks) {
-        tracks.groupBy { it.artist.ifBlank { "Unknown Artist" } }
-            .map { (artist, list) -> Triple(artist, list.sumOf { it.playCount }.coerceAtLeast(list.size), list.size) }
+        tracks.filter { it.playCount > 0 }
+            .groupBy { it.artist.ifBlank { "Unknown Artist" } }
+            .map { (artist, list) -> Triple(artist, list.sumOf { it.playCount }, list.size) }
             .sortedByDescending { it.second }
             .take(5)
     }
     val topGenres = remember(tracks) {
-        tracks.groupBy { it.genre.ifBlank { "Music" } }
-            .mapValues { (_, list) -> list.sumOf { it.playCount.coerceAtLeast(1) } }
+        tracks.filter { it.playCount > 0 }
+            .groupBy { it.genre.ifBlank { "Music" } }
+            .mapValues { (_, list) -> list.sumOf { it.playCount } }
             .entries.sortedByDescending { it.value }
             .take(6)
     }

@@ -92,20 +92,41 @@ import com.example.orng.PlaybackUiState
 import com.example.orng.data.CustomThemeEntity
 import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.WidgetLayoutEntity
+import com.example.orng.widgets.BauhausGridWidgetReceiver
+import com.example.orng.widgets.Boombox80sWidgetReceiver
+import com.example.orng.widgets.BounzyMascotWidgetReceiver
 import com.example.orng.widgets.CandyBentoWidgetReceiver
 import com.example.orng.widgets.CassetteTapeWidgetReceiver
+import com.example.orng.widgets.CdJewelCaseWidgetReceiver
 import com.example.orng.widgets.CompactVinylWidgetReceiver
 import com.example.orng.widgets.CompanionTimerWidgetReceiver
+import com.example.orng.widgets.Coverflow3dWidgetReceiver
+import com.example.orng.widgets.CrtMonitorWidgetReceiver
+import com.example.orng.widgets.DualDjDeckWidgetReceiver
+import com.example.orng.widgets.FrostedPillWidgetReceiver
+import com.example.orng.widgets.HandheldDmgWidgetReceiver
 import com.example.orng.widgets.IpodClassicWidgetReceiver
 import com.example.orng.widgets.IpodMediumWidgetReceiver
+import com.example.orng.widgets.KaraokeStageWidgetReceiver
 import com.example.orng.widgets.LyricPosterWidgetReceiver
 import com.example.orng.widgets.LyricsWidgetReceiver
 import com.example.orng.widgets.MiniBookshelfWidgetReceiver
+import com.example.orng.widgets.MiniDiscDeckWidgetReceiver
+import com.example.orng.widgets.MpcDrumPadWidgetReceiver
+import com.example.orng.widgets.NeonJukeboxWidgetReceiver
 import com.example.orng.widgets.NowPlayingWidgetReceiver
+import com.example.orng.widgets.PhotocardHoloWidgetReceiver
+import com.example.orng.widgets.PolaroidCardWidgetReceiver
+import com.example.orng.widgets.ReelToReelWidgetReceiver
+import com.example.orng.widgets.RetroFmRadioWidgetReceiver
+import com.example.orng.widgets.RisoPrintWidgetReceiver
 import com.example.orng.widgets.SpectrumBarsWidgetReceiver
 import com.example.orng.widgets.StudioDeckProWidgetReceiver
+import com.example.orng.widgets.SwissPosterWidgetReceiver
 import com.example.orng.widgets.TechTelemetryWidgetReceiver
 import com.example.orng.widgets.VinylRecordWidgetReceiver
+import com.example.orng.widgets.VuConsoleWidgetReceiver
+import com.example.orng.widgets.WalkmanDeckWidgetReceiver
 import com.example.orng.widgets.WidgetSyncManager
 import com.example.orng.widgets.Y2kWindowWidgetReceiver
 import com.example.ui.theme.AlbumArtPastelExtractor
@@ -134,16 +155,37 @@ private data class HomeWidgetSpec(
 private val homeWidgetSpecs = listOf(
     HomeWidgetSpec("NOW_PLAYING", "Cream Pill Deck", "Lilac neo-brutal card + hard shadow", "4x2", "PLAYERS", Color(0xFFCBB6FF)),
     HomeWidgetSpec("STUDIO_DECK_PRO", "Studio Deck Pro", "Album cover + progress rail + transport", "4x2", "PLAYERS", Color(0xFFCCFF00)),
-    HomeWidgetSpec("IPOD_CLASSIC", "Click-Wheel Tall", "Backlit LCD + circular click wheel", "2x4", "RETRO", Color(0xFFDCEBF7)),
-    HomeWidgetSpec("IPOD_MEDIUM", "Click-Wheel Wide", "Side-by-side LCD & tactile wheel", "4x2", "RETRO", Color(0xFFE7E2F7)),
+    HomeWidgetSpec("IPOD_CLASSIC", "iPod Classic", "Anodized aluminum 3x4 LCD + Click Wheel", "3x4", "RETRO", Color(0xFFDCEBF7)),
+    HomeWidgetSpec("IPOD_MEDIUM", "iPod Classic Wide", "Horizontal aluminum LCD + Click Wheel", "4x2", "RETRO", Color(0xFFE7E2F7)),
     HomeWidgetSpec("VINYL_RECORD", "Turntable Vinyl", "Glossy 33 RPM disc + tonearm", "4x2", "RETRO", Color(0xFFFFB5A7)),
     HomeWidgetSpec("COMPACT_VINYL", "Square Vinyl Mini", "Compact pocket vinyl sleeve", "2x2", "RETRO", Color(0xFFFFD6EC)),
     HomeWidgetSpec("CASSETTE_TAPE", "Cassette J-Card", "Dual spool tape shell + track label", "4x2", "RETRO", Color(0xFFFFB58A)),
+    HomeWidgetSpec("CD_JEWEL_CASE", "CD Jewel Discman", "Transparent jewel case + spinning disc", "4x2", "RETRO", Color(0xFFC7B8FF)),
+    HomeWidgetSpec("WALKMAN_DECK", "Retro Walkman TPS", "Cobalt tape window + live reels", "4x2", "RETRO", Color(0xFF7CD4FF)),
+    HomeWidgetSpec("MINIDISC_DECK", "Hi-Res MiniDisc", "Optical MD shutter + ATRAC badge", "4x2", "RETRO", Color(0xFF5EEAD4)),
+    HomeWidgetSpec("HANDHELD_DMG", "Handheld 8-Bit LCD", "Dot-matrix olive LCD + red power LED", "4x2", "RETRO", Color(0xFF9BBC0F)),
+    HomeWidgetSpec("REEL_TO_REEL", "Reel-to-Reel Tape", "Dual spinning studio aluminum reels", "4x2", "RETRO", Color(0xFF7CD4FF)),
+    HomeWidgetSpec("BOOMBOX_80S", "80s Stereo Boombox", "Twin bass woofers + acid lime cones", "4x2", "RETRO", Color(0xFFFF85C8)),
+    HomeWidgetSpec("RETRO_FM_RADIO", "Retro FM Radio", "Warm walnut cabinet + glowing needle", "4x2", "RETRO", Color(0xFFFF9F68)),
+    HomeWidgetSpec("VU_CONSOLE", "Analog VU Console", "Twin backlit studio VU needle meters", "4x2", "RETRO", Color(0xFFFFD84D)),
+    HomeWidgetSpec("MPC_DRUM_PAD", "MPC Drum Pad", "8 lit rubber beat pads + blue LCD", "4x2", "RETRO", Color(0xFFC7B8FF)),
+    HomeWidgetSpec("DUAL_DJ_DECK", "Dual DJ Deck", "Twin turntables + center crossfader", "4x2", "RETRO", Color(0xFF00E5FF)),
+    HomeWidgetSpec("CRT_MONITOR", "CRT Phosphor Scope", "Glowing green phosphor waveform CRT", "4x2", "RETRO", Color(0xFF4BE3B0)),
+    HomeWidgetSpec("NEON_JUKEBOX", "Neon Jukebox", "45 RPM neon arch + circular art", "4x2", "RETRO", Color(0xFFFF4D8D)),
+    HomeWidgetSpec("SWISS_POSTER", "Swiss Poster Deck", "Editorial Neo-Brutal press layout", "4x2", "PLAYERS", Color(0xFFCCFF00)),
+    HomeWidgetSpec("BAUHAUS_GRID", "Bauhaus Kinetic Grid", "Asymmetric constructivist blocks", "4x2", "PLAYERS", Color(0xFF2563EB)),
+    HomeWidgetSpec("RISO_PRINT", "Riso Halftone Zine", "2-ink off-register screenprint card", "4x2", "PLAYERS", Color(0xFFFF48B0)),
+    HomeWidgetSpec("COVERFLOW_3D", "Vinyl Coverflow 3D", "Layered sleeves + peeking vinyl", "4x2", "PLAYERS", Color(0xFF93C5FD)),
+    HomeWidgetSpec("POLAROID_CARD", "Polaroid Snapshot", "Classic instant print square frame", "2x2", "PLAYERS", Color(0xFFFCFBF7)),
+    HomeWidgetSpec("PHOTOCARD_HOLO", "Holo Photocard", "Iridescent foil collectible sleeve", "2x2", "PLAYERS", Color(0xFFFF9DE2)),
+    HomeWidgetSpec("BOUNZY_MASCOT", "Bounzy Mascot Deck", "Live Bounzy cartoon mascot + controls", "4x2", "PLAYERS", Color(0xFFCCFF00)),
+    HomeWidgetSpec("FROSTED_PILL", "Frosted Glass Pill", "Translucent dark glass studio pill", "4x2", "PLAYERS", Color(0xFF7CD4FF)),
     HomeWidgetSpec("SPECTRUM_BARS", "Live Spectrum Dock", "12-bar EQ + codec readout + controls", "4x2", "PLAYERS", Color(0xFF7CD4FF)),
     HomeWidgetSpec("Y2K_WINDOW", "Y2K Pop-Up Window", "Lilac III/_[]X chrome + pink bar", "4x2", "PLAYERS", Color(0xFFCBAEE9)),
     HomeWidgetSpec("TECH_TELEMETRY", "Sector Tech HUD", "Obsidian telemetry + signal lime", "4x2", "PLAYERS", Color(0xFFD6FF33)),
     HomeWidgetSpec("CANDY_BENTO", "Acid Lime Bento", "Split lavender & acid lime tiles", "4x2", "PLAYERS", Color(0xFFCCFF00)),
     HomeWidgetSpec("LIVE_LYRICS", "Live Synced Lyrics", "Real-time highlighted lyric card", "4x2", "LYRICS", Color(0xFFFFE14D)),
+    HomeWidgetSpec("KARAOKE_STAGE", "Karaoke Lyric Stage", "Dual spotlight karaoke lyric deck", "4x2", "LYRICS", Color(0xFFFF9DE2)),
     HomeWidgetSpec("LYRIC_POSTER", "Zine Lyric Poster", "Bold quote stamp + artist signoff", "4x2", "LYRICS", Color(0xFFFF9DE2)),
     HomeWidgetSpec("COMPANION_TIMER", "Study Focus Timer", "Precision study clock + instant toggle", "4x2", "UTILITY", Color(0xFF8BE28B)),
     HomeWidgetSpec("MINI_BOOKSHELF", "Album Bookshelf", "4 numbered spines for quick-play", "4x2", "UTILITY", Color(0xFFFFB86C))
@@ -1828,6 +1870,27 @@ private fun pinAndroidGlanceWidget(
         "LYRIC_POSTER" -> LyricPosterWidgetReceiver::class.java
         "COMPANION_TIMER" -> CompanionTimerWidgetReceiver::class.java
         "MINI_BOOKSHELF" -> MiniBookshelfWidgetReceiver::class.java
+        "CD_JEWEL_CASE" -> CdJewelCaseWidgetReceiver::class.java
+        "WALKMAN_DECK" -> WalkmanDeckWidgetReceiver::class.java
+        "FROSTED_PILL" -> FrostedPillWidgetReceiver::class.java
+        "KARAOKE_STAGE" -> KaraokeStageWidgetReceiver::class.java
+        "SWISS_POSTER" -> SwissPosterWidgetReceiver::class.java
+        "BAUHAUS_GRID" -> BauhausGridWidgetReceiver::class.java
+        "RISO_PRINT" -> RisoPrintWidgetReceiver::class.java
+        "MINIDISC_DECK" -> MiniDiscDeckWidgetReceiver::class.java
+        "HANDHELD_DMG" -> HandheldDmgWidgetReceiver::class.java
+        "REEL_TO_REEL" -> ReelToReelWidgetReceiver::class.java
+        "BOOMBOX_80S" -> Boombox80sWidgetReceiver::class.java
+        "RETRO_FM_RADIO" -> RetroFmRadioWidgetReceiver::class.java
+        "VU_CONSOLE" -> VuConsoleWidgetReceiver::class.java
+        "MPC_DRUM_PAD" -> MpcDrumPadWidgetReceiver::class.java
+        "DUAL_DJ_DECK" -> DualDjDeckWidgetReceiver::class.java
+        "CRT_MONITOR" -> CrtMonitorWidgetReceiver::class.java
+        "NEON_JUKEBOX" -> NeonJukeboxWidgetReceiver::class.java
+        "POLAROID_CARD" -> PolaroidCardWidgetReceiver::class.java
+        "PHOTOCARD_HOLO" -> PhotocardHoloWidgetReceiver::class.java
+        "COVERFLOW_3D" -> Coverflow3dWidgetReceiver::class.java
+        "BOUNZY_MASCOT" -> BounzyMascotWidgetReceiver::class.java
         else -> NowPlayingWidgetReceiver::class.java
     }
     val ok = runCatching {

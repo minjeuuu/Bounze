@@ -17,7 +17,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -26,6 +28,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +48,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -60,32 +66,46 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.delay
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
-enum class BounzyMood {
-    HAPPY_BOUNCE,
-    LOADING_SPIN,
-    LISTENING_VIBE,
-    WINK_GUIDE,
-    CELEBRATE
+enum class BounzyMood(val label: String) {
+    HAPPY_BOUNCE("BOUNCING"),
+    RUNNING("SPRINTING"),
+    LISTENING_VIBE("VIBING"),
+    ANGRY_STOMP("GRUMPY!"),
+    SLEEPY_ZZZ("SLEEPY"),
+    DANCING_GROOVE("DANCING"),
+    DJ_SCRATCH("DJ MODE"),
+    EXCITED_JUMP("HYPED!"),
+    SHADES_COOL("COOL"),
+    LOADING_SPIN("LOADING"),
+    WINK_GUIDE("GUIDE"),
+    CELEBRATE("PARTY!")
 }
 
 /**
- * Hand-crafted geometric Neo-Brutal cartoon mascot ("BOUNZY"):
- * Drawn with crisp editorial vector ink lines, offset drop shadows, expressive eyes,
- * studio headphones, bouncy legs, and geometric print-zine accents (zero AI-slop gradients!).
+ * Hand-crafted Expressive Neo-Brutal Cartoon Mascot ("BOUNZY") with 12 full cartoon animations:
+ * Running legs + speed lines, Listening head-bop + music notes, Angry stomp + steam clouds,
+ * Sleepy Zzz bubbles, Dancing arms, DJ scratching vinyl, Cool shades, Excited star-eyes, etc.!
+ * Pure bold ink outlines & clean print-zine geometry — ZERO generic AI mush!
  */
 @Composable
 fun BounzeMascotCanvas(
@@ -101,9 +121,14 @@ fun BounzeMascotCanvas(
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when (mood) {
-                    BounzyMood.LOADING_SPIN -> 760
-                    BounzyMood.CELEBRATE -> 640
-                    else -> 1150
+                    BounzyMood.RUNNING -> 460
+                    BounzyMood.ANGRY_STOMP -> 320
+                    BounzyMood.EXCITED_JUMP -> 520
+                    BounzyMood.DANCING_GROOVE -> 620
+                    BounzyMood.LOADING_SPIN -> 720
+                    BounzyMood.CELEBRATE -> 580
+                    BounzyMood.SLEEPY_ZZZ -> 2200
+                    else -> 1080
                 },
                 easing = LinearEasing
             )
@@ -113,16 +138,14 @@ fun BounzeMascotCanvas(
     val spinDeg by inf.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = LinearEasing)
-        ),
+        animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing)),
         label = "bounzy_spin"
     )
     val blinkVal by inf.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(2900, easing = LinearEasing),
+            animation = tween(3200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "bounzy_blink"
@@ -132,106 +155,192 @@ fun BounzeMascotCanvas(
         val w = size.width
         val h = size.height
         val unit = minOf(w, h)
-        val strokeW = (unit * 0.052f).coerceIn(2.2f, 6.5f)
         val ink = Color(0xFF111111)
-        val hopY = sin(bouncePhase) * (unit * if (mood == BounzyMood.CELEBRATE) 0.08f else 0.055f)
-        val squashX = 1f + cos(bouncePhase * 2f) * 0.035f
+        val strokeW = (unit * 0.046f).coerceIn(1.8.dp.toPx(), 4.2.dp.toPx())
+
+        val rawWave = sin(bouncePhase)
+        val rawCos = cos(bouncePhase)
+
+        val bounceAmp = when (mood) {
+            BounzyMood.EXCITED_JUMP -> unit * 0.14f
+            BounzyMood.CELEBRATE -> unit * 0.12f
+            BounzyMood.RUNNING -> unit * 0.09f
+            BounzyMood.ANGRY_STOMP -> unit * 0.05f
+            BounzyMood.SLEEPY_ZZZ -> unit * 0.025f
+            BounzyMood.DANCING_GROOVE -> unit * 0.08f
+            BounzyMood.LISTENING_VIBE -> unit * 0.075f
+            else -> unit * 0.065f
+        }
+        val lift = -abs(rawWave) * bounceAmp
+        val shakeX = when (mood) {
+            BounzyMood.ANGRY_STOMP -> rawWave * unit * 0.045f
+            BounzyMood.DANCING_GROOVE -> rawCos * unit * 0.06f
+            else -> 0f
+        }
+        val squashX = 1f + rawWave * when (mood) {
+            BounzyMood.EXCITED_JUMP, BounzyMood.CELEBRATE -> 0.085f
+            BounzyMood.SLEEPY_ZZZ -> 0.03f
+            else -> 0.05f
+        }
+        val squashY = 1f - rawWave * when (mood) {
+            BounzyMood.EXCITED_JUMP, BounzyMood.CELEBRATE -> 0.085f
+            BounzyMood.SLEEPY_ZZZ -> 0.03f
+            else -> 0.05f
+        }
         val tiltDeg = when (mood) {
-            BounzyMood.CELEBRATE -> sin(bouncePhase) * 9f
-            BounzyMood.LISTENING_VIBE -> sin(bouncePhase) * 6f
-            BounzyMood.LOADING_SPIN -> sin(bouncePhase) * 7f
-            else -> sin(bouncePhase) * 3.5f
+            BounzyMood.RUNNING -> 12f + rawWave * 5f
+            BounzyMood.LISTENING_VIBE -> rawCos * 9f
+            BounzyMood.DANCING_GROOVE -> rawWave * 11f
+            BounzyMood.ANGRY_STOMP -> rawCos * 4.5f
+            BounzyMood.SLEEPY_ZZZ -> -6f + rawWave * 3f
+            BounzyMood.DJ_SCRATCH -> -4f + rawWave * 6f
+            BounzyMood.LOADING_SPIN -> rawWave * 10f
+            BounzyMood.CELEBRATE, BounzyMood.EXCITED_JUMP -> rawCos * 8f
+            else -> rawCos * 3.5f
         }
 
-        val cx = w * 0.5f
-        val cy = h * 0.54f + hopY
+        val cx = w * 0.5f + shakeX
+        val cy = h * 0.54f + lift
 
-        // Ground shadow ellipse scales inversely with jump height
-        val shadowScale = (1f - (hopY / (unit * 0.14f))).coerceIn(0.62f, 1.15f)
-        drawOval(
-            color = ink.copy(alpha = 0.24f),
-            topLeft = Offset(cx - unit * 0.28f * shadowScale, h * 0.87f),
-            size = Size(unit * 0.56f * shadowScale, unit * 0.085f)
-        )
-
-        rotate(degrees = tiltDeg, pivot = Offset(cx, cy)) {
-            val bodyW = unit * 0.56f * squashX
-            val bodyH = unit * 0.50f
-            val bodyLeft = cx - bodyW * 0.5f
-            val bodyTop = cy - bodyH * 0.5f
-            val bodyCorner = CornerRadius(unit * 0.14f, unit * 0.14f)
-
-            // Studio headphone headband arch
-            val bandPath = Path().apply {
-                moveTo(bodyLeft - unit * 0.04f, cy - unit * 0.04f)
-                cubicTo(
-                    bodyLeft - unit * 0.06f, bodyTop - unit * 0.22f,
-                    bodyLeft + bodyW + unit * 0.06f, bodyTop - unit * 0.22f,
-                    bodyLeft + bodyW + unit * 0.04f, cy - unit * 0.04f
+        // Speed lines behind Bounzy when RUNNING!
+        if (mood == BounzyMood.RUNNING) {
+            for (k in 0..2) {
+                val ly = cy - unit * 0.16f + k * unit * 0.15f
+                val len = unit * (0.14f + ((k + 1) % 2) * 0.08f)
+                val xEnd = cx - unit * 0.36f
+                drawLine(
+                    color = accentColor,
+                    start = Offset((xEnd - len).coerceAtLeast(2f), ly),
+                    end = Offset(xEnd, ly),
+                    strokeWidth = strokeW * 0.72f,
+                    cap = StrokeCap.Round
                 )
             }
-            drawPath(
-                path = bandPath,
+        }
+
+        // Ground shadow oval (shrinks as mascot jumps higher)
+        val shadowScale = (1f - abs(lift) / (unit * 0.24f)).coerceIn(0.45f, 1f)
+        drawOval(
+            color = ink.copy(alpha = 0.28f),
+            topLeft = Offset(w * 0.5f - unit * 0.28f * shadowScale, h * 0.85f),
+            size = Size(unit * 0.56f * shadowScale, unit * 0.09f)
+        )
+
+        // Articulated Cartoon Legs (animated stride for RUNNING / DANCING / STOMP!)
+        val legYTop = cy + unit * 0.20f
+        val legYBot = (h * 0.86f).coerceAtLeast(legYTop + unit * 0.10f)
+        val leftLegSwing = when (mood) {
+            BounzyMood.RUNNING -> rawWave * unit * 0.16f
+            BounzyMood.DANCING_GROOVE -> rawCos * unit * 0.09f
+            BounzyMood.ANGRY_STOMP -> if (rawWave > 0f) -unit * 0.08f else 0f
+            else -> rawWave * unit * 0.04f
+        }
+        val rightLegSwing = when (mood) {
+            BounzyMood.RUNNING -> -rawWave * unit * 0.16f
+            BounzyMood.DANCING_GROOVE -> -rawCos * unit * 0.09f
+            BounzyMood.ANGRY_STOMP -> if (rawWave <= 0f) -unit * 0.08f else 0f
+            else -> -rawWave * unit * 0.04f
+        }
+        val leftFootY = if (mood == BounzyMood.RUNNING) legYBot - abs(rawCos) * unit * 0.08f else legYBot + leftLegSwing * 0.3f
+        val rightFootY = if (mood == BounzyMood.RUNNING) legYBot - abs(rawWave) * unit * 0.08f else legYBot + rightLegSwing * 0.3f
+        drawLine(ink, Offset(cx - unit * 0.13f, legYTop), Offset(cx - unit * 0.15f + leftLegSwing, leftFootY), strokeW * 1.15f, StrokeCap.Round)
+        drawLine(ink, Offset(cx + unit * 0.13f, legYTop), Offset(cx + unit * 0.15f + rightLegSwing, rightFootY), strokeW * 1.15f, StrokeCap.Round)
+
+        val bodyW = unit * 0.58f * squashX
+        val bodyH = unit * 0.48f * squashY
+        val bodyLeft = cx - bodyW * 0.5f
+        val bodyTop = cy - bodyH * 0.5f
+        val bodyCorner = CornerRadius(unit * 0.17f, unit * 0.17f)
+        val effectiveBodyColor = when (mood) {
+            BounzyMood.ANGRY_STOMP -> Color(0xFFFF6B57)
+            BounzyMood.SLEEPY_ZZZ -> Color(0xFFC7B8FF)
+            BounzyMood.DJ_SCRATCH -> Color(0xFF7CD4FF)
+            else -> accentColor
+        }
+
+        rotate(degrees = tiltDeg, pivot = Offset(cx, cy)) {
+            // Cartoon Arms (pumping when RUNNING, waving when DANCING/CELEBRATE, fists when ANGRY!)
+            val armY = cy + unit * 0.04f
+            when (mood) {
+                BounzyMood.RUNNING -> {
+                    drawLine(ink, Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.13f, armY + rawWave * unit * 0.12f), strokeW * 1.05f, StrokeCap.Round)
+                    drawLine(ink, Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.13f, armY - rawWave * unit * 0.12f), strokeW * 1.05f, StrokeCap.Round)
+                }
+                BounzyMood.DANCING_GROOVE, BounzyMood.CELEBRATE, BounzyMood.EXCITED_JUMP -> {
+                    val leftUp = -unit * 0.15f + rawWave * unit * 0.08f
+                    val rightUp = -unit * 0.15f - rawWave * unit * 0.08f
+                    drawLine(ink, Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.14f, armY + leftUp), strokeW * 1.05f, StrokeCap.Round)
+                    drawLine(ink, Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.14f, armY + rightUp), strokeW * 1.05f, StrokeCap.Round)
+                }
+                BounzyMood.ANGRY_STOMP -> {
+                    drawLine(ink, Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.12f, armY + unit * 0.08f), strokeW * 1.15f, StrokeCap.Round)
+                    drawLine(ink, Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.12f, armY + unit * 0.08f), strokeW * 1.15f, StrokeCap.Round)
+                }
+                else -> Unit
+            }
+
+            // Studio Headphone Arch
+            val bandRect = Size(bodyW * 1.18f, bodyH * 1.15f)
+            drawArc(
                 color = ink,
+                startAngle = 190f,
+                sweepAngle = 160f,
+                useCenter = false,
+                topLeft = Offset(cx - bandRect.width * 0.5f, bodyTop - bodyH * 0.24f),
+                size = bandRect,
                 style = Stroke(width = strokeW * 1.45f, cap = StrokeCap.Round)
             )
-            drawPath(
-                path = bandPath,
+            drawArc(
                 color = secondaryColor,
-                style = Stroke(width = strokeW * 0.72f, cap = StrokeCap.Round)
+                startAngle = 195f,
+                sweepAngle = 150f,
+                useCenter = false,
+                topLeft = Offset(cx - bandRect.width * 0.5f, bodyTop - bodyH * 0.24f),
+                size = bandRect,
+                style = Stroke(width = strokeW * 0.55f, cap = StrokeCap.Round)
             )
 
-            // Left & right chunky headphone earcups
-            val cupW = unit * 0.12f
-            val cupH = unit * 0.23f
-            val cupCorner = CornerRadius(unit * 0.05f, unit * 0.05f)
-            listOf(bodyLeft - cupW * 0.78f, bodyLeft + bodyW - cupW * 0.22f).forEach { cupX ->
+            // Left & Right Chunky Headphone Ear Cups
+            val cupW = unit * 0.11f
+            val cupH = unit * 0.21f
+            val cupY = cy - cupH * 0.52f
+            val cupPulse = if (mood == BounzyMood.LISTENING_VIBE || mood == BounzyMood.DJ_SCRATCH) abs(rawWave) * unit * 0.025f else 0f
+            listOf(bodyLeft - cupW * 0.65f - cupPulse, bodyLeft + bodyW - cupW * 0.35f + cupPulse).forEach { cupX ->
                 drawRoundRect(
                     color = secondaryColor,
-                    topLeft = Offset(cupX, cy - cupH * 0.45f),
+                    topLeft = Offset(cupX, cupY),
                     size = Size(cupW, cupH),
-                    cornerRadius = cupCorner
+                    cornerRadius = CornerRadius(unit * 0.05f, unit * 0.05f)
                 )
                 drawRoundRect(
                     color = ink,
-                    topLeft = Offset(cupX, cy - cupH * 0.45f),
+                    topLeft = Offset(cupX, cupY),
                     size = Size(cupW, cupH),
-                    cornerRadius = cupCorner,
-                    style = Stroke(width = strokeW)
+                    cornerRadius = CornerRadius(unit * 0.05f, unit * 0.05f),
+                    style = Stroke(width = strokeW * 0.85f)
                 )
             }
 
-            // Springy little cartoon legs
-            val legSwing = sin(bouncePhase) * unit * 0.055f
-            val legTopY = bodyTop + bodyH - strokeW * 0.3f
-            val legBottomY = bodyTop + bodyH + unit * 0.13f
-            drawLine(ink, Offset(cx - bodyW * 0.22f, legTopY), Offset(cx - bodyW * 0.24f - legSwing, legBottomY), strokeW * 1.1f, StrokeCap.Round)
-            drawLine(ink, Offset(cx + bodyW * 0.22f, legTopY), Offset(cx + bodyW * 0.24f + legSwing, legBottomY), strokeW * 1.1f, StrokeCap.Round)
-
-            // Hard Neo-Brutal offset body shadow
-            val shOff = unit * 0.045f
+            // Offset hard Neo-Brutal ink drop shadow behind body
             drawRoundRect(
                 color = ink,
-                topLeft = Offset(bodyLeft + shOff, bodyTop + shOff),
+                topLeft = Offset(bodyLeft + strokeW * 0.9f, bodyTop + strokeW * 0.9f),
                 size = Size(bodyW, bodyH),
                 cornerRadius = bodyCorner
             )
-
-            // Main vibrant body
+            // Body fill + crisp comic top highlight + bold outline
             drawRoundRect(
-                color = accentColor,
+                color = effectiveBodyColor,
                 topLeft = Offset(bodyLeft, bodyTop),
                 size = Size(bodyW, bodyH),
                 cornerRadius = bodyCorner
             )
-            // Crisp print-zine top specular bar
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.42f),
+                color = Color.White.copy(alpha = 0.36f),
                 topLeft = Offset(bodyLeft + unit * 0.06f, bodyTop + unit * 0.045f),
                 size = Size(bodyW - unit * 0.12f, unit * 0.055f),
                 cornerRadius = CornerRadius(unit * 0.03f, unit * 0.03f)
             )
-            // Thick Neo-Brutal ink outline
             drawRoundRect(
                 color = ink,
                 topLeft = Offset(bodyLeft, bodyTop),
@@ -240,59 +349,243 @@ fun BounzeMascotCanvas(
                 style = Stroke(width = strokeW)
             )
 
-            // Expressive cartoon face
+            // Expressive Cartoon Face per Mood!
             val eyeY = cy - bodyH * 0.07f
             val eyeSep = bodyW * 0.21f
             val eyeR = unit * 0.052f
-            val isBlinking = blinkVal > 0.92f
+            val isBlinking = blinkVal > 0.93f
 
-            // Left eye
-            if (isBlinking) {
-                drawLine(ink, Offset(cx - eyeSep - eyeR, eyeY), Offset(cx - eyeSep + eyeR, eyeY), strokeW, StrokeCap.Round)
-            } else {
-                drawCircle(color = ink, radius = eyeR, center = Offset(cx - eyeSep, eyeY))
-                drawCircle(color = Color.White, radius = eyeR * 0.36f, center = Offset(cx - eyeSep - eyeR * 0.25f, eyeY - eyeR * 0.25f))
-            }
-
-            // Right eye (winks in WINK_GUIDE / CELEBRATE)
-            if (mood == BounzyMood.WINK_GUIDE || mood == BounzyMood.CELEBRATE || isBlinking) {
-                val winkPath = Path().apply {
-                    moveTo(cx + eyeSep - eyeR, eyeY + eyeR * 0.15f)
-                    quadraticTo(cx + eyeSep, eyeY - eyeR * 0.9f, cx + eyeSep + eyeR, eyeY + eyeR * 0.15f)
+            when (mood) {
+                BounzyMood.SHADES_COOL, BounzyMood.DJ_SCRATCH -> {
+                    // Chunky Neo-Brutal Rectangular Sunglasses + White Diagonal Glint!
+                    val lensW = bodyW * 0.33f
+                    val lensH = bodyH * 0.24f
+                    val lLeft = cx - eyeSep - lensW * 0.5f
+                    val rLeft = cx + eyeSep - lensW * 0.5f
+                    val lTop = eyeY - lensH * 0.5f
+                    drawRoundRect(ink, Offset(lLeft, lTop), Size(lensW, lensH), CornerRadius(unit * 0.03f, unit * 0.03f))
+                    drawRoundRect(ink, Offset(rLeft, lTop), Size(lensW, lensH), CornerRadius(unit * 0.03f, unit * 0.03f))
+                    drawLine(ink, Offset(lLeft + lensW, eyeY - lensH * 0.1f), Offset(rLeft, eyeY - lensH * 0.1f), strokeW * 0.9f)
+                    drawLine(Color.White, Offset(lLeft + lensW * 0.22f, lTop + lensH * 0.72f), Offset(lLeft + lensW * 0.58f, lTop + lensH * 0.22f), strokeW * 0.55f, StrokeCap.Round)
+                    drawLine(Color.White, Offset(rLeft + lensW * 0.22f, lTop + lensH * 0.72f), Offset(rLeft + lensW * 0.58f, lTop + lensH * 0.22f), strokeW * 0.55f, StrokeCap.Round)
                 }
-                drawPath(winkPath, color = ink, style = Stroke(width = strokeW * 0.95f, cap = StrokeCap.Round))
-            } else {
-                drawCircle(color = ink, radius = eyeR, center = Offset(cx + eyeSep, eyeY))
-                drawCircle(color = Color.White, radius = eyeR * 0.36f, center = Offset(cx + eyeSep - eyeR * 0.25f, eyeY - eyeR * 0.25f))
+                BounzyMood.SLEEPY_ZZZ -> {
+                    // Relaxed closed curved eyelids
+                    listOf(cx - eyeSep, cx + eyeSep).forEach { ex ->
+                        val p = Path().apply {
+                            moveTo(ex - eyeR, eyeY)
+                            quadraticTo(ex, eyeY + eyeR * 0.85f, ex + eyeR, eyeY)
+                        }
+                        drawPath(p, color = ink, style = Stroke(width = strokeW * 0.88f, cap = StrokeCap.Round))
+                    }
+                }
+                BounzyMood.ANGRY_STOMP -> {
+                    // Intense glaring eyes + slanted V-shaped angry eyebrows!
+                    listOf(cx - eyeSep, cx + eyeSep).forEach { ex ->
+                        drawCircle(color = ink, radius = eyeR * 0.92f, center = Offset(ex, eyeY + unit * 0.015f))
+                        drawCircle(color = Color.White, radius = eyeR * 0.28f, center = Offset(ex, eyeY))
+                    }
+                    drawLine(ink, Offset(cx - eyeSep - eyeR * 1.1f, eyeY - eyeR * 1.25f), Offset(cx - eyeSep + eyeR * 0.95f, eyeY - eyeR * 0.45f), strokeW * 0.95f, StrokeCap.Round)
+                    drawLine(ink, Offset(cx + eyeSep + eyeR * 1.1f, eyeY - eyeR * 1.25f), Offset(cx + eyeSep - eyeR * 0.95f, eyeY - eyeR * 0.45f), strokeW * 0.95f, StrokeCap.Round)
+                }
+                BounzyMood.EXCITED_JUMP -> {
+                    // Star-shaped sparkling eyes!
+                    listOf(cx - eyeSep, cx + eyeSep).forEach { ex ->
+                        drawLine(ink, Offset(ex - eyeR * 1.1f, eyeY), Offset(ex + eyeR * 1.1f, eyeY), strokeW * 0.85f, StrokeCap.Round)
+                        drawLine(ink, Offset(ex, eyeY - eyeR * 1.1f), Offset(ex, eyeY + eyeR * 1.1f), strokeW * 0.85f, StrokeCap.Round)
+                        drawCircle(Color(0xFFFFD84D), radius = eyeR * 0.42f, center = Offset(ex, eyeY))
+                    }
+                }
+                else -> {
+                    if (isBlinking) {
+                        drawLine(ink, Offset(cx - eyeSep - eyeR, eyeY), Offset(cx - eyeSep + eyeR, eyeY), strokeW, StrokeCap.Round)
+                    } else {
+                        drawCircle(color = ink, radius = eyeR, center = Offset(cx - eyeSep, eyeY))
+                        drawCircle(color = Color.White, radius = eyeR * 0.36f, center = Offset(cx - eyeSep - eyeR * 0.25f, eyeY - eyeR * 0.25f))
+                    }
+                    if (mood == BounzyMood.WINK_GUIDE || mood == BounzyMood.CELEBRATE || isBlinking) {
+                        val winkPath = Path().apply {
+                            moveTo(cx + eyeSep - eyeR, eyeY + eyeR * 0.15f)
+                            quadraticTo(cx + eyeSep, eyeY - eyeR * 0.9f, cx + eyeSep + eyeR, eyeY + eyeR * 0.15f)
+                        }
+                        drawPath(winkPath, color = ink, style = Stroke(width = strokeW * 0.95f, cap = StrokeCap.Round))
+                    } else {
+                        drawCircle(color = ink, radius = eyeR, center = Offset(cx + eyeSep, eyeY))
+                        drawCircle(color = Color.White, radius = eyeR * 0.36f, center = Offset(cx + eyeSep - eyeR * 0.25f, eyeY - eyeR * 0.25f))
+                    }
+                }
             }
 
-            // Rosy halftone cheek blushes
+            // Rosy cheeks
             drawCircle(color = secondaryColor.copy(alpha = 0.72f), radius = unit * 0.036f, center = Offset(cx - eyeSep * 1.48f, eyeY + unit * 0.07f))
             drawCircle(color = secondaryColor.copy(alpha = 0.72f), radius = unit * 0.036f, center = Offset(cx + eyeSep * 1.48f, eyeY + unit * 0.07f))
 
-            // Cute smile / singing mouth
+            // Mouth per mood
             val mouthY = cy + bodyH * 0.14f
-            if (mood == BounzyMood.LOADING_SPIN || mood == BounzyMood.LISTENING_VIBE) {
-                drawCircle(color = ink, radius = unit * 0.048f, center = Offset(cx, mouthY))
-                drawCircle(color = secondaryColor, radius = unit * 0.024f, center = Offset(cx, mouthY + unit * 0.015f))
-            } else {
-                val smilePath = Path().apply {
-                    moveTo(cx - unit * 0.085f, mouthY - unit * 0.015f)
-                    quadraticTo(cx, mouthY + unit * 0.09f, cx + unit * 0.085f, mouthY - unit * 0.015f)
+            when (mood) {
+                BounzyMood.ANGRY_STOMP -> {
+                    // Zig-zag gritted/scowl mouth
+                    val scowl = Path().apply {
+                        moveTo(cx - unit * 0.09f, mouthY + unit * 0.035f)
+                        quadraticTo(cx, mouthY - unit * 0.055f, cx + unit * 0.09f, mouthY + unit * 0.035f)
+                    }
+                    drawPath(scowl, color = ink, style = Stroke(width = strokeW * 0.95f, cap = StrokeCap.Round))
                 }
-                drawPath(smilePath, color = ink, style = Stroke(width = strokeW * 0.92f, cap = StrokeCap.Round))
+                BounzyMood.SLEEPY_ZZZ -> {
+                    drawCircle(color = ink, radius = unit * 0.032f, center = Offset(cx, mouthY + unit * 0.01f))
+                }
+                BounzyMood.LOADING_SPIN, BounzyMood.LISTENING_VIBE, BounzyMood.EXCITED_JUMP -> {
+                    drawCircle(color = ink, radius = unit * 0.052f, center = Offset(cx, mouthY))
+                    drawCircle(color = secondaryColor, radius = unit * 0.026f, center = Offset(cx, mouthY + unit * 0.016f))
+                }
+                BounzyMood.SHADES_COOL -> {
+                    // Confident asymmetrical smirk
+                    val smirk = Path().apply {
+                        moveTo(cx - unit * 0.06f, mouthY + unit * 0.01f)
+                        quadraticTo(cx + unit * 0.03f, mouthY + unit * 0.05f, cx + unit * 0.095f, mouthY - unit * 0.035f)
+                    }
+                    drawPath(smirk, color = ink, style = Stroke(width = strokeW * 0.9f, cap = StrokeCap.Round))
+                }
+                else -> {
+                    val smilePath = Path().apply {
+                        moveTo(cx - unit * 0.085f, mouthY - unit * 0.015f)
+                        quadraticTo(cx, mouthY + unit * 0.09f, cx + unit * 0.085f, mouthY - unit * 0.015f)
+                    }
+                    drawPath(smilePath, color = ink, style = Stroke(width = strokeW * 0.92f, cap = StrokeCap.Round))
+                }
             }
         }
 
-        // Orbiting tiny vinyl / sparkle accent during LOADING_SPIN or CELEBRATE
-        if (mood == BounzyMood.LOADING_SPIN || mood == BounzyMood.CELEBRATE) {
-            val rad = Math.toRadians(spinDeg.toDouble())
-            val noteX = cx + (cos(rad) * unit * 0.42f).toFloat()
-            val noteY = cy + (sin(rad) * unit * 0.36f).toFloat() - unit * 0.06f
-            drawCircle(color = Color(0xFF7CD4FF), radius = unit * 0.065f, center = Offset(noteX, noteY))
-            drawCircle(color = ink, radius = unit * 0.065f, center = Offset(noteX, noteY), style = Stroke(width = strokeW * 0.65f))
-            drawCircle(color = ink, radius = unit * 0.02f, center = Offset(noteX, noteY))
+        // Mood-specific Floating Cartoon Props (Steam puffs, Music notes, Zzzs, Spinning Vinyl!)
+        when (mood) {
+            BounzyMood.ANGRY_STOMP -> {
+                // Angry cartoon steam clouds puffing out both sides!
+                val puffOffset = abs(rawWave) * unit * 0.08f
+                drawCircle(Color.White, radius = unit * 0.06f, center = Offset(cx - unit * 0.38f - puffOffset, cy - unit * 0.26f - puffOffset))
+                drawCircle(ink, radius = unit * 0.06f, center = Offset(cx - unit * 0.38f - puffOffset, cy - unit * 0.26f - puffOffset), style = Stroke(strokeW * 0.55f))
+                drawCircle(Color.White, radius = unit * 0.055f, center = Offset(cx + unit * 0.38f + puffOffset, cy - unit * 0.26f - puffOffset))
+                drawCircle(ink, radius = unit * 0.055f, center = Offset(cx + unit * 0.38f + puffOffset, cy - unit * 0.26f - puffOffset), style = Stroke(strokeW * 0.55f))
+            }
+            BounzyMood.SLEEPY_ZZZ -> {
+                // Floating cartoon Z bubble
+                val zRise = abs(rawWave) * unit * 0.12f
+                val zx = cx + unit * 0.30f
+                val zy = cy - unit * 0.28f - zRise
+                val zs = unit * 0.07f
+                drawLine(ink, Offset(zx - zs, zy - zs), Offset(zx + zs, zy - zs), strokeW * 0.65f, StrokeCap.Round)
+                drawLine(ink, Offset(zx + zs, zy - zs), Offset(zx - zs, zy + zs), strokeW * 0.65f, StrokeCap.Round)
+                drawLine(ink, Offset(zx - zs, zy + zs), Offset(zx + zs, zy + zs), strokeW * 0.65f, StrokeCap.Round)
+            }
+            BounzyMood.LISTENING_VIBE, BounzyMood.DANCING_GROOVE -> {
+                // Floating bouncy eighth note
+                val ny = cy - unit * 0.32f - abs(rawWave) * unit * 0.08f
+                val nx = cx + unit * 0.32f
+                drawCircle(secondaryColor, radius = unit * 0.045f, center = Offset(nx, ny + unit * 0.05f))
+                drawLine(ink, Offset(nx + unit * 0.04f, ny + unit * 0.05f), Offset(nx + unit * 0.04f, ny - unit * 0.09f), strokeW * 0.6f, StrokeCap.Round)
+                drawLine(ink, Offset(nx + unit * 0.04f, ny - unit * 0.09f), Offset(nx + unit * 0.12f, ny - unit * 0.06f), strokeW * 0.6f, StrokeCap.Round)
+            }
+            BounzyMood.LOADING_SPIN, BounzyMood.CELEBRATE, BounzyMood.DJ_SCRATCH -> {
+                val rad = Math.toRadians(spinDeg.toDouble())
+                val noteX = cx + (cos(rad) * unit * 0.42f).toFloat()
+                val noteY = cy + (sin(rad) * unit * 0.36f).toFloat() - unit * 0.06f
+                drawCircle(color = Color(0xFF7CD4FF), radius = unit * 0.065f, center = Offset(noteX, noteY))
+                drawCircle(color = ink, radius = unit * 0.065f, center = Offset(noteX, noteY), style = Stroke(width = strokeW * 0.65f))
+                drawCircle(color = ink, radius = unit * 0.02f, center = Offset(noteX, noteY))
+            }
+            else -> Unit
         }
+    }
+}
+
+/**
+ * Interactive Playful Bounzy Mascot Sticker:
+ * Tap once to cycle fun cartoon moods (Running, Listening, Dancing, DJ, Cool Shades, Sleepy, Excited).
+ * Poke 4 times fast -> Bounzy stomps in ANGRY_STOMP mode with comic steam clouds & speech callout!
+ */
+@Composable
+fun InteractiveBounzyBuddy(
+    defaultMood: BounzyMood = BounzyMood.HAPPY_BOUNCE,
+    size: Dp = 54.dp,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalOrngTokens.current
+    val view = LocalView.current
+    val cycleOrder = remember {
+        listOf(
+            BounzyMood.HAPPY_BOUNCE,
+            BounzyMood.RUNNING,
+            BounzyMood.LISTENING_VIBE,
+            BounzyMood.DANCING_GROOVE,
+            BounzyMood.DJ_SCRATCH,
+            BounzyMood.SHADES_COOL,
+            BounzyMood.EXCITED_JUMP,
+            BounzyMood.SLEEPY_ZZZ
+        )
+    }
+    var mood by remember(defaultMood) { mutableStateOf(defaultMood) }
+    var rapidPokes by remember { mutableIntStateOf(0) }
+    var lastPokeMs by remember { mutableLongStateOf(0L) }
+    var quip by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(quip) {
+        if (quip != null) {
+            delay(1800L)
+            quip = null
+            if (mood == BounzyMood.ANGRY_STOMP) mood = defaultMood
+        }
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        AnimatedVisibility(
+            visible = quip != null,
+            enter = scaleIn(spring(dampingRatio = 0.5f)) + fadeIn(),
+            exit = scaleOut() + fadeOut()
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (mood == BounzyMood.ANGRY_STOMP) Color(0xFFFF6B57) else Color(0xFFCCFF00))
+                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = quip.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 8.sp
+                    ),
+                    color = Color(0xFF111111)
+                )
+            }
+        }
+        BounzeMascotCanvas(
+            mood = mood,
+            accentColor = Color(0xFFCCFF00),
+            secondaryColor = Color(0xFFFF9DE2),
+            modifier = Modifier
+                .size(size)
+                .bouncyClick {
+                    val now = System.currentTimeMillis()
+                    if (now - lastPokeMs < 650L) rapidPokes++ else rapidPokes = 1
+                    lastPokeMs = now
+                    if (rapidPokes >= 4) {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        mood = BounzyMood.ANGRY_STOMP
+                        quip = "HEY! STOP POKING!"
+                        rapidPokes = 0
+                    } else {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        val nextIdx = (cycleOrder.indexOf(mood) + 1) % cycleOrder.size
+                        mood = cycleOrder[nextIdx]
+                        quip = mood.label
+                    }
+                }
+        )
     }
 }
 
@@ -313,8 +606,8 @@ fun BounzeMascotLoader(
     val barPhase by inf.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(820, easing = LinearEasing)),
-        label = "eq_phase"
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+        label = "loader_bar_phase"
     )
 
     if (compact) {
@@ -322,59 +615,75 @@ fun BounzeMascotLoader(
             modifier = modifier
                 .clip(RoundedCornerShape(14.dp))
                 .background(tokens.palette.surface)
-                .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
+                .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             BounzeMascotCanvas(
-                mood = BounzyMood.LOADING_SPIN,
+                mood = BounzyMood.RUNNING,
                 accentColor = tokens.palette.accent,
-                modifier = Modifier.size(34.dp)
+                secondaryColor = tokens.palette.accent2,
+                modifier = Modifier.size(38.dp)
             )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black
-                ),
-                color = tokens.palette.ink
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black
+                    ),
+                    color = tokens.palette.ink
+                )
+                if (!subLabel.isNullOrBlank()) {
+                    Text(
+                        text = subLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.palette.inkMuted
+                    )
+                }
+            }
         }
-    } else {
+        return
+    }
+
+    Box(modifier = modifier.padding(end = 5.dp, bottom = 5.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 5.dp, y = 5.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(tokens.palette.ink)
+        )
         Column(
-            modifier = modifier
+            modifier = Modifier
                 .clip(RoundedCornerShape(20.dp))
                 .background(tokens.palette.surface)
-                .border(2.5.dp, tokens.palette.borderColor, RoundedCornerShape(20.dp))
+                .border(2.4.dp, tokens.palette.ink, RoundedCornerShape(20.dp))
                 .padding(horizontal = 22.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             BounzeMascotCanvas(
                 mood = BounzyMood.LOADING_SPIN,
-                accentColor = tokens.palette.accent,
+                accentColor = Color(0xFFCCFF00),
                 secondaryColor = Color(0xFFFF9DE2),
                 modifier = Modifier.size(mascotSize)
             )
-            // Crisp 5-bar Neo-Brutal geometric audio pulse indicator
             Row(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.Bottom,
-                modifier = Modifier.height(16.dp)
+                modifier = Modifier.height(18.dp)
             ) {
-                val colors = listOf(
-                    Color(0xFFCCFF00), Color(0xFF7CD4FF), Color(0xFFFF9DE2), Color(0xFFFFD84D), Color(0xFF5CF28B)
-                )
-                for (i in 0 until 5) {
-                    val hFrac = (0.30f + 0.70f * ((sin(barPhase + i * 0.9f) + 1f) * 0.5f))
+                for (i in 0 until 7) {
+                    val hFrac = (0.32f + 0.68f * ((sin(barPhase + i * 0.85f) + 1f) * 0.5f)).coerceIn(0.25f, 1f)
                     Box(
                         modifier = Modifier
-                            .width(7.dp)
+                            .width(6.dp)
                             .height((16f * hFrac).dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(colors[i])
-                            .border(1.3.dp, Color(0xFF111111), RoundedCornerShape(3.dp))
+                            .background(if (i % 2 == 0) Color(0xFFCCFF00) else Color(0xFFFF9DE2))
+                            .border(1.dp, Color(0xFF111111), RoundedCornerShape(3.dp))
                     )
                 }
             }
@@ -401,7 +710,7 @@ fun BounzeMascotLoader(
 }
 
 /**
- * Cute bouncy Mascot Corner Peek when navigating between app tabs/destinations.
+ * Playful Neo-Brutalist Running Mascot Transition Pill whenever moving between app sections!
  */
 @Composable
 fun BounzeMascotNavPeek(
@@ -415,51 +724,76 @@ fun BounzeMascotNavPeek(
     LaunchedEffect(triggerNonce) {
         if (triggerNonce > 0L) {
             visible = true
-            delay(1_150L)
+            delay(1050L)
             visible = false
         }
     }
 
     AnimatedVisibility(
         visible = visible,
-        enter = slideInVertically(
-            initialOffsetY = { it / 2 },
-            animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium)
-        ) + fadeIn(tween(150)) + scaleIn(initialScale = 0.82f),
-        exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(220)) + scaleOut(targetScale = 0.85f),
+        enter = slideInHorizontally(
+            initialOffsetX = { -it / 2 },
+            animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium)
+        ) + fadeIn(tween(140)) + scaleIn(initialScale = 0.84f),
+        exit = slideOutHorizontally(targetOffsetX = { it / 2 }) + fadeOut(tween(200)),
         modifier = modifier
     ) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(tokens.palette.accent)
-                .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            BounzeMascotCanvas(
-                mood = BounzyMood.HAPPY_BOUNCE,
-                accentColor = Color(0xFFFFD84D),
-                secondaryColor = Color(0xFFFF9DE2),
-                modifier = Modifier.size(30.dp)
+        Box(modifier = Modifier.padding(end = 3.dp, bottom = 3.dp)) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 3.dp, y = 3.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF111111))
             )
-            Text(
-                text = destinationLabel.uppercase(),
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.8.sp
-                ),
-                color = Color(0xFF111111)
-            )
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(tokens.palette.accent)
+                    .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BounzeMascotCanvas(
+                    mood = BounzyMood.RUNNING,
+                    accentColor = Color(0xFFFFD84D),
+                    secondaryColor = Color(0xFFFF9DE2),
+                    modifier = Modifier.size(32.dp)
+                )
+                Text(
+                    text = destinationLabel.uppercase(),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = Color(0xFF111111)
+                )
+            }
         }
     }
 }
 
 // =========================================================================
-// POWERAMP-STYLE FIRST-TIME INTERACTIVE COACH MARKS WITH CURVED ARROWS
+// REAL TARGET-ANCHORED POWERAMP-STYLE COACH MARKS WITH EXACT CURVED ARROWS
 // =========================================================================
+
+object BounzeCoachAnchorRegistry {
+    private val anchors = mutableStateMapOf<String, Rect>()
+
+    fun register(id: String, rect: Rect) {
+        if (rect.width > 1f && rect.height > 1f) {
+            anchors[id] = rect
+        }
+    }
+
+    fun get(id: String?): Rect? = if (id.isNullOrBlank()) null else anchors[id]
+}
+
+fun Modifier.coachAnchor(id: String): Modifier = this.onGloballyPositioned { coords ->
+    BounzeCoachAnchorRegistry.register(id, coords.boundsInRoot())
+}
 
 enum class CoachArrowDirection {
     UP_LEFT,
@@ -474,11 +808,13 @@ data class BounzeCoachStep(
     val title: String,
     val description: String,
     val arrowDirection: CoachArrowDirection = CoachArrowDirection.DOWN_CENTER,
-    val badge: String = "TIP"
+    val badge: String = "TIP",
+    val anchorId: String? = null,
+    val mascotMood: BounzyMood = BounzyMood.WINK_GUIDE
 )
 
 object BounzeCoachMarkStore {
-    private const val PREF_NAME = "bounze_coach_marks_v1"
+    private const val PREF_NAME = "bounze_coach_marks_v2"
 
     fun hasSeen(context: Context, screenId: String): Boolean =
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -500,118 +836,134 @@ object BounzeCoachMarkStore {
 
     val librarySteps = listOf(
         BounzeCoachStep(
-            title = "Swipe & Fast-Jump Index",
-            description = "Drag along the Neo-Brutal A–Z rail on the right edge to jump straight to any song with instant haptic feedback.",
-            arrowDirection = CoachArrowDirection.UP_RIGHT,
-            badge = "LIBRARY"
-        ),
-        BounzeCoachStep(
-            title = "Albums, CDs & Folder Art",
-            description = "Switch shelves up top! Folder cover.jpg artwork powers Album & CD views while every track keeps its own embedded art.",
-            arrowDirection = CoachArrowDirection.UP_LEFT,
-            badge = "SHELVES"
+            title = "Albums, Folders & Artist Photos",
+            description = "Browse Songs, Albums, Artists, CD Rack & Folders! Folder covers power Albums while every song keeps its own embedded art.",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "LIBRARY",
+            anchorId = "coach_library_top",
+            mascotMood = BounzyMood.HAPPY_BOUNCE
         ),
         BounzeCoachStep(
             title = "Tap Mini Player to Open Stage",
-            description = "Tap or swipe up the Now Playing bar below for Spinning Vinyl, DJ Decks, Live Voice-Synced Lyrics, and Studio FX!",
+            description = "Tap the Now Playing bar below for Spinning Vinyl, Dual DJ Decks, Live Syllable-Synced Lyrics, and Studio FX!",
             arrowDirection = CoachArrowDirection.DOWN_CENTER,
-            badge = "STAGE"
+            badge = "NOW PLAYING",
+            anchorId = "coach_mini_player",
+            mascotMood = BounzyMood.LISTENING_VIBE
+        ),
+        BounzeCoachStep(
+            title = "Bouncy Dock + Dice Drop!",
+            description = "Jump between Library, Equalizer, Search & Studio Hub — or hit the Dice to spin a surprise track anytime!",
+            arrowDirection = CoachArrowDirection.DOWN_CENTER,
+            badge = "NAVIGATION",
+            anchorId = "coach_bottom_dock",
+            mascotMood = BounzyMood.RUNNING
         )
     )
 
     val dspSteps = listOf(
         BounzeCoachStep(
-            title = "True Rotary Bass & Treble Knobs",
-            description = "Spin your finger circularly around any knob (or drag up/down) for razor-accurate studio tone shaping. Double-tap to reset!",
-            arrowDirection = CoachArrowDirection.UP_LEFT,
-            badge = "DSP STUDIO"
+            title = "True 360° Rotary Bass & Treble Knobs",
+            description = "Spin your finger circularly anywhere on the knob for razor-accurate Bass & Treble shaping! Double-tap any knob to reset.",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "DSP STUDIO",
+            anchorId = "coach_dsp_knobs",
+            mascotMood = BounzyMood.DJ_SCRATCH
         ),
         BounzeCoachStep(
-            title = "Studio Karaoke & 10-Band EQ",
-            description = "Phase-coherent vocal removal keeps kick, bass & stereo instruments punchy while removing centered vocals cleanly.",
-            arrowDirection = CoachArrowDirection.DOWN_CENTER,
-            badge = "KARAOKE"
+            title = "10-Band Studio EQ & Karaoke",
+            description = "Switch between EQ, Tone, Reverb, Spatial 8D, and Study Focus Timer up top with zero audio clicks.",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "RACK TABS",
+            anchorId = "coach_dsp_tabs",
+            mascotMood = BounzyMood.LISTENING_VIBE
         )
     )
 
     val searchSteps = listOf(
         BounzeCoachStep(
             title = "Universal Instant Search",
-            description = "Search local songs, Official Audio, Official Music Videos, Complete Artist Discographies, and Lyrics from one unified bar!",
+            description = "Search local files, Official Audio, Official Music Videos, Complete Artist Discographies & Offline Vault from one bar!",
             arrowDirection = CoachArrowDirection.UP_CENTER,
-            badge = "SEARCH"
+            badge = "SEARCH",
+            anchorId = "coach_search_bar",
+            mascotMood = BounzyMood.EXCITED_JUMP
         ),
         BounzeCoachStep(
-            title = "1-Tap Audio, Video & Lyrics",
-            description = "Every result keeps Play, Official MV, and Synced Lyrics aligned cleanly on the right across every filter tab.",
-            arrowDirection = CoachArrowDirection.DOWN_RIGHT,
-            badge = "ACTIONS"
+            title = "Filter Tabs Stay Locked Cleanly",
+            description = "Switch between All, Online Audio, Video, Artists, Albums & Lyrics without jumping layouts.",
+            arrowDirection = CoachArrowDirection.UP_LEFT,
+            badge = "FILTERS",
+            anchorId = "coach_search_filters",
+            mascotMood = BounzyMood.WINK_GUIDE
         )
     )
 
     val exploreSteps = listOf(
         BounzeCoachStep(
             title = "BOUNZE! Replay, Radio & Live TV",
-            description = "Launch your animated Spotify-style BOUNZE! Replay story, 32+ global Live TV networks, 160+ HD Radio stations, and Song Detector!",
-            arrowDirection = CoachArrowDirection.UP_LEFT,
-            badge = "STUDIO HUB"
-        ),
-        BounzeCoachStep(
-            title = "Quick Dark Mode & Search",
-            description = "Use the top-right Sun/Moon, Search, and Settings buttons anytime — tuned for crystal-clear contrast in both Light & Dark themes.",
-            arrowDirection = CoachArrowDirection.UP_RIGHT,
-            badge = "CONTROLS"
+            description = "Explore your 100% real BOUNZE! Replay story, 160+ World Radio stations, 32+ Live TV networks, Song Detector & 12 Arcade Games!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "STUDIO HUB",
+            anchorId = "coach_explore_header",
+            mascotMood = BounzyMood.CELEBRATE
         )
     )
 
     val playerSteps = listOf(
         BounzeCoachStep(
-            title = "Interactive Stage Styles",
-            description = "Tap the Stage badge to swap between Spinning Vinyl (pauses right where it stops!), Dual DJ Deck, Risograph Art & Audio Visualizers.",
+            title = "30 Interactive Stage Styles",
+            description = "Tap this Stage pill to swap between Spinning Vinyl (stops right where paused!), Dual DJ Deck, Bauhaus Grid, Riso Halftone & Visualizers!",
             arrowDirection = CoachArrowDirection.UP_CENTER,
-            badge = "STAGE"
+            badge = "STAGE",
+            anchorId = "coach_player_stage_pill",
+            mascotMood = BounzyMood.DJ_SCRATCH
         ),
         BounzeCoachStep(
-            title = "Real Audio-Structure Seekbar",
-            description = "The waveform mirrors the song's actual drops, verses & bridges. Tap Lyrics for voice-locked syllable sync & auto-generated captions!",
+            title = "Audio-Structure Waveform Seekbar",
+            description = "Drag along the live audio-structure waveform to scrub right to any drop, chorus, or vocal bridge!",
             arrowDirection = CoachArrowDirection.DOWN_CENTER,
-            badge = "PLAYBACK"
+            badge = "SEEKBAR",
+            anchorId = "coach_player_seekbar",
+            mascotMood = BounzyMood.DANCING_GROOVE
         )
     )
 }
 
 /**
- * Poweramp-style First-Time Interactive Coach Mark Overlay with hand-drawn curved arrows
- * and Bounzy mascot guide. Automatically shows once per screen and can be replayed from Settings.
+ * Poweramp-style Real Target-Anchored Coach Mark Overlay!
+ * Automatically locates the real button/control on screen via [BounzeCoachAnchorRegistry],
+ * draws a glowing Neo-Brutalist spotlight frame around the real button, places the tooltip card
+ * where it NEVER covers the button, and draws an exact curved hand-drawn arrow straight to it!
  */
 @Composable
 fun BounzeCoachMarkOverlay(
     screenId: String,
     steps: List<BounzeCoachStep>,
     enabled: Boolean = true,
+    replayNonce: Int = 0,
     modifier: Modifier = Modifier
 ) {
     if (!enabled || steps.isEmpty()) return
     val context = LocalContext.current
     val view = LocalView.current
     val tokens = LocalOrngTokens.current
+    val density = LocalDensity.current
 
-    var visible by remember(screenId) { mutableStateOf(!BounzeCoachMarkStore.hasSeen(context, screenId)) }
-    var stepIndex by remember(screenId) { mutableIntStateOf(0) }
+    var visible by remember(screenId, replayNonce) {
+        mutableStateOf(replayNonce > 0 || !BounzeCoachMarkStore.hasSeen(context, screenId))
+    }
+    var stepIndex by remember(screenId, replayNonce) { mutableIntStateOf(0) }
 
     if (!visible) return
     val step = steps[stepIndex.coerceIn(0, steps.lastIndex)]
     val isLast = stepIndex >= steps.lastIndex
+    val anchorRect = BounzeCoachAnchorRegistry.get(step.anchorId)
 
-    val cardAlignment = when (step.arrowDirection) {
-        CoachArrowDirection.UP_LEFT, CoachArrowDirection.UP_RIGHT, CoachArrowDirection.UP_CENTER -> Alignment.TopCenter
-        CoachArrowDirection.DOWN_LEFT, CoachArrowDirection.DOWN_RIGHT, CoachArrowDirection.DOWN_CENTER -> Alignment.BottomCenter
-    }
-
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xB8090B12))
+            .background(Color(0xBC090B12))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -624,24 +976,100 @@ fun BounzeCoachMarkOverlay(
                     stepIndex++
                 }
             }
-            .padding(horizontal = 20.dp, vertical = 96.dp),
-        contentAlignment = cardAlignment
     ) {
-        Column(
-            modifier = Modifier.widthIn(max = 420.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Curved hand-drawn ink arrow pointing UP when tip is anchored near top
-            if (step.arrowDirection == CoachArrowDirection.UP_LEFT ||
-                step.arrowDirection == CoachArrowDirection.UP_RIGHT ||
-                step.arrowDirection == CoachArrowDirection.UP_CENTER
-            ) {
-                HandDrawnCoachArrow(direction = step.arrowDirection)
-            }
+        val rootW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val rootH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val placeCardBelow = if (anchorRect != null) {
+            anchorRect.center.y < rootH * 0.48f
+        } else {
+            step.arrowDirection in setOf(CoachArrowDirection.UP_LEFT, CoachArrowDirection.UP_RIGHT, CoachArrowDirection.UP_CENTER)
+        }
 
-            // Neo-Brutal callout card with Bounzy mascot guide
-            Box(modifier = Modifier.fillMaxWidth()) {
+        // Compute ideal card Y position so it NEVER collides with the spotlighted button!
+        val cardApproxH = with(density) { 215.dp.toPx() }
+        val gapPx = with(density) { 74.dp.toPx() }
+        val cardTopPx = if (anchorRect != null) {
+            if (placeCardBelow) {
+                (anchorRect.bottom + gapPx).coerceIn(rootH * 0.14f, (rootH - cardApproxH - 48f).coerceAtLeast(80f))
+            } else {
+                (anchorRect.top - gapPx - cardApproxH).coerceIn(80f, (rootH - cardApproxH - 48f).coerceAtLeast(80f))
+            }
+        } else {
+            if (placeCardBelow) rootH * 0.24f else (rootH * 0.56f).coerceAtMost(rootH - cardApproxH - 80f)
+        }
+
+        // Draw Spotlight Ring around the EXACT real UI target + Exact Hand-Drawn Curved Bezier Arrow!
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val lime = Color(0xFFCCFF00)
+            val pink = Color(0xFFFF9DE2)
+            val stroke = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+            if (anchorRect != null) {
+                val pad = 7.dp.toPx()
+                val spotTopLeft = Offset((anchorRect.left - pad).coerceAtLeast(4f), (anchorRect.top - pad).coerceAtLeast(4f))
+                val spotSize = Size(
+                    (anchorRect.width + pad * 2f).coerceAtMost(size.width - spotTopLeft.x - 4f),
+                    (anchorRect.height + pad * 2f).coerceAtMost(size.height - spotTopLeft.y - 4f)
+                )
+                // Glowing Neo-Brutal cutout spotlight frame directly over the real target button!
+                drawRoundRect(
+                    color = lime.copy(alpha = 0.18f),
+                    topLeft = spotTopLeft,
+                    size = spotSize,
+                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                )
+                drawRoundRect(
+                    color = lime,
+                    topLeft = spotTopLeft,
+                    size = spotSize,
+                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
+                    style = Stroke(width = 3.2.dp.toPx())
+                )
+
+                // Exact curved hand-drawn arrow from the tooltip card edge to the target button's nearest edge!
+                val startPt = Offset(
+                    x = (size.width * 0.5f + (anchorRect.center.x - size.width * 0.5f) * 0.35f).coerceIn(size.width * 0.2f, size.width * 0.8f),
+                    y = if (placeCardBelow) cardTopPx - 6.dp.toPx() else cardTopPx + cardApproxH + 6.dp.toPx()
+                )
+                val endPt = Offset(
+                    x = anchorRect.center.x.coerceIn(20.dp.toPx(), size.width - 20.dp.toPx()),
+                    y = if (placeCardBelow) (spotTopLeft.y + spotSize.height + 6.dp.toPx()) else (spotTopLeft.y - 6.dp.toPx())
+                )
+                val ctrlX = (startPt.x + endPt.x) * 0.5f + if (endPt.x >= startPt.x) -38.dp.toPx() else 38.dp.toPx()
+                val ctrlY = (startPt.y + endPt.y) * 0.5f
+                val arrowPath = Path().apply {
+                    moveTo(startPt.x, startPt.y)
+                    quadraticTo(ctrlX, ctrlY, endPt.x, endPt.y)
+                }
+                drawPath(arrowPath, color = lime, style = stroke)
+
+                // Compute exact tangent angle at arrowhead tip so the arrow wings ALWAYS point straight into the target!
+                val angle = atan2((endPt.y - ctrlY).toDouble(), (endPt.x - ctrlX).toDouble())
+                val headLen = 15.dp.toPx()
+                val spread = Math.toRadians(30.0)
+                val w1 = Offset(
+                    endPt.x - (cos(angle - spread) * headLen).toFloat(),
+                    endPt.y - (sin(angle - spread) * headLen).toFloat()
+                )
+                val w2 = Offset(
+                    endPt.x - (cos(angle + spread) * headLen).toFloat(),
+                    endPt.y - (sin(angle + spread) * headLen).toFloat()
+                )
+                drawLine(lime, endPt, w1, strokeWidth = stroke.width, cap = StrokeCap.Round)
+                drawLine(lime, endPt, w2, strokeWidth = stroke.width, cap = StrokeCap.Round)
+                drawCircle(pink, radius = 5.dp.toPx(), center = startPt)
+            }
+        }
+
+        // Tooltip Card Positioned Cleanly Above or Below the Real Target!
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(0, cardTopPx.roundToInt()) }
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Box(modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -664,32 +1092,27 @@ fun BounzeCoachMarkOverlay(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         BounzeMascotCanvas(
-                            mood = BounzyMood.WINK_GUIDE,
+                            mood = step.mascotMood,
                             accentColor = Color(0xFFCCFF00),
                             secondaryColor = Color(0xFFFF9DE2),
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier.size(52.dp)
                         )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFFFF9DE2))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFFFF9DE2))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "${step.badge} · ${stepIndex + 1}/${steps.size}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = tokens.monoFont,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 9.5.sp
-                                        ),
-                                        color = Color(0xFF111111)
-                                    )
-                                }
+                                Text(
+                                    text = "${step.badge} · ${stepIndex + 1}/${steps.size}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.5.sp
+                                    ),
+                                    color = Color(0xFF111111)
+                                )
                             }
                             Text(
                                 text = step.title,
@@ -714,7 +1137,7 @@ fun BounzeCoachMarkOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "SKIP GUIDE",
+                            text = "SKIP",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Bold
@@ -767,76 +1190,6 @@ fun BounzeCoachMarkOverlay(
                     }
                 }
             }
-
-            // Curved hand-drawn ink arrow pointing DOWN when tip is anchored near bottom
-            if (step.arrowDirection == CoachArrowDirection.DOWN_LEFT ||
-                step.arrowDirection == CoachArrowDirection.DOWN_RIGHT ||
-                step.arrowDirection == CoachArrowDirection.DOWN_CENTER
-            ) {
-                HandDrawnCoachArrow(direction = step.arrowDirection)
-            }
         }
-    }
-}
-
-@Composable
-private fun HandDrawnCoachArrow(direction: CoachArrowDirection) {
-    Canvas(modifier = Modifier.size(width = 160.dp, height = 56.dp)) {
-        val w = size.width
-        val h = size.height
-        val color = Color(0xFFCCFF00)
-        val stroke = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val path = Path()
-        val tip: Offset
-        val wing1: Offset
-        val wing2: Offset
-
-        when (direction) {
-            CoachArrowDirection.UP_LEFT -> {
-                path.moveTo(w * 0.56f, h * 0.92f)
-                path.quadraticTo(w * 0.28f, h * 0.65f, w * 0.22f, h * 0.14f)
-                tip = Offset(w * 0.22f, h * 0.14f)
-                wing1 = Offset(w * 0.12f, h * 0.34f)
-                wing2 = Offset(w * 0.33f, h * 0.28f)
-            }
-            CoachArrowDirection.UP_RIGHT -> {
-                path.moveTo(w * 0.44f, h * 0.92f)
-                path.quadraticTo(w * 0.72f, h * 0.65f, w * 0.78f, h * 0.14f)
-                tip = Offset(w * 0.78f, h * 0.14f)
-                wing1 = Offset(w * 0.67f, h * 0.28f)
-                wing2 = Offset(w * 0.88f, h * 0.34f)
-            }
-            CoachArrowDirection.UP_CENTER -> {
-                path.moveTo(w * 0.54f, h * 0.92f)
-                path.quadraticTo(w * 0.44f, h * 0.52f, w * 0.50f, h * 0.12f)
-                tip = Offset(w * 0.50f, h * 0.12f)
-                wing1 = Offset(w * 0.40f, h * 0.32f)
-                wing2 = Offset(w * 0.60f, h * 0.32f)
-            }
-            CoachArrowDirection.DOWN_LEFT -> {
-                path.moveTo(w * 0.56f, h * 0.08f)
-                path.quadraticTo(w * 0.28f, h * 0.35f, w * 0.22f, h * 0.86f)
-                tip = Offset(w * 0.22f, h * 0.86f)
-                wing1 = Offset(w * 0.12f, h * 0.66f)
-                wing2 = Offset(w * 0.33f, h * 0.72f)
-            }
-            CoachArrowDirection.DOWN_RIGHT -> {
-                path.moveTo(w * 0.44f, h * 0.08f)
-                path.quadraticTo(w * 0.72f, h * 0.35f, w * 0.78f, h * 0.86f)
-                tip = Offset(w * 0.78f, h * 0.86f)
-                wing1 = Offset(w * 0.67f, h * 0.72f)
-                wing2 = Offset(w * 0.88f, h * 0.66f)
-            }
-            CoachArrowDirection.DOWN_CENTER -> {
-                path.moveTo(w * 0.46f, h * 0.08f)
-                path.quadraticTo(w * 0.56f, h * 0.48f, w * 0.50f, h * 0.88f)
-                tip = Offset(w * 0.50f, h * 0.88f)
-                wing1 = Offset(w * 0.40f, h * 0.68f)
-                wing2 = Offset(w * 0.60f, h * 0.68f)
-            }
-        }
-        drawPath(path, color = color, style = stroke)
-        drawLine(color, tip, wing1, strokeWidth = stroke.width, cap = StrokeCap.Round)
-        drawLine(color, tip, wing2, strokeWidth = stroke.width, cap = StrokeCap.Round)
     }
 }

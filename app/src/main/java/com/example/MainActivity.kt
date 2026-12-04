@@ -167,6 +167,7 @@ import com.example.orng.ui.SettingsFullScreen
 import com.example.orng.ui.SlapStampEvent
 import com.example.orng.ui.TrackTagEditorDialog
 import com.example.orng.ui.bouncyClick
+import com.example.orng.ui.coachAnchor
 import com.example.orng.visualizer.VisualizerRegistry
 import com.example.ui.theme.ChromeStyle
 import com.example.ui.theme.FontPairing
@@ -844,13 +845,18 @@ private fun RetroMuseRootApp(
         } else {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
-        val granted = ContextCompat.checkSelfPermission(context, audioPerm) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
+        val audioGranted = ContextCompat.checkSelfPermission(context, audioPerm) == PackageManager.PERMISSION_GRANTED
+        val imagesGranted = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+        if (audioGranted && imagesGranted) {
             vm.scanDeviceMusic()
         } else {
             val perms = buildList {
                 add(audioPerm)
-                if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                if (Build.VERSION.SDK_INT >= 33) {
+                    add(Manifest.permission.READ_MEDIA_IMAGES)
+                    add(Manifest.permission.POST_NOTIFICATIONS)
+                }
             }.toTypedArray()
             mediaPermLauncher.launch(perms)
         }
@@ -1514,6 +1520,7 @@ private fun RetroMuseRootApp(
                         exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140))
                     ) {
                         val isYtStream = playback.currentTrack?.id?.startsWith("yt_") == true
+                        Box(modifier = Modifier.coachAnchor("coach_mini_player")) {
                         MiniPlayerBar(
                             track = playback.currentTrack,
                             isPlaying = playback.isPlaying,
@@ -1546,6 +1553,7 @@ private fun RetroMuseRootApp(
                                 isNowPlayingOpen = true
                             }
                         )
+                        }
                     }
                     AnimatedVisibility(
                         visible = settings.walkthroughCompleted &&
@@ -1567,6 +1575,7 @@ private fun RetroMuseRootApp(
                         ) { it + 48 } + fadeIn(tween(180)),
                         exit = slideOutVertically(tween(190)) { it + 48 } + fadeOut(tween(150))
                     ) {
+                        Box(modifier = Modifier.coachAnchor("coach_bottom_dock")) {
                         RetroMuseCapsuleDock(
                             destinations = destinations,
                             selectedTab = selectedTab,
@@ -1583,6 +1592,7 @@ private fun RetroMuseRootApp(
                                 }
                             }
                         )
+                        }
                     }
                 }
 

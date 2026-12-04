@@ -42,7 +42,8 @@ enum class LyricsProvider(val id: String, val label: String, val badge: String) 
 
     companion object {
         fun byId(id: String): LyricsProvider = entries.firstOrNull { it.id == id } ?: AUTO
-        val selectableProviders: List<LyricsProvider> = entries.filter { it != AUTO }
+        val userVisibleProviders: List<LyricsProvider> = entries.filter { it != YOUTUBE_AI_CAPTIONS }
+        val selectableProviders: List<LyricsProvider> = entries.filter { it != AUTO && it != YOUTUBE_AI_CAPTIONS }
     }
 }
 

@@ -23,6 +23,7 @@ data class DspConfig(
     val preampDb: Float = 0f,
     val bandsDb: List<Float> = List(10) { 0f },
     val bassBoost: Float = 0f,
+    val trebleBoost: Float = 0f,
     val stereoWidth: Float = 1f,
     val autoPan8dSpeed: Float = 0f,
     val balanceLr: Float = 0f,
@@ -664,6 +665,8 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
     // Sub-Bass Shelf, Sub-Harmonic Exciter & Air Presence Shelf
     private val bassShelfL = SmoothBiquad64()
     private val bassShelfR = SmoothBiquad64()
+    private val trebleShelfL = SmoothBiquad64()
+    private val trebleShelfR = SmoothBiquad64()
     private val subHarmonicLp = SmoothBiquad64()
     private val subHarmonicHp = SmoothBiquad64()
     private val airShelfL = SmoothBiquad64()
@@ -807,6 +810,8 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         val eqOn = cfg.eqEnabled
         val bassAmount = cfg.bassBoost.coerceIn(0f, 1f).toDouble()
         val bassOn = bassAmount > 0.01
+        val trebleAmount = cfg.trebleBoost.coerceIn(0f, 1f).toDouble()
+        val trebleOn = trebleAmount > 0.01
         val monoOn = cfg.monoDownmix
         val tapConsumer = pcmTapConsumer
         val srInt = sampleRate.toInt()
@@ -839,6 +844,10 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
                 val warmHarmonic = tanh(subBand * 2.1) * (bassAmount * 0.13)
                 l += warmHarmonic
                 r += warmHarmonic
+            }
+            if (trebleOn) {
+                l = trebleShelfL.process(l)
+                r = trebleShelfR.process(r)
             }
             if (eqOn) {
                 l = airShelfL.process(l)
@@ -1252,6 +1261,12 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             airShelfL.setHighShelf(srD, 11500.0, airDb, immediate = force)
             airShelfR.setHighShelf(srD, 11500.0, airDb, immediate = force)
         }
+        if (force || appliedConfig.trebleBoost != cfg.trebleBoost) {
+            val trebAmt = cfg.trebleBoost.coerceIn(0f, 1f).toDouble()
+            val trebDb = trebAmt * 10.5
+            trebleShelfL.setHighShelf(srD, 4200.0, trebDb, immediate = force)
+            trebleShelfR.setHighShelf(srD, 4200.0, trebDb, immediate = force)
+        }
         appliedConfig = cfg
     }
 
@@ -1270,6 +1285,8 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         eqRight.forEach { it.reset() }
         bassShelfL.reset()
         bassShelfR.reset()
+        trebleShelfL.reset()
+        trebleShelfR.reset()
         subHarmonicLp.reset()
         subHarmonicHp.reset()
         airShelfL.reset()

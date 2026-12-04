@@ -210,7 +210,24 @@ object WidgetPickerPreviewPublisher {
         CdJewelCaseWidgetReceiver::class.java to "CD_JEWEL_CASE",
         WalkmanDeckWidgetReceiver::class.java to "WALKMAN_DECK",
         FrostedPillWidgetReceiver::class.java to "FROSTED_PILL",
-        KaraokeStageWidgetReceiver::class.java to "KARAOKE_STAGE"
+        KaraokeStageWidgetReceiver::class.java to "KARAOKE_STAGE",
+        SwissPosterWidgetReceiver::class.java to "SWISS_POSTER",
+        BauhausGridWidgetReceiver::class.java to "BAUHAUS_GRID",
+        RisoPrintWidgetReceiver::class.java to "RISO_PRINT",
+        MiniDiscDeckWidgetReceiver::class.java to "MINIDISC_DECK",
+        HandheldDmgWidgetReceiver::class.java to "HANDHELD_DMG",
+        ReelToReelWidgetReceiver::class.java to "REEL_TO_REEL",
+        Boombox80sWidgetReceiver::class.java to "BOOMBOX_80S",
+        RetroFmRadioWidgetReceiver::class.java to "RETRO_FM_RADIO",
+        VuConsoleWidgetReceiver::class.java to "VU_CONSOLE",
+        MpcDrumPadWidgetReceiver::class.java to "MPC_DRUM_PAD",
+        DualDjDeckWidgetReceiver::class.java to "DUAL_DJ_DECK",
+        CrtMonitorWidgetReceiver::class.java to "CRT_MONITOR",
+        NeonJukeboxWidgetReceiver::class.java to "NEON_JUKEBOX",
+        PolaroidCardWidgetReceiver::class.java to "POLAROID_CARD",
+        PhotocardHoloWidgetReceiver::class.java to "PHOTOCARD_HOLO",
+        Coverflow3dWidgetReceiver::class.java to "COVERFLOW_3D",
+        BounzyMascotWidgetReceiver::class.java to "BOUNZY_MASCOT"
     )
 
     suspend fun publishAllPreviews(
@@ -264,7 +281,24 @@ object WidgetSyncManager {
             CdJewelCaseGlanceWidget::class.java to CdJewelCaseGlanceWidget(),
             WalkmanDeckGlanceWidget::class.java to WalkmanDeckGlanceWidget(),
             FrostedPillGlanceWidget::class.java to FrostedPillGlanceWidget(),
-            KaraokeStageGlanceWidget::class.java to KaraokeStageGlanceWidget()
+            KaraokeStageGlanceWidget::class.java to KaraokeStageGlanceWidget(),
+            SwissPosterGlanceWidget::class.java to SwissPosterGlanceWidget(),
+            BauhausGridGlanceWidget::class.java to BauhausGridGlanceWidget(),
+            RisoPrintGlanceWidget::class.java to RisoPrintGlanceWidget(),
+            MiniDiscDeckGlanceWidget::class.java to MiniDiscDeckGlanceWidget(),
+            HandheldDmgGlanceWidget::class.java to HandheldDmgGlanceWidget(),
+            ReelToReelGlanceWidget::class.java to ReelToReelGlanceWidget(),
+            Boombox80sGlanceWidget::class.java to Boombox80sGlanceWidget(),
+            RetroFmRadioGlanceWidget::class.java to RetroFmRadioGlanceWidget(),
+            VuConsoleGlanceWidget::class.java to VuConsoleGlanceWidget(),
+            MpcDrumPadGlanceWidget::class.java to MpcDrumPadGlanceWidget(),
+            DualDjDeckGlanceWidget::class.java to DualDjDeckGlanceWidget(),
+            CrtMonitorGlanceWidget::class.java to CrtMonitorGlanceWidget(),
+            NeonJukeboxGlanceWidget::class.java to NeonJukeboxGlanceWidget(),
+            PolaroidCardGlanceWidget::class.java to PolaroidCardGlanceWidget(),
+            PhotocardHoloGlanceWidget::class.java to PhotocardHoloGlanceWidget(),
+            Coverflow3dGlanceWidget::class.java to Coverflow3dGlanceWidget(),
+            BounzyMascotGlanceWidget::class.java to BounzyMascotGlanceWidget()
         )
     }
 
@@ -818,8 +852,8 @@ object BounzeWidgetArtRenderer {
     }
 
     private fun referenceDesignDpFor(widgetId: String): Pair<Float, Float> = when (widgetId) {
-        "IPOD_CLASSIC" -> 188f to 300f
-        "COMPACT_VINYL" -> 168f to 168f
+        "IPOD_CLASSIC" -> 196f to 312f
+        "COMPACT_VINYL", "POLAROID_CARD", "PHOTOCARD_HOLO" -> 172f to 172f
         else -> 328f to 156f
     }
 
@@ -902,6 +936,27 @@ object BounzeWidgetArtRenderer {
             "LYRIC_POSTER" -> drawLyricPoster(context, c, m, state)
             "COMPANION_TIMER" -> drawStudyTimer(context, c, m, state)
             "MINI_BOOKSHELF" -> drawMiniBookshelf(context, c, m, state)
+            "CD_JEWEL_CASE" -> drawCdJewelCase(context, c, m, state)
+            "WALKMAN_DECK" -> drawWalkmanDeck(context, c, m, state)
+            "FROSTED_PILL" -> drawFrostedPill(context, c, m, state)
+            "KARAOKE_STAGE" -> drawKaraokeStage(context, c, m, state)
+            "SWISS_POSTER" -> drawSwissPosterWidget(context, c, m, state)
+            "BAUHAUS_GRID" -> drawBauhausGridWidget(context, c, m, state)
+            "RISO_PRINT" -> drawRisoPrintWidget(context, c, m, state)
+            "MINIDISC_DECK" -> drawMiniDiscWidget(context, c, m, state)
+            "HANDHELD_DMG" -> drawHandheldDmgWidget(context, c, m, state)
+            "REEL_TO_REEL" -> drawReelToReelWidget(context, c, m, state)
+            "BOOMBOX_80S" -> drawBoombox80sWidget(context, c, m, state)
+            "RETRO_FM_RADIO" -> drawRetroFmRadioWidget(context, c, m, state)
+            "VU_CONSOLE" -> drawVuConsoleWidget(context, c, m, state)
+            "MPC_DRUM_PAD" -> drawMpcDrumPadWidget(context, c, m, state)
+            "DUAL_DJ_DECK" -> drawDualDjDeckWidget(context, c, m, state)
+            "CRT_MONITOR" -> drawCrtMonitorWidget(context, c, m, state)
+            "NEON_JUKEBOX" -> drawNeonJukeboxWidget(context, c, m, state)
+            "POLAROID_CARD" -> drawPolaroidCardWidget(context, c, m, state)
+            "PHOTOCARD_HOLO" -> drawPhotocardHoloWidget(context, c, m, state)
+            "COVERFLOW_3D" -> drawCoverflow3dWidget(context, c, m, state)
+            "BOUNZY_MASCOT" -> drawBounzyMascotWidget(context, c, m, state)
             else -> drawCreamPillDeck(context, c, m, state)
         }
 
@@ -2610,6 +2665,398 @@ object BounzeWidgetArtRenderer {
         )
     }
 
+    // 20. Swiss Editorial Poster Widget (SWISS_POSTER)
+    private fun drawSwissPosterWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val paper = 0xFFF6F1E3.toInt(); val ink = 0xFF111111.toInt(); val lime = 0xFFCCFF00.toInt()
+        val stroke = m.dp(2.4f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, paper, ink, stroke)
+        val pad = m.dp(12f)
+        val topH = m.dp(22f)
+        c.save(); c.clipPath(Path().apply { addRoundRect(outer, m.cornerPx, m.cornerPx, Path.Direction.CW) })
+        c.drawRect(RectF(outer.left, outer.top, outer.right, outer.top + topH), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lime })
+        c.drawLine(outer.left, outer.top + topH, outer.right, outer.top + topH, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; strokeWidth = m.dp(2f) })
+        c.restore()
+        val mono = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.6f); color = ink }
+        drawEllipsizedText(c, "SWISS PRESS // ${if (st.isPlaying) "ON AIR" else "READY"}", outer.left + pad, outer.top + m.dp(14.5f), outer.width() - pad * 2f, mono)
+        val artSize = min(m.dp(54f), outer.height() - topH - pad * 1.6f)
+        val artR = RectF(outer.left + pad, outer.top + topH + m.dp(10f), outer.left + pad + artSize, outer.top + topH + m.dp(10f) + artSize)
+        drawRoundedArtwork(context, c, artR, m.dp(6f), st, ink, m.dp(2f))
+        val tx = artR.right + m.dp(10f); val tw = (outer.right - pad - m.dp(44f) - tx).coerceAtLeast(m.dp(32f))
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14f); color = ink }
+        val artTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10f); color = 0xFF3E3B34.toInt() }
+        drawEllipsizedText(c, st.title.uppercase(Locale.US), tx, artR.centerY() - m.dp(3f), tw, titleTp)
+        drawEllipsizedText(c, st.artist, tx, artR.centerY() + m.dp(12f), tw, artTp)
+        val btnR = m.dp(18f); val bx = outer.right - pad - btnR; val by = artR.centerY()
+        c.drawCircle(bx, by, btnR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
+        drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", bx, by, btnR * 0.45f, lime)
+    }
+
+    // 21. Bauhaus Constructivist Grid Widget (BAUHAUS_GRID)
+    private fun drawBauhausGridWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val paper = 0xFFF6F2E7.toInt(); val ink = 0xFF111111.toInt(); val cobalt = 0xFF2563EB.toInt(); val red = 0xFFFF4D38.toInt(); val lime = 0xFFCCFF00.toInt()
+        val stroke = m.dp(2.4f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, paper, ink, stroke)
+        val splitX = outer.left + outer.width() * 0.66f
+        c.save(); c.clipPath(Path().apply { addRoundRect(outer, m.cornerPx, m.cornerPx, Path.Direction.CW) })
+        c.drawRect(RectF(splitX, outer.top, outer.right, outer.centerY()), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cobalt })
+        c.drawRect(RectF(splitX, outer.centerY(), outer.right, outer.bottom), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lime })
+        c.drawLine(splitX, outer.top, splitX, outer.bottom, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; strokeWidth = m.dp(2.2f) })
+        c.drawLine(splitX, outer.centerY(), outer.right, outer.centerY(), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; strokeWidth = m.dp(2.2f) })
+        c.restore()
+        val pad = m.dp(11f)
+        val artSize = min(m.dp(56f), outer.height() - pad * 2f)
+        val artR = RectF(outer.left + pad, outer.centerY() - artSize * 0.5f, outer.left + pad + artSize, outer.centerY() + artSize * 0.5f)
+        drawRoundedArtwork(context, c, artR, m.dp(6f), st, ink, m.dp(2f))
+        val tx = artR.right + m.dp(9f); val tw = (splitX - m.dp(8f) - tx).coerceAtLeast(m.dp(28f))
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(13f); color = ink }
+        val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(9.2f); color = 0xFF3E3B34.toInt() }
+        drawEllipsizedText(c, st.title.uppercase(Locale.US), tx, outer.centerY() - m.dp(4f), tw, titleTp)
+        drawEllipsizedText(c, st.artist, tx, outer.centerY() + m.dp(11f), tw, artistTp)
+        // Geometric Bauhaus target in top-right quadrant + Play icon in bottom-right
+        val rx = (splitX + outer.right) * 0.5f; val topCy = (outer.top + outer.centerY()) * 0.5f
+        val r = min((outer.right - splitX) * 0.28f, (outer.height() * 0.20f))
+        c.drawCircle(rx, topCy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = red })
+        c.drawCircle(rx, topCy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = m.dp(1.8f) })
+        val botCy = (outer.centerY() + outer.bottom) * 0.5f
+        drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", rx, botCy, r * 0.65f, ink)
+    }
+
+    // 22. Risograph 2-Ink Halftone Zine Widget (RISO_PRINT)
+    private fun drawRisoPrintWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val cream = 0xFFFBF7EC.toInt(); val ink = 0xFF141414.toInt(); val risoBlue = 0xFF0078BF.toInt(); val risoPink = 0xFFFF48B0.toInt()
+        val stroke = m.dp(2.4f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, cream, ink, stroke)
+        drawSubtleDotTexture(c, outer, m.cornerPx, 0x260078BF, m.dp(9f))
+        val pad = m.dp(12f)
+        val artSize = min(m.dp(58f), outer.height() - pad * 2f)
+        val artR = RectF(outer.left + pad, outer.centerY() - artSize * 0.5f, outer.left + pad + artSize, outer.centerY() + artSize * 0.5f)
+        c.drawRoundRect(RectF(artR.left + m.dp(4f), artR.top + m.dp(4f), artR.right + m.dp(4f), artR.bottom + m.dp(4f)), m.dp(6f), m.dp(6f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = risoPink })
+        drawRoundedArtwork(context, c, artR, m.dp(6f), st, ink, m.dp(2f))
+        val tx = artR.right + m.dp(12f); val tw = (outer.right - pad - m.dp(40f) - tx).coerceAtLeast(m.dp(32f))
+        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.2f); color = risoBlue }
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(13.5f); color = ink }
+        val artTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(9.6f); color = 0xFF3A3A3A.toInt() }
+        drawEllipsizedText(c, "RISO 2-INK PRESS", tx, outer.centerY() - m.dp(16f), tw, tagTp)
+        drawEllipsizedText(c, st.title, tx, outer.centerY() + m.dp(2f), tw, titleTp)
+        drawEllipsizedText(c, st.artist, tx, outer.centerY() + m.dp(16f), tw, artTp)
+        val bx = outer.right - pad - m.dp(16f); val by = outer.centerY()
+        c.drawCircle(bx, by, m.dp(16f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = risoBlue })
+        c.drawCircle(bx, by, m.dp(16f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = m.dp(1.8f) })
+        drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", bx, by, m.dp(7f), android.graphics.Color.WHITE)
+    }
+
+    // 23. Hi-Res Optical MiniDisc Widget (MINIDISC_DECK)
+    private fun drawMiniDiscWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val shell = 0xFF15202B.toInt(); val teal = 0xFF5EEAD4.toInt(); val silver = 0xFFCBD5E1.toInt(); val ink = 0xFF0A0F14.toInt()
+        val stroke = m.dp(2.2f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, shell, teal, stroke)
+        val pad = m.dp(12f)
+        val mdSize = min(m.dp(66f), outer.height() - pad * 1.8f)
+        val mdR = RectF(outer.left + pad, outer.centerY() - mdSize * 0.5f, outer.left + pad + mdSize, outer.centerY() + mdSize * 0.5f)
+        c.drawRoundRect(mdR, m.dp(8f), m.dp(8f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF223344.toInt() })
+        c.drawRoundRect(mdR, m.dp(8f), m.dp(8f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = teal; style = Paint.Style.STROKE; strokeWidth = m.dp(1.6f) })
+        c.drawRect(RectF(mdR.right - mdSize * 0.28f, mdR.top + m.dp(3f), mdR.right - m.dp(3f), mdR.bottom - m.dp(3f)), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = silver })
+        val artInset = m.dp(7f)
+        drawRoundedArtwork(context, c, RectF(mdR.left + artInset, mdR.top + artInset, mdR.right - mdSize * 0.34f, mdR.bottom - artInset), m.dp(4f), st, ink, m.dp(1.2f))
+        val tx = mdR.right + m.dp(11f); val tw = (outer.right - pad - tx).coerceAtLeast(m.dp(32f))
+        val mono = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.5f); color = teal }
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(13.5f); color = android.graphics.Color.WHITE }
+        val artTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10f); color = silver }
+        drawEllipsizedText(c, "MD · ATRAC HI-RES", tx, outer.centerY() - m.dp(15f), tw, mono)
+        drawEllipsizedText(c, st.title, tx, outer.centerY() + m.dp(3f), tw, titleTp)
+        drawEllipsizedText(c, st.artist, tx, outer.centerY() + m.dp(18f), tw, artTp)
+    }
+
+    // 24. 8-Bit Handheld Dot-Matrix LCD Widget (HANDHELD_DMG)
+    private fun drawHandheldDmgWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val plastic = 0xFFD9D8CE.toInt(); val bezel = 0xFF555966.toInt(); val lcdGreen = 0xFF9BBC0F.toInt(); val lcdDark = 0xFF0F380F.toInt(); val ink = 0xFF141414.toInt()
+        val stroke = m.dp(2.2f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, plastic, ink, stroke)
+        val pad = m.dp(10f)
+        val bezelR = RectF(outer.left + pad, outer.top + pad, outer.right - pad, outer.bottom - pad)
+        drawBrutalCard(c, bezelR, m.dp(10f), bezel, ink, m.dp(1.8f))
+        val lcdR = RectF(bezelR.left + m.dp(12f), bezelR.top + m.dp(8f), bezelR.right - m.dp(12f), bezelR.bottom - m.dp(8f))
+        c.drawRoundRect(lcdR, m.dp(5f), m.dp(5f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lcdGreen })
+        c.drawRoundRect(lcdR, m.dp(5f), m.dp(5f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lcdDark; style = Paint.Style.STROKE; strokeWidth = m.dp(1.6f) })
+        // Red power LED on left bezel
+        c.drawCircle(bezelR.left + m.dp(6f), bezelR.centerY(), m.dp(2.8f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (st.isPlaying) 0xFFFF2A55.toInt() else 0xFF7A2635.toInt() })
+        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(12.5f); color = lcdDark }
+        val sub = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(9.2f); color = 0xFF306230.toInt() }
+        val tx = lcdR.left + m.dp(10f); val tw = (lcdR.width() - m.dp(20f)).coerceAtLeast(m.dp(32f))
+        drawEllipsizedText(c, if (st.isPlaying) "▶ DMG-01 SOUND" else "❚❚ DMG-01 PAUSED", tx, lcdR.top + m.dp(16f), tw, sub)
+        drawEllipsizedText(c, st.title.uppercase(Locale.US), tx, lcdR.centerY() + m.dp(4f), tw, tp)
+        drawEllipsizedText(c, st.artist.uppercase(Locale.US), tx, lcdR.bottom - m.dp(10f), tw, sub)
+    }
+
+    // 25. Studio Reel-to-Reel Tape Widget (REEL_TO_REEL)
+    private fun drawReelToReelWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val chassis = 0xFF1F242D.toInt(); val alu = 0xFFE2E8F0.toInt(); val cyan = 0xFF7CD4FF.toInt(); val ink = 0xFF0E1015.toInt()
+        val stroke = m.dp(2.2f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, chassis, cyan, stroke)
+        val pad = m.dp(12f)
+        val reelR = min(m.dp(30f), outer.height() * 0.34f)
+        val yR = outer.centerY()
+        val xL = outer.left + pad + reelR + m.dp(4f)
+        val xR = outer.right - pad - reelR - m.dp(4f)
+        val rot = if (st.isPlaying) (st.revision * 28f + st.progressFrac * 720f) % 360f else 0f
+        listOf(xL, xR).forEach { rx ->
+            c.save(); c.rotate(rot, rx, yR)
+            c.drawCircle(rx, yR, reelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alu })
+            c.drawCircle(rx, yR, reelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = m.dp(2f) })
+            for (k in 0..2) {
+                val a = Math.toRadians(k * 120.0)
+                c.drawCircle(rx + (cos(a) * reelR * 0.56f).toFloat(), yR + (sin(a) * reelR * 0.56f).toFloat(), reelR * 0.22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = chassis })
+            }
+            c.drawCircle(rx, yR, reelR * 0.22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cyan })
+            c.restore()
+        }
+        val tw = (xR - xL - reelR * 2.2f).coerceAtLeast(m.dp(40f))
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(12.5f); color = android.graphics.Color.WHITE }
+        val subTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.8f); color = cyan }
+        drawEllipsizedText(c, st.title, outer.centerX(), yR - m.dp(3f), tw, titleTp, centered = true)
+        drawEllipsizedText(c, st.artist, outer.centerX(), yR + m.dp(11f), tw, subTp, centered = true)
+    }
+
+    // 26. 80s Ghettoblaster Boombox Widget (BOOMBOX_80S)
+    private fun drawBoombox80sWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val body = 0xFF232631.toInt(); val pink = 0xFFFF85C8.toInt(); val lime = 0xFFCCFF00.toInt(); val ink = 0xFF0E1015.toInt()
+        val stroke = m.dp(2.4f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, body, pink, stroke)
+        val pad = m.dp(12f); val wooferR = min(m.dp(32f), outer.height() * 0.36f)
+        val yW = outer.centerY()
+        val xL = outer.left + pad + wooferR; val xR = outer.right - pad - wooferR
+        listOf(xL, xR).forEach { wx ->
+            c.drawCircle(wx, yW, wooferR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF101219.toInt() })
+            c.drawCircle(wx, yW, wooferR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pink; style = Paint.Style.STROKE; strokeWidth = m.dp(2.2f) })
+            c.drawCircle(wx, yW, wooferR * 0.62f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2E3342.toInt() })
+            c.drawCircle(wx, yW, wooferR * 0.28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lime })
+        }
+        val tw = (xR - xL - wooferR * 2.2f).coerceAtLeast(m.dp(40f))
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(12.2f); color = android.graphics.Color.WHITE }
+        val subTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.6f); color = lime }
+        drawEllipsizedText(c, "BOOMBOX 80S", outer.centerX(), yW - m.dp(14f), tw, subTp, centered = true)
+        drawEllipsizedText(c, st.title, outer.centerX(), yW + m.dp(3f), tw, titleTp, centered = true)
+        drawEllipsizedText(c, st.artist, outer.centerX(), yW + m.dp(16f), tw, subTp, centered = true)
+    }
+
+    // 27. Retro Analog FM Radio Dial Widget (RETRO_FM_RADIO)
+    private fun drawRetroFmRadioWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val wood = 0xFF4A2E1B.toInt(); val cream = 0xFFFFF4DC.toInt(); val orange = 0xFFFF783D.toInt(); val ink = 0xFF1A120B.toInt()
+        val stroke = m.dp(2.4f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, wood, ink, stroke)
+        val pad = m.dp(11f)
+        val dialR = RectF(outer.left + pad, outer.top + pad, outer.right - pad, outer.top + pad + m.dp(32f))
+        drawBrutalCard(c, dialR, m.dp(7f), cream, ink, m.dp(1.8f))
+        val tickP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; strokeWidth = m.dp(1.2f) }
+        for (i in 0..16) {
+            val tx = dialR.left + m.dp(10f) + (dialR.width() - m.dp(20f)) * (i / 16f)
+            val th = if (i % 4 == 0) m.dp(12f) else m.dp(6f)
+            c.drawLine(tx, dialR.bottom - m.dp(3f), tx, dialR.bottom - m.dp(3f) - th, tickP)
+        }
+        val needleX = dialR.left + m.dp(10f) + (dialR.width() - m.dp(20f)) * st.progressFrac.coerceIn(0.08f, 0.92f)
+        c.drawLine(needleX, dialR.top + m.dp(3f), needleX, dialR.bottom - m.dp(3f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = orange; strokeWidth = m.dp(2.8f) })
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(13.5f); color = cream }
+        val subTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(9.5f); color = 0xFFFFB58A.toInt() }
+        drawEllipsizedText(c, st.title, outer.left + pad, dialR.bottom + m.dp(20f), outer.width() - pad * 2f, titleTp)
+        drawEllipsizedText(c, "FM 104.5 · ${st.artist}", outer.left + pad, dialR.bottom + m.dp(35f), outer.width() - pad * 2f, subTp)
+    }
+
+    // 28. Analog Studio Twin VU Console Widget (VU_CONSOLE)
+    private fun drawVuConsoleWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val metal = 0xFF191C22.toInt(); val warmGlass = 0xFFFFF1C6.toInt(); val red = 0xFFE53935.toInt(); val ink = 0xFF111111.toInt()
+        val stroke = m.dp(2.2f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, metal, 0xFFFF9F68.toInt(), stroke)
+        val pad = m.dp(11f); val gap = m.dp(8f)
+        val vuW = (outer.width() - pad * 2f - gap) * 0.5f; val vuH = (outer.height() * 0.48f).coerceAtLeast(m.dp(42f))
+        listOf(outer.left + pad, outer.left + pad + vuW + gap).forEachIndexed { idx, x0 ->
+            val r = RectF(x0, outer.top + pad, x0 + vuW, outer.top + pad + vuH)
+            drawBrutalCard(c, r, m.dp(7f), warmGlass, ink, m.dp(1.6f))
+            val swing = if (st.isPlaying) (0.35f + 0.55f * abs(sin(st.revision * 0.9 + idx * 1.4 + st.progressFrac * 18.0)).toFloat()) else 0.14f
+            val angleRad = Math.toRadians(-140.0 + swing * 100.0)
+            val pivotX = r.centerX(); val pivotY = r.bottom + m.dp(6f); val len = vuH * 0.88f
+            c.drawLine(pivotX, r.bottom - m.dp(2f), pivotX + (cos(angleRad) * len).toFloat(), pivotY + (sin(angleRad) * len).toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (swing > 0.78f) red else ink; strokeWidth = m.dp(2.2f); strokeCap = Paint.Cap.ROUND })
+        }
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(12.5f); color = android.graphics.Color.WHITE }
+        val subTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(9.2f); color = 0xFFFFD84D.toInt() }
+        drawEllipsizedText(c, st.title, outer.left + pad, outer.bottom - pad - m.dp(15f), outer.width() - pad * 2f, titleTp)
+        drawEllipsizedText(c, st.artist, outer.left + pad, outer.bottom - pad - m.dp(2f), outer.width() - pad * 2f, subTp)
+    }
+
+    // 29. MPC 16-Pad Beat Machine Widget (MPC_DRUM_PAD)
+    private fun drawMpcDrumPadWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val body = 0xFFE6E3DC.toInt(); val ink = 0xFF141414.toInt(); val padColors = intArrayOf(0xFFCCFF00.toInt(), 0xFFFF9DE2.toInt(), 0xFF7CD4FF.toInt(), 0xFFFFD84D.toInt())
+        val stroke = m.dp(2.4f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, body, ink, stroke)
+        val pad = m.dp(10f)
+        val leftW = outer.width() * 0.44f
+        val lcdR = RectF(outer.left + pad, outer.top + pad, outer.left + leftW, outer.bottom - pad)
+        drawBrutalCard(c, lcdR, m.dp(8f), 0xFF132238.toInt(), ink, m.dp(1.8f))
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(11f); color = 0xFF7CD4FF.toInt() }
+        val subTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.6f); color = android.graphics.Color.WHITE }
+        drawEllipsizedText(c, "MPC-3000", lcdR.left + m.dp(8f), lcdR.top + m.dp(16f), lcdR.width() - m.dp(14f), subTp)
+        drawEllipsizedText(c, st.title, lcdR.left + m.dp(8f), lcdR.centerY() + m.dp(4f), lcdR.width() - m.dp(14f), titleTp)
+        drawEllipsizedText(c, st.artist, lcdR.left + m.dp(8f), lcdR.bottom - m.dp(10f), lcdR.width() - m.dp(14f), subTp)
+        // 4x2 glowing tactile rubber drum pads on right
+        val gridL = lcdR.right + m.dp(10f); val gridR = outer.right - pad
+        val cols = 4; val rows = 2; val gGap = m.dp(5f)
+        val cellW = ((gridR - gridL) - gGap * (cols - 1)) / cols
+        val cellH = ((outer.height() - pad * 2f) - gGap * (rows - 1)) / rows
+        for (r in 0 until rows) for (col in 0 until cols) {
+            val idx = r * cols + col
+            val lit = st.isPlaying && ((st.revision + idx) % 3 == 0)
+            val rect = RectF(gridL + col * (cellW + gGap), outer.top + pad + r * (cellH + gGap), gridL + col * (cellW + gGap) + cellW, outer.top + pad + r * (cellH + gGap) + cellH)
+            drawBrutalCard(c, rect, m.dp(5f), if (lit) padColors[idx % padColors.size] else 0xFF9CA3AF.toInt(), ink, m.dp(1.5f))
+        }
+    }
+
+    // 30. Dual Turntable DJ Mixer Widget (DUAL_DJ_DECK)
+    private fun drawDualDjDeckWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val deckBg = 0xFF14161F.toInt(); val cyan = 0xFF00E5FF.toInt(); val pink = 0xFFFF4D9E.toInt(); val lime = 0xFFCCFF00.toInt()
+        val stroke = m.dp(2.2f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, deckBg, lime, stroke)
+        val pad = m.dp(11f); val platR = min(m.dp(34f), outer.height() * 0.38f)
+        val cy = outer.centerY()
+        val xA = outer.left + pad + platR; val xB = outer.right - pad - platR
+        val rot = if (st.isPlaying) (st.revision * 28f + st.progressFrac * 720f) % 360f else 0f
+        drawDetailedVinylDisc(c, xA, cy, platR, cyan, deckBg, rot, m.dp(1f))
+        drawDetailedVinylDisc(c, xB, cy, platR, pink, deckBg, -rot * 0.8f, m.dp(1f))
+        val tw = (xB - xA - platR * 2.15f).coerceAtLeast(m.dp(36f))
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(11.8f); color = android.graphics.Color.WHITE }
+        val subTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.2f); color = lime }
+        drawEllipsizedText(c, "DUAL DJ", outer.centerX(), cy - m.dp(15f), tw, subTp, centered = true)
+        drawEllipsizedText(c, st.title, outer.centerX(), cy + m.dp(2f), tw, titleTp, centered = true)
+        // Center crossfader bar
+        val cfY = cy + m.dp(16f)
+        c.drawLine(outer.centerX() - m.dp(22f), cfY, outer.centerX() + m.dp(22f), cfY, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF475569.toInt(); strokeWidth = m.dp(3f); strokeCap = Paint.Cap.ROUND })
+        c.drawRoundRect(RectF(outer.centerX() - m.dp(5f), cfY - m.dp(5f), outer.centerX() + m.dp(5f), cfY + m.dp(5f)), m.dp(2f), m.dp(2f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lime })
+    }
+
+    // 31. CRT Phosphor Oscilloscope Widget (CRT_MONITOR)
+    private fun drawCrtMonitorWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val chassis = 0xFF1F2329.toInt(); val crt = 0xFF071A12.toInt(); val phos = 0xFF4BE3B0.toInt(); val ink = 0xFF0B0D10.toInt()
+        val stroke = m.dp(2.2f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, chassis, phos, stroke)
+        val pad = m.dp(10f)
+        val screen = RectF(outer.left + pad, outer.top + pad, outer.right - pad, outer.bottom - pad)
+        drawBrutalCard(c, screen, m.dp(12f), crt, ink, m.dp(2f))
+        // Glowing phosphor sine wave across screen
+        val wavePath = Path()
+        val steps = 42
+        for (i in 0..steps) {
+            val f = i / steps.toFloat()
+            val x = screen.left + m.dp(8f) + (screen.width() - m.dp(16f)) * f
+            val amp = if (st.isPlaying) m.dp(14f) else m.dp(3f)
+            val y = screen.centerY() + (sin(f * PI * 6.0 + st.progressFrac * 24.0) * amp).toFloat()
+            if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+        }
+        c.drawPath(wavePath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = phos; style = Paint.Style.STROKE; strokeWidth = m.dp(2.2f) })
+        val mono = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(11f); color = phos }
+        drawEllipsizedText(c, "${if (st.isPlaying) "●" else "○"} ${st.title} — ${st.artist}", screen.left + m.dp(10f), screen.bottom - m.dp(8f), screen.width() - m.dp(20f), mono)
+    }
+
+    // 32. Neon 45 RPM Arch Jukebox Widget (NEON_JUKEBOX)
+    private fun drawNeonJukeboxWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val bg = 0xFF191229.toInt(); val pink = 0xFFFF4D8D.toInt(); val gold = 0xFFFFD84D.toInt(); val cyan = 0xFF00E5FF.toInt()
+        val stroke = m.dp(2.6f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, bg, pink, stroke)
+        val pad = m.dp(12f)
+        val artSize = min(m.dp(58f), outer.height() - pad * 2f)
+        val artR = RectF(outer.left + pad, outer.centerY() - artSize * 0.5f, outer.left + pad + artSize, outer.centerY() + artSize * 0.5f)
+        drawRoundedArtwork(context, c, artR, artSize * 0.5f, st, cyan, m.dp(2.4f))
+        val tx = artR.right + m.dp(11f); val tw = (outer.right - pad - m.dp(42f) - tx).coerceAtLeast(m.dp(32f))
+        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.5f); color = pink }
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(13.5f); color = gold }
+        val artTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10f); color = cyan }
+        drawEllipsizedText(c, "JUKEBOX 45 RPM", tx, outer.centerY() - m.dp(15f), tw, tagTp)
+        drawEllipsizedText(c, st.title.uppercase(Locale.US), tx, outer.centerY() + m.dp(3f), tw, titleTp)
+        drawEllipsizedText(c, st.artist, tx, outer.centerY() + m.dp(17f), tw, artTp)
+        val bx = outer.right - pad - m.dp(16f); val by = outer.centerY()
+        c.drawCircle(bx, by, m.dp(16f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = gold })
+        drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", bx, by, m.dp(7f), bg)
+    }
+
+    // 33. Instant Polaroid Snapshot Widget (POLAROID_CARD)
+    private fun drawPolaroidCardWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val cream = 0xFFFCFBF7.toInt(); val ink = 0xFF141414.toInt()
+        val stroke = m.dp(2.2f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.dp(12f), cream, ink, stroke)
+        val pad = m.dp(9f); val chinH = m.dp(34f)
+        val artR = RectF(outer.left + pad, outer.top + pad, outer.right - pad, (outer.bottom - chinH).coerceAtLeast(outer.top + pad + m.dp(40f)))
+        drawRoundedArtwork(context, c, artR, m.dp(4f), st, ink, m.dp(1.6f))
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(11f); color = ink }
+        val subTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.2f); color = 0xFF555555.toInt() }
+        drawEllipsizedText(c, st.title, outer.centerX(), artR.bottom + m.dp(13f), outer.width() - pad * 2f, titleTp, centered = true)
+        drawEllipsizedText(c, st.artist, outer.centerX(), artR.bottom + m.dp(25f), outer.width() - pad * 2f, subTp, centered = true)
+    }
+
+    // 34. Holographic Collectible Photocard Widget (PHOTOCARD_HOLO)
+    private fun drawPhotocardHoloWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val ink = 0xFF111111.toInt(); val stroke = m.dp(2.4f); val outer = safeOuterRect(m, stroke)
+        val holo = LinearGradient(outer.left, outer.top, outer.right, outer.bottom, intArrayOf(0xFFFF9DE2.toInt(), 0xFF7CD4FF.toInt(), 0xFFCCFF00.toInt(), 0xFFC7B8FF.toInt()), null, Shader.TileMode.CLAMP)
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = holo })
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = stroke })
+        val pad = m.dp(9f)
+        val artR = RectF(outer.left + pad, outer.top + pad, outer.right - pad, outer.bottom - m.dp(34f))
+        drawRoundedArtwork(context, c, artR, m.dp(10f), st, ink, m.dp(2f))
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(10.8f); color = ink }
+        drawEllipsizedText(c, "★ ${st.title}", outer.centerX(), outer.bottom - m.dp(13f), outer.width() - pad * 2f, titleTp, centered = true)
+    }
+
+    // 35. 3D Vinyl Coverflow Stack Widget (COVERFLOW_3D)
+    private fun drawCoverflow3dWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val bg = 0xFF11131A.toInt(); val blue = 0xFF93C5FD.toInt(); val lime = 0xFFCCFF00.toInt(); val ink = 0xFF0A0B10.toInt()
+        val stroke = m.dp(2.2f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, bg, blue, stroke)
+        val pad = m.dp(12f)
+        val sizeC = min(m.dp(62f), outer.height() - pad * 2f)
+        // Side stacked sleeves peeking left & right
+        val sOff = sizeC * 0.42f
+        val leftSleeve = RectF(outer.left + pad + m.dp(4f), outer.centerY() - sizeC * 0.40f, outer.left + pad + m.dp(4f) + sizeC * 0.78f, outer.centerY() + sizeC * 0.40f)
+        c.drawRoundRect(leftSleeve, m.dp(6f), m.dp(6f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2B3144.toInt() })
+        val mainArt = RectF(outer.left + pad + m.dp(14f), outer.centerY() - sizeC * 0.5f, outer.left + pad + m.dp(14f) + sizeC, outer.centerY() + sizeC * 0.5f)
+        drawDetailedVinylDisc(c, mainArt.right + m.dp(6f), mainArt.centerY(), sizeC * 0.44f, lime, bg, if (st.isPlaying) (st.revision * 25f) % 360f else 0f, m.dp(1f))
+        drawRoundedArtwork(context, c, mainArt, m.dp(8f), st, lime, m.dp(2f))
+        val tx = mainArt.right + sOff; val tw = (outer.right - pad - tx).coerceAtLeast(m.dp(32f))
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(13f); color = android.graphics.Color.WHITE }
+        val artTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(9.2f); color = blue }
+        drawEllipsizedText(c, st.title, tx, outer.centerY() - m.dp(3f), tw, titleTp)
+        drawEllipsizedText(c, st.artist, tx, outer.centerY() + m.dp(12f), tw, artTp)
+    }
+
+    // 36. Live Bounzy Cartoon Mascot Widget (BOUNZY_MASCOT)
+    private fun drawBounzyMascotWidget(context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState) {
+        val bg = 0xFFFFFBF0.toInt(); val ink = 0xFF111111.toInt(); val lime = 0xFFCCFF00.toInt(); val pink = 0xFFFF9DE2.toInt()
+        val stroke = m.dp(2.6f); val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, bg, ink, stroke)
+        drawSubtleDotTexture(c, outer, m.cornerPx, 0x16111111, m.dp(10f))
+        val pad = m.dp(12f)
+        // Draw Bounzy Cartoon Mascot with studio headphones on the left!
+        val cx = outer.left + pad + m.dp(34f); val cy = outer.centerY() + m.dp(2f); val bw = m.dp(42f); val bh = m.dp(34f)
+        // Headphone arch & cups
+        c.drawArc(RectF(cx - bw * 0.62f, cy - bh * 0.85f, cx + bw * 0.62f, cy + bh * 0.35f), 190f, 160f, false, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = m.dp(4.2f); strokeCap = Paint.Cap.ROUND })
+        c.drawRoundRect(RectF(cx - bw * 0.64f, cy - bh * 0.28f, cx - bw * 0.44f, cy + bh * 0.28f), m.dp(4f), m.dp(4f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pink })
+        c.drawRoundRect(RectF(cx + bw * 0.44f, cy - bh * 0.28f, cx + bw * 0.64f, cy + bh * 0.28f), m.dp(4f), m.dp(4f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pink })
+        // Bounzy body + eyes + smile
+        val bRect = RectF(cx - bw * 0.5f, cy - bh * 0.5f, cx + bw * 0.5f, cy + bh * 0.5f)
+        drawBrutalCard(c, bRect, m.dp(11f), lime, ink, m.dp(2.2f), m.dp(2.4f))
+        c.drawCircle(cx - m.dp(8f), cy - m.dp(2f), m.dp(3.2f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
+        c.drawCircle(cx + m.dp(8f), cy - m.dp(2f), m.dp(3.2f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
+        c.drawCircle(cx - m.dp(13f), cy + m.dp(4f), m.dp(2.8f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pink })
+        c.drawCircle(cx + m.dp(13f), cy + m.dp(4f), m.dp(2.8f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pink })
+        c.drawArc(RectF(cx - m.dp(7f), cy + m.dp(1f), cx + m.dp(7f), cy + m.dp(10f)), 10f, 160f, false, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = m.dp(2.2f); strokeCap = Paint.Cap.ROUND })
+        val tx = cx + bw * 0.66f + m.dp(10f); val tw = (outer.right - pad - m.dp(40f) - tx).coerceAtLeast(m.dp(36f))
+        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.5f); color = 0xFF6B4FE0.toInt() }
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(13.5f); color = ink }
+        val artTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10f); color = 0xFF474259.toInt() }
+        drawEllipsizedText(c, if (st.isPlaying) "BOUNZY IS VIBING!" else "TAP TO BOUNZE!", tx, outer.centerY() - m.dp(14f), tw, tagTp)
+        drawEllipsizedText(c, st.title, tx, outer.centerY() + m.dp(3f), tw, titleTp)
+        drawEllipsizedText(c, st.artist, tx, outer.centerY() + m.dp(17f), tw, artTp)
+        val bx = outer.right - pad - m.dp(16f); val by = outer.centerY()
+        c.drawCircle(bx, by, m.dp(16f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pink })
+        c.drawCircle(bx, by, m.dp(16f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = m.dp(2f) })
+        drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", bx, by, m.dp(7f), ink)
+    }
+
 }
 
 // =========================================================================
@@ -2952,3 +3399,122 @@ class FrostedPillWidgetReceiver : GlanceAppWidgetReceiver() {
 class KaraokeStageWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = KaraokeStageGlanceWidget()
 }
+
+class SwissPosterGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("SWISS_POSTER", WidgetHitLayout.RIGHT_PLAY_BUTTON) }
+}
+class SwissPosterWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = SwissPosterGlanceWidget() }
+
+class BauhausGridGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("BAUHAUS_GRID", WidgetHitLayout.RIGHT_PLAY_BUTTON) }
+}
+class BauhausGridWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = BauhausGridGlanceWidget() }
+
+class RisoPrintGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("RISO_PRINT", WidgetHitLayout.RIGHT_PLAY_BUTTON) }
+}
+class RisoPrintWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = RisoPrintGlanceWidget() }
+
+class MiniDiscDeckGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("MINIDISC_DECK", WidgetHitLayout.FULL_TOGGLE_PLAY) }
+}
+class MiniDiscDeckWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = MiniDiscDeckGlanceWidget() }
+
+class HandheldDmgGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("HANDHELD_DMG", WidgetHitLayout.FULL_TOGGLE_PLAY) }
+}
+class HandheldDmgWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = HandheldDmgGlanceWidget() }
+
+class ReelToReelGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("REEL_TO_REEL", WidgetHitLayout.FULL_TOGGLE_PLAY) }
+}
+class ReelToReelWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = ReelToReelGlanceWidget() }
+
+class Boombox80sGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("BOOMBOX_80S", WidgetHitLayout.FULL_TOGGLE_PLAY) }
+}
+class Boombox80sWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = Boombox80sGlanceWidget() }
+
+class RetroFmRadioGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("RETRO_FM_RADIO", WidgetHitLayout.FULL_TOGGLE_PLAY) }
+}
+class RetroFmRadioWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = RetroFmRadioGlanceWidget() }
+
+class VuConsoleGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("VU_CONSOLE", WidgetHitLayout.FULL_TOGGLE_PLAY) }
+}
+class VuConsoleWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = VuConsoleGlanceWidget() }
+
+class MpcDrumPadGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("MPC_DRUM_PAD", WidgetHitLayout.FULL_TOGGLE_PLAY) }
+}
+class MpcDrumPadWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = MpcDrumPadGlanceWidget() }
+
+class DualDjDeckGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("DUAL_DJ_DECK", WidgetHitLayout.FULL_TOGGLE_PLAY) }
+}
+class DualDjDeckWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = DualDjDeckGlanceWidget() }
+
+class CrtMonitorGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("CRT_MONITOR", WidgetHitLayout.FULL_TOGGLE_PLAY) }
+}
+class CrtMonitorWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = CrtMonitorGlanceWidget() }
+
+class NeonJukeboxGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("NEON_JUKEBOX", WidgetHitLayout.RIGHT_PLAY_BUTTON) }
+}
+class NeonJukeboxWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = NeonJukeboxGlanceWidget() }
+
+class PolaroidCardGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("POLAROID_CARD", WidgetHitLayout.FULL_TOGGLE_PLAY) }
+}
+class PolaroidCardWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = PolaroidCardGlanceWidget() }
+
+class PhotocardHoloGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("PHOTOCARD_HOLO", WidgetHitLayout.FULL_TOGGLE_PLAY) }
+}
+class PhotocardHoloWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = PhotocardHoloGlanceWidget() }
+
+class Coverflow3dGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("COVERFLOW_3D", WidgetHitLayout.FULL_TOGGLE_PLAY) }
+}
+class Coverflow3dWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = Coverflow3dGlanceWidget() }
+
+class BounzyMascotGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("BOUNZY_MASCOT", WidgetHitLayout.RIGHT_PLAY_BUTTON) }
+}
+class BounzyMascotWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = BounzyMascotGlanceWidget() }

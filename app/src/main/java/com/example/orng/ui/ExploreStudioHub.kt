@@ -509,7 +509,7 @@ fun ExploreStudioHub(
                 StudioTile(ExploreDestination.RADIO, "World Radio", "Global FM & 3-Line Lyrics", "LIVE FM", Icons.Rounded.Radio, "tile_radio", Color(0xFFFF9F68)),
                 StudioTile(ExploreDestination.ANALYTICS, "Listening Stats", "Trends & top rotation", "STATS", Icons.Rounded.AutoGraph, "tile_analytics", Color(0xFFFF9DE2)),
                 StudioTile(ExploreDestination.THEMES, "Themes & Grid", paletteName, "${OrngThemes.allBuiltIn.size} THEMES", Icons.Rounded.Palette, "tile_themes", Color(0xFFCCFF00)),
-                StudioTile(ExploreDestination.WIDGETS, "Home Widgets", "15 pin-ready decks", "15 DECKS", Icons.Rounded.Widgets, "tile_widgets", Color(0xFFC7B8FF)),
+                StudioTile(ExploreDestination.WIDGETS, "Home Widgets", "36 stage & studio decks", "36 DECKS", Icons.Rounded.Widgets, "tile_widgets", Color(0xFFC7B8FF)),
                 StudioTile(ExploreDestination.ARCADE, "Music Arcade", "Block Blast, Tetris & Rhythm", "12 GAMES", Icons.Rounded.SportsEsports, "tile_arcade", Color(0xFFFFD84D)),
                 StudioTile(ExploreDestination.SETTINGS, "System Settings", "Audio, Lists, BT & Backups", "14 ENGINES", Icons.Rounded.Settings, "tile_settings", Color(0xFF8CFF9B))
             )
@@ -523,21 +523,31 @@ fun ExploreStudioHub(
             ) {
                 item {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().coachAnchor("coach_explore_header"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "STUDIO HUB",
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.8.sp
-                            ),
-                            color = tokens.palette.ink,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f).bounzeMarquee()
-                        )
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            InteractiveBounzyBuddy(
+                                defaultMood = BounzyMood.DANCING_GROOVE,
+                                size = 44.dp
+                            )
+                            Text(
+                                text = "STUDIO HUB",
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = tokens.palette.ink,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f).bounzeMarquee()
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             NeoBrutalCircleButton(
                                 onClick = onToggleDarkMode,

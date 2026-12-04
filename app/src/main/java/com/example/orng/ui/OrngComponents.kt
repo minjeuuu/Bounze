@@ -1000,6 +1000,123 @@ fun AlbumMultiCoverArtwork(
     }
 }
 
+/**
+ * Cached Poweramp-style Artist Portrait Resolver + Avatar:
+ * 1. Fetches real HD artist portrait from Deezer API (cached in memory + filesDir/artist_portraits/).
+ * 2. If offline or unavailable, seamlessly falls back to the artist's best Album/Folder cover from the user's library!
+ */
+object LibraryArtistPortraitCache {
+    private val memory = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val misses = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val client by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .connectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
+    suspend fun resolvePortraitUrl(context: android.content.Context, artistName: String): String? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val clean = artistName
+                .split("feat.", "ft.", "·", "•", ",", "&", ";")
+                .firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (clean.length < 2 || clean.equals("Unknown Artist", ignoreCase = true) || clean.equals("Various Artists", ignoreCase = true)) {
+                return@withContext null
+            }
+            val key = clean.lowercase(java.util.Locale.US)
+            memory[key]?.let { return@withContext it }
+
+            val cacheDir = java.io.File(context.filesDir, "artist_portraits").apply { mkdirs() }
+            val diskFile = java.io.File(cacheDir, "art_${kotlin.math.abs(key.hashCode())}.url")
+            if (diskFile.exists()) {
+                val saved = runCatching { diskFile.readText().trim() }.getOrDefault("")
+                if (saved.startsWith("http")) {
+                    memory[key] = saved
+                    return@withContext saved
+                }
+            }
+            val lastMiss = misses[key]
+            if (lastMiss != null && System.currentTimeMillis() - lastMiss < 10 * 60_000L) return@withContext null
+
+            val found = runCatching {
+                val q = java.net.URLEncoder.encode(clean, "UTF-8")
+                val req = okhttp3.Request.Builder()
+                    .url("https://api.deezer.com/search/artist?q=$q&limit=5")
+                    .header("Accept", "application/json")
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val arr = org.json.JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: return@runCatching null
+                    val targetNorm = key.replace(Regex("[^a-z0-9]"), "")
+                    var bestFallback: String? = null
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val n = obj.optString("name").lowercase(java.util.Locale.US).replace(Regex("[^a-z0-9]"), "")
+                        val pic = obj.optString("picture_xl").ifBlank { obj.optString("picture_big") }
+                        if (pic.startsWith("http") && !pic.contains("artist//")) {
+                            if (n == targetNorm) return@runCatching pic
+                            if (bestFallback == null && (n.contains(targetNorm) || targetNorm.contains(n))) {
+                                bestFallback = pic
+                            }
+                        }
+                    }
+                    bestFallback
+                }
+            }.getOrNull()
+
+            if (!found.isNullOrBlank()) {
+                memory[key] = found
+                runCatching { diskFile.writeText(found) }
+                found
+            } else {
+                misses[key] = System.currentTimeMillis()
+                null
+            }
+        }
+}
+
+@Composable
+fun LibraryArtistPortraitAvatar(
+    artistName: String,
+    artistTracks: List<TrackEntity>,
+    size: Dp = 54.dp,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val tokens = LocalOrngTokens.current
+    val portraitUrl by produceState<String?>(initialValue = null, key1 = artistName) {
+        value = LibraryArtistPortraitCache.resolvePortraitUrl(context, artistName)
+    }
+
+    if (!portraitUrl.isNullOrBlank()) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(tokens.palette.surface2)
+                .border(2.2.dp, tokens.palette.ink, CircleShape)
+        ) {
+            coil.compose.AsyncImage(
+                model = portraitUrl,
+                contentDescription = artistName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    } else {
+        // Poweramp-style fallback: cleanly showcase one of the artist's real album / folder covers in a crisp circle!
+        AlbumMultiCoverArtwork(
+            albumTracks = artistTracks,
+            size = size,
+            cornerRadius = size / 2,
+            modifier = modifier
+        )
+    }
+}
+
 // =========================================================================
 // 4. PRECISION SEEKBARS & ROTARY AUDIO KNOBS
 // =========================================================================
