@@ -1629,7 +1629,7 @@ object BounzeWidgetArtRenderer {
         val albumTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(7.8f); color = 0xFF64748B.toInt() }
         drawEllipsizedText(c, st.title, tx, artRect.centerY() - m.dp(6f), tw, titleTp)
         drawEllipsizedText(c, st.artist, tx, artRect.centerY() + m.dp(6f), tw, artistTp)
-        drawEllipsizedText(c, st.album.ifBlank { "BOUNZE! CLASSIC" }, tx, artRect.centerY() + m.dp(16f), tw, albumTp)
+        drawEllipsizedText(c, st.techBadge.ifBlank { "BOUNZE! CLASSIC" }, tx, artRect.centerY() + m.dp(16f), tw, albumTp)
 
         // Classic glossy Aqua blue diamond-track iPod scrubber bar
         c.drawRoundRect(pRect, pBarH / 2f, pBarH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFCBD5E1.toInt() })

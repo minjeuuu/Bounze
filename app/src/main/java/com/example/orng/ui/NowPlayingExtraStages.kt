@@ -3350,7 +3350,7 @@ fun BauhausKineticGridStage(
     val (cPrimary, cSecondary, cTertiary) = palettes[paletteIdx % palettes.size]
     val paper = Color(0xFFF6F2E7)
     val ink = Color(0xFF111111)
-    val spinAngle = rememberPersistentSpinAngle(isPlaying = isPlaying, degreesPerSecond = 26f, resetKey = track.id)
+    val spinAngle = rememberPersistentSpinAngle(isSpinning = isPlaying, reducedMotion = false, degreesPerSecond = 26f)
 
     Box(modifier = modifier.fillMaxSize().padding(end = 5.dp, bottom = 5.dp)) {
         Box(
@@ -3485,7 +3485,7 @@ fun BauhausKineticGridStage(
                             .padding(8.dp)
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            val bins = telemetry.fftBands
+                            val bins = telemetry.fftBins
                             val bars = 8
                             val gap = 3.dp.toPx()
                             val barW = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(3f)
@@ -3546,7 +3546,7 @@ fun RisographHalftoneDeckStage(
     val (risoInkA, risoInkB) = inkPairs[inkPairIdx % inkPairs.size]
     val creamStock = Color(0xFFFBF7EC)
     val darkInk = Color(0xFF141414)
-    val starAngle = rememberPersistentSpinAngle(isPlaying = isPlaying, degreesPerSecond = 20f, resetKey = track.id)
+    val starAngle = rememberPersistentSpinAngle(isSpinning = isPlaying, reducedMotion = false, degreesPerSecond = 20f)
 
     Box(modifier = modifier.fillMaxSize().padding(end = 5.dp, bottom = 5.dp)) {
         Box(

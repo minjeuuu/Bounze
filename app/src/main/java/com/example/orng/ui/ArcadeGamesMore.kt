@@ -969,7 +969,7 @@ fun SynthSnakeGame(
                                 val safeC = head.second.coerceIn(0, gridSize - 1)
                                 val revDir = (-currentDir.first) to (-currentDir.second)
                                 currentDir = revDir
-                                nextDir = revDir
+                                turnQueue.clear()
                                 val rescued = listOf(safeR to safeC)
                                 prevSnake = rescued
                                 snake = rescued

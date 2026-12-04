@@ -205,7 +205,7 @@ object BounzeReplayAnalyzer {
             peakHourLabel = peakHourLabel,
             personaTitle = personaTitle,
             personaTagline = personaTagline,
-            detectedSongsCount = BounzeSongDetector.recentDetections.value.size,
+            detectedSongsCount = BounzeSongDetector.recentDetections.size,
             hourlyDistribution = hours.toList()
         )
     }

@@ -1984,7 +1984,7 @@ private fun RetroMuseRootApp(
                 // Cute Neo-Brutal Bounzy Mascot peek badge when navigating between sections!
                 BounzeMascotNavPeek(
                     destinationLabel = mascotNavLabel,
-                    triggerNonce = mascotNavNonce,
+                    triggerNonce = mascotNavNonce.toLong(),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
