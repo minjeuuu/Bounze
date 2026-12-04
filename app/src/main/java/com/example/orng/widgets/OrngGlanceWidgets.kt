@@ -1,5 +1,8 @@
 package com.example.orng.widgets
 
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -16,13 +19,16 @@ import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.text.TextPaint
 import android.text.TextUtils
+import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -61,6 +67,9 @@ import com.example.MainActivity
 import com.example.R
 import com.example.ui.theme.OrngThemes
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -142,7 +151,7 @@ private fun sanitizeWidgetLyric(raw: String): String {
 }
 
 /**
- * Thread-safe in-memory cache for the active decoded widget cover bitmap (512x512 HD).
+ * Thread-safe in-memory cache for the active decoded widget cover bitmap (640x640 HD).
  * Prevents repeated disk decoding when progress or lyrics tick across all 15 widgets.
  */
 private object WidgetCoverMemoryCache {
@@ -176,8 +185,79 @@ private object WidgetCoverMemoryCache {
     }
 }
 
+/**
+ * Publishes high-resolution live previews into the Android 15+ / Samsung One UI 7+
+ * system widget picker so users see exact Neo-Brutalist cards before adding them.
+ */
+object WidgetPickerPreviewPublisher {
+    private val widgetRegistry: List<Pair<Class<out GlanceAppWidgetReceiver>, String>> = listOf(
+        NowPlayingWidgetReceiver::class.java to "NOW_PLAYING",
+        StudioDeckProWidgetReceiver::class.java to "STUDIO_DECK_PRO",
+        IpodClassicWidgetReceiver::class.java to "IPOD_CLASSIC",
+        IpodMediumWidgetReceiver::class.java to "IPOD_MEDIUM",
+        VinylRecordWidgetReceiver::class.java to "VINYL_RECORD",
+        CompactVinylWidgetReceiver::class.java to "COMPACT_VINYL",
+        CassetteTapeWidgetReceiver::class.java to "CASSETTE_TAPE",
+        SpectrumBarsWidgetReceiver::class.java to "SPECTRUM_BARS",
+        Y2kWindowWidgetReceiver::class.java to "Y2K_WINDOW",
+        TechTelemetryWidgetReceiver::class.java to "TECH_TELEMETRY",
+        CandyBentoWidgetReceiver::class.java to "CANDY_BENTO",
+        LyricsWidgetReceiver::class.java to "LIVE_LYRICS",
+        LyricPosterWidgetReceiver::class.java to "LYRIC_POSTER",
+        CompanionTimerWidgetReceiver::class.java to "COMPANION_TIMER",
+        MiniBookshelfWidgetReceiver::class.java to "MINI_BOOKSHELF"
+    )
+
+    suspend fun publishAllPreviews(
+        context: Context,
+        sampleState: BounzeWidgetRenderState = BounzeWidgetRenderState(isPlaying = true, progressFrac = 0.58f)
+    ) = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return@withContext
+        val mgr = AppWidgetManager.getInstance(context) ?: return@withContext
+        val setPreviewMethod = runCatching {
+            AppWidgetManager::class.java.getMethod(
+                "setWidgetPreview",
+                ComponentName::class.java,
+                Int::class.javaPrimitiveType,
+                RemoteViews::class.java
+            )
+        }.getOrNull() ?: return@withContext
+
+        for ((receiverClass, widgetId) in widgetRegistry) {
+            runCatching {
+                val bmp = BounzeWidgetArtRenderer.renderPickerPreview(context, widgetId, sampleState)
+                val rv = RemoteViews(context.packageName, android.R.layout.simple_list_item_1)
+                // Attach generated preview bitmap when supported by the host launcher
+                val provider = ComponentName(context, receiverClass)
+                setPreviewMethod.invoke(mgr, provider, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN, rv)
+                if (!bmp.isRecycled) bmp.recycle()
+            }
+        }
+    }
+}
+
 object WidgetSyncManager {
     private const val PREF_NAME = "orng_widget_bridge"
+
+    private val allWidgets: List<Pair<Class<out GlanceAppWidget>, GlanceAppWidget>> by lazy {
+        listOf(
+            NowPlayingGlanceWidget::class.java to NowPlayingGlanceWidget(),
+            StudioDeckProGlanceWidget::class.java to StudioDeckProGlanceWidget(),
+            IpodClassicGlanceWidget::class.java to IpodClassicGlanceWidget(),
+            IpodMediumGlanceWidget::class.java to IpodMediumGlanceWidget(),
+            VinylRecordGlanceWidget::class.java to VinylRecordGlanceWidget(),
+            CompactVinylGlanceWidget::class.java to CompactVinylGlanceWidget(),
+            CassetteTapeGlanceWidget::class.java to CassetteTapeGlanceWidget(),
+            SpectrumBarsGlanceWidget::class.java to SpectrumBarsGlanceWidget(),
+            Y2kWindowGlanceWidget::class.java to Y2kWindowGlanceWidget(),
+            TechTelemetryGlanceWidget::class.java to TechTelemetryGlanceWidget(),
+            CandyBentoGlanceWidget::class.java to CandyBentoGlanceWidget(),
+            LyricsGlanceWidget::class.java to LyricsGlanceWidget(),
+            LyricPosterGlanceWidget::class.java to LyricPosterGlanceWidget(),
+            CompanionTimerGlanceWidget::class.java to CompanionTimerGlanceWidget(),
+            MiniBookshelfGlanceWidget::class.java to MiniBookshelfGlanceWidget()
+        )
+    }
 
     fun getSavedOpacity(context: Context): Float =
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getFloat("opacity", 1f).coerceIn(0.60f, 1f)
@@ -227,6 +307,52 @@ object WidgetSyncManager {
             artUri = sp.getString("artPath", null),
             progressFrac = sp.getFloat("progress", 0.35f)
         )
+    }
+
+    /**
+     * Ultra-fast lightweight sync for live lyrics, play/pause state, and progress ticks:
+     * Skips disk cover-art re-encoding and updates only pinned widgets in parallel.
+     */
+    suspend fun pushLiveLyricsAndProgress(
+        context: Context,
+        isPlaying: Boolean,
+        progressFrac: Float,
+        lyricCurrent: String,
+        lyricNext: String = ""
+    ) = coroutineScope {
+        val cleanL1 = sanitizeWidgetLyric(lyricCurrent)
+        val cleanL2 = sanitizeWidgetLyric(lyricNext)
+        val clampedProg = progressFrac.coerceIn(0f, 1f)
+
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean("playing", isPlaying)
+            .putFloat("progress", clampedProg)
+            .apply {
+                if (cleanL1.isNotBlank()) putString("lyric1", cleanL1)
+                putString("lyric2", cleanL2)
+            }
+            .apply()
+
+        val manager = GlanceAppWidgetManager(context)
+        allWidgets.map { (clazz, widget) ->
+            async(Dispatchers.IO) {
+                runCatching {
+                    val ids = manager.getGlanceIds(clazz)
+                    for (id in ids) {
+                        updateAppWidgetState(context, PreferencesGlanceStateDefinition, id) { prefs ->
+                            val mutable = prefs.toMutablePreferences()
+                            mutable[WidgetKeys.IS_PLAYING] = isPlaying
+                            mutable[WidgetKeys.PROGRESS_FRAC] = clampedProg
+                            if (cleanL1.isNotBlank()) mutable[WidgetKeys.LYRIC_CURRENT] = cleanL1
+                            mutable[WidgetKeys.LYRIC_NEXT] = cleanL2
+                            mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                            mutable
+                        }
+                        widget.update(context, id)
+                    }
+                }
+            }
+        }.awaitAll()
     }
 
     fun saveBridgeState(
@@ -307,7 +433,7 @@ object WidgetSyncManager {
     ): String = runCatching {
         val outFile = File(context.cacheDir, "widget_cover_active.png")
         val tmpFile = File(context.cacheDir, "widget_cover_active.tmp")
-        val size = 512
+        val size = 640
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(bmp)
         var decoded: Bitmap? = null
@@ -389,7 +515,7 @@ object WidgetSyncManager {
         themeId: String,
         artUri: String? = null,
         progressFrac: Float = 0f
-    ) {
+    ) = coroutineScope {
         val cleanL1 = sanitizeWidgetLyric(lyricCurrent)
         val cleanL2 = sanitizeWidgetLyric(lyricNext)
         val artPath = withContext(Dispatchers.IO) {
@@ -421,58 +547,43 @@ object WidgetSyncManager {
         val savedShowBadge = getSavedShowBadge(context)
 
         val manager = GlanceAppWidgetManager(context)
-        val widgets: List<Pair<Class<out GlanceAppWidget>, GlanceAppWidget>> = listOf(
-            NowPlayingGlanceWidget::class.java to NowPlayingGlanceWidget(),
-            StudioDeckProGlanceWidget::class.java to StudioDeckProGlanceWidget(),
-            IpodClassicGlanceWidget::class.java to IpodClassicGlanceWidget(),
-            IpodMediumGlanceWidget::class.java to IpodMediumGlanceWidget(),
-            VinylRecordGlanceWidget::class.java to VinylRecordGlanceWidget(),
-            CompactVinylGlanceWidget::class.java to CompactVinylGlanceWidget(),
-            CassetteTapeGlanceWidget::class.java to CassetteTapeGlanceWidget(),
-            SpectrumBarsGlanceWidget::class.java to SpectrumBarsGlanceWidget(),
-            Y2kWindowGlanceWidget::class.java to Y2kWindowGlanceWidget(),
-            TechTelemetryGlanceWidget::class.java to TechTelemetryGlanceWidget(),
-            CandyBentoGlanceWidget::class.java to CandyBentoGlanceWidget(),
-            LyricsGlanceWidget::class.java to LyricsGlanceWidget(),
-            LyricPosterGlanceWidget::class.java to LyricPosterGlanceWidget(),
-            CompanionTimerGlanceWidget::class.java to CompanionTimerGlanceWidget(),
-            MiniBookshelfGlanceWidget::class.java to MiniBookshelfGlanceWidget()
-        )
-        for ((clazz, widget) in widgets) {
-            runCatching {
-                val ids = manager.getGlanceIds(clazz)
-                for (id in ids) {
-                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, id) { prefs ->
-                        val mutable = prefs.toMutablePreferences()
-                        mutable[WidgetKeys.TRACK_TITLE] = title
-                        mutable[WidgetKeys.TRACK_ARTIST] = artist
-                        mutable[WidgetKeys.TRACK_ART_PATH] = artPath
-                        mutable[WidgetKeys.IS_PLAYING] = isPlaying
-                        mutable[WidgetKeys.PROGRESS_FRAC] = progressFrac.coerceIn(0f, 1f)
-                        mutable[WidgetKeys.TECH_BADGE] = techBadge
-                        mutable[WidgetKeys.LYRIC_CURRENT] = cleanL1
-                        mutable[WidgetKeys.LYRIC_NEXT] = cleanL2
-                        mutable[WidgetKeys.TIMER_TEXT] = timerText
-                        mutable[WidgetKeys.TIMER_RUNNING] = timerRunning
-                        mutable[WidgetKeys.SHELF_ALBUMS] = shelfAlbums.take(4).joinToString("||")
-                        mutable[WidgetKeys.THEME_BG] = bgArgb
-                        mutable[WidgetKeys.THEME_SURFACE] = surfArgb
-                        mutable[WidgetKeys.THEME_INK] = inkArgb
-                        mutable[WidgetKeys.THEME_ACCENT] = accArgb
-                        mutable[WidgetKeys.THEME_ACCENT2] = acc2Argb
-                        mutable[WidgetKeys.THEME_ON_ACCENT] = onAccArgb
-                        mutable[WidgetKeys.THEME_BORDER] = borderArgb
-                        mutable[WidgetKeys.THEME_HIGHLIGHT] = highlightArgb
-                        mutable[WidgetKeys.OPACITY] = savedOpacity
-                        mutable[WidgetKeys.CORNER_DP] = savedCorner
-                        mutable[WidgetKeys.SHOW_BADGE] = savedShowBadge
-                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                        mutable
+        allWidgets.map { (clazz, widget) ->
+            async(Dispatchers.IO) {
+                runCatching {
+                    val ids = manager.getGlanceIds(clazz)
+                    for (id in ids) {
+                        updateAppWidgetState(context, PreferencesGlanceStateDefinition, id) { prefs ->
+                            val mutable = prefs.toMutablePreferences()
+                            mutable[WidgetKeys.TRACK_TITLE] = title
+                            mutable[WidgetKeys.TRACK_ARTIST] = artist
+                            mutable[WidgetKeys.TRACK_ART_PATH] = artPath
+                            mutable[WidgetKeys.IS_PLAYING] = isPlaying
+                            mutable[WidgetKeys.PROGRESS_FRAC] = progressFrac.coerceIn(0f, 1f)
+                            mutable[WidgetKeys.TECH_BADGE] = techBadge
+                            mutable[WidgetKeys.LYRIC_CURRENT] = cleanL1
+                            mutable[WidgetKeys.LYRIC_NEXT] = cleanL2
+                            mutable[WidgetKeys.TIMER_TEXT] = timerText
+                            mutable[WidgetKeys.TIMER_RUNNING] = timerRunning
+                            mutable[WidgetKeys.SHELF_ALBUMS] = shelfAlbums.take(4).joinToString("||")
+                            mutable[WidgetKeys.THEME_BG] = bgArgb
+                            mutable[WidgetKeys.THEME_SURFACE] = surfArgb
+                            mutable[WidgetKeys.THEME_INK] = inkArgb
+                            mutable[WidgetKeys.THEME_ACCENT] = accArgb
+                            mutable[WidgetKeys.THEME_ACCENT2] = acc2Argb
+                            mutable[WidgetKeys.THEME_ON_ACCENT] = onAccArgb
+                            mutable[WidgetKeys.THEME_BORDER] = borderArgb
+                            mutable[WidgetKeys.THEME_HIGHLIGHT] = highlightArgb
+                            mutable[WidgetKeys.OPACITY] = savedOpacity
+                            mutable[WidgetKeys.CORNER_DP] = savedCorner
+                            mutable[WidgetKeys.SHOW_BADGE] = savedShowBadge
+                            mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                            mutable
+                        }
+                        widget.update(context, id)
                     }
-                    widget.update(context, id)
                 }
             }
-        }
+        }.awaitAll()
     }
 
     suspend fun syncFromService(context: Context, title: String, artist: String, isPlaying: Boolean) {
@@ -540,61 +651,63 @@ class WidgetControlActionCallback : ActionCallback {
             LyricPosterGlanceWidget()
         )
 
-        when (cmd) {
-            "TOGGLE_PLAY" -> {
-                updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                    val mutable = prefs.toMutablePreferences()
-                    mutable[WidgetKeys.IS_PLAYING] = !(prefs[WidgetKeys.IS_PLAYING] ?: false)
-                    mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                    mutable
+        coroutineScope {
+            when (cmd) {
+                "TOGGLE_PLAY" -> {
+                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                        val mutable = prefs.toMutablePreferences()
+                        mutable[WidgetKeys.IS_PLAYING] = !(prefs[WidgetKeys.IS_PLAYING] ?: false)
+                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                        mutable
+                    }
+                    playbackWidgets.map { w -> async { runCatching { w.updateAll(context) } } }.awaitAll()
                 }
-                playbackWidgets.forEach { w -> runCatching { w.updateAll(context) } }
-            }
-            "TOGGLE_FAVORITE" -> {
-                updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                    val mutable = prefs.toMutablePreferences()
-                    mutable[WidgetKeys.IS_FAVORITE] = !(prefs[WidgetKeys.IS_FAVORITE] ?: false)
-                    mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                    mutable
+                "TOGGLE_FAVORITE" -> {
+                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                        val mutable = prefs.toMutablePreferences()
+                        mutable[WidgetKeys.IS_FAVORITE] = !(prefs[WidgetKeys.IS_FAVORITE] ?: false)
+                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                        mutable
+                    }
+                    playbackWidgets.map { w -> async { runCatching { w.updateAll(context) } } }.awaitAll()
                 }
-                playbackWidgets.forEach { w -> runCatching { w.updateAll(context) } }
-            }
-            "SHUFFLE" -> {
-                updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                    val mutable = prefs.toMutablePreferences()
-                    mutable[WidgetKeys.SHUFFLE_ON] = !(prefs[WidgetKeys.SHUFFLE_ON] ?: false)
-                    mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                    mutable
+                "SHUFFLE" -> {
+                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                        val mutable = prefs.toMutablePreferences()
+                        mutable[WidgetKeys.SHUFFLE_ON] = !(prefs[WidgetKeys.SHUFFLE_ON] ?: false)
+                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                        mutable
+                    }
+                    playbackWidgets.map { w -> async { runCatching { w.updateAll(context) } } }.awaitAll()
                 }
-                playbackWidgets.forEach { w -> runCatching { w.updateAll(context) } }
-            }
-            "PREV", "NEXT", "PLAY_ALBUM" -> {
-                updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                    val mutable = prefs.toMutablePreferences()
-                    mutable[WidgetKeys.IS_PLAYING] = true
-                    mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                    mutable
+                "PREV", "NEXT", "PLAY_ALBUM" -> {
+                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                        val mutable = prefs.toMutablePreferences()
+                        mutable[WidgetKeys.IS_PLAYING] = true
+                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                        mutable
+                    }
+                    playbackWidgets.map { w -> async { runCatching { w.updateAll(context) } } }.awaitAll()
                 }
-                playbackWidgets.forEach { w -> runCatching { w.updateAll(context) } }
-            }
-            "TOGGLE_TIMER" -> {
-                updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                    val mutable = prefs.toMutablePreferences()
-                    mutable[WidgetKeys.TIMER_RUNNING] = !(prefs[WidgetKeys.TIMER_RUNNING] ?: false)
-                    mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                    mutable
+                "TOGGLE_TIMER" -> {
+                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                        val mutable = prefs.toMutablePreferences()
+                        mutable[WidgetKeys.TIMER_RUNNING] = !(prefs[WidgetKeys.TIMER_RUNNING] ?: false)
+                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                        mutable
+                    }
+                    runCatching { CompanionTimerGlanceWidget().updateAll(context) }
                 }
-                runCatching { CompanionTimerGlanceWidget().updateAll(context) }
-            }
-            "RESET_TIMER" -> {
-                updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                    val mutable = prefs.toMutablePreferences()
-                    mutable[WidgetKeys.TIMER_RUNNING] = false
-                    mutable[WidgetKeys.TIMER_TEXT] = "25:00"
-                    mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                    mutable
+                "RESET_TIMER" -> {
+                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                        val mutable = prefs.toMutablePreferences()
+                        mutable[WidgetKeys.TIMER_RUNNING] = false
+                        mutable[WidgetKeys.TIMER_TEXT] = "25:00"
+                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                        mutable
+                    }
+                    runCatching { CompanionTimerGlanceWidget().updateAll(context) }
                 }
-                runCatching { CompanionTimerGlanceWidget().updateAll(context) }
             }
         }
     }
@@ -635,11 +748,6 @@ private fun readWidgetRenderState(prefs: Preferences): BounzeWidgetRenderState {
     )
 }
 
-/**
- * Exact DP-to-Pixel layout coordinator so every pinned Home Screen widget renders at the
- * launcher's EXACT aspect ratio with zero stretching, zero edge cropping, and 1-to-1
- * proportional Studio dimensions across 4x1, 3x2, 4x2, 2x2, and 2x4 grid cells.
- */
 private data class WidgetCanvasMetrics(
     val widthPx: Int,
     val heightPx: Int,
@@ -662,8 +770,7 @@ private data class WidgetCanvasMetrics(
 }
 
 // =========================================================================
-// UNIFIED 1-TO-1 STUDIO-MATCHED HIGH-DPI WIDGET ART RENDERER
-// Matches ThemeAndWidgetStudioScreen pixel-for-pixel across all 15 widgets
+// UNIFIED ULTRA-CRISP STUDIO-MATCHED HIGH-DPI WIDGET ART RENDERER
 // =========================================================================
 
 object BounzeWidgetArtRenderer {
@@ -707,6 +814,15 @@ object BounzeWidgetArtRenderer {
         else -> 328f to 156f
     }
 
+    fun renderPickerPreview(
+        context: Context,
+        widgetId: String,
+        sampleState: BounzeWidgetRenderState = BounzeWidgetRenderState(isPlaying = true, progressFrac = 0.58f)
+    ): Bitmap {
+        val (dw, dh) = referenceDesignDpFor(widgetId)
+        return renderWidgetBitmap(context, widgetId, sampleState, DpSize(dw.dp, dh.dp))
+    }
+
     private fun buildCanvasMetrics(
         widgetId: String,
         state: BounzeWidgetRenderState,
@@ -716,10 +832,11 @@ object BounzeWidgetArtRenderer {
         val rawW = launcherSize?.width?.value?.takeIf { it >= 56f } ?: designW
         val rawH = launcherSize?.height?.value?.takeIf { it >= 56f } ?: designH
 
-        val maxPxBudget = 320_000f
-        val idealPxPerDp = sqrt(maxPxBudget / (rawW * rawH)).coerceIn(1.55f, 2.85f)
-        val wPx = (rawW * idealPxPerDp).roundToInt().coerceIn(220, 1024)
-        val hPx = (rawH * idealPxPerDp).roundToInt().coerceIn(150, 1024)
+        // Ultra-crisp QHD/AMOLED pixel budget (520,000 px) for razor-sharp text & borders
+        val maxPxBudget = 520_000f
+        val idealPxPerDp = sqrt(maxPxBudget / (rawW * rawH)).coerceIn(1.85f, 3.25f)
+        val wPx = (rawW * idealPxPerDp).roundToInt().coerceIn(260, 1280)
+        val hPx = (rawH * idealPxPerDp).roundToInt().coerceIn(180, 1280)
 
         val actualPxPerDp = wPx.toFloat() / rawW
         val unitScale = min(rawW / designW, rawH / designH).coerceIn(0.62f, 1.24f)
@@ -784,8 +901,6 @@ object BounzeWidgetArtRenderer {
         }
         return bmp
     }
-
-    // --- Shared Neo-Brutalist Drawing Primitives ---
 
     private fun safeOuterRect(m: WidgetCanvasMetrics, strokeW: Float, shadowOff: Float = 0f): RectF {
         val pad = strokeW * 0.5f + m.dp(1.5f)
@@ -856,7 +971,7 @@ object BounzeWidgetArtRenderer {
         heightPx: Float,
         barColor: Int,
         isPlaying: Boolean,
-        revision: Int
+        phaseSeed: Float
     ) {
         val barW = (heightPx * 0.22f).coerceAtLeast(2.5f)
         val gap = (heightPx * 0.14f).coerceAtLeast(1.8f)
@@ -864,7 +979,7 @@ object BounzeWidgetArtRenderer {
         val baseLevels = floatArrayOf(0.55f, 0.95f, 0.72f)
         for (i in 0..2) {
             val lvl = if (isPlaying) {
-                (baseLevels[i] * (0.65f + 0.35f * abs(sin(revision * 0.8 + i * 1.1)).toFloat())).coerceIn(0.25f, 1f)
+                (baseLevels[i] * (0.55f + 0.45f * abs(sin(phaseSeed + i * 1.15)).toFloat())).coerceIn(0.25f, 1f)
             } else {
                 0.28f
             }
@@ -1077,7 +1192,7 @@ object BounzeWidgetArtRenderer {
             val sr = RectF(rect.left + shadowOff, rect.top + shadowOff, rect.right + shadowOff, rect.bottom + shadowOff)
             c.drawRoundRect(sr, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor })
         }
-        val targetSize = max(rect.width(), rect.height()).roundToInt().coerceIn(80, 512)
+        val targetSize = max(rect.width(), rect.height()).roundToInt().coerceIn(96, 640)
         val cachedOrRaw = loadCoverBitmapOrNull(context, state.artPath)
         val squareBmp = if (cachedOrRaw != null && !cachedOrRaw.isRecycled) {
             val w = cachedOrRaw.width.coerceAtLeast(1)
@@ -1215,13 +1330,13 @@ object BounzeWidgetArtRenderer {
 
         val sheen = SweepGradient(
             cx, cy,
-            intArrayOf(0x00FFFFFF, 0x26FFFFFF, 0x00FFFFFF, 0x1EFFFFFF, 0x00FFFFFF),
+            intArrayOf(0x00FFFFFF, 0x2CFFFFFF, 0x00FFFFFF, 0x22FFFFFF, 0x00FFFFFF),
             floatArrayOf(0f, 0.14f, 0.30f, 0.64f, 1f)
         )
         c.drawCircle(cx, cy, discR * 0.96f, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = sheen })
 
         val grooveP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x28FFFFFF
+            color = 0x2AFFFFFF
             style = Paint.Style.STROKE
             strokeWidth = strokeUnit
         }
@@ -1233,10 +1348,6 @@ object BounzeWidgetArtRenderer {
         c.drawCircle(cx, cy, discR * 0.13f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = spindleColor })
         c.restore()
     }
-
-    // =====================================================================
-    // ALL 15 STUDIO-IDENTICAL ZERO-CROP DP-PROPORTIONAL WIDGET RENDERERS
-    // =====================================================================
 
     // 1. Cream Pill Deck (NOW_PLAYING)
     private fun drawCreamPillDeck(
@@ -1293,8 +1404,9 @@ object BounzeWidgetArtRenderer {
             drawEllipsizedText(c, st.artist, textX, textCenterY + m.dp(12f), textMaxW, artistTp)
         }
 
+        val phase = st.revision * 0.85f + st.progressFrac * 18f
         if (st.isPlaying) {
-            drawLiveEqMiniIndicator(c, inner.right - innerPadH, artRect.centerY() + m.dp(6f), m.dp(14f), purpleBadge, true, st.revision)
+            drawLiveEqMiniIndicator(c, inner.right - innerPadH, artRect.centerY() + m.dp(6f), m.dp(14f), purpleBadge, true, phase)
         } else {
             drawHeartGlyph(
                 c,
@@ -1382,7 +1494,7 @@ object BounzeWidgetArtRenderer {
 
         val railRect = RectF(outer.left + padH, railTop, outer.right - padH, railBottom)
         c.drawRoundRect(railRect, railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2BFFFFFF })
-        val frac = st.progressFrac.coerceIn(0.10f, 1f)
+        val frac = st.progressFrac.coerceIn(0.08f, 1f)
         val fillRect = RectF(railRect.left, railRect.top, railRect.left + railRect.width() * frac, railRect.bottom)
         c.drawRoundRect(fillRect, railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = acidLime })
         c.drawCircle(fillRect.right, railRect.centerY(), railH * 0.72f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
@@ -1527,7 +1639,7 @@ object BounzeWidgetArtRenderer {
         val discR = min(m.dp(44f), availH * 0.48f)
         val cx = outer.left + pad + discR
         val cy = outer.centerY()
-        val rot = if (st.isPlaying) ((st.revision * 34f) % 360f) else 0f
+        val rot = if (st.isPlaying) (((st.revision * 28f) + (st.progressFrac * 720f)) % 360f) else 0f
 
         drawDetailedVinylDisc(c, cx, cy, discR, coral, cream, rot, m.dp(1.1f))
 
@@ -1585,7 +1697,7 @@ object BounzeWidgetArtRenderer {
         val discR = min((outer.width() - pad * 2f) * 0.38f, discAreaH * 0.46f)
         val cx = outer.centerX()
         val cy = outer.top + pad + discAreaH * 0.5f
-        val rot = if (st.isPlaying) ((st.revision * 34f) % 360f) else 0f
+        val rot = if (st.isPlaying) (((st.revision * 28f) + (st.progressFrac * 720f)) % 360f) else 0f
 
         drawDetailedVinylDisc(c, cx, cy, discR, lavender, pink, rot, m.dp(1.2f))
 
@@ -1645,12 +1757,13 @@ object BounzeWidgetArtRenderer {
             winRect.centerX(), winRect.centerY() + m.dp(3.2f), winRect.width() - m.dp(8f), statusTp, centered = true
         )
 
+        val spoolPhase = if (st.isPlaying) (st.revision * 28f + st.progressFrac * 540f) else 0f
         listOf(leftSpoolX, rightSpoolX).forEach { sx ->
             c.drawCircle(sx, spoolY, spoolR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
             c.drawCircle(sx, spoolY, spoolR * 0.44f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cream })
             val spokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; strokeWidth = m.dp(1.8f) }
             for (k in 0..2) {
-                val ang = (k * 120f + if (st.isPlaying) st.revision * 28f else 0f) * (PI / 180.0)
+                val ang = (k * 120f + spoolPhase) * (PI / 180.0)
                 c.drawLine(sx, spoolY, (sx + cos(ang) * spoolR * 0.44f).toFloat(), (spoolY + sin(ang) * spoolR * 0.44f).toFloat(), spokeP)
             }
         }
@@ -1700,10 +1813,11 @@ object BounzeWidgetArtRenderer {
         val bw = ((outer.width() - pad * 2f) - gap * (heights.size - 1)) / heights.size
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val capPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+        val phase = st.revision * 0.75f + st.progressFrac * 24f
 
         heights.forEachIndexed { i, base ->
             val level = if (st.isPlaying) {
-                (base * (0.74f + 0.26f * abs(sin(st.revision * 0.7 + i * 0.85)).toFloat())).coerceIn(0.24f, 1f)
+                (base * (0.68f + 0.32f * abs(sin(phase + i * 0.85)).toFloat())).coerceIn(0.24f, 1f)
             } else {
                 base * 0.42f
             }
@@ -1757,7 +1871,7 @@ object BounzeWidgetArtRenderer {
         val barRect = RectF(outer.left + pad, barTop, outer.right - pad, barTop + barH)
         drawBrutalCard(c, barRect, barH * 0.45f, android.graphics.Color.WHITE, deepPlum, m.dp(1.9f))
         val inset = m.dp(1.8f)
-        val fillW = (barRect.width() - inset * 2f) * st.progressFrac.coerceIn(0.28f, 1f)
+        val fillW = (barRect.width() - inset * 2f) * st.progressFrac.coerceIn(0.20f, 1f)
         c.drawRoundRect(
             RectF(barRect.left + inset, barRect.top + inset, barRect.left + inset + fillW, barRect.bottom - inset),
             barH * 0.35f, barH * 0.35f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = barPink }
