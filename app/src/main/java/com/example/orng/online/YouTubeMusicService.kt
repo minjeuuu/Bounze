@@ -108,7 +108,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -137,6 +136,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import coil.compose.AsyncImage
@@ -317,8 +318,7 @@ data class YtResolvedStreams(
 /**
  * Self-contained HTTP/1.1 + HTTP/2 Media3 [BaseDataSource] backed by OkHttp's multiplexed
  * connection pool:
- * - Resolves the exact matching User-Agent via [StreamUserAgentRegistry] on every request
- *   (with explicit User-Agent override support for IPTV/HLS header rotation).
+ * - Resolves the exact matching User-Agent via [StreamUserAgentRegistry] on every request.
  * - NEVER attaches an HTTP `Range:` header when the URL already uses a `range=` query param.
  * - Throws [HttpDataSource.InvalidResponseCodeException] on non-2xx HTTP status codes so
  *   `YouTubeChunkedDataSource` and ExoPlayer immediately trigger recovery on 403/410/416.
@@ -538,12 +538,6 @@ object YouTubeMusicService {
     private const val TV_EMBED_UA =
         "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version"
 
-    private const val ANDROID_VR_UA =
-        "com.google.android.apps.youtube.vr.oculus/1.71.26 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
-
-    private const val ANDROID_VR_LEGACY_UA =
-        "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
-
     private const val IOS_YT_UA =
         "com.google.ios.youtube/20.14.2 (iPhone16,2; U; CPU iOS 18_4 like Mac OS X;)"
 
@@ -557,10 +551,9 @@ object YouTubeMusicService {
     private val resolvedCache = ConcurrentHashMap<String, Pair<Long, YtResolvedStreams>>()
     private val searchCache = ConcurrentHashMap<String, Pair<Long, List<YtMusicItem>>>()
     private val relatedCache = ConcurrentHashMap<String, Pair<Long, List<YtMusicItem>>>()
-    private val streamRoleByUrlKey = ConcurrentHashMap<String, Pair<String, Boolean>>() // urlKey -> (sourceClient, isVideoUrl)
+    private val streamRoleByUrlKey = ConcurrentHashMap<String, Pair<String, Boolean>>()
 
     init {
-        // Wire transparent mid-stream 403/410/EOF/expiry recovery into YouTubeChunkedDataSource
         StreamUrlRefreshRegistry.onRefreshExpiredUrl = { expiredUrl ->
             refreshExpiredStreamUrlBlocking(expiredUrl)
         }
@@ -917,57 +910,35 @@ object YouTubeMusicService {
     }
 
     /**
-     * Strict Official Music Video / Performance Video / Live Performance resolver:
-     * 1. Searches for an official MV, performance video, or live performance that matches
-     *    the exact title & artist, rejecting reactions, covers, lyric videos, and fan edits.
-     * 2. If no verified official video exists, falls back cleanly to Official Audio
-     *    (`isVideo = false`) so the player displays the Album Cover deck instead of a random video.
+     * Strict 3-Tier Official Video / Official Audio resolver:
+     * Uses [YouTubeStreamVersionRouter] (Official MV -> Performance Video -> Artist-Official Visualizer),
+     * falling back to clean Official Audio (`isVideo = false`) if none exists.
      */
     suspend fun findBestOfficialVideoOrAudio(title: String, artist: String): YtMusicItem? = withContext(Dispatchers.IO) {
         val cleanArtist = artist.takeIf {
             it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true)
         }.orEmpty()
+
+        val seed = YtMusicItem(
+            videoId = "",
+            title = title,
+            artist = cleanArtist,
+            album = "",
+            durationSec = 0L,
+            thumbnailUrl = "",
+            isVideo = false
+        )
+        val routedVideo = runCatching {
+            YouTubeStreamVersionRouter.resolveDetailedVideoCandidate(seed)
+        }.getOrNull()
+
+        if (routedVideo != null && routedVideo.isOfficialVideoVersion && routedVideo.item.videoId.length == 11) {
+            return@withContext routedVideo.item.copy(isVideo = true)
+        }
+
         val normTitle = normalizeMatchText(title)
         val normArtist = normalizeMatchText(cleanArtist)
         val titleTokens = normTitle.split(' ').filter { it.length >= 2 }
-        val artistTokens = normArtist.split(' ').filter { it.length >= 2 }
-
-        val videoCandidates = searchMusic("$cleanArtist $title official music video performance".trim(), videosOnly = true)
-            .filter { !it.videoId.startsWith("search_") && it.videoId.length == 11 }
-
-        val bestOfficialVideo = videoCandidates
-            .mapNotNull { item ->
-                val rawLow = "${item.title} ${item.artist}".lowercase(Locale.US)
-                if (randomVideoRejectTerms.any { term -> rawLow.contains(term) && !normTitle.contains(term) }) {
-                    return@mapNotNull null
-                }
-
-                val nt = normalizeMatchText(item.title)
-                val na = normalizeMatchText(item.artist)
-                val titleMatchCount = titleTokens.count { nt.contains(it) }
-                val titleMatches = nt.contains(normTitle) ||
-                    (titleTokens.isNotEmpty() && titleMatchCount >= ((titleTokens.size + 1) / 2))
-                val artistMatches = normArtist.isBlank() ||
-                    na.contains(normArtist) ||
-                    nt.contains(normArtist) ||
-                    (artistTokens.isNotEmpty() && artistTokens.any { na.contains(it) || nt.contains(it) })
-
-                if (!titleMatches || !artistMatches) return@mapNotNull null
-
-                var score = titleMatchCount * 30
-                if (nt == normTitle) score += 110 else if (nt.contains(normTitle)) score += 80
-                if (na.contains(normArtist)) score += 65
-                if (officialVideoBoostTerms.any { rawLow.contains(it) }) score += 95
-                if (item.durationSec in 80L..600L) score += 25
-                item.copy(isVideo = true) to score
-            }
-            .maxByOrNull { it.second }
-            ?.takeIf { it.second >= 115 }
-            ?.first
-
-        if (bestOfficialVideo != null) {
-            return@withContext bestOfficialVideo
-        }
 
         val audioCandidates = searchMusic("$cleanArtist $title official audio".trim(), videosOnly = false)
             .filter { !it.videoId.startsWith("search_") && it.videoId.length == 11 }
@@ -1396,7 +1367,7 @@ object YouTubeMusicService {
             val audioOk = parsed.audioStreamUrl?.let { quickVerifyStreamUrl(it, ua) } ?: false
             val verifiedVariants = mutableListOf<YtVideoVariant>()
 
-            for (v in parsed.videoVariants.take(4)) {
+            for (v in parsed.videoVariants.take(5)) {
                 val vidOk = quickVerifyStreamUrl(v.videoUrl, v.userAgent)
                 val vAudioOk = if (v.isMuxed) {
                     true
@@ -1406,7 +1377,7 @@ object YouTubeMusicService {
                 }
                 if (vidOk && vAudioOk) {
                     verifiedVariants.add(v)
-                    if (v.isMuxed || (verifiedVariants.size >= 2)) break
+                    if (v.height >= 720 && verifiedVariants.size >= 2) break
                 }
             }
 
@@ -1660,8 +1631,6 @@ object YouTubeMusicService {
         val playerParams: String? = null
     )
 
-    // ANDROID_VR_171 leads so progressive/adaptive streams use unlimited chunked recovery,
-    // with IOS/TVHTML5/WEB_EMBEDDED/VISIONOS as instant parallel backups.
     private val playerProfiles = listOf(
         InnerTubeClientProfile(
             profileKey = "IOS_2AMB",
@@ -1856,13 +1825,16 @@ object YouTubeMusicService {
                     }
                 } else if (isSafeHardwareVideoMime(mime)) {
                     val height = f.optInt("height", 0)
-                    if (height in 240..1080) {
+                    // Allow up to 2160p (4K UHD) for crisp video playback
+                    if (height in 240..2160) {
                         val fps = f.optInt("fps", 30)
                         val isH264 = mime.contains("avc1") || mime.contains("mp4")
-                        val label = buildString {
-                            append("${height}p")
-                            if (fps >= 50) append("60")
-                            if (height >= 1080) append(" HD")
+                        val label = when {
+                            height >= 2160 -> "4K${if (fps >= 50) "60" else ""} UHD"
+                            height >= 1440 -> "1440p${if (fps >= 50) "60" else ""} QHD"
+                            height >= 1080 -> "1080p${if (fps >= 50) "60" else ""} HD"
+                            height >= 720 -> "720p${if (fps >= 50) "60" else ""} HD"
+                            else -> "${height}p"
                         }
                         adaptiveVideoRaw.add(
                             YtVideoVariant(
@@ -1905,24 +1877,35 @@ object YouTubeMusicService {
             )
         }.orEmpty()
 
+        // Sort adaptive variants highest resolution first (4K -> 1440p -> 1080p60 -> 720p60 -> 480p)
         val mergedAdaptive = if (!bestAudio.isNullOrBlank() && !bestAudio.contains(".m3u8", ignoreCase = true)) {
             adaptiveVideoRaw
-                .sortedByDescending {
-                    val mp4Bonus = if (it.id.contains("mp4")) 8000 else 0
-                    val prefer720Bonus = if (it.height == 720) 1500 else 0
-                    it.height * 100 + it.fps * 10 + mp4Bonus + prefer720Bonus
-                }
+                .sortedWith(
+                    compareByDescending<YtVideoVariant> { it.height }
+                        .thenByDescending { it.fps }
+                        .thenByDescending { if (it.id.contains("mp4")) 1 else 0 }
+                        .thenByDescending { it.bitrateKbps }
+                )
                 .distinctBy { it.height }
                 .map { it.copy(audioUrl = bestAudio) }
         } else {
             emptyList()
         }
 
-        val allVariants = (if (preferHlsFirst) (hlsVariant + sortedMuxed + mergedAdaptive) else (sortedMuxed + mergedAdaptive + hlsVariant))
-            .distinctBy { "${it.height}_${it.isMuxed}_${it.isHls}" }
-            .take(6)
+        // CRITICAL FIX: Always prioritize HD Adaptive (1080p/1440p/4K/720p) & HD HLS BEFORE 360p muxed!
+        val hdAdaptive = mergedAdaptive.filter { it.height >= 720 }
+        val sdAdaptive = mergedAdaptive.filter { it.height < 720 }
+        val orderedVariants = if (preferHlsFirst) {
+            hdAdaptive + hlsVariant + sortedMuxed + sdAdaptive
+        } else {
+            hdAdaptive + hlsVariant + sdAdaptive + sortedMuxed
+        }
 
-        val primaryVideo = allVariants.firstOrNull()?.videoUrl ?: sortedMuxed.firstOrNull()?.videoUrl ?: hls
+        val allVariants = orderedVariants
+            .distinctBy { "${it.height}_${it.isMuxed}_${it.isHls}" }
+            .take(8)
+
+        val primaryVideo = allVariants.firstOrNull()?.videoUrl ?: hls ?: sortedMuxed.firstOrNull()?.videoUrl
         val detailThumb = extractBestThumbnail(details?.optJSONObject("thumbnail"))
             .ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }
 
@@ -2042,10 +2025,17 @@ object YouTubeMusicService {
                 val height = s.optInt("height", 360)
                 val fps = s.optInt("fps", 30)
                 val bitrateKbps = (s.optInt("bitrate", 0) / 1000).coerceAtLeast(0)
-                if (url.startsWith("http") && height <= 1080 && (!videoOnly || !bestAudio.isNullOrBlank())) {
+                if (url.startsWith("http") && height <= 2160 && (!videoOnly || !bestAudio.isNullOrBlank())) {
+                    val label = when {
+                        height >= 2160 -> "4K${if (fps >= 50) "60" else ""} UHD"
+                        height >= 1440 -> "1440p${if (fps >= 50) "60" else ""} QHD"
+                        height >= 1080 -> "1080p${if (fps >= 50) "60" else ""} HD"
+                        height >= 720 -> "720p${if (fps >= 50) "60" else ""} HD"
+                        else -> "${height}p"
+                    }
                     val v = YtVideoVariant(
                         id = "piped_${height}_${if (videoOnly) "adp" else "mux"}_$i",
-                        label = "${height}p${if (fps >= 50) "60" else ""}",
+                        label = label,
                         height = height,
                         videoUrl = url,
                         audioUrl = if (videoOnly) bestAudio else null,
@@ -2073,9 +2063,10 @@ object YouTubeMusicService {
                 )
             )
         }.orEmpty()
-        val sortedVariants = (muxed.sortedByDescending { it.height } + adaptive.sortedByDescending { it.height } + hlsList)
+        // Prioritize HD adaptive (720p-4K) + HLS ahead of 360p muxed
+        val sortedVariants = (adaptive.sortedByDescending { it.height * 100 + it.fps } + hlsList + muxed.sortedByDescending { it.height })
             .distinctBy { "${it.height}_${it.isMuxed}_${it.isHls}" }
-            .take(6)
+            .take(8)
         YtResolvedStreams(
             videoId = videoId,
             audioStreamUrl = bestAudio ?: sortedVariants.firstOrNull()?.videoUrl ?: hls,
@@ -2151,7 +2142,7 @@ object YouTubeMusicService {
                 )
             )
         }.orEmpty()
-        val sortedVariants = (variants.sortedByDescending { it.height } + hlsList).distinctBy { "${it.height}_${it.isHls}" }
+        val sortedVariants = (hlsList + variants.sortedByDescending { it.height }).distinctBy { "${it.height}_${it.isHls}" }
         YtResolvedStreams(
             videoId = videoId,
             audioStreamUrl = bestAudio ?: sortedVariants.firstOrNull()?.videoUrl ?: hls,
@@ -2364,8 +2355,34 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
+    // High-Resolution TrackSelector: forces immediate 1080p/4K selection on HLS & adaptive streams
+    val highResTrackSelector = remember(context) {
+        val adaptiveFactory = AdaptiveTrackSelection.Factory(
+            /* minDurationForQualityIncreaseMs = */ 1_500,
+            /* maxDurationForQualityDecreaseMs = */ 12_000,
+            /* minDurationToRetainAfterDiscardMs = */ 10_000,
+            /* bandwidthFraction = */ 0.85f
+        )
+        DefaultTrackSelector(context, adaptiveFactory).apply {
+            parameters = buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                .setMaxVideoSize(3840, 2160)
+                .setMinVideoSize(1280, 720)
+                .setForceHighestSupportedBitrate(true)
+                .setMaxAudioChannelCount(2)
+                .setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264, MimeTypes.VIDEO_VP9)
+                .setPreferredAudioMimeTypes(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_OPUS, MimeTypes.AUDIO_MPEG)
+                .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                .setAllowAudioMixedMimeTypeAdaptiveness(true)
+                .setExceedVideoConstraintsIfNecessary(true)
+                .build()
+        }
+    }
+
     val exoPlayer = remember(context) {
         ExoPlayer.Builder(context)
+            .setTrackSelector(highResTrackSelector)
             .setLoadControl(StreamPlaybackModeController.buildSmoothVideoLoadControl())
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -2379,17 +2396,6 @@ fun AdFreeYouTubeVideoStage(
             .build()
             .apply {
                 videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
-                trackSelectionParameters = trackSelectionParameters
-                    .buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
-                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                    .setMaxAudioChannelCount(2)
-                    .setPreferredAudioMimeTypes(
-                        MimeTypes.AUDIO_AAC,
-                        MimeTypes.AUDIO_OPUS,
-                        MimeTypes.AUDIO_MPEG
-                    )
-                    .build()
                 volume = 1f
             }
     }
@@ -2449,11 +2455,13 @@ fun AdFreeYouTubeVideoStage(
         }
 
         exoPlayer.volume = if (isMuted) 0f else 1f
-        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-            .buildUpon()
+        highResTrackSelector.parameters = highResTrackSelector.buildUponParameters()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnlyMode)
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .setMaxVideoSize(3840, 2160)
+            .setForceHighestSupportedBitrate(true)
             .setMaxAudioChannelCount(2)
+            .setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264, MimeTypes.VIDEO_VP9)
             .setPreferredAudioMimeTypes(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_OPUS, MimeTypes.AUDIO_MPEG)
             .build()
 
@@ -2526,7 +2534,12 @@ fun AdFreeYouTubeVideoStage(
                 val audioSource = ProgressiveMediaSource.Factory(variantFactory)
                     .setLoadErrorHandlingPolicy(resilientPolicy)
                     .createMediaSource(MediaItem.fromUri(Uri.parse(sidecarAudio)))
-                val merged = MergingMediaSource(videoSource, audioSource)
+                val merged = MergingMediaSource(
+                    /* adjustPeriodTimeOffsets = */ true,
+                    /* clipDurations = */ true,
+                    videoSource,
+                    audioSource
+                )
                 exoPlayer.setMediaSource(merged, resumePos)
             }
             chosenVariant != null -> {
@@ -2617,7 +2630,7 @@ fun AdFreeYouTubeVideoStage(
             variants.indexOfFirst { !attemptedVariantIds.contains(it.id) }
         } else -1
 
-        if (nextUntriedVariantIdx >= 0 && nextUntriedVariantIdx < 3) {
+        if (nextUntriedVariantIdx >= 0 && nextUntriedVariantIdx < 4) {
             selectedVariantIndex = nextUntriedVariantIdx
             forceMergedAudioOverlay = false
             showGestureFeedback("SWITCHING TO ${variants[nextUntriedVariantIdx].label}", Icons.Rounded.HighQuality)
@@ -2642,7 +2655,6 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
-    // Reset recovery budgets after 12s of continuous healthy playback so long tracks never hit a lifetime cap
     LaunchedEffect(isPlaying, streamKey) {
         if (isPlaying) {
             delay(12_000L)
@@ -2757,7 +2769,6 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
-    // Smart 8-second Stall Watchdog: recovers quickly if both playback and buffer stall
     LaunchedEffect(isBuffering, isPlaying, resolving, selectedVariantIndex, reloadNonce, errorMessage, streamKey) {
         if (!resolving && errorMessage == null && isBuffering && !isPlaying) {
             val startPos = exoPlayer.currentPosition
@@ -2818,14 +2829,35 @@ fun AdFreeYouTubeVideoStage(
         resolving = true
         var targetId = cleanInputId
         var matchedOfficialVideo = true
-        if (targetId.isNullOrBlank()) {
-            val found = withTimeoutOrNull(5000L) {
-                YouTubeMusicService.findBestOfficialVideoOrAudio(cleanTitle, cleanArtist)
+
+        // Upgrade "- Topic" / audio-only tracks to Official MV -> Performance -> Artist Visualizer
+        if (cleanTitle.isNotBlank()) {
+            val routed = withTimeoutOrNull(5_500L) {
+                YouTubeStreamVersionRouter.resolveDetailedVideoCandidate(
+                    sourceItem = YtMusicItem(
+                        videoId = cleanInputId.orEmpty(),
+                        title = cleanTitle,
+                        artist = cleanArtist,
+                        isVideo = false
+                    )
+                )
             }
             if (myGen != ActiveNativePlayerCoordinator.currentGeneration()) return@LaunchedEffect
-            targetId = found?.videoId
-            matchedOfficialVideo = found?.isVideo ?: false
-            resolvedVideoId = targetId
+            if (routed != null && routed.isOfficialVideoVersion && routed.item.videoId.length == 11) {
+                targetId = routed.item.videoId
+                matchedOfficialVideo = true
+                resolvedVideoId = targetId
+            } else if (targetId.isNullOrBlank()) {
+                val found = withTimeoutOrNull(4_500L) {
+                    YouTubeMusicService.findBestOfficialVideoOrAudio(cleanTitle, cleanArtist)
+                }
+                if (myGen != ActiveNativePlayerCoordinator.currentGeneration()) return@LaunchedEffect
+                targetId = found?.videoId
+                matchedOfficialVideo = found?.isVideo ?: false
+                resolvedVideoId = targetId
+            } else {
+                resolvedVideoId = targetId
+            }
         } else {
             resolvedVideoId = targetId
         }
@@ -2856,7 +2888,6 @@ fun AdFreeYouTubeVideoStage(
                 isBuffering = false
             } else {
                 val hasVideo = streams.videoVariants.isNotEmpty() || !streams.videoStreamUrl.isNullOrBlank()
-                // If no official MV / performance video exists, play Official Audio with the Album Cover deck
                 audioOnlyMode = !matchedOfficialVideo || !hasVideo
                 prepareNativeMedia(preservePosition = reloadNonce > 0)
             }
@@ -2917,8 +2948,15 @@ fun AdFreeYouTubeVideoStage(
     val activeVariantLabel = when {
         localOfflineFile != null -> "OFFLINE HD"
         audioOnlyMode -> "AUDIO"
-        forceHlsMime -> "HLS M3U8"
-        else -> variants.getOrNull(selectedVariantIndex)?.label ?: "HD"
+        forceHlsMime -> "HLS HD"
+        else -> {
+            val actualH = videoHeight
+            if (actualH >= 720 && variants.getOrNull(selectedVariantIndex)?.isHls == true) {
+                "${actualH}p HD"
+            } else {
+                variants.getOrNull(selectedVariantIndex)?.label ?: "HD"
+            }
+        }
     }
 
     @kotlin.OptIn(ExperimentalFoundationApi::class)
@@ -3112,7 +3150,7 @@ fun AdFreeYouTubeVideoStage(
                         modifier = Modifier.size(32.dp)
                     )
                     Text(
-                        text = if (resolving) "LOADING STREAM..." else "BUFFERING...",
+                        text = if (resolving) "LOADING HD STREAM..." else "BUFFERING...",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
@@ -3267,7 +3305,7 @@ fun AdFreeYouTubeVideoStage(
                         color = Color.White
                     )
                     Text(
-                        text = "SRC: ${if (localOfflineFile != null) "LOCAL MP4" else if (forceHlsMime || activeVar?.isHls == true) "HLS M3U8" else if (activeVar?.isMuxed == false || forceMergedAudioOverlay) "MERGED H1/H2" else "CHUNKED H1/H2"} | BUF: ${(bufferedMs - positionMs).coerceAtLeast(0L)}ms",
+                        text = "SRC: ${if (localOfflineFile != null) "LOCAL MP4" else if (forceHlsMime || activeVar?.isHls == true) "HLS HD" else if (activeVar?.isMuxed == false || forceMergedAudioOverlay) "ADAPTIVE HD MERGE" else "CHUNKED H1/H2"} | BUF: ${(bufferedMs - positionMs).coerceAtLeast(0L)}ms",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
                         color = Color(0xFFCBD5E1)
                     )
@@ -3764,7 +3802,7 @@ fun AdFreeYouTubeVideoStage(
             ) {
                 Column(
                     modifier = Modifier
-                        .width(175.dp)
+                        .width(180.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color(0xF512141E))
                         .border(2.4.dp, Color(0xFFCCFF00), RoundedCornerShape(14.dp))
