@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_play_short">Play / Resume</string>
+    <string name="shortcut_play_long">Resume BOUNZE! Playback</string>
+    <string name="shortcut_search_short">Search Music</string>
+    <string name="shortcut_search_long">Search Songs, Albums &amp; Artists</string>
+    <string name="shortcut_karaoke_short">Karaoke Mode</string>
+    <string name="shortcut_karaoke_long">Open Karaoke &amp; Live Lyrics</string>
+    <string name="shortcut_shuffle_short">Shuffle Mix</string>
+    <string name="shortcut_shuffle_long">Shuffle All Tracks</string>
+    <string name="shortcut_disabled_msg">Shortcut unavailable</string>
+</resources>
