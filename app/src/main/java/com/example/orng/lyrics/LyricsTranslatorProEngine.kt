@@ -347,12 +347,16 @@ object LyricsTranslatorProEngine {
             "ro" to ("Romanian" to (tokens.count { it in romanianMarkers } * 2 + romanianBonus)),
             "sw" to ("Swahili" to (tokens.count { it in swahiliMarkers } * 2))
         )
-        val enScore = tokens.count { it in englishMarkers } * 2
+        val enScore = tokens.count { it in englishMarkers || LyricsMultilingualBrain.isEnglishToken(it) } * 2
         val bestNonEn = nonEnglishScores.maxByOrNull { it.second.second }
 
-        // Handle Taglish / Spanglish / bilingual code-switched songs:
-        // if a non-English language clearly appears (>= 4 weighted hits), surface it even if English words are mixed in!
-        if (bestNonEn != null && bestNonEn.second.second >= 4 && bestNonEn.second.second >= (enScore * 0.45f)) {
+        // Arbiter prevents false foreign hits on overwhelmingly English lines/songs
+        val latinArbiter = LyricsMultilingualBrain.arbitrateLatinSongLanguage(text)
+        if (latinArbiter == "en") {
+            return DetectedLyricLanguage("en", "English", "Latin", false)
+        }
+        // Handle Taglish / Spanglish / bilingual code-switched songs ONLY when non-English evidence is genuinely strong
+        if (bestNonEn != null && bestNonEn.second.second >= 6 && bestNonEn.second.second >= (enScore * 0.65f)) {
             return DetectedLyricLanguage(
                 isoCode = bestNonEn.first,
                 displayName = bestNonEn.second.first,
@@ -360,10 +364,10 @@ object LyricsTranslatorProEngine {
                 needsRomanization = false
             )
         }
-        if (enScore >= 4) {
+        if (enScore >= 4 || LyricsMultilingualBrain.isDefinitelyEnglishLine(text)) {
             return DetectedLyricLanguage("en", "English", "Latin", false)
         }
-        if (bestNonEn != null && bestNonEn.second.second >= 2) {
+        if (bestNonEn != null && bestNonEn.second.second >= 4) {
             return DetectedLyricLanguage(
                 isoCode = bestNonEn.first,
                 displayName = bestNonEn.second.first,
@@ -814,6 +818,16 @@ object LyricsTranslatorProEngine {
         if (clean.isBlank() || clean == "♪" || clean == "♫") return@withContext clean
 
         val resolvedSource = if (sourceLang == "auto") detectLanguageAndScript(clean).isoCode else sourceLang
+        // Same-language & English-to-English guard: NEVER translate a line already in target language!
+        if (resolvedSource.equals(targetLang, ignoreCase = true) ||
+            (targetLang.startsWith("en", ignoreCase = true) && LyricsMultilingualBrain.isDefinitelyEnglishLine(clean))
+        ) {
+            return@withContext ""
+        }
+        // Instant <1ms curated multilingual idiom hit
+        LyricsMultilingualBrain.lookupCuratedTranslation(clean, targetLang)?.let { exact ->
+            return@withContext exact
+        }
         val cacheKey = "$resolvedSource|$targetLang|${clean.lowercase(Locale.US)}"
         translationCache[cacheKey]?.let { return@withContext it }
 
@@ -853,6 +867,9 @@ object LyricsTranslatorProEngine {
         if (lines.isEmpty()) return@withContext emptyList()
         val sampleText = lines.take(12).joinToString(" ")
         val detectedSongLang = if (sourceLang == "auto") detectLanguageAndScript(sampleText).isoCode else sourceLang
+        if (detectedSongLang.equals(targetLang, ignoreCase = true)) {
+            return@withContext List(lines.size) { "" }
+        }
 
         val results = MutableList(lines.size) { "" }
         val uncachedIndices = mutableListOf<Int>()
@@ -861,8 +878,11 @@ object LyricsTranslatorProEngine {
             val clean = raw.trim()
             val key = "$detectedSongLang|$targetLang|${clean.lowercase(Locale.US)}"
             val hit = translationCache[key]
+            val curated = LyricsMultilingualBrain.lookupCuratedTranslation(clean, targetLang)
             when {
-                clean.isBlank() || clean == "♪" || clean == "♫" -> results[idx] = clean
+                clean.isBlank() || clean == "♪" || clean == "♫" -> results[idx] = ""
+                targetLang.startsWith("en", ignoreCase = true) && LyricsMultilingualBrain.isDefinitelyEnglishLine(clean) -> results[idx] = ""
+                curated != null -> results[idx] = curated
                 hit != null -> results[idx] = hit
                 else -> uncachedIndices.add(idx)
             }

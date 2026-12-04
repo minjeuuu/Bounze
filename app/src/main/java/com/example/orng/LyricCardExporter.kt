@@ -358,27 +358,17 @@ internal object LyricCardExporter {
                 shadowOff = 5f,
                 shadowArgb = hardBlack
             )
-            val bars = 26
-            val padX = 12f
-            val step = (barcodeRect.width() - padX * 2f) / bars
-            val seed = abs((title + artist).hashCode())
-            val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = hardBlack }
-            for (i in 0 until bars) {
-                val frac = when ((seed + i * 11) % 4) {
-                    0 -> 0.72f
-                    1 -> 0.44f
-                    2 -> 0.26f
-                    else -> 0.56f
-                }
-                val bh = if (i == 0 || i == bars - 1 || i == bars / 2) barcodeRect.height() - 16f else barcodeRect.height() - 26f
-                canvas.drawRect(
-                    barcodeRect.left + padX + i * step,
-                    barcodeRect.top + 8f,
-                    barcodeRect.left + padX + i * step + step * frac,
-                    barcodeRect.top + 8f + bh,
-                    barPaint
-                )
-            }
+            com.example.orng.ui.RealBarcodeEncoder.drawCode128OnAndroidCanvas(
+                canvas = canvas,
+                payload = "${artist.take(9)}-${title.take(11)}",
+                left = barcodeRect.left + 10f,
+                top = barcodeRect.top + 8f,
+                width = barcodeRect.width() - 20f,
+                height = barcodeRect.height() - 16f,
+                barColor = hardBlack,
+                bgColor = 0xFFFFFDF7.toInt(),
+                maxChars = 20
+            )
         }
 
         // Right-aligned scalloped 12-point BOUNZE! press stamp

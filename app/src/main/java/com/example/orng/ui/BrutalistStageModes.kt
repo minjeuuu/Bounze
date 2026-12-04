@@ -256,29 +256,20 @@ fun ZinePosterStage(
                                 }
                             }
 
-                            // Crisp Poster Barcode Strip
-                            Canvas(
+                            // Real Scannable ISO Code-128B Barcode Strip
+                            RealCode128Barcode(
+                                payload = "${track.artist.take(10)}-${track.title.take(12)}",
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(26.dp)
+                                    .height(32.dp)
                                     .background(Color.White)
                                     .border(1.6.dp, Color(0xFF111111))
-                                    .padding(horizontal = 4.dp, vertical = 3.dp)
-                            ) {
-                                val hash = abs(track.title.hashCode() * 31 + track.artist.hashCode())
-                                val bars = 26
-                                val barW = size.width / bars
-                                for (i in 0 until bars) {
-                                    val bit = ((hash shr (i % 16)) + i * 7) % 3
-                                    if (bit != 0) {
-                                        drawRect(
-                                            color = Color(0xFF111111),
-                                            topLeft = Offset(i * barW, 0f),
-                                            size = Size(barW * (if (bit == 2) 0.78f else 0.42f), size.height)
-                                        )
-                                    }
-                                }
-                            }
+                                    .padding(horizontal = 3.dp, vertical = 2.dp),
+                                barColor = Color(0xFF111111),
+                                backgroundColor = Color.White,
+                                maxChars = 20,
+                                showCaption = false
+                            )
                         }
                     }
                 }

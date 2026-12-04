@@ -3464,8 +3464,9 @@ object LyricsTranslator {
 
     fun isPureEnglishLine(line: String): Boolean {
         if (hasNonLatinScript(line)) return false
-        if (line.any { latinExclusiveDiacritics.contains(it.lowercaseChar()) }) return false
         if (isUniversalVocalOrOnomatopoeiaLine(line)) return true
+        if (LyricsMultilingualBrain.isDefinitelyEnglishLine(line)) return true
+        if (line.any { latinExclusiveDiacritics.contains(it.lowercaseChar()) }) return false
 
         val normLine = normalizeApostrophesAndQuotes(line)
         val rawTokens = normLine.lowercase(Locale.US)
@@ -3478,7 +3479,7 @@ object LyricsTranslator {
         for (tok in rawTokens) {
             if (strongEnglishWords.contains(tok) ||
                 shortEnglishWords.contains(tok) ||
-                (tok.length >= 6 && (tok.endsWith("tion") || tok.endsWith("ment") || tok.endsWith("ness") || tok.endsWith("ing")))
+                LyricsMultilingualBrain.isEnglishToken(tok)
             ) {
                 enHits++
             }
@@ -3487,7 +3488,7 @@ object LyricsTranslator {
         return when (rawTokens.size) {
             1 -> enHits == 1
             2 -> enHits == 2
-            else -> ratio >= 0.48f
+            else -> ratio >= 0.45f
         }
     }
 
@@ -3793,7 +3794,8 @@ object LyricsTranslator {
             isFilipinoLanguage(detected) -> LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
             hasNonLatin -> LyricDisplayRule.NON_LATIN_TRILINE
             nonLatinScriptLangCodes.contains(detected) -> LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE
-            detected == "en" && targetLangCode.equals("en", ignoreCase = true) -> LyricDisplayRule.ENGLISH_ONLY
+            (detected == "en" || (detected == "auto" && !looksNonEnglish(lrcText))) &&
+                targetLangCode.startsWith("en", ignoreCase = true) -> LyricDisplayRule.ENGLISH_ONLY
             else -> LyricDisplayRule.LATIN_BILINGUAL
         }
     }
@@ -3917,7 +3919,12 @@ object LyricsTranslator {
             if (cached.isNotBlank() && cached != "auto") return cached
         }
 
-        val lowerPlain = plain.lowercase(Locale.US)
+        val lowerPlain = LyricsMultilingualBrain.stripTypographicSymbols(plain).lowercase(Locale.US)
+        // High-precision English & Latin arbiter FIRST so English songs are never hijacked by
+        // Greek/Dutch/Arabic/Pinyin substring morphology rules!
+        val arbitrated = LyricsMultilingualBrain.arbitrateLatinSongLanguage(plain)
+        if (arbitrated != null) return arbitrated
+
         val rawTokens = lowerPlain
             .replace(Regex("[^a-zà-öø-ÿā-ž'\\s-]"), " ")
             .split(Regex("\\s+"))
@@ -3929,6 +3936,14 @@ object LyricsTranslator {
         val hasLatinDiacritics = lowerPlain.any { latinExclusiveDiacritics.contains(it) }
         val hasFilipinoContent = hasGenuineFilipinoContentEvidence(rawTokens, normalizedSet)
 
+        val enTotalHits = rawTokens.count {
+            strongEnglishWords.contains(it) || shortEnglishWords.contains(it) || LyricsMultilingualBrain.isEnglishToken(it)
+        }
+        val enWordRatio = enTotalHits.toFloat() / rawTokens.size.coerceAtLeast(1)
+        val nonEmptyLines = plain.lines().map { it.trim() }.filter { it.length >= 4 }
+        val nonEnglishLineCount = nonEmptyLines.count { !isPureEnglishLine(it) }
+        val nonEnglishLineRatio = if (nonEmptyLines.isEmpty()) 0f else nonEnglishLineCount.toFloat() / nonEmptyLines.size
+
         var bestLatinLang = "auto"
         var bestLatinScore = 0
         var bestLatinDistinct = 0
@@ -3938,10 +3953,12 @@ object LyricsTranslator {
             val totalHits = rawTokens.count { hints.contains(it) || hints.contains(normalizeLatinToken(it)) }
             val distinctHits = normalizedSet.count { hints.contains(it) } +
                 rawTokens.toSet().count { hints.contains(it) && !normalizedSet.contains(it) }
+            // Require real lexical dictionary evidence (distinctHits >= 2) — NEVER morphology alone!
+            if (distinctHits < 2) continue
             val score = distinctHits * 4 + totalHits +
                 discriminativeBonus(lang, rawTokens, normalizedSet) +
                 MorphologicalLanguageScorer.scoreMorphology(lang, rawTokens, normalizedTokens)
-            if (score > bestLatinScore && (distinctHits >= 2 || score >= 12)) {
+            if (score > bestLatinScore) {
                 bestLatinScore = score
                 bestLatinDistinct = distinctHits
                 bestLatinLang = lang
@@ -3956,29 +3973,30 @@ object LyricsTranslator {
                 rawTokens.count { hints.contains(it) && !normalizedSet.contains(it) }
             val distinctHits = normalizedSet.count { hints.contains(it) } +
                 rawTokens.toSet().count { hints.contains(it) && !normalizedSet.contains(it) }
+            // Require >= 3 distinct romanized hits when song also contains significant English
+            val minDistinct = if (enWordRatio >= 0.30f) 3 else 2
+            if (distinctHits < minDistinct) continue
             val score = distinctHits * 5 + totalHits +
                 discriminativeBonus(lang, rawTokens, normalizedSet) +
                 MorphologicalLanguageScorer.scoreMorphology(lang, rawTokens, normalizedTokens)
-            if (score > bestRomScore && (distinctHits >= 2 || score >= 11)) {
+            if (score > bestRomScore) {
                 bestRomScore = score
                 bestRomDistinct = distinctHits
                 bestRomLang = lang
             }
         }
 
-        val enTotalHits = rawTokens.count { strongEnglishWords.contains(it) || shortEnglishWords.contains(it) }
-        val enWordRatio = enTotalHits.toFloat() / rawTokens.size.coerceAtLeast(1)
-        val nonEmptyLines = plain.lines().map { it.trim() }.filter { it.length >= 4 }
-        val nonEnglishLineCount = nonEmptyLines.count { !isPureEnglishLine(it) }
-        val nonEnglishLineRatio = if (nonEmptyLines.isEmpty()) 0f else nonEnglishLineCount.toFloat() / nonEmptyLines.size
-
-        if (bestLatinLang != "auto" && bestLatinScore > bestRomScore && (bestLatinDistinct >= 2 || bestLatinScore >= 12)) {
+        // Check English dominance BEFORE committing to weak Latin/romanized guesses
+        if (enWordRatio >= 0.45f && nonEnglishLineRatio < 0.32f && bestLatinDistinct < 4 && bestRomDistinct < 4) {
+            return "en"
+        }
+        if (bestLatinLang != "auto" && bestLatinScore > bestRomScore && bestLatinDistinct >= 2) {
             return bestLatinLang
         }
-        if (bestRomLang != "auto" && (bestRomScore >= bestLatinScore || bestRomDistinct >= 2)) {
+        if (bestRomLang != "auto" && bestRomDistinct >= 2) {
             return bestRomLang
         }
-        if (enWordRatio >= 0.44f && nonEnglishLineRatio < 0.30f) {
+        if (enWordRatio >= 0.38f && nonEnglishLineRatio < 0.40f) {
             return "en"
         }
         if (hasLatinDiacritics) {
@@ -3999,14 +4017,15 @@ object LyricsTranslator {
     }
 
     fun looksNonEnglish(lrcText: String): Boolean {
-        val plain = stripTimestamps(lrcText)
+        val plain = LyricsMultilingualBrain.stripTypographicSymbols(stripTimestamps(lrcText))
         if (plain.length < 4) return false
         if (hasNonLatinScript(lrcText)) return true
         val nonAscii = plain.count { it.code > 127 }
-        if (nonAscii >= 2) return true
-        val nonEngLines = plain.lines().map { it.trim() }.filter { it.length >= 4 }.count { !isPureEnglishLine(it) }
-        if (nonEngLines >= 2) return true
-        return detectSourceLanguageHint(lrcText) != "en"
+        if (nonAscii >= 3) return true
+        val lines = plain.lines().map { it.trim() }.filter { it.length >= 4 }
+        val nonEngLines = lines.count { !isPureEnglishLine(it) }
+        if (lines.isNotEmpty() && nonEngLines.toFloat() / lines.size.toFloat() >= 0.30f && nonEngLines >= 3) return true
+        return detectSourceLanguageHint(lrcText) !in setOf("en", "auto")
     }
 
     private fun stripTimestamps(lrc: String): String =
@@ -4064,9 +4083,13 @@ object LyricsTranslator {
         val clean = cleanInputText(line)
         val effectiveTarget = targetLang.ifBlank { activeTargetLanguageCode }
         if (clean.isBlank()) return@withContext ""
-        if (effectiveTarget.equals("en", ignoreCase = true) && isPureEnglishLine(clean)) {
+        if (sourceLang.equals(effectiveTarget, ignoreCase = true)) {
             return@withContext ""
         }
+        if (effectiveTarget.startsWith("en", ignoreCase = true) && isPureEnglishLine(clean)) {
+            return@withContext ""
+        }
+        LyricsMultilingualBrain.lookupCuratedTranslation(clean, effectiveTarget)?.let { return@withContext it }
         LyricIdiomMemory.lookupIdiom(clean, effectiveTarget)?.let { return@withContext it }
         val chorusKey = "$effectiveTarget|${LyricIdiomMemory.normalizeChorusKey(clean)}"
         chorusTranslationCache[chorusKey]?.let { return@withContext it }
@@ -4117,7 +4140,7 @@ object LyricsTranslator {
         val effectiveTarget = targetLangCode.ifBlank { activeTargetLanguageCode }
         activeTargetLanguageCode = effectiveTarget
 
-        val cacheKey = "v27_kk_hy_alignment_master|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget"
+        val cacheKey = "v28_multilingual_brain|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
@@ -4127,11 +4150,22 @@ object LyricsTranslator {
         val uniqueNonBlank = texts.filter { it.isNotBlank() }.distinct()
         if (uniqueNonBlank.isEmpty()) return@withContext ""
 
-        val nonEnglishSample = uniqueNonBlank.filterNot { isPureEnglishLine(it) }.joinToString("\n")
-        var songDefaultLang = if (nonEnglishSample.isNotBlank()) {
-            detectSourceLanguageHint(nonEnglishSample)
-        } else {
-            detectSourceLanguageHint(lrcText)
+        // Evaluate the FULL song first so English songs aren't skewed by stripping out English lines!
+        val fullSongDetected = detectSourceLanguageHint(lrcText)
+        val nonEnglishLines = uniqueNonBlank.filterNot { isPureEnglishLine(it) }
+        if (effectiveTarget.startsWith("en", ignoreCase = true) &&
+            fullSongDetected == "en" &&
+            !hasNonLatinScript(lrcText) &&
+            nonEnglishLines.size <= (uniqueNonBlank.size * 0.15f).toInt().coerceAtLeast(1)
+        ) {
+            return@withContext ""
+        }
+
+        val nonEnglishSample = nonEnglishLines.joinToString("\n")
+        var songDefaultLang = when {
+            fullSongDetected != "auto" && fullSongDetected != "en" -> fullSongDetected
+            nonEnglishSample.isNotBlank() -> detectSourceLanguageHint(nonEnglishSample)
+            else -> fullSongDetected
         }
 
         if (songDefaultLang == "auto" && nonEnglishSample.isNotBlank()) {
@@ -4775,22 +4809,23 @@ object LyricsTranslator {
                     if (!TranslationEndpointTracker.isCoolingDown("gtx")) {
                         add(launch(Dispatchers.IO) {
                             val res = translateViaGtx(text, sourceLang, targetLang)
-                            if (isAcceptable(res)) {
-                                TranslationEndpointTracker.recordSuccess("gtx")
-                                ch.trySend(res!!)
-                            } else {
+                            if (res == null) {
+                                // Only penalize endpoint on genuine network/HTTP failure, NEVER on valid copy-through
                                 TranslationEndpointTracker.recordFailure("gtx")
+                            } else if (isAcceptable(res)) {
+                                TranslationEndpointTracker.recordSuccess("gtx")
+                                ch.trySend(res)
                             }
                         })
                     }
                     if (!TranslationEndpointTracker.isCoolingDown("clients5")) {
                         add(launch(Dispatchers.IO) {
                             val res = translateViaClients5(text, sourceLang, targetLang)
-                            if (isAcceptable(res)) {
-                                TranslationEndpointTracker.recordSuccess("clients5")
-                                ch.trySend(res!!)
-                            } else {
+                            if (res == null) {
                                 TranslationEndpointTracker.recordFailure("clients5")
+                            } else if (isAcceptable(res)) {
+                                TranslationEndpointTracker.recordSuccess("clients5")
+                                ch.trySend(res)
                             }
                         })
                     }

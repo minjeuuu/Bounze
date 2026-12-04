@@ -434,7 +434,9 @@ fun TriLineKaraokeLyricsStage(
         val missing = bundle.items.filter { item ->
             item.line1Original.isNotBlank() &&
                 item.line3Translation.isBlank() &&
-                healedTranslations[item.index].isNullOrBlank()
+                healedTranslations[item.index].isNullOrBlank() &&
+                !(targetLangCode.startsWith("en", ignoreCase = true) &&
+                    com.example.orng.lyrics.LyricsMultilingualBrain.isDefinitelyEnglishLine(item.line1Original))
         }
         if (missing.isEmpty()) {
             isHealingMissing = false
@@ -512,14 +514,6 @@ fun TriLineKaraokeLyricsStage(
         }
     }
 
-    val modePillText = when (bundle.rule) {
-        LyricDisplayRule.NON_LATIN_TRILINE -> "3-LINE · ${bundle.detectedSourceCode.uppercase(Locale.US)} + PRON + ${targetLangCode.uppercase(Locale.US)}"
-        LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE -> "3-LINE · ROM + ${bundle.detectedSourceCode.uppercase(Locale.US)} + ${targetLangCode.uppercase(Locale.US)}"
-        LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> "3-LINE · FILIPINO + BAYBAYIN + ${targetLangCode.uppercase(Locale.US)}"
-        LyricDisplayRule.LATIN_BILINGUAL -> "2-LINE · ORIG + ${targetLangCode.uppercase(Locale.US)}"
-        LyricDisplayRule.ENGLISH_ONLY -> "1-LINE · ENGLISH"
-    }
-
     Box(modifier = modifier.padding(end = 4.dp, bottom = 4.dp)) {
         Box(
             modifier = Modifier
@@ -535,7 +529,7 @@ fun TriLineKaraokeLyricsStage(
                 .background(tokens.palette.surface)
                 .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
         ) {
-            // Top Neo-Brutalist Status, Font Scale & Quick Sync Header
+            // Top Neo-Brutalist Quick Controls Header (clean icon-only, no redundant 3-line status label)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -558,17 +552,6 @@ fun TriLineKaraokeLyricsStage(
                     } else {
                         Icon(Icons.Rounded.Subtitles, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(15.dp))
                     }
-                    Text(
-                        text = if (isHealingMissing) "COMPLETING TRANSLATIONS..." else modePillText,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 9.5.sp
-                        ),
-                        color = Color(0xFFCCFF00),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1280,7 +1263,12 @@ fun RadioTriLineLyricsCard(
             isHealingRadio = false
             return@LaunchedEffect
         }
-        val missing = bundle.items.filter { it.line1Original.isNotBlank() && it.line3Translation.isBlank() }
+        val missing = bundle.items.filter {
+            it.line1Original.isNotBlank() &&
+                it.line3Translation.isBlank() &&
+                !(targetLangCode.startsWith("en", ignoreCase = true) &&
+                    com.example.orng.lyrics.LyricsMultilingualBrain.isDefinitelyEnglishLine(it.line1Original))
+        }
         if (missing.isEmpty()) {
             isHealingRadio = false
             return@LaunchedEffect

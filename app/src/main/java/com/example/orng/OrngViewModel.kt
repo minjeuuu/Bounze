@@ -2580,7 +2580,11 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     fun scanDeviceMusic() {
         viewModelScope.launch {
             _hasAudioPermission.value = checkAudioPermission()
-            val (added, skipped) = importer.scanDeviceMediaStore { prog ->
+            val curSettings = settings.value
+            val (added, skipped) = importer.scanDeviceMediaStore(
+                ignoreShortTracksSec = curSettings.ignoreShortTracksSec,
+                preferFilenameIfNoTitle = curSettings.preferFilenameIfNoTitle
+            ) { prog ->
                 _importProgress.value = prog
             }
             val lrcPaired = importer.autoPairDeviceLrcFiles()
@@ -3120,11 +3124,27 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             val origVol = _playback.value.volume
             while (rem > 0) {
                 _playback.value = _playback.value.copy(sleepRemainingSec = rem)
-                if (rem <= 10) {
+                if (rem <= 10 && settings.value.sleepFadeLast10s) {
                     mediaController?.volume = origVol * (rem / 10f)
                 }
                 delay(1000L)
                 rem--
+            }
+            if (settings.value.sleepWaitTrackEnd && _playback.value.isPlaying) {
+                val finishingTrackId = _playback.value.currentTrack?.id
+                showToast("Sleep timer waiting for current track to finish…")
+                var waitedSec = 0
+                while (_playback.value.isPlaying &&
+                    _playback.value.currentTrack?.id == finishingTrackId &&
+                    waitedSec < 600
+                ) {
+                    val remainingMs = (_playback.value.durationMs - _playback.value.positionMs).coerceAtLeast(0L)
+                    if (settings.value.sleepFadeLast10s && remainingMs in 1L..5_000L) {
+                        mediaController?.volume = origVol * (remainingMs / 5_000f)
+                    }
+                    delay(500L)
+                    waitedSec++
+                }
             }
             mediaController?.pause()
             mediaController?.volume = origVol

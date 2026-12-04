@@ -62,6 +62,21 @@ import com.example.orng.visualizer.VisualizerCanvas
 import com.example.orng.visualizer.VisualizerConfig
 import com.example.orng.visualizer.VisualizerRegistry
 import com.example.ui.theme.LocalOrngTokens
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -82,7 +97,17 @@ fun VisualizerTunerSheetContent(
     onUpdateConfig: ((VisualizerConfig) -> VisualizerConfig) -> Unit,
     onUnlockGeometry: (String, Int, String) -> Unit,
     onSaveFavorite: (String) -> Unit,
-    onShowToast: (String) -> Unit
+    onShowToast: (String) -> Unit,
+    appWideEnabled: Boolean = false,
+    appWideOpacity: Float = 0.30f,
+    visFpsCap: Int = 60,
+    visFadeControlsSec: Int = 5,
+    visKeepScreenOn: Boolean = true,
+    onSetAppWideEnabled: (Boolean) -> Unit = {},
+    onSetAppWideOpacity: (Float) -> Unit = {},
+    onTogglePlay: () -> Unit = {},
+    onSkipPrev: () -> Unit = {},
+    onSkipNext: () -> Unit = {}
 ) {
     val tokens = LocalOrngTokens.current
     var theaterMode by remember { mutableStateOf(false) }
@@ -127,6 +152,60 @@ fun VisualizerTunerSheetContent(
                     )
                 }
                 OrngPillBadge(text = "60 FPS FFT", bgColor = tokens.palette.cardHighlight)
+            }
+        }
+
+        // Poweramp-Style App-Wide Visualizer Background Control
+        item {
+            OrngCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "APPLY ACROSS ENTIRE APP",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = tokens.palette.ink
+                            )
+                            Text(
+                                text = "Render this live visualizer behind Now Playing, Library & Studio",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.palette.inkMuted
+                            )
+                        }
+                        Switch(
+                            checked = appWideEnabled,
+                            onCheckedChange = {
+                                onSetAppWideEnabled(it)
+                                onShowToast(if (it) "App-Wide Live Visualizer ON!" else "App-Wide Visualizer OFF")
+                            }
+                        )
+                    }
+                    if (appWideEnabled) {
+                        ParamSlider(
+                            label = "Backdrop Alpha",
+                            value = appWideOpacity.coerceIn(0.10f, 0.85f),
+                            onChange = { onSetAppWideOpacity(it.coerceIn(0.10f, 0.85f)) }
+                        )
+                    }
+                    Button(
+                        onClick = { theaterMode = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("LAUNCH FULL-SCREEN POWERAMP VISUALIZER")
+                    }
+                }
             }
         }
 
@@ -354,13 +433,40 @@ fun VisualizerTunerSheetContent(
     }
 
     if (theaterMode) {
-        TheaterScreensaverDialog(
+        PowerampFullScreenVisualizerDialog(
             config = config,
             telemetry = telemetry,
             track = track,
             isPlaying = isPlaying,
             reducedMotion = reducedMotion,
             activeLyricLine = activeLyricLine,
+            fpsCap = visFpsCap,
+            fadeControlsSec = visFadeControlsSec,
+            keepScreenOn = visKeepScreenOn,
+            appWideEnabled = appWideEnabled,
+            onToggleAppWide = {
+                onSetAppWideEnabled(!appWideEnabled)
+                onShowToast(if (!appWideEnabled) "Applied Visualizer Across App!" else "App-Wide Visualizer OFF")
+            },
+            onShufflePreset = {
+                onUpdateConfig {
+                    it.copy(
+                        geometryId = VisualizerRegistry.geometries.random().id,
+                        motionId = VisualizerRegistry.motions.random().id,
+                        paletteId = VisualizerRegistry.palettes.random().id,
+                        reactivityId = VisualizerRegistry.reactivities.random().id
+                    )
+                }
+            },
+            onCycleGeometry = { delta ->
+                val list = VisualizerRegistry.geometries
+                val curIdx = list.indexOfFirst { it.id == config.geometryId }.coerceAtLeast(0)
+                val nextIdx = (curIdx + delta + list.size) % list.size
+                onUpdateConfig { it.copy(geometryId = list[nextIdx].id) }
+            },
+            onTogglePlay = onTogglePlay,
+            onSkipPrev = onSkipPrev,
+            onSkipNext = onSkipNext,
             onDismiss = { theaterMode = false }
         )
     }
@@ -429,26 +535,58 @@ private fun ParamSlider(label: String, value: Float, onChange: (Float) -> Unit) 
     }
 }
 
+/**
+ * Poweramp-Style True Edge-to-Edge Full-Screen Immersive Visualizer:
+ * - Auto-fading transport & preset HUD (driven by `fadeControlsSec`, tap anywhere to reveal)
+ * - Swipe left/right to cycle visualizer geometry presets live
+ * - One-tap "Apply Across App" button + Shuffle + Play/Pause/Prev/Next
+ * - Honors `keepScreenOn` & `fpsCap` settings
+ */
 @Composable
-private fun TheaterScreensaverDialog(
+fun PowerampFullScreenVisualizerDialog(
     config: VisualizerConfig,
     telemetry: AudioTelemetry,
     track: TrackEntity?,
     isPlaying: Boolean,
     reducedMotion: Boolean,
     activeLyricLine: String,
+    fpsCap: Int = 60,
+    fadeControlsSec: Int = 5,
+    keepScreenOn: Boolean = true,
+    appWideEnabled: Boolean = false,
+    onToggleAppWide: () -> Unit = {},
+    onShufflePreset: () -> Unit = {},
+    onCycleGeometry: (Int) -> Unit = {},
+    onTogglePlay: () -> Unit = {},
+    onSkipPrev: () -> Unit = {},
+    onSkipNext: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val tokens = LocalOrngTokens.current
     var showOverlay by remember { mutableStateOf(true) }
+    var lastInteractMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var driftPhase by remember { mutableFloatStateOf(0f) }
+    var swipeAccum by remember { mutableFloatStateOf(0f) }
 
-    DisposableEffect(Unit) {
+    val activeGeoName = remember(config.geometryId) {
+        VisualizerRegistry.geometries.firstOrNull { it.id == config.geometryId }?.name ?: config.geometryId
+    }
+
+    DisposableEffect(keepScreenOn) {
         val window = (context as? Activity)?.window
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (keepScreenOn) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    LaunchedEffect(showOverlay, lastInteractMs, fadeControlsSec) {
+        if (showOverlay && fadeControlsSec > 0) {
+            delay(fadeControlsSec.coerceIn(2, 20) * 1000L)
+            showOverlay = false
         }
     }
 
@@ -461,13 +599,40 @@ private fun TheaterScreensaverDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
+        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (tokens.palette.isDark) tokens.palette.bg else Color(0xFF171422))
-                .clickable { showOverlay = !showOverlay }
+                .background(Color(0xFF0A0B12))
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { swipeAccum = 0f },
+                        onHorizontalDrag = { _, dragAmount -> swipeAccum += dragAmount },
+                        onDragEnd = {
+                            if (swipeAccum > 80f) {
+                                onCycleGeometry(-1)
+                                showOverlay = true
+                                lastInteractMs = System.currentTimeMillis()
+                            } else if (swipeAccum < -80f) {
+                                onCycleGeometry(1)
+                                showOverlay = true
+                                lastInteractMs = System.currentTimeMillis()
+                            }
+                            swipeAccum = 0f
+                        }
+                    )
+                }
+                .clickable {
+                    showOverlay = !showOverlay
+                    lastInteractMs = System.currentTimeMillis()
+                }
         ) {
             VisualizerCanvas(
                 config = config,
@@ -475,35 +640,120 @@ private fun TheaterScreensaverDialog(
                 isPlaying = isPlaying,
                 reducedMotion = reducedMotion,
                 bpm = track?.bpm ?: 92,
-                trackTitle = track?.title ?: "No track loaded"
+                trackTitle = track?.title ?: "No track loaded",
+                fpsCap = fpsCap,
+                modifier = Modifier.fillMaxSize()
             )
-            // Burn-in drift floating track info + lyric
+
+            // Burn-in safe floating track title + active vocal lyric
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(28.dp)
+                    .padding(
+                        start = 24.dp,
+                        end = 24.dp,
+                        bottom = navBottom + if (showOverlay) 102.dp else 30.dp
+                    )
                     .offset {
                         IntOffset(
-                            (sin(driftPhase) * 8f).roundToInt(),
-                            (sin(driftPhase * 0.7f) * 6f).roundToInt()
+                            (sin(driftPhase) * 6f).roundToInt(),
+                            (sin(driftPhase * 0.7f) * 4f).roundToInt()
                         )
                     },
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 if (activeLyricLine.isNotBlank()) {
-                    Text(activeLyricLine, style = MaterialTheme.typography.titleLarge, color = Color(0xFFF6F2FF))
+                    Text(
+                        text = activeLyricLine,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = Color(0xFFCCFF00),
+                        maxLines = 3
+                    )
                 }
-                Text("${track?.title ?: "No track loaded"} · ${track?.artist ?: "Import music"}", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFD0B8F6))
+                Text(
+                    text = track?.title ?: "BOUNZE! Visualizer",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                    color = Color.White,
+                    maxLines = 1
+                )
+                Text(
+                    text = "${track?.artist ?: "Swipe left/right to change preset"} · $activeGeoName",
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont),
+                    color = Color(0xFFCBD5E1),
+                    maxLines = 1
+                )
             }
 
-            if (showOverlay) {
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(24.dp)
-                ) {
-                    Icon(Icons.Rounded.Fullscreen, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Exit Theater")
+            // Auto-fading Poweramp-style Top & Bottom HUD
+            AnimatedVisibility(
+                visible = showOverlay,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Top Bar: Preset Badge + Apply App-Wide + Close
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(top = statusTop + 14.dp, start = 16.dp, end = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OrngPillBadge(
+                            text = "VIS · ${activeGeoName.uppercase()}",
+                            bgColor = Color(0xFFCCFF00),
+                            contentColor = Color(0xFF111111),
+                            useMono = true
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OrngPillBadge(
+                                text = if (appWideEnabled) "APP BG: ON" else "APPLY TO APP",
+                                bgColor = if (appWideEnabled) Color(0xFF7CD4FF) else Color(0xFF232638),
+                                contentColor = if (appWideEnabled) Color(0xFF111111) else Color.White,
+                                useMono = true,
+                                modifier = Modifier.clickable {
+                                    lastInteractMs = System.currentTimeMillis()
+                                    onToggleAppWide()
+                                }
+                            )
+                            Button(onClick = onDismiss) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Exit Full-Screen")
+                            }
+                        }
+                    }
+
+                    // Bottom Transport & Preset Bar
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(bottom = navBottom + 20.dp, start = 18.dp, end = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(onClick = { lastInteractMs = System.currentTimeMillis(); onSkipPrev() }) {
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White)
+                        }
+                        Button(
+                            onClick = { lastInteractMs = System.currentTimeMillis(); onTogglePlay() },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play/Pause")
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isPlaying) "PAUSE" else "PLAY")
+                        }
+                        OutlinedButton(onClick = { lastInteractMs = System.currentTimeMillis(); onSkipNext() }) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White)
+                        }
+                        OutlinedButton(onClick = { lastInteractMs = System.currentTimeMillis(); onShufflePreset() }) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = "Random Visualizer", tint = Color(0xFFCCFF00))
+                        }
+                    }
                 }
             }
         }

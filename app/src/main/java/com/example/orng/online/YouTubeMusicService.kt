@@ -1270,19 +1270,21 @@ object YouTubeMusicService {
         }.flatten()
 
         val seenIds = mutableSetOf<String>()
-        val artistCounts = mutableMapOf<String, Int>()
-        val ranked = batched
-            .filter { it.videoId.isNotBlank() && seenIds.add(it.videoId) }
-            .sortedByDescending { item ->
-                val aKey = item.artist.lowercase(Locale.US)
-                val count = artistCounts[aKey] ?: 0
-                artistCounts[aKey] = count + 1
-                var score = 100 - count * 18
-                if (isLikelyAudioStream(item.title, item.artist, item.isVideo)) score += 35
-                if (cleanArtists.any { a -> item.artist.contains(a, ignoreCase = true) }) score += 20
-                if (item.durationSec in 90L..420L) score += 15
-                score
-            }
+        val deduped = batched.filter { it.videoId.isNotBlank() && seenIds.add(it.videoId) }
+        val artistOccurrenceIndex = mutableMapOf<String, Int>()
+        val scored = deduped.map { item ->
+            val aKey = item.artist.lowercase(Locale.US)
+            val count = artistOccurrenceIndex[aKey] ?: 0
+            artistOccurrenceIndex[aKey] = count + 1
+            var score = 100 - count * 18
+            if (isLikelyAudioStream(item.title, item.artist, item.isVideo)) score += 35
+            if (cleanArtists.any { a -> item.artist.contains(a, ignoreCase = true) }) score += 20
+            if (item.durationSec in 90L..420L) score += 15
+            item to score
+        }
+        val ranked = scored
+            .sortedByDescending { it.second }
+            .map { it.first }
             .take(24)
         sortTracksBeforeVideos(ranked, videosOnly = false)
     }

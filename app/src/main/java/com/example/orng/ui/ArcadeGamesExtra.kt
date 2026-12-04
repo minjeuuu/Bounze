@@ -357,7 +357,7 @@ fun BlockBlastGame(
     var combo by remember { mutableIntStateOf(0) }
     var clearedLinesTotal by remember { mutableIntStateOf(0) }
     var blastBanner by remember { mutableStateOf<String?>(null) }
-    var statusText by remember { mutableStateOf("Wave 1 — drag blocks onto the 8x8 board to blast lines!") }
+    var statusText by remember { mutableStateOf("Wave 1 · Drag blocks onto the 8×8 grid") }
     var gameOver by remember { mutableStateOf(false) }
 
     var containerBounds by remember { mutableStateOf(Rect.Zero) }
@@ -595,19 +595,23 @@ fun BlockBlastGame(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     ExtraGamePill("PTS $score", Color(0xFFFFD84D))
-                    ExtraGamePill("WAVE $wave", Color(0xFFCCFF00))
-                    ExtraGamePill("LN $clearedLinesTotal", Color(0xFF00E5FF))
+                    ExtraGamePill("W$wave", Color(0xFFCCFF00))
+                    ExtraGamePill("L$clearedLinesTotal", Color(0xFF00E5FF))
                     if (combo > 0) ExtraGamePill("${combo}x", Color(0xFFFF4D9E))
                 }
                 BrutalMechanicalButton(
                     onClick = ::resetGame,
                     containerColor = tokens.palette.surface2,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp)
                 ) {
                     Text("RESET", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, softWrap = false)
                 }
@@ -617,7 +621,7 @@ fun BlockBlastGame(
                 text = statusText,
                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
                 color = tokens.palette.ink,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
 

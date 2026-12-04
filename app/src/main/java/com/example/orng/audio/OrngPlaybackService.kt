@@ -912,10 +912,25 @@ class OrngPlaybackService : MediaSessionService() {
                         karaokeStrength = 0f,
                         reverbPreset = settings.reverbPreset,
                         reverbWet = settings.reverbWet,
-                        loudnessGainDb = if (settings.loudnessNormalize) 2.5f else 0f
+                        loudnessGainDb = if (settings.loudnessNormalize) 2.5f else 0f,
+                        limiterEnabled = settings.limiterEnabled,
+                        eqSmoothRamp = settings.eqSmoothRamp,
+                        bassToneFreqHz = settings.bassToneFreqHz,
+                        trebleToneFreqHz = settings.trebleToneFreqHz,
+                        replayGainDb = if (!settings.replayGainMode.equals("OFF", ignoreCase = true)) {
+                            settings.replayGainPreampDb.coerceIn(-12f, 12f)
+                        } else {
+                            0f
+                        },
+                        dvcHeadroomDb = if (settings.directVolumeControl) {
+                            settings.dvcHeadroomDb.coerceIn(-12f, 0f)
+                        } else {
+                            0f
+                        }
                     )
                 )
                 player.skipSilenceEnabled = settings.skipSilence
+                player.pauseAtEndOfMediaItems = !settings.queueAutoAdvance
                 if (::player.isInitialized && player.mediaItemCount > 0) {
                     syncSessionCustomLayout()
                     if (visualChanged) {

@@ -95,6 +95,8 @@ import com.example.orng.online.YtPersonalLibrarySnapshot
 import com.example.orng.online.YtPersonalPlaylist
 import com.example.orng.online.YtSubscribedArtist
 import com.example.ui.theme.LocalOrngTokens
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -147,6 +149,9 @@ fun YouTubeMusicHubScreen(
     var openedPlaylist by remember { mutableStateOf<YtPersonalPlaylist?>(null) }
     var openedPlaylistTracks by remember { mutableStateOf<List<YtMusicItem>>(emptyList()) }
     var isLoadingPlaylistTracks by remember { mutableStateOf(false) }
+    var feedJob by remember { mutableStateOf<Job?>(null) }
+    var playlistLoadJob by remember { mutableStateOf<Job?>(null) }
+    var feedError by remember { mutableStateOf<String?>(null) }
 
     val downloadedAudioIds = remember(offlineDownloads) {
         offlineDownloads.filter { !it.isVideo }.map { it.videoId }.toSet()
@@ -168,15 +173,24 @@ fun YouTubeMusicHubScreen(
     fun syncPersonalLibrary(showFeedback: Boolean = false) {
         scope.launch {
             isSyncingPersonalLib = true
-            val snap = YouTubePersonalLibraryClient.fetchFullPersonalLibrary(context)
-            personalLib = snap
-            isSyncingPersonalLib = false
-            if (showFeedback) {
-                if (snap.connected) {
-                    onShowToast("Synced ${snap.likedTracks.size} liked songs & ${snap.playlists.size} playlists!")
-                } else {
-                    onShowToast(snap.errorMessage ?: "Tap LINK YT to authorize YouTube Music library access")
+            try {
+                val snap = YouTubePersonalLibraryClient.fetchFullPersonalLibrary(context)
+                personalLib = snap
+                if (showFeedback) {
+                    if (snap.connected) {
+                        onShowToast("Synced ${snap.likedTracks.size} liked songs & ${snap.playlists.size} playlists!")
+                    } else {
+                        onShowToast(snap.errorMessage ?: "Tap LINK YT to authorize YouTube Music library access")
+                    }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                if (showFeedback) {
+                    onShowToast("Library sync error: ${t.localizedMessage ?: "try again"}")
+                }
+            } finally {
+                isSyncingPersonalLib = false
             }
         }
     }
@@ -276,50 +290,74 @@ fun YouTubeMusicHubScreen(
     }
 
     fun loadFeed() {
-        scope.launch {
-            if (section == "VAULT" || section == "MY_YT") return@launch
-            isLoading = true
-            quickFilter = ""
-            items = when (section) {
-                "FOR_YOU" -> when (selectedForYouMode) {
-                    "COMMUNITY" -> {
-                        val seed = seedArtists.firstOrNull() ?: "indie pop"
-                        YouTubeMusicService.searchMusic("$seed community playlist mix official audio", videosOnly = false)
-                    }
-                    else -> YouTubeMusicService.fetchPersonalizedAlgorithmMix(
-                        mixType = selectedForYouMode,
-                        seedArtists = seedArtists,
-                        seedTitles = seedTitles
-                    )
-                }
-                "HOME" -> YouTubeMusicService.fetchMoodMix(selectedMood)
-                "CHARTS" -> {
-                    val q = chartPacks.firstOrNull { it.first == selectedChart }?.third
-                        ?: "top songs official audio"
-                    YouTubeMusicService.searchMusic(q, videosOnly = false)
-                }
-                "CURATED" -> {
-                    val q = curatedMixes.firstOrNull { it.first == selectedCurated }?.third
-                        ?: "curated music mix official audio"
-                    YouTubeMusicService.searchMusic(q, videosOnly = false)
-                }
-                "TRENDING" -> YouTubeMusicService.fetchNewMusicVideos()
-                "RADIO" -> YouTubeMusicService.fetchGenreRadio(selectedRadioGenre)
-                "SEARCH" -> {
-                    val q = searchQuery.trim()
-                    when {
-                        q.isBlank() -> emptyList()
-                        YouTubeMusicService.extractPlaylistId(q) != null -> {
-                            val (title, plItems) = YouTubeMusicService.fetchYouTubePlaylistItems(q)
-                            if (plItems.isNotEmpty()) onShowToast("Loaded playlist: $title (${plItems.size})")
-                            plItems
-                        }
-                        else -> YouTubeMusicService.searchMusic(q, videosOnly = searchVideosMode)
-                    }
-                }
-                else -> items
-            }
+        feedJob?.cancel()
+        if (section == "VAULT" || section == "MY_YT") {
             isLoading = false
+            return
+        }
+        val activeSection = section
+        val activeForYouMode = selectedForYouMode
+        val activeMood = selectedMood
+        val activeChart = selectedChart
+        val activeCurated = selectedCurated
+        val activeRadioGenre = selectedRadioGenre
+        val activeSearch = searchQuery.trim()
+        val activeVideosMode = searchVideosMode
+        val artistsSnapshot = seedArtists.toList()
+        val titlesSnapshot = seedTitles.toList()
+
+        feedJob = scope.launch {
+            isLoading = true
+            feedError = null
+            quickFilter = ""
+            try {
+                val loaded = when (activeSection) {
+                    "FOR_YOU" -> when (activeForYouMode) {
+                        "COMMUNITY" -> {
+                            val seed = artistsSnapshot.firstOrNull() ?: "indie pop"
+                            YouTubeMusicService.searchMusic("$seed community playlist mix official audio", videosOnly = false)
+                        }
+                        else -> YouTubeMusicService.fetchPersonalizedAlgorithmMix(
+                            mixType = activeForYouMode,
+                            seedArtists = artistsSnapshot,
+                            seedTitles = titlesSnapshot
+                        )
+                    }
+                    "HOME" -> YouTubeMusicService.fetchMoodMix(activeMood)
+                    "CHARTS" -> {
+                        val q = chartPacks.firstOrNull { it.first == activeChart }?.third
+                            ?: "top songs official audio"
+                        YouTubeMusicService.searchMusic(q, videosOnly = false)
+                    }
+                    "CURATED" -> {
+                        val q = curatedMixes.firstOrNull { it.first == activeCurated }?.third
+                            ?: "curated music mix official audio"
+                        YouTubeMusicService.searchMusic(q, videosOnly = false)
+                    }
+                    "TRENDING" -> YouTubeMusicService.fetchNewMusicVideos()
+                    "RADIO" -> YouTubeMusicService.fetchGenreRadio(activeRadioGenre)
+                    "SEARCH" -> {
+                        when {
+                            activeSearch.isBlank() -> emptyList()
+                            YouTubeMusicService.extractPlaylistId(activeSearch) != null -> {
+                                val (title, plItems) = YouTubeMusicService.fetchYouTubePlaylistItems(activeSearch)
+                                if (plItems.isNotEmpty()) onShowToast("Loaded playlist: $title (${plItems.size})")
+                                plItems
+                            }
+                            else -> YouTubeMusicService.searchMusic(activeSearch, videosOnly = activeVideosMode)
+                        }
+                    }
+                    else -> items
+                }
+                items = loaded.distinctBy { it.videoId }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                feedError = t.localizedMessage ?: "Couldn't load feed right now"
+                onShowToast("Feed refresh hit a snag — tap Retry")
+            } finally {
+                isLoading = false
+            }
         }
     }
 
@@ -353,7 +391,7 @@ fun YouTubeMusicHubScreen(
     }
 
     val listItems = remember(displayedItems, heroSpotlight) {
-        if (heroSpotlight != null && displayedItems.size > 1) displayedItems.drop(1) else displayedItems
+        if (heroSpotlight != null) displayedItems.drop(1) else displayedItems
     }
 
     LazyColumn(
@@ -1203,16 +1241,28 @@ fun YouTubeMusicHubScreen(
                                 }
                             }
                         } else {
-                            items(personalLib.playlists, key = { it.id }) { pl ->
+                            itemsIndexed(personalLib.playlists, key = { idx, pl -> "pl_${pl.id}_$idx" }) { _, pl ->
                                 PersonalPlaylistCard(
                                     playlist = pl,
                                     onOpen = {
                                         openedPlaylist = pl
+                                        openedPlaylistTracks = emptyList()
                                         isLoadingPlaylistTracks = true
-                                        scope.launch {
-                                            val token = YouTubePersonalLibraryClient.getSavedGoogleProviderToken(context)
-                                            openedPlaylistTracks = YouTubePersonalLibraryClient.fetchPlaylistTracks(token, pl.id)
-                                            isLoadingPlaylistTracks = false
+                                        playlistLoadJob?.cancel()
+                                        playlistLoadJob = scope.launch {
+                                            try {
+                                                val token = YouTubePersonalLibraryClient.getSavedGoogleProviderToken(context)
+                                                openedPlaylistTracks = YouTubePersonalLibraryClient
+                                                    .fetchPlaylistTracks(token, pl.id)
+                                                    .distinctBy { it.videoId }
+                                            } catch (ce: CancellationException) {
+                                                throw ce
+                                            } catch (t: Throwable) {
+                                                openedPlaylistTracks = emptyList()
+                                                onShowToast("Could not load playlist: ${t.localizedMessage ?: "retry"}")
+                                            } finally {
+                                                isLoadingPlaylistTracks = false
+                                            }
                                         }
                                     }
                                 )
@@ -1239,7 +1289,7 @@ fun YouTubeMusicHubScreen(
                                 }
                             }
                         } else {
-                            items(personalLib.subscribedArtists, key = { it.channelId }) { artist ->
+                            itemsIndexed(personalLib.subscribedArtists, key = { idx, a -> "sub_${a.channelId}_$idx" }) { _, artist ->
                                 SubscribedArtistCard(
                                     artist = artist,
                                     onExploreArtist = {
@@ -1320,7 +1370,7 @@ fun YouTubeMusicHubScreen(
                     }
                 }
             } else {
-                items(offlineDownloads, key = { "${it.videoId}_${it.isVideo}" }) { dl ->
+                itemsIndexed(offlineDownloads, key = { idx, dl -> "dl_${dl.videoId}_${dl.isVideo}_$idx" }) { _, dl ->
                     OfflineVaultStreamCard(
                         item = dl,
                         onPlay = { onPlayOfflineDownload(dl) },
@@ -1441,10 +1491,13 @@ fun YouTubeMusicHubScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 36.dp),
+                            .padding(vertical = 28.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator(color = tokens.palette.accent, strokeWidth = 3.dp)
+                        BounzeMascotLoader(
+                            label = "TUNING STREAM FEED…",
+                            subLabel = "Loading curated tracks"
+                        )
                     }
                 }
             } else if (displayedItems.isEmpty()) {

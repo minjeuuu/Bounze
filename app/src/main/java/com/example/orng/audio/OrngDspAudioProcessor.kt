@@ -31,7 +31,13 @@ data class DspConfig(
     val karaokeStrength: Float = 0f,
     val reverbPreset: String = "NONE",
     val reverbWet: Float = 0f,
-    val loudnessGainDb: Float = 0f
+    val loudnessGainDb: Float = 0f,
+    val limiterEnabled: Boolean = true,
+    val eqSmoothRamp: Boolean = true,
+    val bassToneFreqHz: Int = 85,
+    val trebleToneFreqHz: Int = 4200,
+    val replayGainDb: Float = 0f,
+    val dvcHeadroomDb: Float = 0f
 )
 
 enum class DspStudioPreset(
@@ -787,7 +793,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         val frameCount = remaining / 4
         val srD = sampleRate.toDouble()
 
-        val totalPreampDb = (cfg.preampDb + cfg.loudnessGainDb).coerceIn(-15.0f, 15.0f)
+        val totalPreampDb = (cfg.preampDb + cfg.loudnessGainDb + cfg.replayGainDb + cfg.dvcHeadroomDb).coerceIn(-18.0f, 15.0f)
         val targetPreampGain = 10.0.pow(totalPreampDb / 20.0)
         val targetWidth = cfg.stereoWidth.coerceIn(0f, 2f).toDouble()
         val balance = cfg.balanceLr.coerceIn(-1f, 1f).toDouble()
@@ -916,11 +922,19 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             l = dcBlockerL.process(l * balL)
             r = dcBlockerR.process(r * balR)
 
-            if (limiter.processSample(l, r, limiterPair)) {
-                clipped = true
+            val finalL: Float
+            val finalR: Float
+            if (cfg.limiterEnabled) {
+                if (limiter.processSample(l, r, limiterPair)) {
+                    clipped = true
+                }
+                finalL = limiterPair[0].toFloat()
+                finalR = limiterPair[1].toFloat()
+            } else {
+                if (abs(l) > 0.999 || abs(r) > 0.999) clipped = true
+                finalL = l.coerceIn(-1.0, 1.0).toFloat()
+                finalR = r.coerceIn(-1.0, 1.0).toFloat()
             }
-            val finalL = limiterPair[0].toFloat()
-            val finalR = limiterPair[1].toFloat()
 
             val absL = abs(finalL)
             val absR = abs(finalR)
@@ -1239,6 +1253,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
 
     private fun recomputeFilters(cfg: DspConfig, force: Boolean) {
         val srD = sampleRate.toDouble()
+        val immediateUpdate = force || !cfg.eqSmoothRamp
         val bands = cfg.bandsDb
         for (i in 0 until 10) {
             val gain = bands.getOrElse(i) { 0f }.coerceIn(-12f, 12f)
@@ -1248,24 +1263,26 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
                     1, 8 -> 1.30
                     else -> 1.414
                 }
-                eqLeft[i].setPeaking(srD, EQ_FREQUENCIES_HZ[i].toDouble(), q, gain.toDouble(), immediate = force)
-                eqRight[i].setPeaking(srD, EQ_FREQUENCIES_HZ[i].toDouble(), q, gain.toDouble(), immediate = force)
+                eqLeft[i].setPeaking(srD, EQ_FREQUENCIES_HZ[i].toDouble(), q, gain.toDouble(), immediate = immediateUpdate)
+                eqRight[i].setPeaking(srD, EQ_FREQUENCIES_HZ[i].toDouble(), q, gain.toDouble(), immediate = immediateUpdate)
             }
         }
-        if (force || appliedConfig.bassBoost != cfg.bassBoost) {
+        if (force || appliedConfig.bassBoost != cfg.bassBoost || appliedConfig.bassToneFreqHz != cfg.bassToneFreqHz) {
             val bassAmt = cfg.bassBoost.coerceIn(0f, 1f).toDouble()
             val bassDb = bassAmt * 9.5
             val airDb = bassAmt * 1.8
-            bassShelfL.setLowShelf(srD, 85.0, bassDb, immediate = force)
-            bassShelfR.setLowShelf(srD, 85.0, bassDb, immediate = force)
-            airShelfL.setHighShelf(srD, 11500.0, airDb, immediate = force)
-            airShelfR.setHighShelf(srD, 11500.0, airDb, immediate = force)
+            val bassHz = cfg.bassToneFreqHz.coerceIn(40, 260).toDouble()
+            bassShelfL.setLowShelf(srD, bassHz, bassDb, immediate = immediateUpdate)
+            bassShelfR.setLowShelf(srD, bassHz, bassDb, immediate = immediateUpdate)
+            airShelfL.setHighShelf(srD, 11500.0, airDb, immediate = immediateUpdate)
+            airShelfR.setHighShelf(srD, 11500.0, airDb, immediate = immediateUpdate)
         }
-        if (force || appliedConfig.trebleBoost != cfg.trebleBoost) {
+        if (force || appliedConfig.trebleBoost != cfg.trebleBoost || appliedConfig.trebleToneFreqHz != cfg.trebleToneFreqHz) {
             val trebAmt = cfg.trebleBoost.coerceIn(0f, 1f).toDouble()
             val trebDb = trebAmt * 10.5
-            trebleShelfL.setHighShelf(srD, 4200.0, trebDb, immediate = force)
-            trebleShelfR.setHighShelf(srD, 4200.0, trebDb, immediate = force)
+            val trebHz = cfg.trebleToneFreqHz.coerceIn(2000, 12000).toDouble()
+            trebleShelfL.setHighShelf(srD, trebHz, trebDb, immediate = immediateUpdate)
+            trebleShelfR.setHighShelf(srD, trebHz, trebDb, immediate = immediateUpdate)
         }
         appliedConfig = cfg
     }

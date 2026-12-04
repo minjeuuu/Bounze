@@ -205,7 +205,7 @@ object YouTubePersonalLibraryClient {
                     )
                 )
             }
-        }
+        }.distinctBy { it.id }
     }
 
     suspend fun fetchLikedMusicTracks(
@@ -245,7 +245,7 @@ object YouTubePersonalLibraryClient {
                     )
                 )
             }
-        }
+        }.distinctBy { it.videoId }
     }
 
     suspend fun fetchPlaylistTracks(
@@ -292,7 +292,7 @@ object YouTubePersonalLibraryClient {
                     )
                 )
             }
-        }
+        }.distinctBy { it.videoId }
     }
 
     suspend fun fetchSubscribedArtists(
@@ -321,17 +321,21 @@ object YouTubePersonalLibraryClient {
                     )
                 )
             }
-        }
+        }.distinctBy { it.channelId }
     }
 
     private fun executeAuthorizedGet(url: String, token: String): Pair<JSONObject?, String?> {
-        val req = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer $token")
-            .header("Accept", "application/json")
-            .get()
-            .build()
         return runCatching {
+            val cleanToken = token.trim().replace(Regex("[\\r\\n\\t]+"), "")
+            if (cleanToken.isBlank()) {
+                return@runCatching null to "Missing Google YouTube authorization token."
+            }
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $cleanToken")
+                .header("Accept", "application/json")
+                .get()
+                .build()
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 when {

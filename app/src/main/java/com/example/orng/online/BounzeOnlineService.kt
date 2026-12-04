@@ -234,7 +234,7 @@ object BounzeOnlineService {
         "KOREA-TV" to "Korea TV",
         "UK-TV" to "UK Live TV",
         "FREE-TV" to "Free-TV Global",
-        "IPTV-ORG" to "IPTV-Org Open"
+        "OPEN-TV" to "Global Open TV"
     )
 
     private val titleCleanupRegex = Regex(
@@ -1617,9 +1617,9 @@ object BounzeOnlineService {
         }
 
         val urls = listOf(
-            "IPTV-ORG" to "https://iptv-org.github.io/iptv/countries/$cc.m3u",
-            "IPTV-GH" to "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/countries/$cc.m3u",
-            "IPTV-CDN" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/countries/$cc.m3u"
+            "OPEN-TV" to "https://iptv-org.github.io/iptv/countries/$cc.m3u",
+            "BROADCAST-NET" to "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/countries/$cc.m3u",
+            "LIVE-CDN" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/countries/$cc.m3u"
         )
 
         // Smart mirror failover (stops at first healthy mirror instead of downloading 3 identical copies)
@@ -1652,9 +1652,9 @@ object BounzeOnlineService {
         }
 
         val urls = listOf(
-            "IPTV-ORG" to "https://iptv-org.github.io/iptv/categories/$cat.m3u",
-            "IPTV-GH" to "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/categories/$cat.m3u",
-            "IPTV-CDN" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/categories/$cat.m3u"
+            "OPEN-TV" to "https://iptv-org.github.io/iptv/categories/$cat.m3u",
+            "BROADCAST-NET" to "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/categories/$cat.m3u",
+            "LIVE-CDN" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/categories/$cat.m3u"
         )
 
         // Smart mirror failover for category playlists
@@ -1686,7 +1686,7 @@ object BounzeOnlineService {
         val raw = httpGet("https://iptv-org.github.io/iptv/languages/$lang.m3u", accept = "*/*", readTimeoutMs = 14_000)
             ?: httpGet("https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/languages/$lang.m3u", accept = "*/*", readTimeoutMs = 14_000)
             ?: return@withContext emptyList()
-        val parsed = parseM3uChannels(raw, defaultCountry = "WORLD", defaultCategory = lang.uppercase(Locale.US), providerTag = "IPTV-LANG")
+        val parsed = parseM3uChannels(raw, defaultCountry = "WORLD", defaultCategory = lang.uppercase(Locale.US), providerTag = "WORLD-TV")
         if (parsed.isNotEmpty()) {
             iptvCache[cacheKey] = System.currentTimeMillis() to parsed
         }

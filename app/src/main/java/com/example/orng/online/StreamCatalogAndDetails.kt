@@ -2051,7 +2051,23 @@ fun StreamTrackLongPressSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${track.artist} · ${track.album}",
+                        text = buildString {
+                            append(track.artist.ifBlank { "Artist" })
+                            val cleanAlbum = track.album.trim()
+                            val isPlaceholderAlbum = cleanAlbum.isBlank() ||
+                                cleanAlbum.equals("Official Audio", ignoreCase = true) ||
+                                cleanAlbum.equals("Official Music Video", ignoreCase = true) ||
+                                cleanAlbum.equals("Music Video", ignoreCase = true) ||
+                                cleanAlbum.equals("Top Song", ignoreCase = true) ||
+                                cleanAlbum.equals("YouTube Music", ignoreCase = true) ||
+                                cleanAlbum.equals("Single", ignoreCase = true) ||
+                                cleanAlbum.equals(track.title, ignoreCase = true) ||
+                                cleanAlbum.equals(track.artist, ignoreCase = true)
+                            if (!isPlaceholderAlbum) {
+                                append(" · ")
+                                append(cleanAlbum)
+                            }
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                         color = tokens.palette.inkMuted,
                         maxLines = 2,
@@ -3278,7 +3294,22 @@ private fun ArtistTrackListRow(
             )
             Text(
                 text = buildString {
-                    append(track.album)
+                    val artistLabel = track.artist.trim().ifBlank { "Artist" }
+                    append(artistLabel)
+                    val cleanAlbum = track.album.trim()
+                    val isPlaceholderAlbum = cleanAlbum.isBlank() ||
+                        cleanAlbum.equals("Official Audio", ignoreCase = true) ||
+                        cleanAlbum.equals("Official Music Video", ignoreCase = true) ||
+                        cleanAlbum.equals("Music Video", ignoreCase = true) ||
+                        cleanAlbum.equals("Top Song", ignoreCase = true) ||
+                        cleanAlbum.equals("YouTube Music", ignoreCase = true) ||
+                        cleanAlbum.equals("Single", ignoreCase = true) ||
+                        cleanAlbum.equals(track.title, ignoreCase = true) ||
+                        cleanAlbum.equals(artistLabel, ignoreCase = true)
+                    if (!isPlaceholderAlbum) {
+                        append(" · ")
+                        append(cleanAlbum)
+                    }
                     val d = formatCatalogDuration(track.durationSec)
                     if (d.isNotBlank()) append(" · $d")
                 },

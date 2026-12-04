@@ -733,15 +733,43 @@ private fun ReceiptAndTicketGeneratorTab(
                                     Text("TOTAL RUNTIME:", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
                                     Text("$totalMin MIN · HI-FI", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
                                 }
-                                Canvas(modifier = Modifier.fillMaxWidth().height(40.dp).padding(top = 6.dp)) {
-                                    val bars = 46
-                                    val bw = size.width / bars
-                                    for (i in 0 until bars) {
-                                        val v = (i * 17 + totalEvents * 3 + 5) % 5
-                                        if (v != 0) {
-                                            drawRect(Color(0xFF111111), Offset(i * bw, 0f), Size(bw * (if (v >= 3) 0.78f else 0.42f), size.height))
-                                        }
+                                val receiptCode = remember(topTracks.size, totalMin, totalEvents) {
+                                    "BNZ-${topTracks.size}T-${totalMin}M-${totalEvents.coerceAtLeast(1)}"
+                                }
+                                val receiptQrPayload = remember(topTracks, totalMin) {
+                                    val lead = topTracks.firstOrNull()
+                                    if (lead != null) {
+                                        "BOUNZE! Receipt: ${lead.title} - ${lead.artist} | ${totalMin}m Hi-Fi"
+                                    } else {
+                                        "BOUNZE! Hi-Fi Receipt | ${totalMin}m"
                                     }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RealCode128Barcode(
+                                        payload = receiptCode,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(50.dp),
+                                        barColor = Color(0xFF111111),
+                                        backgroundColor = paperBg,
+                                        showCaption = true,
+                                        captionColor = Color(0xFF111111)
+                                    )
+                                    RealQrCodeMatrix(
+                                        payload = receiptQrPayload,
+                                        modifier = Modifier.size(50.dp),
+                                        darkColor = Color(0xFF111111),
+                                        lightColor = Color.White,
+                                        borderWidth = 1.4.dp,
+                                        borderColor = Color(0xFF111111),
+                                        cornerRadius = 4.dp
+                                    )
                                 }
                                 Text("THANK YOU FOR LISTENING · BOUNZE! HI-FI", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFF444444), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                             }

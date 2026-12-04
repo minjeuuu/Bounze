@@ -99,6 +99,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -118,6 +119,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -129,6 +131,7 @@ import com.example.orng.PlaybackUiState
 import com.example.orng.audio.AudioTelemetry
 import com.example.orng.audio.DetectedSongResult
 import com.example.orng.auth.GoogleAccountSnapshot
+import com.example.orng.auth.YouTubeCloudRepository
 import com.example.orng.companion.CompanionUiSnapshot
 import com.example.orng.data.ArcadeScoreEntity
 import com.example.orng.data.CoinLedgerEntity
@@ -426,22 +429,52 @@ fun ExploreStudioHub(
                         onShowToast = onShowToast
                     )
 
-                    ExploreDestination.YOUTUBE_MUSIC -> Column(modifier = Modifier.fillMaxSize()) {
-                        ExploreYouTubeAccountStrip(
-                            account = account,
-                            onOpenAccount = onOpenAccount
-                        )
-                        Box(modifier = Modifier.weight(1f)) {
-                            YouTubeMusicHubScreen(
-                                offlineDownloads = offlineDownloads,
-                                activeDownloads = activeDownloadTasks,
-                                onPlayAudio = onPlayYouTubeAudio,
-                                onWatchVideo = onWatchYouTubeVideo,
-                                onDownloadMedia = onDownloadYouTubeMedia,
-                                onPlayOfflineDownload = onPlayOfflineDownload,
-                                onDeleteOfflineDownload = onDeleteOfflineDownload,
-                                onShowToast = onShowToast
+                    ExploreDestination.YOUTUBE_MUSIC -> {
+                        val hubContext = LocalContext.current
+                        val hubScope = rememberCoroutineScope()
+                        val cloudRepo = remember(hubContext) { YouTubeCloudRepository(hubContext) }
+                        val cloudSaved by remember(account.uid, account.isSignedIn) {
+                            cloudRepo.observeSavedTracks(if (account.isSignedIn) account.uid else "")
+                        }.collectAsState(initial = emptyList())
+
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            ExploreYouTubeAccountStrip(
+                                account = account,
+                                onOpenAccount = onOpenAccount
                             )
+                            Box(modifier = Modifier.weight(1f)) {
+                                YouTubeMusicHubScreen(
+                                    googleAccount = account,
+                                    cloudSaved = cloudSaved,
+                                    offlineDownloads = offlineDownloads,
+                                    activeDownloads = activeDownloadTasks,
+                                    onSignInGoogle = onOpenAccount,
+                                    onPlayAudio = onPlayYouTubeAudio,
+                                    onWatchVideo = onWatchYouTubeVideo,
+                                    onSaveToLibrary = { yt ->
+                                        if (!account.isSignedIn) {
+                                            onOpenAccount()
+                                        } else {
+                                            hubScope.launch {
+                                                val res = cloudRepo.saveTrack(yt)
+                                                if (res.isFailure) {
+                                                    onShowToast("Could not save track to cloud")
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onRemoveCloudSaved = { videoId ->
+                                        hubScope.launch {
+                                            cloudRepo.removeTrack(videoId)
+                                            onShowToast("Removed from saved vault")
+                                        }
+                                    },
+                                    onDownloadMedia = onDownloadYouTubeMedia,
+                                    onPlayOfflineDownload = onPlayOfflineDownload,
+                                    onDeleteOfflineDownload = onDeleteOfflineDownload,
+                                    onShowToast = onShowToast
+                                )
+                            }
                         }
                     }
 
@@ -2903,7 +2936,7 @@ private fun AestheticLiveTvScreen(
                 Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
                     BounzeMascotLoader(
                         label = "LOADING LIVE TV…",
-                        subLabel = "Syncing IPTV channels"
+                        subLabel = "Loading Live TV channels"
                     )
                 }
             }

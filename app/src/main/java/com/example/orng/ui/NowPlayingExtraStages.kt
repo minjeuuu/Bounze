@@ -343,7 +343,9 @@ fun NeoBrutalArtStudioStage(
             "CMYK Target", "Modular Patch", "Ziggurat Eclipse", "Barcode Totem",
             "Radial Shutter", "Split-Flap Grid", "Wireframe Prism", "De Stijl Grid",
             "Vinyl Pressing", "Tape Loop Reel", "Prism Split", "Sawtooth Strips",
-            "Brutalist Tower", "Print Proof 2x2"
+            "Brutalist Tower", "Print Proof 2x2",
+            "Comic Halftone Pop", "Brutalist Blueprint", "Neo-Memphis Totem",
+            "Risograph Sunburst", "Kinetic Tape Grid", "Brutal Glitch Checker"
         )
     }
     var showGridPicker by remember { mutableStateOf(false) }
@@ -1560,6 +1562,144 @@ fun NeoBrutalArtStudioStage(
                                 drawCircle(ink, r3, c3, style = Stroke(4f))
                                 drawCircle(ink, r3 * 0.32f, c3)
                             }
+                            // 31. COMIC HALFTONE POP — Hand-crafted Ben-Day comic halftone & action starburst
+                            30 -> {
+                                drawRect(paper)
+                                val dotStep = 18f
+                                var gy = 14f
+                                while (gy < h - 10f) {
+                                    var gx = 14f
+                                    while (gx < w - 10f) {
+                                        val dist = kotlin.math.hypot(gx - cx, gy - cy) / (minDim * 0.62f)
+                                        val r = ((1.05f - dist).coerceIn(0.15f, 1f) * (4.2f + bass * 3.5f))
+                                        drawCircle(spotA.copy(alpha = 0.38f), r, Offset(gx, gy))
+                                        gx += dotStep
+                                    }
+                                    gy += dotStep
+                                }
+                                val spikes = 16
+                                val starPath = Path()
+                                for (k in 0 until spikes * 2) {
+                                    val ang = k * PI / spikes + phase * 0.35
+                                    val rad = if (k % 2 == 0) minDim * (0.38f + beat * 0.12f) else minDim * (0.20f + mid * 0.06f)
+                                    val px = cx + cos(ang).toFloat() * rad
+                                    val py = cy + sin(ang).toFloat() * rad
+                                    if (k == 0) starPath.moveTo(px, py) else starPath.lineTo(px, py)
+                                }
+                                starPath.close()
+                                drawPath(starPath, spotB)
+                                drawPath(starPath, ink, style = Stroke(5f))
+                                drawHardShadowRect(Offset(cx - minDim * 0.24f, cy - 26f), Size(minDim * 0.48f, 52f), spotD, ink, 4.5f, 6f)
+                            }
+                            // 32. BRUTALIST BLUEPRINT — Architectural technical schematic with concentric callouts
+                            31 -> {
+                                drawRect(Color(0xFF0E2954))
+                                val step = 22f
+                                var x = 0f
+                                while (x < w) {
+                                    drawLine(Color(0x337CD4FF), Offset(x, 0f), Offset(x, h), strokeWidth = 1.2f)
+                                    x += step
+                                }
+                                var y = 0f
+                                while (y < h) {
+                                    drawLine(Color(0x337CD4FF), Offset(0f, y), Offset(w, y), strokeWidth = 1.2f)
+                                    y += step
+                                }
+                                for (ring in 1..4) {
+                                    val rad = minDim * (0.11f * ring + bass * 0.03f * ring)
+                                    drawCircle(Color(0xFF7CD4FF), rad, Offset(cx, cy), style = Stroke(if (ring == 3) 3.5f else 1.8f))
+                                }
+                                drawLine(Color(0xFFCCFF00), Offset(20f, cy), Offset(w - 20f, cy), strokeWidth = 2.5f)
+                                drawLine(Color(0xFFCCFF00), Offset(cx, 20f), Offset(cx, h - 20f), strokeWidth = 2.5f)
+                                for (b in 0 until 12) {
+                                    val amp = bins.getOrElse(b * 2) { 0.2f }
+                                    val bw = (w - 64f) / 12f
+                                    val bh = (18f + amp * h * 0.28f)
+                                    drawRect(Color(0xFFCCFF00), Offset(32f + b * bw + 3f, h - 28f - bh), Size(bw - 6f, bh))
+                                }
+                            }
+                            // 33. NEO-MEMPHIS TOTEM — Bold stacked 1980s Italian geometric totem with zigzag ribbons
+                            32 -> {
+                                drawRect(paper)
+                                val zigPath = Path()
+                                for (i in 0..14) {
+                                    val zx = 24f + i * ((w - 48f) / 14f)
+                                    val zy = h * 0.22f + (if (i % 2 == 0) -14f else 14f) + sin(phase * 2f + i) * 6f
+                                    if (i == 0) zigPath.moveTo(zx, zy) else zigPath.lineTo(zx, zy)
+                                }
+                                drawPath(zigPath, spotA, style = Stroke(5.5f))
+                                drawHardShadowRect(Offset(cx - 54f, cy - 86f), Size(108f, 68f), spotB, ink, 4.5f, 7f)
+                                drawCircle(spotD, 46f + bass * 16f, Offset(cx + stereoPan * 18f, cy + 20f))
+                                drawCircle(ink, 46f + bass * 16f, Offset(cx + stereoPan * 18f, cy + 20f), style = Stroke(4.5f))
+                                drawHardShadowRect(Offset(cx - 76f, cy + 68f), Size(152f, 34f), spotE, ink, 4.5f, 6f)
+                            }
+                            // 34. RISOGRAPH SUNBURST — Offset two-ink print misregistration rays
+                            33 -> {
+                                drawRect(paper)
+                                val rayCount = 18
+                                for (r in 0 until rayCount) {
+                                    val a0 = (r * 2f * PI.toFloat() / rayCount) + spinDeg * 0.012f
+                                    val a1 = a0 + (PI.toFloat() / rayCount) * 0.72f
+                                    val p = Path().apply {
+                                        moveTo(cx, cy)
+                                        lineTo(cx + cos(a0) * minDim * 0.65f, cy + sin(a0) * minDim * 0.65f)
+                                        lineTo(cx + cos(a1) * minDim * 0.65f, cy + sin(a1) * minDim * 0.65f)
+                                        close()
+                                    }
+                                    drawPath(p, if (r % 2 == 0) spotB.copy(alpha = 0.85f) else spotA.copy(alpha = 0.75f))
+                                }
+                                drawCircle(paper, minDim * (0.18f + beat * 0.07f), Offset(cx, cy))
+                                drawCircle(ink, minDim * (0.18f + beat * 0.07f), Offset(cx, cy), style = Stroke(5f))
+                                drawCircle(spotD, minDim * 0.08f, Offset(cx + 5f, cy + 5f))
+                            }
+                            // 35. KINETIC TAPE GRID — Brutalist studio patch matrix with pulsing LED cells
+                            34 -> {
+                                drawRect(Color(0xFF14151E))
+                                val cols = 6
+                                val rows = 4
+                                val pad = 22f
+                                val cw = (w - pad * 2f - (cols - 1) * 8f) / cols
+                                val ch = (h - pad * 2f - (rows - 1) * 8f) / rows
+                                for (row in 0 until rows) {
+                                    for (col in 0 until cols) {
+                                        val idx = row * cols + col
+                                        val energy = bins.getOrElse(idx % bins.size) { 0.2f }
+                                        val lit = energy > 0.28f || ((idx + (phase * 4f).toInt()) % 7 == 0)
+                                        val fill = when {
+                                            !lit -> Color(0xFF232638)
+                                            idx % 3 == 0 -> spotB
+                                            idx % 3 == 1 -> spotA
+                                            else -> spotD
+                                        }
+                                        val ox = pad + col * (cw + 8f)
+                                        val oy = pad + row * (ch + 8f)
+                                        drawRect(fill, Offset(ox, oy), Size(cw, ch))
+                                        drawRect(Color(0xFF111111), Offset(ox, oy), Size(cw, ch), style = Stroke(3f))
+                                    }
+                                }
+                            }
+                            // 36. BRUTAL GLITCH CHECKER — Skewed kinetic checkerboard with hard offset slices
+                            else -> {
+                                drawRect(paper)
+                                val cols = 8
+                                val rows = 6
+                                val cw = w / cols
+                                val ch = h / rows
+                                for (r in 0 until rows) {
+                                    val shift = if (r % 2 == 0) (bass * 18f) else (-mid * 18f)
+                                    for (c in -1..cols) {
+                                        if ((r + c) % 2 == 0) {
+                                            val fill = when {
+                                                r == 2 && beat > 0.45f -> spotB
+                                                r == 3 && treble > 0.40f -> spotA
+                                                else -> ink
+                                            }
+                                            drawRect(fill, Offset(c * cw + shift, r * ch), Size(cw, ch))
+                                        }
+                                    }
+                                }
+                                drawHardShadowRect(Offset(cx - 64f, cy - 34f), Size(128f, 68f), spotD, ink, 5f, 7f)
+                            }
                         }
 
                         drawPrintRegistrationFrame(lineCol, spotB, beat, treble)
@@ -2125,7 +2265,7 @@ fun RetroRadioBrutalStage(
                     drawCircle(Color(0xFFCCFF00), r, center, style = Stroke(5.5f))
                     drawCircle(Color(0xFF111111), r * 0.42f, center)
                 }
-                GenerativeAlbumCover(track = track, size = 76.dp, cornerRadius = 38.dp)
+                GenerativeAlbumCover(track = track, size = 108.dp, cornerRadius = 54.dp)
             }
         }
     }
@@ -2576,14 +2716,44 @@ fun HolographicPhotocardStage(
                         Text("SPEC // ${track.codec} · ${track.bitDepth}-BIT · ${track.bitrateKbps} KBPS", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFCCFF00))
                         Text("TEMPO // ${track.bpm} BPM · ${track.genre.uppercase(Locale.US)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFFFD84D))
                     }
-                    Canvas(modifier = Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(6.dp)).background(Color.White).padding(horizontal = 8.dp, vertical = 4.dp)) {
-                        val bars = 28
-                        val step = size.width / bars
-                        val seed = abs(track.id.hashCode())
-                        for (i in 0 until bars) {
-                            val w = if ((seed + i * 7) % 3 == 0) step * 0.72f else step * 0.35f
-                            drawRect(Color(0xFF111111), Offset(i * step, 0f), Size(w, size.height))
-                        }
+                    val photocardBarcode = remember(track.id, track.title, track.artist) {
+                        val ytId = Regex("yt_([A-Za-z0-9_-]{11})").find(track.id)?.groupValues?.getOrNull(1)
+                        if (!ytId.isNullOrBlank()) "YT-$ytId"
+                        else "${track.artist.take(9)}-${track.title.take(11)}"
+                    }
+                    val photocardQr = remember(track.id, track.title, track.artist) {
+                        val ytId = Regex("yt_([A-Za-z0-9_-]{11})").find(track.id)?.groupValues?.getOrNull(1)
+                        if (!ytId.isNullOrBlank()) "https://music.youtube.com/watch?v=$ytId"
+                        else "BOUNZE! ${track.title} - ${track.artist}"
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RealCode128Barcode(
+                            payload = photocardBarcode,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color.White)
+                                .padding(horizontal = 4.dp, vertical = 3.dp),
+                            barColor = Color(0xFF111111),
+                            backgroundColor = Color.White,
+                            maxChars = 20,
+                            showCaption = true,
+                            captionColor = Color(0xFF111111)
+                        )
+                        RealQrCodeMatrix(
+                            payload = photocardQr,
+                            modifier = Modifier.size(46.dp),
+                            darkColor = Color(0xFF111111),
+                            lightColor = Color.White,
+                            borderWidth = 1.4.dp,
+                            borderColor = Color(0xFF111111),
+                            cornerRadius = 5.dp
+                        )
                     }
                 }
             }
@@ -3310,12 +3480,12 @@ fun NeonJukeboxStage(
             OrngPillBadge(text = "JUKEBOX 45 RPM", bgColor = curColors[0], contentColor = Color.White, useMono = true)
             Box(
                 modifier = Modifier
-                    .size((118 + pulse * 18).dp)
+                    .size((154 + pulse * 18).dp)
                     .clip(CircleShape)
-                    .border(3.dp, curColors[2], CircleShape),
+                    .border(3.5.dp, curColors[2], CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                GenerativeAlbumCover(track = track, size = 116.dp, cornerRadius = 58.dp)
+                GenerativeAlbumCover(track = track, size = 150.dp, cornerRadius = 75.dp)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(track.title.uppercase(Locale.US), style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = curColors[1], maxLines = 1, overflow = TextOverflow.Ellipsis)

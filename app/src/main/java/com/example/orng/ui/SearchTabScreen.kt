@@ -52,6 +52,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
@@ -435,7 +436,8 @@ fun SearchTabScreen(
     onPlayYouTubeAudio: (YtMusicItem) -> Unit = {},
     onWatchYouTubeVideo: (YtMusicItem) -> Unit = {},
     onSaveYouTubeTrack: (YtMusicItem) -> Unit = {},
-    onDownloadYouTubeMedia: (YtMusicItem, Boolean) -> Unit = { _, _ -> }
+    onDownloadYouTubeMedia: (YtMusicItem, Boolean) -> Unit = { _, _ -> },
+    onOpenSongDetector: () -> Unit = {}
 ) {
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
@@ -907,21 +909,21 @@ fun SearchTabScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         NeoBrutalOptionPill(
+                            label = "DETECT",
+                            selected = true,
+                            selectedColor = Color(0xFFCCFF00),
+                            leadingIcon = Icons.Rounded.GraphicEq,
+                            onClick = onOpenSongDetector,
+                            modifier = Modifier.testTag("search_header_detect_btn")
+                        )
+                        NeoBrutalOptionPill(
                             label = if (googleAccount.isSignedIn) "ACCOUNT" else "SIGN IN",
                             selected = true,
-                            selectedColor = if (googleAccount.isSignedIn) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
+                            selectedColor = if (googleAccount.isSignedIn) Color(0xFFFFD84D) else Color(0xFF7CD4FF),
                             leadingIcon = if (googleAccount.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
                             onClick = onSignInGoogle,
                             modifier = Modifier.testTag("search_header_signin_btn")
                         )
-                        if (offlineDownloads.isNotEmpty()) {
-                            OrngPillBadge(
-                                text = "${offlineDownloads.size} SAVED",
-                                bgColor = Color(0xFFFFD84D),
-                                contentColor = Color(0xFF111111),
-                                useMono = true
-                            )
-                        }
                     }
                 }
             }
@@ -2584,7 +2586,22 @@ fun SearchTabScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${item.artist} · ${item.album}",
+                            text = buildString {
+                                append(item.artist.ifBlank { "Artist" })
+                                val cleanAlbum = item.album.trim()
+                                val isPlaceholder = cleanAlbum.isBlank() ||
+                                    cleanAlbum.equals("Official Audio", ignoreCase = true) ||
+                                    cleanAlbum.equals("Official Music Video", ignoreCase = true) ||
+                                    cleanAlbum.equals("Music Video", ignoreCase = true) ||
+                                    cleanAlbum.equals("Top Song", ignoreCase = true) ||
+                                    cleanAlbum.equals("YouTube Music", ignoreCase = true) ||
+                                    cleanAlbum.equals(item.title, ignoreCase = true) ||
+                                    cleanAlbum.equals(item.artist, ignoreCase = true)
+                                if (!isPlaceholder) {
+                                    append(" · ")
+                                    append(cleanAlbum)
+                                }
+                            },
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                             color = tokens.palette.inkMuted,
                             maxLines = 2,

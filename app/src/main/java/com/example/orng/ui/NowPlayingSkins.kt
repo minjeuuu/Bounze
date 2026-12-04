@@ -446,7 +446,7 @@ private fun BrutalFramedCoverSkin(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    val artSize = minOf(maxWidth - 8.dp, 224.dp)
+                    val artSize = minOf(maxWidth - 8.dp, 268.dp)
                     Box(
                         modifier = Modifier
                             .size(artSize)
@@ -1239,7 +1239,7 @@ private fun IpodClassicSkin(
         modifier = Modifier.fillMaxSize().padding(vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
-        val podHeight = (maxHeight - 6.dp).coerceIn(320.dp, 500.dp)
+        val podHeight = (maxHeight - 6.dp).coerceIn(240.dp, 500.dp)
         val podWidth = minOf(maxWidth - 10.dp, (podHeight * 0.62f).coerceIn(228.dp, 316.dp))
         val screenHeight = (podHeight * 0.43f).coerceIn(132.dp, 206.dp)
         val wheelDiameter = minOf(podWidth * 0.74f, (podHeight - screenHeight - 36.dp).coerceAtLeast(132.dp))
@@ -1810,7 +1810,7 @@ private fun VinylTurntableSkin(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(228.dp)
+                    .height(268.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(if (tokens.palette.isDark) Color(0xFF181A22) else Color(0xFFEBE6D8))
                     .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
@@ -2283,7 +2283,7 @@ private fun CdDiscmanSkin(
 
             Box(
                 modifier = Modifier
-                    .size(234.dp)
+                    .size(258.dp)
                     .padding(end = 5.dp, bottom = 5.dp),
                 contentAlignment = Alignment.Center
             ) {

@@ -38,7 +38,8 @@ fun VisualizerCanvas(
     reducedMotion: Boolean,
     bpm: Int,
     trackTitle: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fpsCap: Int = 60
 ) {
     val tokens = LocalOrngTokens.current
     val paletteColors = remember(config.paletteId, tokens.palette) {
@@ -48,12 +49,14 @@ fun VisualizerCanvas(
     var phase by remember { mutableFloatStateOf(0f) }
     var touchPoint by remember { mutableStateOf<Offset?>(null) }
 
-    LaunchedEffect(isPlaying, config.speed, reducedMotion) {
+    LaunchedEffect(isPlaying, config.speed, reducedMotion, fpsCap) {
+        val frameDelayMs = (1000L / fpsCap.coerceIn(15, 120)).coerceAtLeast(8L)
+        val fpsScale = frameDelayMs / 16f
         while (true) {
-            val step = if (reducedMotion) 0.008f else (0.018f + config.speed * 0.045f)
+            val step = (if (reducedMotion) 0.008f else (0.018f + config.speed * 0.045f)) * fpsScale
             phase += if (isPlaying) step else step * 0.25f
             if (phase > 10000f) phase = 0f
-            delay(16L)
+            delay(frameDelayMs)
         }
     }
 

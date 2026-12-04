@@ -8,12 +8,27 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.SoundEffectConstants
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.runtime.CompositionLocalProvider
+import com.example.orng.online.YtMusicItem
+import com.example.orng.system.BounzeSystemActions
+import com.example.orng.ui.BounzeSongDetectorModal
+import com.example.orng.ui.LocalOrngVisualizerBackdropState
+import com.example.orng.ui.OrngVisualizerBackdropState
+import com.example.orng.ui.PowerampFullScreenVisualizerDialog
+import kotlin.math.sqrt
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -198,6 +213,7 @@ class MainActivity : ComponentActivity() {
     private val isInPipModeState = mutableStateOf(false)
     private val authAccountState = mutableStateOf(GoogleAccountSnapshot())
     private val pendingShortcutActionState = mutableStateOf<Pair<Long, BounzeShortcutAction>?>(null)
+    private val pendingSystemActionState = mutableStateOf<Pair<Long, String>?>(null)
 
     private fun readSystemMusicVolume(): Pair<Float, Boolean> {
         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 0.5f to false
@@ -255,6 +271,17 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(incoming: Intent?) {
         if (incoming == null) return
+
+        // Handle Quick Settings Tile & Android 11+ Device Controls actions
+        when (incoming.action) {
+            BounzeSystemActions.ACTION_OPEN_SONG_DETECTOR,
+            BounzeSystemActions.ACTION_OPEN_FULLSCREEN_VIS,
+            BounzeSystemActions.ACTION_TOGGLE_PLAYBACK,
+            BounzeSystemActions.ACTION_TOGGLE_KARAOKE -> {
+                pendingSystemActionState.value = System.nanoTime() to (incoming.action ?: "")
+                return
+            }
+        }
 
         // Handle App Icon Long-Press & Pinned Home Screen Quick Shortcuts
         BounzeAppShortcutsManager.parseIntent(incoming)?.let { shortcutAction ->
@@ -340,6 +367,13 @@ class MainActivity : ComponentActivity() {
         when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
                 val isUp = keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                val longPressSkip = runCatching { viewModel.settings.value.gestureVolumeLongPressSkip }.getOrDefault(false)
+                if (longPressSkip && event != null && event.repeatCount >= 5) {
+                    if (event.repeatCount == 5) {
+                        if (isUp) runCatching { viewModel.skipNext() } else runCatching { viewModel.skipPrevious() }
+                    }
+                    return true
+                }
                 val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 if (am != null) {
                     val direction = if (isUp) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
@@ -468,7 +502,9 @@ class MainActivity : ComponentActivity() {
                     account = account,
                     onAccountChanged = { authAccountState.value = it },
                     pendingShortcutAction = pendingShortcutActionState.value,
-                    onShortcutActionConsumed = { pendingShortcutActionState.value = null }
+                    onShortcutActionConsumed = { pendingShortcutActionState.value = null },
+                    pendingSystemAction = pendingSystemActionState.value,
+                    onSystemActionConsumed = { pendingSystemActionState.value = null }
                 )
             }
         }
@@ -489,7 +525,9 @@ private fun RetroMuseRootApp(
     account: GoogleAccountSnapshot = GoogleAccountSnapshot(),
     onAccountChanged: (GoogleAccountSnapshot) -> Unit = {},
     pendingShortcutAction: Pair<Long, BounzeShortcutAction>? = null,
-    onShortcutActionConsumed: () -> Unit = {}
+    onShortcutActionConsumed: () -> Unit = {},
+    pendingSystemAction: Pair<Long, String>? = null,
+    onSystemActionConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val hostActivity = remember(context) { context as? Activity }
@@ -610,6 +648,90 @@ private fun RetroMuseRootApp(
     LaunchedEffect(commandPaletteTrigger) {
         if (commandPaletteTrigger > 0L) {
             showCommandPalette = !showCommandPalette
+        }
+    }
+
+    var showGlobalSongDetector by remember { mutableStateOf(false) }
+    var showGlobalFullScreenVis by remember { mutableStateOf(false) }
+
+    // Sync live playback state to Android 11+ Device Controls
+    LaunchedEffect(playback.currentTrack?.id, playback.isPlaying, settings.karaokeStrength) {
+        BounzeSystemActions.liveTrackTitle = playback.currentTrack?.title ?: "BOUNZE! Hi-Fi Deck"
+        BounzeSystemActions.liveTrackArtist = playback.currentTrack?.artist ?: "Ready to spin"
+        BounzeSystemActions.liveIsPlaying = playback.isPlaying
+        BounzeSystemActions.liveKaraokeOn = settings.karaokeStrength > 0.1f
+    }
+
+    // Handle Quick Settings Tile & Device Controls intents
+    LaunchedEffect(pendingSystemAction?.first) {
+        val act = pendingSystemAction?.second ?: return@LaunchedEffect
+        when (act) {
+            BounzeSystemActions.ACTION_OPEN_SONG_DETECTOR -> {
+                showSplash = false
+                showGlobalSongDetector = true
+            }
+            BounzeSystemActions.ACTION_OPEN_FULLSCREEN_VIS -> {
+                showSplash = false
+                showGlobalFullScreenVis = true
+            }
+            BounzeSystemActions.ACTION_TOGGLE_PLAYBACK -> {
+                vm.togglePlayPause()
+            }
+            BounzeSystemActions.ACTION_TOGGLE_KARAOKE -> {
+                val next = if (settings.karaokeStrength > 0.1f) 0f else 0.85f
+                vm.setKaraokeStrength(next)
+            }
+        }
+        onSystemActionConsumed()
+    }
+
+    // Real runtime wiring: Immersive Fullscreen setting
+    LaunchedEffect(settings.immersiveFullscreen) {
+        val window = hostActivity?.window ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (settings.immersiveFullscreen) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    // Real runtime wiring: Lock Screen Show-When-Locked setting
+    LaunchedEffect(settings.lockScreenWakeOnTrack) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            hostActivity?.setShowWhenLocked(settings.lockScreenWakeOnTrack)
+        }
+    }
+
+    // Real runtime wiring: Shake to Shuffle accelerometer listener
+    DisposableEffect(settings.gestureShakeToShuffle) {
+        if (!settings.gestureShakeToShuffle) {
+            onDispose {}
+        } else {
+            val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            val accel = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            var lastShakeMs = 0L
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent?) {
+                    val vals = event?.values ?: return
+                    val gForce = sqrt(vals[0] * vals[0] + vals[1] * vals[1] + vals[2] * vals[2]) / SensorManager.GRAVITY_EARTH
+                    val now = System.currentTimeMillis()
+                    if (gForce > 2.65f && now - lastShakeMs > 1_800L) {
+                        lastShakeMs = now
+                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        vm.skipNext()
+                        vm.showToast("Shake-to-Shuffle: Next Track!")
+                    }
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            }
+            if (sm != null && accel != null) {
+                sm.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
+            }
+            onDispose {
+                if (sm != null) runCatching { sm.unregisterListener(listener) }
+            }
         }
     }
 
@@ -929,6 +1051,20 @@ private fun RetroMuseRootApp(
         }
     }
 
+    val visualizerBackdropState = OrngVisualizerBackdropState(
+        appWideEnabled = settings.appWideVisualizerBg,
+        opacity = settings.appWideVisualizerOpacity,
+        bgDimOpacity = settings.bgDimOpacity,
+        fpsCap = settings.visFpsCap,
+        reducedMotion = settings.reducedMotion,
+        config = visConfig,
+        telemetry = telemetry,
+        isPlaying = playback.isPlaying,
+        bpm = playback.currentTrack?.bpm ?: 92,
+        trackTitle = playback.currentTrack?.title ?: ""
+    )
+
+    CompositionLocalProvider(LocalOrngVisualizerBackdropState provides visualizerBackdropState) {
     OrngTheme(
         palette = palette,
         gridPaperOverride = settings.gridPaperEnabled,
@@ -1314,6 +1450,10 @@ private fun RetroMuseRootApp(
                                                 },
                                                 onDownloadYouTubeMedia = { yt, isVid ->
                                                     vm.downloadYouTubeMedia(yt, isVid)
+                                                },
+                                                onOpenSongDetector = {
+                                                    playClickFeedback()
+                                                    showGlobalSongDetector = true
                                                 }
                                             )
 
@@ -1793,6 +1933,20 @@ private fun RetroMuseRootApp(
                                 onToggleDarkMode = {
                                     playClickFeedback()
                                     vm.toggleQuickDarkMode()
+                                },
+                                onOpenSongDetector = {
+                                    playClickFeedback()
+                                    showGlobalSongDetector = true
+                                },
+                                onOpenFullScreenVisualizer = {
+                                    playClickFeedback()
+                                    showGlobalFullScreenVis = true
+                                },
+                                onSetAppWideVisualizer = { on ->
+                                    vm.updateSettings { it.copy(appWideVisualizerBg = on) }
+                                },
+                                onSetAppWideVisualizerOpacity = { op ->
+                                    vm.updateSettings { it.copy(appWideVisualizerOpacity = op) }
                                 }
                             )
                         }
@@ -2104,7 +2258,84 @@ private fun RetroMuseRootApp(
                     }
                 )
             }
+
+            if (showGlobalSongDetector) {
+                BounzeSongDetectorModal(
+                    isOpen = true,
+                    activeStreamUrl = playback.currentTrack?.uriString?.takeIf { it.startsWith("http") },
+                    activeRadioStationName = playback.currentTrack?.album.orEmpty(),
+                    localTracks = tracks,
+                    onPlayDetectedSong = { detected ->
+                        showGlobalSongDetector = false
+                        val ytItem = YtMusicItem(
+                            videoId = detected.youtubeVideoId.orEmpty(),
+                            title = detected.title,
+                            artist = detected.artist,
+                            album = detected.album,
+                            durationSec = 0L,
+                            thumbnailUrl = detected.artworkUrl,
+                            isVideo = false
+                        )
+                        if (ytItem.videoId.isNotBlank()) {
+                            vm.playYouTubeMusicItem(ytItem, openVideo = false) { _ ->
+                                nowPlayingInitialMode = "DECK"
+                                isNowPlayingOpen = true
+                            }
+                        } else {
+                            vm.showToast("Detected: ${detected.title} — ${detected.artist}")
+                        }
+                    },
+                    onOpenDetectedLyrics = { detected ->
+                        showGlobalSongDetector = false
+                        vm.showToast("Loaded lyrics for ${detected.title}")
+                        nowPlayingInitialMode = "LYRICS"
+                        isNowPlayingOpen = true
+                    },
+                    onDismiss = { showGlobalSongDetector = false }
+                )
+            }
+
+            if (showGlobalFullScreenVis) {
+                PowerampFullScreenVisualizerDialog(
+                    config = visConfig,
+                    telemetry = telemetry,
+                    track = playback.currentTrack,
+                    isPlaying = playback.isPlaying,
+                    reducedMotion = settings.reducedMotion,
+                    activeLyricLine = activeLyricLine,
+                    fpsCap = settings.visFpsCap,
+                    fadeControlsSec = settings.visFadeControlsSec,
+                    keepScreenOn = settings.visKeepScreenOn,
+                    appWideEnabled = settings.appWideVisualizerBg,
+                    onToggleAppWide = {
+                        val next = !settings.appWideVisualizerBg
+                        vm.updateSettings { it.copy(appWideVisualizerBg = next) }
+                        vm.showToast(if (next) "Applied Visualizer Across Entire App!" else "App-Wide Visualizer OFF")
+                    },
+                    onShufflePreset = {
+                        vm.updateVisualizer {
+                            it.copy(
+                                geometryId = VisualizerRegistry.geometries.random().id,
+                                motionId = VisualizerRegistry.motions.random().id,
+                                paletteId = VisualizerRegistry.palettes.random().id,
+                                reactivityId = VisualizerRegistry.reactivities.random().id
+                            )
+                        }
+                    },
+                    onCycleGeometry = { delta ->
+                        val list = VisualizerRegistry.geometries
+                        val curIdx = list.indexOfFirst { it.id == visConfig.geometryId }.coerceAtLeast(0)
+                        val nextIdx = (curIdx + delta + list.size) % list.size
+                        vm.updateVisualizer { it.copy(geometryId = list[nextIdx].id) }
+                    },
+                    onTogglePlay = { vm.togglePlayPause() },
+                    onSkipPrev = { vm.skipPrevious() },
+                    onSkipNext = { vm.skipNext() },
+                    onDismiss = { showGlobalFullScreenVis = false }
+                )
+            }
         }
+    }
     }
 }
 

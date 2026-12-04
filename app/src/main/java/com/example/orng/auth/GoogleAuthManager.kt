@@ -831,7 +831,9 @@ object GoogleAuthManager {
                 val session = currentSession(ctx)
                 try {
                     if (ctx != null && session != null && session.accessToken.isNotBlank()) {
-                        revokeCloudSession(ctx, session.accessToken)
+                        withContext(Dispatchers.IO) {
+                            revokeCloudSession(ctx, session.accessToken)
+                        }
                     }
                     credentialManager.clearCredentialState(ClearCredentialStateRequest())
                 } catch (e: Exception) {

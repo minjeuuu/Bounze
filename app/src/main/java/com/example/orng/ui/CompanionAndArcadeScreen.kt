@@ -143,18 +143,18 @@ fun CompanionAndArcadeScreen(
 
     val games = remember {
         listOf(
-            CartridgeMeta("block_blast", "BLOCK BLAST", "18-shape 8x8 nonstop blast", Icons.Rounded.Apps, "PUZZLE", Color(0xFFCCFF00), "Block Blast", needsVerticalScroll = false),
-            CartridgeMeta("brick_breaker", "BRICK BREAKER", "Multi-wave fireball & smash", Icons.Rounded.Casino, "ACTION", Color(0xFFFF9DE2), "Brick", needsVerticalScroll = false),
-            CartridgeMeta("rhythm_tap", "RHYTHM TAP", "Multi-touch chords & holds", Icons.Rounded.MusicNote, "RHYTHM", Color(0xFF7CD4FF), "Rhythm", needsVerticalScroll = false),
-            CartridgeMeta("beat_2048", "BEAT 2048", "Swipe merge + 1-tap undo", Icons.Rounded.Grid4x4, "PUZZLE", Color(0xFFFFD84D), "2048", needsVerticalScroll = false),
-            CartridgeMeta("pastel_tetris", "TETRIS DECK", "Pure-touch 10x18 + Hold", Icons.Rounded.Extension, "RETRO", Color(0xFFC7B8FF), "Tetris", needsVerticalScroll = false),
-            CartridgeMeta("beat_catcher", "BEAT CATCHER", "Magnet, shield & rush arena", Icons.Rounded.CatchingPokemon, "ACTION", Color(0xFF8CFF9B), "Catcher", needsVerticalScroll = false),
-            CartridgeMeta("simon_beats", "SIMON BEATS", "4-pad BPM fever memory", Icons.Rounded.Memory, "RHYTHM", Color(0xFFFFB58A), "Simon", needsVerticalScroll = false),
-            CartridgeMeta("synth_snake", "SYNTH SNAKE", "60FPS glide + wall-wrap", Icons.Rounded.Timeline, "RETRO", Color(0xFF7AE7DF), "Snake", needsVerticalScroll = false),
-            CartridgeMeta("guess_track", "GUESS TRACK", "Spoiler-free mystery vinyl", Icons.Rounded.Quiz, "QUIZ", Color(0xFFFF85B3), "Guess", needsVerticalScroll = true),
-            CartridgeMeta("lyric_blank", "LYRIC BLANK", "Timed lyric fill + 50/50", Icons.Rounded.TextFields, "QUIZ", Color(0xFFA7C7FF), "Lyric", needsVerticalScroll = true),
-            CartridgeMeta("memory_match", "COVER MATCH", "3D flip cover art pairs", Icons.Rounded.GridView, "PUZZLE", Color(0xFFFFE14D), "Cover", needsVerticalScroll = true),
-            CartridgeMeta("tempo_tapper", "TEMPO TAPPER", "Sparkline BPM reflex lab", Icons.Rounded.Speed, "RHYTHM", Color(0xFFD2F56F), "Tempo", needsVerticalScroll = false)
+            CartridgeMeta("block_blast", "BLOCK BLAST", "8×8 block puzzle", Icons.Rounded.Apps, "PUZZLE", Color(0xFFCCFF00), "Block Blast", needsVerticalScroll = false),
+            CartridgeMeta("brick_breaker", "BRICK BREAKER", "Fireball brick smash", Icons.Rounded.Casino, "ACTION", Color(0xFFFF9DE2), "Brick", needsVerticalScroll = false),
+            CartridgeMeta("rhythm_tap", "RHYTHM TAP", "Beat chords & holds", Icons.Rounded.MusicNote, "RHYTHM", Color(0xFF7CD4FF), "Rhythm", needsVerticalScroll = false),
+            CartridgeMeta("beat_2048", "BEAT 2048", "Swipe tile merge", Icons.Rounded.Grid4x4, "PUZZLE", Color(0xFFFFD84D), "2048", needsVerticalScroll = false),
+            CartridgeMeta("pastel_tetris", "TETRIS DECK", "10×18 block stack", Icons.Rounded.Extension, "RETRO", Color(0xFFC7B8FF), "Tetris", needsVerticalScroll = false),
+            CartridgeMeta("beat_catcher", "BEAT CATCHER", "Drop catch arena", Icons.Rounded.CatchingPokemon, "ACTION", Color(0xFF8CFF9B), "Catcher", needsVerticalScroll = false),
+            CartridgeMeta("simon_beats", "SIMON BEATS", "4-pad BPM memory", Icons.Rounded.Memory, "RHYTHM", Color(0xFFFFB58A), "Simon", needsVerticalScroll = false),
+            CartridgeMeta("synth_snake", "SYNTH SNAKE", "60FPS neon glide", Icons.Rounded.Timeline, "RETRO", Color(0xFF7AE7DF), "Snake", needsVerticalScroll = false),
+            CartridgeMeta("guess_track", "GUESS TRACK", "Mystery vinyl quiz", Icons.Rounded.Quiz, "QUIZ", Color(0xFFFF85B3), "Guess", needsVerticalScroll = true),
+            CartridgeMeta("lyric_blank", "LYRIC BLANK", "Fill the lyric line", Icons.Rounded.TextFields, "QUIZ", Color(0xFFA7C7FF), "Lyric", needsVerticalScroll = true),
+            CartridgeMeta("memory_match", "COVER MATCH", "Flip album pairs", Icons.Rounded.GridView, "PUZZLE", Color(0xFFFFE14D), "Cover", needsVerticalScroll = true),
+            CartridgeMeta("tempo_tapper", "TEMPO TAPPER", "BPM tap reflex lab", Icons.Rounded.Speed, "RHYTHM", Color(0xFFD2F56F), "Tempo", needsVerticalScroll = false)
         )
     }
 
@@ -559,8 +559,7 @@ fun CompanionAndArcadeScreen(
                                             text = game.desc,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = tokens.palette.inkMuted,
-                                            maxLines = 1,
-                                            softWrap = false,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Row(

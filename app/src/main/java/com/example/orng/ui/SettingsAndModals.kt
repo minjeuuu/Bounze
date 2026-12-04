@@ -2521,6 +2521,19 @@ private fun VisualizationSettingsPage(
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
     SettingsGroupCard("Spectrum & Reactivity", Color(0xFF7CD4FF)) {
+        NeoSettingToggle(
+            title = "Apply Visualizer Across Entire App",
+            subtitle = "Poweramp-style live visualizer behind all screens",
+            checked = settings.appWideVisualizerBg
+        ) { on -> onUpdateSettings { it.copy(appWideVisualizerBg = on) } }
+        if (settings.appWideVisualizerBg) {
+            NeoSettingSlider(
+                title = "App-Wide Visualizer Opacity",
+                valueLabel = "${(settings.appWideVisualizerOpacity * 100).roundToInt()}%",
+                value = settings.appWideVisualizerOpacity.coerceIn(0.10f, 0.85f),
+                valueRange = 0.10f..0.85f
+            ) { v -> onUpdateSettings { it.copy(appWideVisualizerOpacity = v) } }
+        }
         NeoSettingChoiceBlock(
             title = "Visualizer Layer",
             options = listOf("OFF" to "Off", "DIM" to "Dim Backdrop", "FULL_BLEED" to "Full Bleed"),
@@ -3303,7 +3316,10 @@ fun AudioSignalInfoDialog(
                                 ) {
                                     GenerativeAlbumCover(track = track, size = 86.dp, cornerRadius = 12.dp)
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
                                             OrngPillBadge(text = qualityGrade, bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111), useMono = true)
                                             OrngPillBadge(
                                                 text = if (isLossless) "LOSSLESS ${track.codec}" else track.codec,

@@ -75,6 +75,7 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
@@ -360,6 +361,10 @@ fun PlayerTabScreen(
     onEnrichTrackCredits: (TrackEntity) -> Unit = {},
     isDarkTheme: Boolean = false,
     onToggleDarkMode: (() -> Unit)? = null,
+    onOpenSongDetector: () -> Unit = {},
+    onOpenFullScreenVisualizer: () -> Unit = {},
+    onSetAppWideVisualizer: (Boolean) -> Unit = {},
+    onSetAppWideVisualizerOpacity: (Float) -> Unit = {},
     onShowToast: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
@@ -492,7 +497,9 @@ fun PlayerTabScreen(
         val missing = triLineBundle.items.filter { item ->
             item.line1Original.isNotBlank() &&
                 item.line3Translation.isBlank() &&
-                healedTranslations[item.index].isNullOrBlank()
+                healedTranslations[item.index].isNullOrBlank() &&
+                !(targetLangCode.startsWith("en", ignoreCase = true) &&
+                    com.example.orng.lyrics.LyricsMultilingualBrain.isDefinitelyEnglishLine(item.line1Original))
         }
         if (missing.isEmpty()) {
             isHealingMissingLines = false
@@ -833,6 +840,59 @@ fun PlayerTabScreen(
                                 }
 
                                 else -> {
+                                    // Audio Output Device Switcher
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(tokens.palette.surface)
+                                            .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                            .bouncyClick {
+                                                com.example.orng.system.BounzeAudioOutputHelper.openSystemOutputSwitcher(context)
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Headphones,
+                                            contentDescription = "Audio Output Devices",
+                                            tint = tokens.palette.ink,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    // Global Song Detector Radar
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFFCCFF00))
+                                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                            .bouncyClick(onClick = onOpenSongDetector),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.GraphicEq,
+                                            contentDescription = "Detect Song",
+                                            tint = Color(0xFF111111),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    // Poweramp-Style Full-Screen Visualizer Launch
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF7CD4FF))
+                                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                            .bouncyClick(onClick = onOpenFullScreenVisualizer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.AutoAwesome,
+                                            contentDescription = "Full-Screen Visualizer",
+                                            tint = Color(0xFF111111),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                     TopRightVideoIconButton(
                                         isVideoActive = false,
                                         isPlaying = playback.isPlaying,
@@ -1457,69 +1517,6 @@ fun PlayerTabScreen(
                                                     contentDescription = "Lyrics Sync Timing",
                                                     tint = if (showLyricsSyncBar || offsetMs != 0L) Color(0xFF111111) else tokens.palette.ink,
                                                     modifier = Modifier.size(19.dp)
-                                                )
-                                            }
-                                        }
-
-                                        // Live 3-Line Rule & Healing Status Strip
-                                        if (triLineBundle.items.isNotEmpty()) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(9.dp))
-                                                    .background(Color(0xFF14151E))
-                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    modifier = Modifier.weight(1f)
-                                                ) {
-                                                    if (isHealingMissingLines || lyricsFetchStatus.isLoading) {
-                                                        CircularProgressIndicator(
-                                                            modifier = Modifier.size(12.dp),
-                                                            strokeWidth = 2.dp,
-                                                            color = Color(0xFFCCFF00)
-                                                        )
-                                                    }
-                                                    Text(
-                                                        text = when {
-                                                            isHealingMissingLines -> "COMPLETING EVERY TRANSLATION LINE..."
-                                                            isRadioStream -> "RADIO · ${triLineBundle.items.size} LINES · TAP LINE TO SYNC"
-                                                            else -> "$ruleBadgeLabel · ${triLineBundle.items.size} LINES"
-                                                        },
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontFamily = tokens.monoFont,
-                                                            fontWeight = FontWeight.Black,
-                                                            fontSize = 8.5.sp
-                                                        ),
-                                                        color = Color(0xFFCCFF00),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                Text(
-                                                    text = if (isRadioStream) {
-                                                        if (radioAutoSyncOn) "SYNC ON" else "TAP LINE"
-                                                    } else {
-                                                        lyricsLatencyPreset.label
-                                                    },
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontFamily = tokens.monoFont,
-                                                        fontWeight = FontWeight.Black,
-                                                        fontSize = 8.5.sp
-                                                    ),
-                                                    color = Color(0xFF7CD4FF),
-                                                    modifier = Modifier.clickable {
-                                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                                        if (isRadioStream) {
-                                                            radioAutoSyncOn = !radioAutoSyncOn
-                                                        } else {
-                                                            lyricsLatencyPreset = lyricsLatencyPreset.next()
-                                                        }
-                                                    }
                                                 )
                                             }
                                         }
@@ -2250,17 +2247,20 @@ fun PlayerTabScreen(
                                             ) {
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Text(
                                                         text = "AUDIO SIGNAL PATH",
+                                                        modifier = Modifier.weight(1f),
                                                         style = MaterialTheme.typography.labelSmall.copy(
                                                             fontFamily = tokens.monoFont,
                                                             fontWeight = FontWeight.Black,
                                                             letterSpacing = 1.sp
                                                         ),
-                                                        color = Color(0xFFCCFF00)
+                                                        color = Color(0xFFCCFF00),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
                                                     OrngPillBadge(
                                                         text = "${settings.audioOutputPlugin} · ${settings.bitDepth}-BIT",
@@ -2270,24 +2270,32 @@ fun PlayerTabScreen(
                                                     )
                                                 }
 
+                                                val rawCodecUpper = track.codec.trim().uppercase(Locale.US)
+                                                val signalSourceLabel = when {
+                                                    rawCodecUpper.contains("OFFICIAL AUDIO") -> "OFFICIAL AUDIO"
+                                                    rawCodecUpper.contains("MUSIC VIDEO") -> "MUSIC VIDEO"
+                                                    rawCodecUpper.contains("LIVE RADIO") || rawCodecUpper.contains("RADIO") -> "LIVE RADIO"
+                                                    else -> "${rawCodecUpper.ifBlank { "PCM" }} ${track.bitDepth}B"
+                                                }
+                                                val signalNodes = listOf(
+                                                    signalSourceLabel to 1.45f,
+                                                    "64-BIT DSP" to 1f,
+                                                    (if (settings.eqEnabled) "10-BAND EQ" else "DIRECT") to 1f,
+                                                    "OUTPUT" to 0.85f
+                                                )
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    listOf(
-                                                        "${track.codec.uppercase()} ${track.bitDepth}B",
-                                                        "64-BIT DSP",
-                                                        if (settings.eqEnabled) "10-BAND EQ" else "DIRECT",
-                                                        "OUTPUT"
-                                                    ).forEachIndexed { idx, node ->
+                                                    signalNodes.forEachIndexed { idx, (node, nodeWeight) ->
                                                         Box(
                                                             modifier = Modifier
-                                                                .weight(1f)
+                                                                .weight(nodeWeight)
                                                                 .clip(RoundedCornerShape(7.dp))
                                                                 .background(if (idx == 0) Color(0xFFCCFF00) else Color(0xFF232635))
                                                                 .border(1.4.dp, if (idx == 0) Color(0xFF111111) else Color(0xFF3E4258), RoundedCornerShape(7.dp))
-                                                                .padding(vertical = 5.dp),
+                                                                .padding(horizontal = 4.dp, vertical = 6.dp),
                                                             contentAlignment = Alignment.Center
                                                         ) {
                                                             Text(
@@ -2295,10 +2303,14 @@ fun PlayerTabScreen(
                                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                                     fontFamily = tokens.monoFont,
                                                                     fontWeight = FontWeight.Black,
-                                                                    fontSize = 8.sp
+                                                                    fontSize = 7.5.sp,
+                                                                    letterSpacing = 0.sp
                                                                 ),
                                                                 color = if (idx == 0) Color(0xFF111111) else Color.White,
-                                                                maxLines = 1
+                                                                textAlign = TextAlign.Center,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis
                                                             )
                                                         }
                                                     }
@@ -4004,7 +4016,17 @@ fun PlayerTabScreen(
                 onUpdateConfig = onUpdateVisualizer,
                 onUnlockGeometry = onUnlockGeometry,
                 onSaveFavorite = onSaveVisualizerFavorite,
-                onShowToast = onShowToast
+                onShowToast = onShowToast,
+                appWideEnabled = settings.appWideVisualizerBg,
+                appWideOpacity = settings.appWideVisualizerOpacity,
+                visFpsCap = settings.visFpsCap,
+                visFadeControlsSec = settings.visFadeControlsSec,
+                visKeepScreenOn = settings.visKeepScreenOn,
+                onSetAppWideEnabled = onSetAppWideVisualizer,
+                onSetAppWideOpacity = onSetAppWideVisualizerOpacity,
+                onTogglePlay = onTogglePlay,
+                onSkipPrev = onPrev,
+                onSkipNext = onNext
             )
             Spacer(Modifier.height(16.dp))
         }

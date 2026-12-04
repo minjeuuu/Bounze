@@ -285,6 +285,8 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
      */
     @Suppress("DEPRECATION")
     suspend fun scanDeviceMediaStore(
+        ignoreShortTracksSec: Int = 0,
+        preferFilenameIfNoTitle: Boolean = true,
         onProgress: (ImportProgress) -> Unit = {}
     ): Pair<Int, Int> = withContext(Dispatchers.IO) {
         val existingTracks = db.trackDao().getAllTracksOnce()
@@ -344,10 +346,18 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                     val durMs = cursor.getLong(durCol)
                     val displayName = cursor.getString(nameCol) ?: "Track"
                     val rawPath = if (dataCol >= 0) cursor.getString(dataCol) else null
+                    val effectiveTitle = if (preferFilenameIfNoTitle && (titleStr.isBlank() || titleStr.equals("Untitled", ignoreCase = true) || titleStr.equals("<unknown>", ignoreCase = true))) {
+                        displayName.substringBeforeLast('.').ifBlank { titleStr }
+                    } else {
+                        titleStr
+                    }
+
+                    // Respect user's ignoreShortTracksSec scanner setting
+                    if (ignoreShortTracksSec > 0 && durMs > 0L && durMs < ignoreShortTracksSec * 1000L) continue
 
                     // Immediately reject garbage/cache IDs like au_uu_SzH34yR2, voice notes & tiny blips
                     if (TrackSanitizer.isGarbageFilePath(rawPath, displayName, durMs)) continue
-                    if (TrackSanitizer.isGarbageFilePath(rawPath, titleStr, durMs)) continue
+                    if (TrackSanitizer.isGarbageFilePath(rawPath, effectiveTitle, durMs)) continue
 
                     if (!rawPath.isNullOrBlank()) {
                         seenFilePaths.add(rawPath)

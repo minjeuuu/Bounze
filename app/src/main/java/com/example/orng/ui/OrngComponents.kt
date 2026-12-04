@@ -115,18 +115,41 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.draw.alpha
+import com.example.orng.audio.AudioTelemetry
+import com.example.orng.visualizer.VisualizerCanvas
+import com.example.orng.visualizer.VisualizerConfig
+
 // =========================================================================
-// 1. ARCHITECTURAL & EDITORIAL PAPER BACKDROPS
+// 1. ARCHITECTURAL & EDITORIAL PAPER BACKDROPS + APP-WIDE VISUALIZER HOOK
 // =========================================================================
+
+data class OrngVisualizerBackdropState(
+    val appWideEnabled: Boolean = false,
+    val opacity: Float = 0.30f,
+    val bgDimOpacity: Float = 0.28f,
+    val fpsCap: Int = 60,
+    val reducedMotion: Boolean = false,
+    val config: VisualizerConfig = VisualizerConfig(),
+    val telemetry: AudioTelemetry = AudioTelemetry(),
+    val isPlaying: Boolean = false,
+    val bpm: Int = 92,
+    val trackTitle: String = ""
+)
+
+val LocalOrngVisualizerBackdropState = compositionLocalOf { OrngVisualizerBackdropState() }
 
 @Composable
 fun OrngBackdrop(
     modifier: Modifier = Modifier,
     showAmbientDecor: Boolean = true,
+    allowVisualizer: Boolean = true,
     beatPulse: Float = 0f,
     content: @Composable BoxScope.() -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val visBg = LocalOrngVisualizerBackdropState.current
     val style = if (!tokens.gridPaperEnabled && tokens.paperBackdropStyle == "GRAPH_GRID") {
         "FLAT_BOLD"
     } else {
@@ -151,6 +174,32 @@ fun OrngBackdrop(
                 }
             )
     ) {
+        // Poweramp-style App-Wide Live Visualizer Backdrop
+        if (allowVisualizer && visBg.appWideEnabled && visBg.opacity > 0.02f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(visBg.opacity.coerceIn(0.08f, 0.88f))
+            ) {
+                VisualizerCanvas(
+                    config = visBg.config,
+                    telemetry = visBg.telemetry,
+                    isPlaying = visBg.isPlaying,
+                    reducedMotion = visBg.reducedMotion,
+                    bpm = visBg.bpm,
+                    trackTitle = visBg.trackTitle,
+                    fpsCap = visBg.fpsCap,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            if (visBg.bgDimOpacity > 0.02f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(tokens.palette.bg.copy(alpha = (visBg.bgDimOpacity * 0.65f).coerceIn(0f, 0.55f)))
+                )
+            }
+        }
         if (style != "FLAT_BOLD" && !tokens.isIosGlass) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val baseInk = tokens.palette.ink
@@ -404,10 +453,10 @@ fun OrngBackdrop(
                 }
             }
         }
-        if (showAmbientDecor && !tokens.isIosGlass) {
+        if (showAmbientDecor && tokens.stickersEnabled && !tokens.isIosGlass) {
             NeoBrutalAmbientCanvas(
                 enabled = true,
-                reducedMotion = false,
+                reducedMotion = visBg.reducedMotion,
                 alpha = if (tokens.palette.isDark) 0.72f else 0.85f,
                 beatPulse = clampedBeat
             )

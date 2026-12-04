@@ -36,6 +36,17 @@
         android:name="android.hardware.microphone"
         android:required="false" />
 
+    <!-- Allow direct Instagram Story & Media Output Switcher intent resolution on Android 11+ -->
+    <queries>
+        <package android:name="com.instagram.android" />
+        <intent>
+            <action android:name="com.instagram.share.ADD_TO_STORY" />
+        </intent>
+        <intent>
+            <action android:name="com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -400,6 +411,29 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </service>
+
+        <!-- Android Quick Settings Tile: One-Tap Song Detector Radar -->
+        <service
+            android:name="com.example.orng.system.BounzeSongDetectorTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:label="Detect Song"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Android 11+ System Device Controls: Song Detector, Playback, Karaoke & Visualizer -->
+        <service
+            android:name="com.example.orng.system.BounzeDeviceControlsService"
+            android:exported="true"
+            android:label="BOUNZE! Controls"
+            android:permission="android.permission.BIND_CONTROLS">
+            <intent-filter>
+                <action android:name="android.service.controls.ControlsProviderService" />
             </intent-filter>
         </service>
 
