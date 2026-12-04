@@ -242,11 +242,6 @@ object OfflineMediaDownloader {
         }
         return null
     }
-        val webm = File(dir, "$videoId.webm")
-        if (webm.exists() && webm.length() > MIN_VALID_MEDIA_BYTES) return webm
-        val mp3 = File(dir, "$videoId.mp3")
-        return if (mp3.exists() && mp3.length() > MIN_VALID_MEDIA_BYTES) mp3 else null
-    }
 
     fun getTotalVaultSizeBytes(context: Context): Long {
         val root = File(context.filesDir, "bounze_downloads")
