@@ -14,7 +14,8 @@ import kotlin.math.min
 
 /**
  * Keeps the exact User-Agent bound to each resolved YouTube stream URL so
- * googlevideo.com never rejects mid-playback chunks with HTTP 403.
+ * googlevideo.com never rejects mid-playback chunks with HTTP 403, and checks
+ * `expire=` timestamps to proactively refresh URLs before they expire.
  */
 object StreamUserAgentRegistry {
     private const val DEFAULT_MOBILE_UA =
@@ -22,21 +23,42 @@ object StreamUserAgentRegistry {
 
     private val uaByHostOrId = ConcurrentHashMap<String, String>()
 
-    fun register(url: String, userAgent: String) {
-        if (url.isBlank() || userAgent.isBlank()) return
+    fun register(url: String?, userAgent: String?) {
+        if (url.isNullOrBlank() || userAgent.isNullOrBlank()) return
         val key = extractKey(url)
         if (key.isNotBlank()) {
             uaByHostOrId[key] = userAgent
-            if (uaByHostOrId.size > 128) {
-                uaByHostOrId.keys.take(32).forEach { uaByHostOrId.remove(it) }
+            if (uaByHostOrId.size > 160) {
+                uaByHostOrId.keys.take(40).forEach { uaByHostOrId.remove(it) }
             }
         }
     }
 
-    fun resolveForUrl(url: String, fallback: String = DEFAULT_MOBILE_UA): String {
+    fun resolveForUrl(url: String?, fallback: String = DEFAULT_MOBILE_UA): String {
+        if (url.isNullOrBlank()) return fallback.ifBlank { DEFAULT_MOBILE_UA }
         val key = extractKey(url)
         return uaByHostOrId[key]?.takeIf { it.isNotBlank() }
             ?: fallback.ifBlank { DEFAULT_MOBILE_UA }
+    }
+
+    /**
+     * Returns true if a YouTube/GoogleVideo URL's `expire=` epoch second parameter
+     * is within [bufferSec] seconds of expiring (or already expired).
+     */
+    fun isNearExpiry(url: String?, bufferSec: Long = 90L): Boolean {
+        if (url.isNullOrBlank()) return false
+        return runCatching {
+            val uri = Uri.parse(url)
+            val expireSec = uri.getQueryParameter("expire")?.toLongOrNull()
+                ?: Regex("""[/?&]expire[=/](\d{9,12})""").find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                ?: return@runCatching false
+            val nowSec = System.currentTimeMillis() / 1000L
+            nowSec >= (expireSec - bufferSec.coerceAtLeast(0L))
+        }.getOrDefault(false)
+    }
+
+    fun clear() {
+        uaByHostOrId.clear()
     }
 
     private fun extractKey(url: String): String = runCatching {
@@ -89,9 +111,9 @@ class YouTubeChunkedDataSource(
         originalSpec = dataSpec
         val url = dataSpec.uri.toString()
         val isGoogleVideo = url.contains("googlevideo.com/videoplayback", ignoreCase = true)
-        val isLiveHls = url.contains(".m3u8", ignoreCase = true) || url.contains("manifest.googlevideo.com", ignoreCase = true)
+        val isLiveHls = url.contains(".m3u8", ignoreCase = true) ||
+            url.contains("manifest.googlevideo.com", ignoreCase = true)
 
-        // Pass non-YouTube or HLS manifest requests straight through
         if (!isGoogleVideo || isLiveHls) {
             isChunkedMode = false
             val len = upstream.open(dataSpec)
@@ -106,7 +128,6 @@ class YouTubeChunkedDataSource(
         requestNumber = 0
         totalLength = extractClenFromUri(dataSpec.uri)
 
-        // Open first 512 KB slice
         openNextChunkWithRetry()
 
         return when {
@@ -148,7 +169,6 @@ class YouTubeChunkedDataSource(
                 if (bytesRead == C.RESULT_END_OF_INPUT) {
                     closeUpstreamQuietly()
                     chunkBytesRemaining = 0L
-                    // If we haven't reached totalLength yet, YouTube closed the chunk early — advance seamlessly
                     if (totalLength > 0L && currentPos < totalLength) {
                         attempts++
                         continue
@@ -225,7 +245,6 @@ class YouTubeChunkedDataSource(
             } catch (httpErr: HttpDataSource.InvalidResponseCodeException) {
                 lastError = httpErr
                 if ((httpErr.responseCode == 400 || httpErr.responseCode == 403) && useQueryRange) {
-                    // Fallback from ?range= query param to standard HTTP Range header
                     useQueryRange = false
                     continue
                 }
