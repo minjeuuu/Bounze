@@ -134,7 +134,7 @@ data class PcmAudioClip(
     }
 
     override fun hashCode(): Int {
-        var result = samples.hashCode()
+        var result = samples.contentHashCode()
         result = 31 * result + sampleRate
         result = 31 * result + rmsLevel.hashCode()
         return result
@@ -198,10 +198,6 @@ object AcousticSignalConditioner {
         }
     }
 
-    /**
-     * Estimates Signal-to-Noise Ratio (dB) by comparing the 90th-percentile frame RMS
-     * against the 15th-percentile noise-floor frame RMS.
-     */
     fun estimateSnrDb(samples: FloatArray, frameSize: Int = 512): Float {
         if (samples.size < frameSize * 4) return 18f
         val frameCount = samples.size / frameSize
@@ -284,8 +280,6 @@ object AcousticSignalConditioner {
 
 /**
  * Lock-free circular PCM audio tap fed directly by OrngDspAudioProcessor.
- * Allows instant Shazam-like recognition of internal app audio (Radio, Live TV, Local Files)
- * without requiring microphone permission or picking up background room noise.
  */
 object AudioPcmTapBus {
     private const val CAPACITY = 48_000 * 14 // 14 seconds @ 48 kHz
@@ -373,8 +367,6 @@ object AudioPcmTapBus {
 
 /**
  * Adaptive Shazam-style Spectral Constellation, Musical Key & Pitch-Class Chromagram Fingerprinter.
- * Uses per-band adaptive thresholding (relative to band mean) so quiet, lo-fi, or noisy room
- * recordings produce dense, reliable time-frequency peak constellations.
  */
 object AcousticFingerprinter {
 
@@ -446,7 +438,6 @@ object AcousticFingerprinter {
             prevMag = mag
             fluxEnvelope[f] = spectralFlux
 
-            // Adaptive per-band local-maximum peak extraction
             val peaksInFrame = mutableListOf<Int>()
             for (b in 0 until bandBoundsHz.size - 1) {
                 val binStart = ((bandBoundsHz[b] * FFT_SIZE) / sr).toInt().coerceIn(3, half - 3)
@@ -476,7 +467,6 @@ object AcousticFingerprinter {
         val maxChroma = chroma.maxOrNull()?.takeIf { it > 0f } ?: 1f
         for (i in 0 until 12) chroma[i] /= maxChroma
 
-        // Combinatorial Shazam-style constellation landmark hashes (anchor -> target within +1..+14 frames)
         val landmarks = mutableListOf<SpectralLandmarkHash>()
         for (t1 in framePeaks.indices) {
             val anchors = framePeaks[t1]
@@ -646,7 +636,7 @@ object AcousticFingerprinter {
 object LocalLibraryFingerprintCache {
 
     private val trackFingerprints = ConcurrentHashMap<String, List<AcousticFingerprint>>()
-    private val sampleOffsets = floatArrayOf(0.15f, 0.40f, 0.70f)
+    private val sampleOffsets: List<Float> = listOf(0.15f, 0.40f, 0.70f)
 
     fun clear() {
         trackFingerprints.clear()
@@ -803,7 +793,6 @@ object LocalLibraryFingerprintCache {
 
 /**
  * Full Shazam-style Song Identification Orchestrator for BOUNZE!
- * Supports published releases, radio broadcasts, local/unpublished demos, and lyric-snippet search.
  */
 object BounzeSongDetector {
 
@@ -843,10 +832,6 @@ object BounzeSongDetector {
     fun hasMicrophonePermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    /**
-     * Records a 6-second clip from the device microphone (16 kHz 16-bit mono PCM)
-     * with DC removal, 85 Hz rumble filter, and RMS auto-gain normalization.
-     */
     suspend fun captureMicrophoneClip(
         context: Context,
         durationMs: Long = 6_000L,
@@ -921,10 +906,6 @@ object BounzeSongDetector {
         PcmAudioClip(samples = normalized, sampleRate = sampleRate, rmsLevel = rms, snrDb = snrDb)
     }
 
-    /**
-     * Identifies an unpublished, live, or cover song from a few heard lyric words or title fragments
-     * by racing YouTube Music (catches unreleased/indie uploads) + Apple/Deezer metadata in parallel.
-     */
     suspend fun identifyByLyricSnippet(
         heardWords: String,
         localTracks: List<TrackEntity> = emptyList()
@@ -975,15 +956,6 @@ object BounzeSongDetector {
         combined.distinctBy { "${it.title.lowercase(Locale.US)}|${it.artist.lowercase(Locale.US)}" }
     }
 
-    /**
-     * Runs the complete Shazam-like identification pipeline:
-     * 1. Inspects active radio ICY metadata if streaming a live radio URL.
-     * 2. Captures 6s of PCM audio and builds an Adaptive Spectral Constellation Fingerprint.
-     * 3. Checks 3-window Offline Local Library Constellation Match (finds unpublished/local tracks).
-     * 4. Queries online audio recognition (AudD) using the conditioned WAV audio clip.
-     * 5. Concurrently enriches with 3000x3000 cover art, ISRC/Credits, Synced Lyrics, AND a
-     *    playable YouTube Music video ID (so even unreleased/indie matches play immediately).
-     */
     suspend fun identifySong(
         context: Context,
         source: DetectorAudioSource,
@@ -1040,7 +1012,6 @@ object BounzeSongDetector {
         var confidence = if (icyParsedTitle.isNotBlank()) 98 else 92
         var matchedLocalId: String? = null
 
-        // Offline 3-window local library constellation match (catches unpublished demos & local files)
         if (fingerprint != null && localTracks.isNotEmpty()) {
             val localHit = LocalLibraryFingerprintCache.matchAgainstLocalLibrary(
                 context = context,
@@ -1063,7 +1034,6 @@ object BounzeSongDetector {
             }
         }
 
-        // Online acoustic audio recognition via AudD
         if (clip != null) {
             val wavBytes = encodeMonoPcmToWav(clip.samples, clip.sampleRate)
             val auddMatch = recognizeViaAudD(wavBytes, auddApiToken)
@@ -1094,7 +1064,6 @@ object BounzeSongDetector {
             }?.id
         }
 
-        // Enrich concurrently with 3000x3000 Cover Art, Credits, Synced Lyrics & YouTube Music Video ID
         onPhaseChange(DetectorPhase.ENRICHING)
 
         val (artMatches, credits, lyrics, ytMatch) = coroutineScope {
