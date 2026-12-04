@@ -100,13 +100,13 @@ object StreamUrlRefreshRegistry {
 
 /**
  * High-Speed, Anti-Throttle, Unlimited-Length YouTube DataSource:
- * - Uses YouTube's native `&range=start-end&rn=N` burst requests FIRST on `googlevideo.com/videoplayback`
- *   to bypass YouTube's 30 KB/s full-stream throttle (instant playback, zero nonstop buffering).
- * - Automatically falls back to standard HTTP `Range: bytes=start-end` if a CDN node returns 400/403/416.
- * - Zero cap on total chunks, total file size, or total playback duration: retry & refresh counters
- *   reset whenever playback advances by >= 4 KB.
- * - Adapts chunk window dynamically (1.5 MB -> 4 MB on fast links, 512 KB after a drop) and
- *   transparently refreshes expired/403 URLs at the exact byte offset via [StreamUrlRefreshRegistry].
+ * - Uses standard HTTP `Range: bytes=start-end` FIRST (never mutates signed query params and
+ *   receives `206 Partial Content` + exact `Content-Range` total length).
+ * - Automatically flips to `&range=start-end&rn=N` if a CDN node rejects HTTP Range headers.
+ * - Zero cap on total chunks, total file size, or total playback duration: retry & refresh
+ *   counters reset automatically whenever playback advances by >= 4 KB.
+ * - Adapts chunk window dynamically (1 MB -> 2 MB on fast links, 512 KB after a drop) and
+ *   transparently refreshes expired/403 URLs at the exact byte offset.
  */
 @OptIn(UnstableApi::class)
 class YouTubeChunkedDataSource(
@@ -114,9 +114,9 @@ class YouTubeChunkedDataSource(
 ) : DataSource {
 
     companion object {
-        private const val INITIAL_CHUNK_BYTES = 1536L * 1024L // 1.5 MB fast-start anti-throttle burst
-        private const val MIN_CHUNK_BYTES = 512L * 1024L      // 512 KB recovery window after a drop
-        private const val MAX_CHUNK_BYTES = 4096L * 1024L     // 4 MB high-throughput window
+        private const val INITIAL_CHUNK_BYTES = 1024L * 1024L // 1 MB fast-start window
+        private const val MIN_CHUNK_BYTES = 512L * 1024L      // 512 KB recovery window
+        private const val MAX_CHUNK_BYTES = 2048L * 1024L     // 2 MB high-throughput window
         private const val MAX_CONSECUTIVE_OPEN_RETRIES = 6
         private const val MAX_CONSECUTIVE_ZERO_PROGRESS_EOFS = 3
         private const val MAX_REFRESHES_AT_SAME_OFFSET = 3
@@ -134,7 +134,7 @@ class YouTubeChunkedDataSource(
     private var originalSpec: DataSpec? = null
     private var activeUrl: String = ""
     private var isManagedGoogleVideo = false
-    private var useQueryRange = true // YouTube &range= bypasses googlevideo.com full-stream throttling
+    private var useQueryRange = false // HTTP Range header FIRST to preserve signed URLs
     private var totalLength = C.LENGTH_UNSET.toLong()
     private var currentPos = 0L
     private var lastHealthyPos = 0L
@@ -169,7 +169,7 @@ class YouTubeChunkedDataSource(
         }
 
         isManagedGoogleVideo = true
-        useQueryRange = true
+        useQueryRange = false
         currentPos = dataSpec.position.coerceAtLeast(0L)
         lastHealthyPos = currentPos
         remainingRequested = dataSpec.length
@@ -233,7 +233,7 @@ class YouTubeChunkedDataSource(
                     } else {
                         cleanChunksInRow++
                         if (cleanChunksInRow >= 3 && activeChunkSizeBytes < MAX_CHUNK_BYTES) {
-                            activeChunkSizeBytes = (activeChunkSizeBytes + 512L * 1024L).coerceAtMost(MAX_CHUNK_BYTES)
+                            activeChunkSizeBytes = (activeChunkSizeBytes + 256L * 1024L).coerceAtMost(MAX_CHUNK_BYTES)
                         }
                     }
 
@@ -246,7 +246,6 @@ class YouTubeChunkedDataSource(
                         consecutiveZeroProgressEofs++
                     }
 
-                    // If totalLength is unknown and we got zero bytes on a fresh open, treat as real EOF
                     if (totalLength == C.LENGTH_UNSET.toLong() && consecutiveZeroProgressEofs >= 2) {
                         return C.RESULT_END_OF_INPUT
                     }
@@ -351,12 +350,11 @@ class YouTubeChunkedDataSource(
                 lastError = httpErr
                 when (httpErr.responseCode) {
                     403, 410 -> {
-                        if (useQueryRange) {
-                            // First try switching to HTTP Range header (preserves strict URL signature)
-                            useQueryRange = false
+                        if (refreshesAtCurrentOffset < MAX_REFRESHES_AT_SAME_OFFSET && tryRefreshActiveUrl()) {
                             continue
                         }
-                        if (refreshesAtCurrentOffset < MAX_REFRESHES_AT_SAME_OFFSET && tryRefreshActiveUrl()) {
+                        if (!useQueryRange) {
+                            useQueryRange = true
                             continue
                         }
                     }
@@ -396,7 +394,7 @@ class YouTubeChunkedDataSource(
         if (!refreshed.isNullOrBlank() && refreshed != activeUrl) {
             activeUrl = refreshed
             refreshesAtCurrentOffset++
-            useQueryRange = true
+            useQueryRange = false
             val newClen = extractClenFromUri(Uri.parse(refreshed))
             if (newClen > 0L) totalLength = newClen
             return true
