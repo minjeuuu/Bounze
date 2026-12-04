@@ -543,6 +543,55 @@
                 android:resource="@xml/widget_bookshelf_info" />
         </receiver>
 
+    
+        <receiver
+            android:name="com.example.orng.widgets.CdJewelCaseWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! CD Jewel Discman">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_cd_jewel_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.WalkmanDeckWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Retro Walkman TPS">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_walkman_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.FrostedPillWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Frosted Glass Pill">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_frosted_pill_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.orng.widgets.KaraokeStageWidgetReceiver"
+            android:exported="true"
+            android:label="BOUNZE! Karaoke Lyric Stage">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_karaoke_stage_info" />
+        </receiver>
+
     </application>
 
 </manifest>

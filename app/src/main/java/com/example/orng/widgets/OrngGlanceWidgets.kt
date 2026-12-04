@@ -205,7 +205,11 @@ object WidgetPickerPreviewPublisher {
         LyricsWidgetReceiver::class.java to "LIVE_LYRICS",
         LyricPosterWidgetReceiver::class.java to "LYRIC_POSTER",
         CompanionTimerWidgetReceiver::class.java to "COMPANION_TIMER",
-        MiniBookshelfWidgetReceiver::class.java to "MINI_BOOKSHELF"
+        MiniBookshelfWidgetReceiver::class.java to "MINI_BOOKSHELF",
+        CdJewelCaseWidgetReceiver::class.java to "CD_JEWEL_CASE",
+        WalkmanDeckWidgetReceiver::class.java to "WALKMAN_DECK",
+        FrostedPillWidgetReceiver::class.java to "FROSTED_PILL",
+        KaraokeStageWidgetReceiver::class.java to "KARAOKE_STAGE"
     )
 
     suspend fun publishAllPreviews(
@@ -254,8 +258,16 @@ object WidgetSyncManager {
             CandyBentoGlanceWidget::class.java to CandyBentoGlanceWidget(),
             LyricsGlanceWidget::class.java to LyricsGlanceWidget(),
             LyricPosterGlanceWidget::class.java to LyricPosterGlanceWidget(),
+            CdJewelCaseGlanceWidget(),
+            WalkmanDeckGlanceWidget(),
+            FrostedPillGlanceWidget(),
+            KaraokeStageGlanceWidget(),
             CompanionTimerGlanceWidget::class.java to CompanionTimerGlanceWidget(),
-            MiniBookshelfGlanceWidget::class.java to MiniBookshelfGlanceWidget()
+            MiniBookshelfGlanceWidget::class.java to MiniBookshelfGlanceWidget(),
+            CdJewelCaseGlanceWidget::class.java to CdJewelCaseGlanceWidget(),
+            WalkmanDeckGlanceWidget::class.java to WalkmanDeckGlanceWidget(),
+            FrostedPillGlanceWidget::class.java to FrostedPillGlanceWidget(),
+            KaraokeStageGlanceWidget::class.java to KaraokeStageGlanceWidget()
         )
     }
 
@@ -1500,72 +1512,121 @@ object BounzeWidgetArtRenderer {
         c.drawCircle(fillRect.right, railRect.centerY(), railH * 0.72f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
     }
 
-    // 3. Click-Wheel Tall (IPOD_CLASSIC)
+    // 3. Photorealistic Anodized Aluminum iPod Classic (IPOD_CLASSIC)
     private fun drawIpodClassic(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
-        val shell = 0xFFF3F4F8.toInt()
-        val ink = 0xFF181A24.toInt()
-        val lcdBg = 0xFFDCEBF7.toInt()
-        val blueAcc = 0xFF3300FF.toInt()
-        val stroke = m.dp(2.4f)
+        val ink = 0xFF141821.toInt()
+        val bezelDark = 0xFF0E1117.toInt()
+        val stroke = m.dp(2.0f)
 
         val outer = safeOuterRect(m, stroke)
-        drawBrutalCard(c, outer, m.cornerPx, shell, ink, stroke)
+        // Brushed Anodized Aluminum metallic gradient body
+        val aluGrad = LinearGradient(
+            outer.left, outer.top, outer.right, outer.bottom,
+            intArrayOf(0xFFF6F7FA.toInt(), 0xFFE2E6EE.toInt(), 0xFFCDD4DF.toInt(), 0xFFB8C0CE.toInt()),
+            floatArrayOf(0f, 0.35f, 0.72f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = aluGrad })
+        // Specular metallic top highlight + chamfered border
+        val rimRect = RectF(outer.left + m.dp(1.5f), outer.top + m.dp(1.5f), outer.right - m.dp(1.5f), outer.bottom - m.dp(1.5f))
+        c.drawRoundRect(rimRect, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x88FFFFFF.toInt(); style = Paint.Style.STROKE; strokeWidth = m.dp(1.2f)
+        })
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF6B7280.toInt(); style = Paint.Style.STROKE; strokeWidth = stroke
+        })
 
-        val pad = m.dp(12f)
-        val lcdH = (outer.height() * 0.37f).coerceAtLeast(m.dp(74f))
-        val lcdRect = RectF(outer.left + pad, outer.top + pad, outer.right - pad, outer.top + pad + lcdH)
-        drawBrutalCard(c, lcdRect, m.dp(10f), lcdBg, ink, m.dp(2f))
+        // Recessed Glossy Black Bezel + Classic iPod LCD Screen
+        val pad = m.dp(11f)
+        val lcdH = (outer.height() * 0.40f).coerceAtLeast(m.dp(78f))
+        val bezelRect = RectF(outer.left + pad, outer.top + pad, outer.right - pad, outer.top + pad + lcdH)
+        c.drawRoundRect(bezelRect, m.dp(9f), m.dp(9f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bezelDark })
 
-        val lcdPad = m.dp(8f)
-        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.5f); color = blueAcc }
-        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(12.5f); color = ink }
-        val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(9.5f); color = 0xFF475166.toInt() }
+        val inset = m.dp(3.2f)
+        val lcdRect = RectF(bezelRect.left + inset, bezelRect.top + inset, bezelRect.right - inset, bezelRect.bottom - inset)
+        val lcdGrad = LinearGradient(
+            lcdRect.left, lcdRect.top, lcdRect.left, lcdRect.bottom,
+            0xFFF8FBFF.toInt(), 0xFFE2ECF8.toInt(), Shader.TileMode.CLAMP
+        )
+        c.drawRoundRect(lcdRect, m.dp(6.5f), m.dp(6.5f), Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = lcdGrad })
 
-        drawEllipsizedText(c, if (st.isPlaying) "▶ NOW PLAYING" else "❚❚ PAUSED", lcdRect.left + lcdPad, lcdRect.top + m.dp(14f), lcdRect.width() - lcdPad * 2f, tagTp)
+        // Classic iPod Status Bar (top gloss blue/silver strip + battery)
+        val statusH = m.dp(16f)
+        val statusRect = RectF(lcdRect.left, lcdRect.top, lcdRect.right, lcdRect.top + statusH)
+        val statusGrad = LinearGradient(
+            statusRect.left, statusRect.top, statusRect.left, statusRect.bottom,
+            0xFFD8E6F7.toInt(), 0xFFB3CAE6.toInt(), Shader.TileMode.CLAMP
+        )
+        c.save()
+        val lcdClip = Path().apply { addRoundRect(lcdRect, m.dp(6.5f), m.dp(6.5f), Path.Direction.CW) }
+        c.clipPath(lcdClip)
+        c.drawRect(statusRect, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = statusGrad })
+        c.drawLine(statusRect.left, statusRect.bottom, statusRect.right, statusRect.bottom, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF8FA8C8.toInt(); strokeWidth = m.dp(0.9f)
+        })
+        c.restore()
 
-        val pBarH = m.dp(6f)
+        val statusTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(7.8f); color = 0xFF0F172A.toInt() }
+        c.drawText(if (st.isPlaying) "▶ Now Playing" else "❚❚ Paused", lcdRect.left + m.dp(6f), statusRect.centerY() + m.dp(2.8f), statusTp)
+
+        // Realistic green battery glyph on top-right of LCD
+        val battW = m.dp(15f); val battH = m.dp(7.5f)
+        val battR = RectF(lcdRect.right - m.dp(7f) - battW, statusRect.centerY() - battH / 2f, lcdRect.right - m.dp(7f), statusRect.centerY() + battH / 2f)
+        c.drawRoundRect(battR, m.dp(1.5f), m.dp(1.5f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF16A34A.toInt() })
+        c.drawRoundRect(battR, m.dp(1.5f), m.dp(1.5f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1E293B.toInt(); style = Paint.Style.STROKE; strokeWidth = m.dp(0.9f) })
+
+        // Album Art + Track Metadata inside LCD
+        val lcdPad = m.dp(6.5f)
+        val pBarH = m.dp(5.5f)
         val pRect = RectF(lcdRect.left + lcdPad, lcdRect.bottom - lcdPad - pBarH, lcdRect.right - lcdPad, lcdRect.bottom - lcdPad)
-        val midTop = lcdRect.top + m.dp(20f)
+        val midTop = statusRect.bottom + m.dp(5f)
         val midBot = pRect.top - m.dp(6f)
-        val midH = (midBot - midTop).coerceAtLeast(m.dp(26f))
+        val midH = (midBot - midTop).coerceAtLeast(m.dp(28f))
 
-        val miniArt = min(m.dp(36f), midH)
+        val miniArt = min(m.dp(42f), midH)
         val artRect = RectF(lcdRect.left + lcdPad, midTop + (midH - miniArt) * 0.5f, lcdRect.left + lcdPad + miniArt, midTop + (midH + miniArt) * 0.5f)
-        drawRoundedArtwork(context, c, artRect, m.dp(5f), st, ink, m.dp(1.4f))
+        drawRoundedArtwork(context, c, artRect, m.dp(4f), st, 0xFF334155.toInt(), m.dp(1f))
 
         val tx = artRect.right + m.dp(7f)
         val tw = (lcdRect.right - lcdPad - tx).coerceAtLeast(m.dp(24f))
-        drawEllipsizedText(c, st.title, tx, artRect.centerY() - m.dp(2f), tw, titleTp)
-        drawEllipsizedText(c, st.artist, tx, artRect.centerY() + m.dp(11f), tw, artistTp)
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(11.5f); color = 0xFF0F172A.toInt() }
+        val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(9.2f); color = 0xFF475569.toInt() }
+        drawEllipsizedText(c, st.title, tx, artRect.centerY() - m.dp(3f), tw, titleTp)
+        drawEllipsizedText(c, st.artist, tx, artRect.centerY() + m.dp(10f), tw, artistTp)
 
-        drawBrutalCard(c, pRect, pBarH / 2f, android.graphics.Color.WHITE, ink, m.dp(1.1f))
-        c.drawRoundRect(
-            RectF(pRect.left + m.dp(1f), pRect.top + m.dp(1f), pRect.left + (pRect.width() - m.dp(2f)) * st.progressFrac.coerceIn(0.12f, 1f), pRect.bottom - m.dp(1f)),
-            pBarH / 2f, pBarH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = blueAcc }
-        )
+        // Classic glossy blue iPod scrubber bar
+        c.drawRoundRect(pRect, pBarH / 2f, pBarH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFCBD5E1.toInt() })
+        val fillW = (pRect.width() * st.progressFrac.coerceIn(0.08f, 1f)).coerceAtLeast(pBarH)
+        val blueGrad = LinearGradient(pRect.left, pRect.top, pRect.left, pRect.bottom, 0xFF60A5FA.toInt(), 0xFF2563EB.toInt(), Shader.TileMode.CLAMP)
+        c.drawRoundRect(RectF(pRect.left, pRect.top, pRect.left + fillW, pRect.bottom), pBarH / 2f, pBarH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = blueGrad })
 
-        val wheelTop = lcdRect.bottom + m.dp(10f)
+        // Tactile Recessed Click Wheel
+        val wheelTop = bezelRect.bottom + m.dp(10f)
         val wheelBot = outer.bottom - pad
-        val wheelR = min((outer.width() - pad * 2f) * 0.43f, (wheelBot - wheelTop) * 0.46f)
+        val wheelR = min((outer.width() - pad * 2f) * 0.44f, (wheelBot - wheelTop) * 0.47f)
         val cx = outer.centerX()
         val cy = (wheelTop + wheelBot) * 0.5f
 
-        c.drawCircle(cx + m.dp(2.5f), cy + m.dp(2.5f), wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
-        c.drawCircle(cx, cy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
-        c.drawCircle(cx, cy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = m.dp(2.2f) })
+        // Subtle recessed ring shadow
+        c.drawCircle(cx, cy + m.dp(1.2f), wheelR + m.dp(1.2f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26000000 })
+        val wheelGrad = LinearGradient(cx - wheelR, cy - wheelR, cx + wheelR, cy + wheelR, 0xFFFFFFFF.toInt(), 0xFFEFF2F7.toInt(), Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = wheelGrad })
+        c.drawCircle(cx, cy, wheelR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFCBD5E1.toInt(); style = Paint.Style.STROKE; strokeWidth = m.dp(1.4f) })
 
-        val centerR = wheelR * 0.36f
-        c.drawCircle(cx, cy, centerR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD8DDF0.toInt() })
-        c.drawCircle(cx, cy, centerR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = m.dp(1.8f) })
+        // Metallic Center Select Button
+        val centerR = wheelR * 0.35f
+        val centerGrad = LinearGradient(cx - centerR, cy - centerR, cx + centerR, cy + centerR, 0xFFD2D8E2.toInt(), 0xFFF1F5F9.toInt(), Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, centerR, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = centerGrad })
+        c.drawCircle(cx, cy, centerR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF94A3B8.toInt(); style = Paint.Style.STROKE; strokeWidth = m.dp(1.2f) })
 
-        val wheelTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.5f); color = ink }
-        drawEllipsizedText(c, "MENU", cx, cy - wheelR * 0.62f, wheelR, wheelTp, centered = true)
-        drawEllipsizedText(c, if (st.isPlaying) "II" else "OK", cx, cy + m.dp(3f), centerR * 1.8f, wheelTp, centered = true)
-        drawTransportIcon(c, "PREV", cx - wheelR * 0.68f, cy, wheelR * 0.13f, ink)
-        drawTransportIcon(c, "NEXT", cx + wheelR * 0.68f, cy, wheelR * 0.13f, ink)
-        drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", cx, cy + wheelR * 0.68f, wheelR * 0.13f, ink)
+        val wheelIconColor = 0xFF64748B.toInt()
+        val wheelTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.2f); color = wheelIconColor }
+        drawEllipsizedText(c, "MENU", cx, cy - wheelR * 0.64f, wheelR, wheelTp, centered = true)
+        drawTransportIcon(c, "PREV", cx - wheelR * 0.68f, cy, wheelR * 0.12f, wheelIconColor)
+        drawTransportIcon(c, "NEXT", cx + wheelR * 0.68f, cy, wheelR * 0.12f, wheelIconColor)
+        drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", cx, cy + wheelR * 0.68f, wheelR * 0.12f, wheelIconColor)
     }
 
     // 4. Click-Wheel Wide (IPOD_MEDIUM)
@@ -2144,6 +2205,143 @@ object BounzeWidgetArtRenderer {
             drawEllipsizedText(c, label, rect.centerX(), rect.centerY() + m.dp(7f), rect.width() - m.dp(8f), spineTp, centered = true)
         }
     }
+
+    // 16. CD Jewel Case / Discman (CD_JEWEL_CASE)
+    private fun drawCdJewelCase(
+        context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
+    ) {
+        val cyan = 0xFF7CD4FF.toInt()
+        val lime = 0xFFCCFF00.toInt()
+        val stroke = m.dp(2.2f)
+        val outer = safeOuterRect(m, stroke)
+        val bgGrad = LinearGradient(outer.left, outer.top, outer.right, outer.bottom, 0xFF1E2436.toInt(), 0xFF0E111B.toInt(), Shader.TileMode.CLAMP)
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = bgGrad })
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cyan; style = Paint.Style.STROKE; strokeWidth = stroke })
+
+        val pad = m.dp(13f)
+        val discR = min(m.dp(42f), (outer.height() - pad * 2f) * 0.48f)
+        val cx = outer.left + pad + discR
+        val cy = outer.centerY()
+        val rot = if (st.isPlaying) (((st.revision * 32f) + (st.progressFrac * 900f)) % 360f) else 0f
+
+        c.save()
+        c.rotate(rot, cx, cy)
+        val holo = SweepGradient(
+            cx, cy,
+            intArrayOf(0xFFE0F7FF.toInt(), 0xFFFFB3E6.toInt(), 0xFFCCFF00.toInt(), 0xFF7CD4FF.toInt(), 0xFFE0F7FF.toInt()),
+            null
+        )
+        c.drawCircle(cx, cy, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = holo })
+        c.drawCircle(cx, cy, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAAFFFFFF.toInt(); style = Paint.Style.STROKE; strokeWidth = m.dp(1.5f) })
+        c.drawCircle(cx, cy, discR * 0.34f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFFFFF })
+        c.drawCircle(cx, cy, discR * 0.16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0E111B.toInt() })
+        c.restore()
+
+        val btnR = min(m.dp(20f), (outer.height() - pad * 2f) * 0.38f)
+        val btnCx = outer.right - pad - btnR
+        c.drawCircle(btnCx, cy, btnR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lime })
+        drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", btnCx, cy, btnR * 0.45f, 0xFF111111.toInt())
+
+        val tx = cx + discR + m.dp(12f)
+        val tw = (btnCx - btnR - m.dp(10f) - tx).coerceAtLeast(m.dp(36f))
+        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.2f); color = cyan }
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14.5f); color = android.graphics.Color.WHITE }
+        val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10.5f); color = 0xFFCBD5E1.toInt() }
+        drawEllipsizedText(c, "COMPACT DISC · 24-BIT", tx, cy - m.dp(14f), tw, tagTp)
+        drawEllipsizedText(c, st.title, tx, cy + m.dp(5f), tw, titleTp)
+        drawEllipsizedText(c, st.artist, tx, cy + m.dp(20f), tw, artistTp)
+    }
+
+    // 17. Retro Walkman TPS Deck (WALKMAN_DECK)
+    private fun drawWalkmanDeck(
+        context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
+    ) {
+        val silver = 0xFFCBD5E1.toInt()
+        val cyan = 0xFF38BDF8.toInt()
+        val stroke = m.dp(2.4f)
+        val outer = safeOuterRect(m, stroke)
+        val blueGrad = LinearGradient(outer.left, outer.top, outer.left, outer.bottom, 0xFF1E3A8A.toInt(), 0xFF0F172A.toInt(), Shader.TileMode.CLAMP)
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = blueGrad })
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = silver; style = Paint.Style.STROKE; strokeWidth = stroke })
+
+        val pad = m.dp(13f)
+        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.5f); color = silver }
+        c.drawText("STEREO WALKMAN · TPS", outer.left + pad, outer.top + pad + m.dp(9f), tagTp)
+        // Red BATT LED
+        c.drawCircle(outer.right - pad - m.dp(4f), outer.top + pad + m.dp(6f), m.dp(3.5f), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (st.isPlaying) 0xFF22C55E.toInt() else 0xFFEF4444.toInt()
+        })
+
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14.5f); color = android.graphics.Color.WHITE }
+        drawEllipsizedText(c, "${st.title} — ${st.artist}", outer.left + pad, outer.centerY() + m.dp(4f), outer.width() - pad * 2f, titleTp)
+
+        val deckH = m.dp(26f)
+        val deckRect = RectF(outer.left + pad, outer.bottom - pad - deckH, outer.right - pad, outer.bottom - pad)
+        drawBrutalCard(c, deckRect, m.dp(7f), 0xFF090D16.toInt(), silver, m.dp(1.4f))
+        val stTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(9.5f); color = cyan }
+        drawEllipsizedText(c, if (st.isPlaying) "◎  TAPE PLAYING ▸  ◎" else "◎  TAPE PAUSED ❚❚  ◎", deckRect.centerX(), deckRect.centerY() + m.dp(3.5f), deckRect.width() - m.dp(10f), stTp, centered = true)
+    }
+
+    // 18. Frosted Glass Studio Pill (FROSTED_PILL)
+    private fun drawFrostedPill(
+        context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
+    ) {
+        val lime = st.themeAccent.toArgb()
+        val stroke = m.dp(1.8f)
+        val outer = safeOuterRect(m, stroke)
+        drawBrutalCard(c, outer, m.cornerPx, 0xE6141622.toInt(), 0x55FFFFFF, stroke)
+
+        val pad = m.dp(13f)
+        val railH = m.dp(5f)
+        val railRect = RectF(outer.left + pad, outer.bottom - pad - railH, outer.right - pad, outer.bottom - pad)
+        val topH = (railRect.top - outer.top - pad - m.dp(8f)).coerceAtLeast(m.dp(34f))
+        val artSize = min(m.dp(50f), topH)
+        val artRect = RectF(outer.left + pad, outer.top + pad + (topH - artSize) * 0.5f, outer.left + pad + artSize, outer.top + pad + (topH + artSize) * 0.5f)
+        drawRoundedArtwork(context, c, artRect, m.dp(12f), st, 0x66FFFFFF, m.dp(1.2f))
+
+        val cy = artRect.centerY()
+        val playX = outer.right - pad - m.dp(34f)
+        drawTransportIcon(c, "PREV", playX - m.dp(26f), cy, m.dp(8.5f), 0xCCFFFFFF.toInt())
+        c.drawCircle(playX, cy, m.dp(15f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lime })
+        drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", playX, cy, m.dp(7.5f), 0xFF111111.toInt())
+        drawTransportIcon(c, "NEXT", playX + m.dp(26f), cy, m.dp(8.5f), 0xCCFFFFFF.toInt())
+
+        val tx = artRect.right + m.dp(10f)
+        val tw = (playX - m.dp(38f) - tx).coerceAtLeast(m.dp(36f))
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14f); color = android.graphics.Color.WHITE }
+        val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10.5f); color = 0xFF94A3B8.toInt() }
+        drawEllipsizedText(c, st.title, tx, cy - m.dp(3f), tw, titleTp)
+        drawEllipsizedText(c, st.artist, tx, cy + m.dp(12f), tw, artistTp)
+
+        c.drawRoundRect(railRect, railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF })
+        c.drawRoundRect(RectF(railRect.left, railRect.top, railRect.left + railRect.width() * st.progressFrac.coerceIn(0.08f, 1f), railRect.bottom), railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lime })
+    }
+
+    // 19. Karaoke Lyric Stage (KARAOKE_STAGE)
+    private fun drawKaraokeStage(
+        context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
+    ) {
+        val pink = 0xFFFF9DE2.toInt()
+        val stroke = m.dp(2.4f)
+        val outer = safeOuterRect(m, stroke)
+        val grad = LinearGradient(outer.left, outer.top, outer.right, outer.bottom, 0xFF241438.toInt(), 0xFF0E0F18.toInt(), Shader.TileMode.CLAMP)
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = grad })
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pink; style = Paint.Style.STROKE; strokeWidth = stroke })
+
+        val pad = m.dp(13f)
+        val hdrTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.8f); color = pink }
+        val hdrY = outer.top + pad + m.dp(9f)
+        drawEllipsizedText(c, "KARAOKE STAGE · ${st.title.uppercase(Locale.US)}", outer.left + pad, hdrY, outer.width() - pad * 2f, hdrTp)
+
+        val lrcTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14.5f); color = android.graphics.Color.WHITE }
+        drawWrappedLines(c, st.lyricCurrent, outer.left + pad, hdrY + m.dp(10f), outer.width() - pad * 2f, if (m.isCompactHeight) 1 else 2, lrcTp, m.dp(4f))
+
+        if (st.lyricNext.isNotBlank() && !m.isCompactHeight) {
+            val nextTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10f); color = 0x99FFFFFF.toInt() }
+            drawEllipsizedText(c, st.lyricNext, outer.left + pad, outer.bottom - pad - m.dp(2f), outer.width() - pad * 2f, nextTp)
+        }
+    }
+
 }
 
 // =========================================================================
@@ -2436,4 +2634,53 @@ class CompanionTimerWidgetReceiver : GlanceAppWidgetReceiver() {
 
 class MiniBookshelfWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = MiniBookshelfGlanceWidget()
+}
+
+
+class CdJewelCaseGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
+        StudioSyncedGlanceBody("CD_JEWEL_CASE", WidgetHitLayout.RIGHT_PLAY_BUTTON)
+    }
+}
+
+class WalkmanDeckGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
+        StudioSyncedGlanceBody("WALKMAN_DECK", WidgetHitLayout.FULL_TOGGLE_PLAY)
+    }
+}
+
+class FrostedPillGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
+        StudioSyncedGlanceBody("FROSTED_PILL", WidgetHitLayout.BOTTOM_THREE_TRANSPORT)
+    }
+}
+
+class KaraokeStageGlanceWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
+        StudioSyncedGlanceBody("KARAOKE_STAGE", WidgetHitLayout.OPEN_APP_ONLY)
+    }
+}
+
+class CdJewelCaseWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = CdJewelCaseGlanceWidget()
+}
+
+class WalkmanDeckWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = WalkmanDeckGlanceWidget()
+}
+
+class FrostedPillWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = FrostedPillGlanceWidget()
+}
+
+class KaraokeStageWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = KaraokeStageGlanceWidget()
 }
