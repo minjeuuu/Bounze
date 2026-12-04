@@ -28,8 +28,8 @@ object StreamUserAgentRegistry {
         val key = extractKey(url)
         if (key.isNotBlank()) {
             uaByHostOrId[key] = userAgent
-            if (uaByHostOrId.size > 160) {
-                uaByHostOrId.keys.take(40).forEach { uaByHostOrId.remove(it) }
+            if (uaByHostOrId.size > 200) {
+                uaByHostOrId.keys.take(50).forEach { uaByHostOrId.remove(it) }
             }
         }
     }
@@ -61,7 +61,7 @@ object StreamUserAgentRegistry {
         uaByHostOrId.clear()
     }
 
-    private fun extractKey(url: String): String = runCatching {
+    internal fun extractKey(url: String): String = runCatching {
         val uri = Uri.parse(url)
         uri.getQueryParameter("id")
             ?: uri.getQueryParameter("ei")
@@ -70,10 +70,45 @@ object StreamUserAgentRegistry {
 }
 
 /**
- * Anti-Throttle Chunked DataSource for YouTube (`googlevideo.com/videoplayback`):
- * - Prevents the ~1-minute playback cutoff by slicing requests into 512 KB chunks.
- * - Automatically advances across chunk boundaries when the server closes a socket.
- * - Retries transient TCP resets / 5xx / 403 glitches per chunk without dropping playback.
+ * Optional mid-stream URL refresher registry.
+ * If `googlevideo.com` returns HTTP 403/410 mid-song (the classic ~55s cutoff),
+ * `YouTubeChunkedDataSource` calls this refresher to obtain a fresh signed URL
+ * and resumes seamlessly from the exact byte offset `currentPos`.
+ */
+object StreamUrlRefreshRegistry {
+    @Volatile
+    var onRefreshExpiredUrl: ((expiredUrl: String) -> String?)? = null
+
+    private val videoIdByUrlKey = ConcurrentHashMap<String, String>()
+
+    fun registerVideoId(url: String?, videoId: String?) {
+        if (url.isNullOrBlank() || videoId.isNullOrBlank()) return
+        val key = StreamUserAgentRegistry.extractKey(url)
+        if (key.isNotBlank()) {
+            videoIdByUrlKey[key] = videoId
+            if (videoIdByUrlKey.size > 200) {
+                videoIdByUrlKey.keys.take(50).forEach { videoIdByUrlKey.remove(it) }
+            }
+        }
+    }
+
+    fun resolveVideoId(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return videoIdByUrlKey[StreamUserAgentRegistry.extractKey(url)]
+    }
+
+    fun clear() {
+        videoIdByUrlKey.clear()
+    }
+}
+
+/**
+ * Anti-Throttle, Anti-Cutoff Chunked DataSource for YouTube (`googlevideo.com/videoplayback`):
+ * - Uses standard HTTP `Range: bytes=start-end` headers FIRST (never mutates signed query params).
+ * - Slices playback into 1 MB chunks to defeat YouTube's ~55-second connection throttle/drop.
+ * - Automatically flips to query `&range=` only if the CDN rejects HTTP Range headers (400/416).
+ * - Transparently refreshes expired/403 URLs mid-stream via [StreamUrlRefreshRegistry] and
+ *   resumes at the exact byte offset without stopping or resetting playback.
  */
 @OptIn(UnstableApi::class)
 class YouTubeChunkedDataSource(
@@ -81,8 +116,9 @@ class YouTubeChunkedDataSource(
 ) : DataSource {
 
     companion object {
-        private const val CHUNK_SIZE_BYTES = 512L * 1024L // 512 KB anti-throttle sweet spot
-        private const val MAX_CHUNK_RETRIES = 5
+        private const val CHUNK_SIZE_BYTES = 1024L * 1024L // 1 MB anti-throttle chunk
+        private const val MAX_CHUNK_RETRIES = 6
+        private const val MAX_EOF_CONTINUATIONS = 8
     }
 
     class Factory(
@@ -94,14 +130,16 @@ class YouTubeChunkedDataSource(
     }
 
     private var originalSpec: DataSpec? = null
+    private var activeUrl: String = ""
     private var isChunkedMode = false
-    private var useQueryRange = true
+    private var useQueryRange = false // HTTP Range header FIRST to preserve URL signature
     private var totalLength = C.LENGTH_UNSET.toLong()
     private var currentPos = 0L
     private var remainingRequested = C.LENGTH_UNSET.toLong()
     private var chunkBytesRemaining = 0L
     private var requestNumber = 0
     private var isUpstreamOpen = false
+    private var urlRefreshedCount = 0
 
     override fun addTransferListener(transferListener: TransferListener) {
         upstream.addTransferListener(transferListener)
@@ -109,10 +147,12 @@ class YouTubeChunkedDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         originalSpec = dataSpec
-        val url = dataSpec.uri.toString()
-        val isGoogleVideo = url.contains("googlevideo.com/videoplayback", ignoreCase = true)
-        val isLiveHls = url.contains(".m3u8", ignoreCase = true) ||
-            url.contains("manifest.googlevideo.com", ignoreCase = true)
+        activeUrl = dataSpec.uri.toString()
+        urlRefreshedCount = 0
+
+        val isGoogleVideo = activeUrl.contains("googlevideo.com/videoplayback", ignoreCase = true)
+        val isLiveHls = activeUrl.contains(".m3u8", ignoreCase = true) ||
+            activeUrl.contains("manifest.googlevideo.com", ignoreCase = true)
 
         if (!isGoogleVideo || isLiveHls) {
             isChunkedMode = false
@@ -122,7 +162,7 @@ class YouTubeChunkedDataSource(
         }
 
         isChunkedMode = true
-        useQueryRange = !url.contains("range=", ignoreCase = true)
+        useQueryRange = false
         currentPos = dataSpec.position
         remainingRequested = dataSpec.length
         requestNumber = 0
@@ -147,6 +187,7 @@ class YouTubeChunkedDataSource(
         if (totalLength > 0L && currentPos >= totalLength) return C.RESULT_END_OF_INPUT
 
         var attempts = 0
+        var eofContinuations = 0
         while (attempts < MAX_CHUNK_RETRIES) {
             if (!isUpstreamOpen || chunkBytesRemaining == 0L) {
                 if (totalLength > 0L && currentPos >= totalLength) {
@@ -170,8 +211,10 @@ class YouTubeChunkedDataSource(
                     closeUpstreamQuietly()
                     chunkBytesRemaining = 0L
                     if (totalLength > 0L && currentPos < totalLength) {
-                        attempts++
-                        continue
+                        eofContinuations++
+                        if (eofContinuations <= MAX_EOF_CONTINUATIONS) {
+                            continue
+                        }
                     }
                     return C.RESULT_END_OF_INPUT
                 }
@@ -191,12 +234,7 @@ class YouTubeChunkedDataSource(
                 chunkBytesRemaining = 0L
                 attempts++
                 if (attempts >= MAX_CHUNK_RETRIES) throw ioe
-                try {
-                    Thread.sleep(attempts * 300L)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    throw ioe
-                }
+                sleepBackoff(attempts * 250L, ioe)
             }
         }
         return C.RESULT_END_OF_INPUT
@@ -204,14 +242,18 @@ class YouTubeChunkedDataSource(
 
     private fun openNextChunkWithRetry() {
         val baseSpec = originalSpec ?: throw IOException("Missing DataSpec")
-        val baseUrl = baseSpec.uri.toString()
-        val ua = StreamUserAgentRegistry.resolveForUrl(baseUrl)
+
+        // Proactively refresh URL if it is about to expire
+        if (StreamUserAgentRegistry.isNearExpiry(activeUrl, bufferSec = 60L) && urlRefreshedCount < 2) {
+            tryRefreshActiveUrl()
+        }
 
         var lastError: IOException? = null
         for (attempt in 1..MAX_CHUNK_RETRIES) {
             closeUpstreamQuietly()
             val endByte = computeChunkEndByte()
             val expectedChunkLen = (endByte - currentPos + 1L).coerceAtLeast(1L)
+            val ua = StreamUserAgentRegistry.resolveForUrl(activeUrl)
 
             val headers = HashMap<String, String>(baseSpec.httpRequestHeaders).apply {
                 put("User-Agent", ua)
@@ -221,8 +263,9 @@ class YouTubeChunkedDataSource(
             }
 
             val chunkSpec = if (useQueryRange) {
-                val sep = if (baseUrl.contains("?")) "&" else "?"
-                val slicedUri = Uri.parse("$baseUrl${sep}range=$currentPos-$endByte&rn=${requestNumber++}")
+                val cleanBase = stripRangeParams(activeUrl)
+                val sep = if (cleanBase.contains("?")) "&" else "?"
+                val slicedUri = Uri.parse("$cleanBase${sep}range=$currentPos-$endByte&rn=${requestNumber++}")
                 baseSpec.buildUpon()
                     .setUri(slicedUri)
                     .setPosition(0L)
@@ -231,6 +274,7 @@ class YouTubeChunkedDataSource(
                     .build()
             } else {
                 baseSpec.buildUpon()
+                    .setUri(Uri.parse(activeUrl))
                     .setPosition(currentPos)
                     .setLength(expectedChunkLen)
                     .setHttpRequestHeaders(headers)
@@ -240,36 +284,66 @@ class YouTubeChunkedDataSource(
             try {
                 val openedLen = upstream.open(chunkSpec)
                 isUpstreamOpen = true
+                if (totalLength == C.LENGTH_UNSET.toLong()) {
+                    extractTotalLengthFromHeaders()?.let { totalLength = it }
+                }
                 chunkBytesRemaining = if (openedLen > 0L) openedLen else expectedChunkLen
                 return
             } catch (httpErr: HttpDataSource.InvalidResponseCodeException) {
                 lastError = httpErr
-                if ((httpErr.responseCode == 400 || httpErr.responseCode == 403) && useQueryRange) {
-                    useQueryRange = false
-                    continue
+                when (httpErr.responseCode) {
+                    403, 410 -> {
+                        if (urlRefreshedCount < 2 && tryRefreshActiveUrl()) {
+                            continue
+                        }
+                        if (!useQueryRange) {
+                            useQueryRange = true
+                            continue
+                        }
+                    }
+                    400, 416 -> {
+                        useQueryRange = !useQueryRange
+                        continue
+                    }
                 }
                 if (attempt < MAX_CHUNK_RETRIES) {
-                    try {
-                        Thread.sleep(attempt * 350L)
-                    } catch (_: InterruptedException) {
-                        Thread.currentThread().interrupt()
-                        throw httpErr
-                    }
+                    sleepBackoff(attempt * 300L, httpErr)
                 }
             } catch (ioe: IOException) {
                 lastError = ioe
                 if (attempt < MAX_CHUNK_RETRIES) {
-                    try {
-                        Thread.sleep(attempt * 350L)
-                    } catch (_: InterruptedException) {
-                        Thread.currentThread().interrupt()
-                        throw ioe
-                    }
+                    sleepBackoff(attempt * 300L, ioe)
                 }
             }
         }
         throw lastError ?: IOException("Failed to open YouTube stream chunk at offset $currentPos")
     }
+
+    private fun tryRefreshActiveUrl(): Boolean {
+        val refresher = StreamUrlRefreshRegistry.onRefreshExpiredUrl ?: return false
+        val refreshed = runCatching { refresher(activeUrl) }.getOrNull()
+        if (!refreshed.isNullOrBlank() && refreshed != activeUrl) {
+            activeUrl = refreshed
+            urlRefreshedCount++
+            val newClen = extractClenFromUri(Uri.parse(refreshed))
+            if (newClen > 0L) totalLength = newClen
+            return true
+        }
+        return false
+    }
+
+    private fun extractTotalLengthFromHeaders(): Long? = runCatching {
+        val contentRange = upstream.responseHeaders["Content-Range"]?.firstOrNull()
+            ?: upstream.responseHeaders["content-range"]?.firstOrNull()
+            ?: return@runCatching null
+        contentRange.substringAfter('/', "").trim().toLongOrNull()?.takeIf { it > 0L }
+    }.getOrNull()
+
+    private fun stripRangeParams(url: String): String =
+        url.replace(Regex("""([?&])(range|rn)=[^&]*"""), "$1")
+            .replace("?&", "?")
+            .replace("&&", "&")
+            .trimEnd('&', '?')
 
     private fun computeChunkEndByte(): Long {
         var end = currentPos + CHUNK_SIZE_BYTES - 1L
@@ -286,6 +360,15 @@ class YouTubeChunkedDataSource(
         uri.getQueryParameter("clen")?.toLongOrNull()?.takeIf { it > 0L } ?: C.LENGTH_UNSET.toLong()
     }.getOrDefault(C.LENGTH_UNSET.toLong())
 
+    private fun sleepBackoff(ms: Long, cause: IOException) {
+        try {
+            Thread.sleep(ms)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw cause
+        }
+    }
+
     private fun closeUpstreamQuietly() {
         if (isUpstreamOpen) {
             runCatching { upstream.close() }
@@ -293,15 +376,17 @@ class YouTubeChunkedDataSource(
         }
     }
 
-    override fun getUri(): Uri? = originalSpec?.uri ?: upstream.uri
+    override fun getUri(): Uri? = if (activeUrl.isNotBlank()) Uri.parse(activeUrl) else (originalSpec?.uri ?: upstream.uri)
 
     override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 
     override fun close() {
         closeUpstreamQuietly()
         originalSpec = null
+        activeUrl = ""
         isChunkedMode = false
         chunkBytesRemaining = 0L
         totalLength = C.LENGTH_UNSET.toLong()
+        urlRefreshedCount = 0
     }
 }
