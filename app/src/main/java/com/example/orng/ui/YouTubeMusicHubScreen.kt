@@ -1,7 +1,5 @@
 package com.example.orng.ui
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,9 +16,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,7 +52,6 @@ import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.orng.auth.GoogleAccountSnapshot
+import com.example.orng.auth.GoogleAuthManager
 import com.example.orng.auth.SavedYouTubeTrackDoc
 import com.example.orng.online.DownloadTaskProgress
 import com.example.orng.online.OfflineDownloadItem
@@ -123,6 +124,7 @@ fun YouTubeMusicHubScreen(
 ) {
     val context = LocalContext.current
     val tokens = LocalOrngTokens.current
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val scope = rememberCoroutineScope()
 
     var section by remember { mutableStateOf("MY_YT") }
@@ -139,7 +141,6 @@ fun YouTubeMusicHubScreen(
     var items by remember { mutableStateOf<List<YtMusicItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
 
-    // Real YouTube Music Personal Library State
     var personalLib by remember { mutableStateOf(YtPersonalLibrarySnapshot()) }
     var isSyncingPersonalLib by remember { mutableStateOf(false) }
     var openedPlaylist by remember { mutableStateOf<YtPersonalPlaylist?>(null) }
@@ -153,19 +154,14 @@ fun YouTubeMusicHubScreen(
         offlineDownloads.filter { it.isVideo }.map { it.videoId }.toSet()
     }
 
+    // Uses verified GoogleAuthManager host (https://ufqtcbcxewldpchxrhsi.supabase.co) + DNS health check
     fun launchYouTubeScopeOAuth() {
-        val oauthUrl = YouTubePersonalLibraryClient.buildSupabaseYouTubeOAuthUrl(
-            supabaseUrl = "https://ufqtebcxewldpchxrhsl.supabase.co",
-            redirectUri = "com.anmnso.bounze://login-callback"
+        GoogleAuthManager.launchYouTubeMusicLink(
+            context = context,
+            scope = scope,
+            onError = { msg -> onShowToast(msg) },
+            onBrowserLaunched = { onShowToast("Complete Google YouTube sign-in in your browser") }
         )
-        runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(oauthUrl)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        }.onFailure {
-            onSignInGoogle()
-        }
     }
 
     fun syncPersonalLibrary(showFeedback: Boolean = false) {
@@ -184,7 +180,7 @@ fun YouTubeMusicHubScreen(
         }
     }
 
-    LaunchedEffect(googleAccount.isSignedIn, googleAccount.uid) {
+    LaunchedEffect(googleAccount.isSignedIn, googleAccount.uid, googleAccount.hasYouTubeAccess) {
         if (YouTubePersonalLibraryClient.hasGoogleYouTubeToken(context)) {
             syncPersonalLibrary(showFeedback = false)
         }
@@ -364,7 +360,7 @@ fun YouTubeMusicHubScreen(
             .fillMaxSize()
             .brutalElasticOverscroll()
             .testTag("youtube_music_hub"),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 156.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = navBarBottom + 200.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. STREAM STUDIO CONSOLE HEADER
@@ -548,7 +544,6 @@ fun YouTubeMusicHubScreen(
                 when (curSec) {
                     "MY_YT" -> {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // Real YouTube Music Account Sync Status Banner
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -617,16 +612,15 @@ fun YouTubeMusicHubScreen(
                                     contentColor = Color(0xFF111111),
                                     useMono = true,
                                     modifier = Modifier.bouncyClick {
-                                        when {
-                                            personalLib.connected -> syncPersonalLibrary(showFeedback = true)
-                                            googleAccount.isSignedIn -> launchYouTubeScopeOAuth()
-                                            else -> launchYouTubeScopeOAuth()
+                                        if (personalLib.connected) {
+                                            syncPersonalLibrary(showFeedback = true)
+                                        } else {
+                                            launchYouTubeScopeOAuth()
                                         }
                                     }
                                 )
                             }
 
-                            // My Hub Sub-Tabs (LIKED / PLAYLISTS / ARTISTS / SAVED)
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(
                                     Quad("LIKED", Icons.Rounded.Favorite, "LIKED", Color(0xFFCCFF00)),
@@ -1297,7 +1291,6 @@ fun YouTubeMusicHubScreen(
                 }
             }
         } else if (section == "VAULT") {
-            // 4. OFFLINE VAULT VIEW
             if (offlineDownloads.isEmpty()) {
                 item {
                     OrngCard(containerColor = tokens.palette.surface) {
@@ -1335,7 +1328,6 @@ fun YouTubeMusicHubScreen(
                 }
             }
         } else {
-            // 5. FEATURED #1 HERO SPOTLIGHT CARD
             if (!isLoading && heroSpotlight != null) {
                 item(key = "hero_${heroSpotlight.videoId}") {
                     FeaturedStreamHeroCard(
@@ -1357,7 +1349,6 @@ fun YouTubeMusicHubScreen(
                 }
             }
 
-            // 6. PLAY ALL / RANDOM / QUICK FILTER BAR
             if (!isLoading && items.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1444,7 +1435,6 @@ fun YouTubeMusicHubScreen(
                 }
             }
 
-            // 7. RESULTS LIST / LOADING / EMPTY STATE
             if (isLoading) {
                 item {
                     Box(
@@ -1583,7 +1573,7 @@ private fun PersonalPlaylistCard(
                         fontWeight = FontWeight.Black
                     ),
                     color = tokens.palette.ink,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
@@ -1657,7 +1647,7 @@ private fun SubscribedArtistCard(
                         fontWeight = FontWeight.Black
                     ),
                     color = tokens.palette.ink,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
@@ -1769,7 +1759,7 @@ private fun FeaturedStreamHeroCard(
                             fontWeight = FontWeight.Black
                         ),
                         color = Color.White,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
@@ -1930,7 +1920,7 @@ private fun OfflineVaultStreamCard(
                         fontWeight = FontWeight.Black
                     ),
                     color = tokens.palette.ink,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
@@ -2063,7 +2053,7 @@ fun YouTubeMusicTrackCard(
                         fontWeight = FontWeight.Black
                     ),
                     color = tokens.palette.ink,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
