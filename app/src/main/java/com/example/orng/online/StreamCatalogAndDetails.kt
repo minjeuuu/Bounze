@@ -1,5 +1,10 @@
 package com.example.orng.online
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
@@ -31,15 +36,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +89,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -91,6 +103,13 @@ enum class StreamSearchFilter(val id: String, val label: String) {
     VIDEOS("videos", "VIDEOS")
 }
 
+private enum class ArtistProfileTab(val id: String, val label: String) {
+    OVERVIEW("overview", "OVERVIEW"),
+    ALL_SONGS("songs", "SONGS"),
+    DISCOGRAPHY("discography", "ALBUMS"),
+    VIDEOS("videos", "VIDEOS")
+}
+
 data class YtAlbumItem(
     val browseId: String,
     val playlistId: String = "",
@@ -98,7 +117,8 @@ data class YtAlbumItem(
     val artist: String,
     val year: String = "",
     val thumbnailUrl: String = "",
-    val trackCountHint: Int = 0
+    val trackCountHint: Int = 0,
+    val releaseType: String = "Album"
 )
 
 data class YtArtistItem(
@@ -123,7 +143,9 @@ data class YtArtistDetails(
     val singles: List<YtAlbumItem> = emptyList(),
     val relatedArtists: List<YtArtistItem> = emptyList(),
     val bannerUrl: String = "",
-    val description: String = ""
+    val description: String = "",
+    val monthlyListenersText: String = "",
+    val allSongs: List<YtMusicItem> = topTracks
 )
 
 data class StreamSearchBundle(
@@ -132,6 +154,19 @@ data class StreamSearchBundle(
     val albums: List<YtAlbumItem> = emptyList(),
     val artists: List<YtArtistItem> = emptyList(),
     val videos: List<YtMusicItem> = emptyList()
+)
+
+private data class RemixBrowseEndpoint(
+    val browseId: String,
+    val params: String = ""
+)
+
+private data class ParsedArtistPageShell(
+    val details: YtArtistDetails,
+    val allSongsEndpoint: RemixBrowseEndpoint? = null,
+    val allAlbumsEndpoint: RemixBrowseEndpoint? = null,
+    val allSinglesEndpoint: RemixBrowseEndpoint? = null,
+    val allVideosEndpoint: RemixBrowseEndpoint? = null
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -147,7 +182,7 @@ object YouTubeCatalogService {
 
     private const val WEB_REMIX_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
-    private const val CACHE_TTL_MS = 10 * 60 * 1000L
+    private const val CACHE_TTL_MS = 12 * 60 * 1000L
 
     // YouTube Music (WEB_REMIX) Search Filter Params
     private const val PARAM_SONGS = "EgWKAQIIAWoKEAkQChAFEAMQBA%3D%3D"
@@ -161,6 +196,7 @@ object YouTubeCatalogService {
     private val artistSearchCache = ConcurrentHashMap<String, Pair<Long, List<YtArtistItem>>>()
     private val albumDetailCache = ConcurrentHashMap<String, Pair<Long, YtAlbumDetails>>()
     private val artistDetailCache = ConcurrentHashMap<String, Pair<Long, YtArtistDetails>>()
+    private val artistBioCache = ConcurrentHashMap<String, Pair<Long, Pair<String, String>>>()
 
     private val nonSongNoiseTerms = listOf(
         "reaction", "reacts to", "review", "interview", "podcast", "unboxing",
@@ -176,12 +212,12 @@ object YouTubeCatalogService {
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .callTimeout(10, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
-            .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
             .build()
     }
 
@@ -191,14 +227,15 @@ object YouTubeCatalogService {
         artistSearchCache.clear()
         albumDetailCache.clear()
         artistDetailCache.clear()
+        artistBioCache.clear()
     }
 
     /**
      * Upgrades tiny YouTube Music thumbnails (`=w60-h60`, `=s88`, `default.jpg`) into crisp,
-     * high-resolution, properly framed images so artist portraits and album covers never look
-     * blurry, pixelated, or letterboxed.
+     * high-resolution, face-centered images (`-p-l95-rj` for portraits) so artist photos and
+     * album covers are always razor-sharp and never blurry or letterboxed.
      */
-    fun upgradeArtworkUrl(rawUrl: String, targetSizePx: Int = 544, portraitFocus: Boolean = false): String {
+    fun upgradeArtworkUrl(rawUrl: String, targetSizePx: Int = 720, portraitFocus: Boolean = false): String {
         val trimmed = rawUrl.trim()
         if (trimmed.isBlank()) return ""
         val clean = if (trimmed.startsWith("//")) "https:$trimmed" else trimmed
@@ -207,9 +244,9 @@ object YouTubeCatalogService {
             clean.contains("ggpht.com", ignoreCase = true)
         ) {
             val suffix = if (portraitFocus) {
-                "=w$targetSizePx-h$targetSizePx-p-l90-rj"
+                "=w$targetSizePx-h$targetSizePx-p-l95-rj"
             } else {
-                "=w$targetSizePx-h$targetSizePx-l90-rj"
+                "=w$targetSizePx-h$targetSizePx-l95-rj"
             }
             return when {
                 googleSizeParamRegex.containsMatchIn(clean) ->
@@ -249,7 +286,7 @@ object YouTubeCatalogService {
     }
 
     /**
-     * Unified parallel catalog search returning Official Songs (strictly first), Albums, Artists, and Music Videos.
+     * Unified parallel catalog search returning Official Songs, Albums, Artists, and Music Videos.
      */
     suspend fun searchCatalog(
         query: String,
@@ -275,26 +312,20 @@ object YouTubeCatalogService {
                 async { searchOfficialVideos(clean) }
             } else null
 
-            val songs = tracksDeferred?.await().orEmpty()
-            val videos = videosDeferred?.await().orEmpty()
-
             StreamSearchBundle(
                 query = clean,
-                tracks = songs,
+                tracks = tracksDeferred?.await().orEmpty(),
                 albums = albumsDeferred?.await().orEmpty(),
                 artists = artistsDeferred?.await().orEmpty(),
-                videos = videos
+                videos = videosDeferred?.await().orEmpty()
             )
         }
     }
 
-    /**
-     * Searches YouTube Music (WEB_REMIX) specifically for Official Songs (no random YouTube videos).
-     */
-    suspend fun searchOfficialSongs(query: String): List<YtMusicItem> = withContext(Dispatchers.IO) {
+    suspend fun searchOfficialSongs(query: String, maxItems: Int = 30): List<YtMusicItem> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.isBlank()) return@withContext emptyList()
-        val key = clean.lowercase(Locale.US)
+        val key = "${clean.lowercase(Locale.US)}|$maxItems"
         songSearchCache[key]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS && cached.isNotEmpty()) {
                 return@withContext cached
@@ -310,7 +341,7 @@ object YouTubeCatalogService {
         )
 
         val remixSongs = if (remixBody != null) {
-            parseRemixSongs(remixBody, defaultArtist = "", defaultAlbum = "Official Audio")
+            parseRemixSongs(remixBody, defaultArtist = "", defaultAlbum = "Official Audio", maxItems = maxItems)
         } else {
             emptyList()
         }
@@ -320,6 +351,7 @@ object YouTubeCatalogService {
         } else {
             YouTubeMusicService.searchMusic(clean, videosOnly = false)
                 .filter { !it.isVideo && !isNoiseVideo(it.title, it.artist, it.durationSec, clean) }
+                .take(maxItems)
         }
 
         if (finalSongs.isNotEmpty()) {
@@ -328,10 +360,7 @@ object YouTubeCatalogService {
         finalSongs
     }
 
-    /**
-     * Searches YouTube Music (WEB_REMIX) specifically for Official Music Videos.
-     */
-    suspend fun searchOfficialVideos(query: String): List<YtMusicItem> = withContext(Dispatchers.IO) {
+    suspend fun searchOfficialVideos(query: String, maxItems: Int = 20): List<YtMusicItem> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.isBlank()) return@withContext emptyList()
 
@@ -344,29 +373,26 @@ object YouTubeCatalogService {
         )
 
         val remixVids = if (remixBody != null) {
-            parseRemixSongs(remixBody, defaultArtist = "", defaultAlbum = "Music Video")
+            parseRemixSongs(remixBody, defaultArtist = "", defaultAlbum = "Music Video", maxItems = maxItems)
                 .map { it.copy(isVideo = true) }
         } else {
             emptyList()
         }
 
         if (remixVids.isNotEmpty()) {
-            remixVids.take(16)
+            remixVids.take(maxItems)
         } else {
             YouTubeMusicService.searchMusic(clean, videosOnly = true)
                 .filter { it.videoId.length == 11 && !isNoiseVideo(it.title, it.artist, it.durationSec, clean) }
                 .distinctBy { it.videoId }
-                .take(16)
+                .take(maxItems)
         }
     }
 
-    /**
-     * Searches YouTube Music (WEB_REMIX) for official Albums, with resilient fallback.
-     */
-    suspend fun searchAlbums(query: String): List<YtAlbumItem> = withContext(Dispatchers.IO) {
+    suspend fun searchAlbums(query: String, maxItems: Int = 24): List<YtAlbumItem> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.isBlank()) return@withContext emptyList()
-        val key = clean.lowercase(Locale.US)
+        val key = "${clean.lowercase(Locale.US)}|$maxItems"
         albumSearchCache[key]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS && cached.isNotEmpty()) {
                 return@withContext cached
@@ -382,7 +408,7 @@ object YouTubeCatalogService {
         )
 
         val parsed = if (remixBody != null) {
-            parseRemixAlbums(remixBody)
+            parseRemixAlbums(remixBody, maxItems = maxItems)
         } else {
             emptyList()
         }
@@ -406,11 +432,11 @@ object YouTubeCatalogService {
                         title = albumName,
                         artist = lead.artist,
                         year = "",
-                        thumbnailUrl = upgradeArtworkUrl(lead.thumbnailUrl, 544),
+                        thumbnailUrl = upgradeArtworkUrl(lead.thumbnailUrl, 600),
                         trackCountHint = group.size
                     )
                 }
-                .take(12)
+                .take(maxItems)
         }
 
         if (finalAlbums.isNotEmpty()) {
@@ -419,9 +445,6 @@ object YouTubeCatalogService {
         finalAlbums
     }
 
-    /**
-     * Searches YouTube Music (WEB_REMIX) for official Artists with high-res portrait avatars.
-     */
     suspend fun searchArtists(query: String): List<YtArtistItem> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.isBlank()) return@withContext emptyList()
@@ -460,7 +483,7 @@ object YouTubeCatalogService {
                         browseId = "search_artist_${artistName.lowercase(Locale.US).hashCode()}",
                         name = artistName,
                         subscribersText = "Artist",
-                        thumbnailUrl = upgradeArtworkUrl(thumb, 544, portraitFocus = true)
+                        thumbnailUrl = upgradeArtworkUrl(thumb, 720, portraitFocus = true)
                     )
                 }
         }
@@ -487,7 +510,7 @@ object YouTubeCatalogService {
                 browseId = "search_album_${track.artist.hashCode()}_${track.title.hashCode()}",
                 title = albumHint ?: track.title,
                 artist = track.artist,
-                thumbnailUrl = upgradeArtworkUrl(track.thumbnailUrl, 544)
+                thumbnailUrl = upgradeArtworkUrl(track.thumbnailUrl, 600)
             )
     }
 
@@ -501,12 +524,12 @@ object YouTubeCatalogService {
                 browseId = "search_artist_${cleanArtist.lowercase(Locale.US).hashCode()}",
                 name = cleanArtist,
                 subscribersText = "Artist",
-                thumbnailUrl = upgradeArtworkUrl(track.thumbnailUrl, 544, portraitFocus = true)
+                thumbnailUrl = upgradeArtworkUrl(track.thumbnailUrl, 720, portraitFocus = true)
             )
     }
 
     /**
-     * Loads official tracks, release metadata, and matching Music Videos inside an Album.
+     * Loads ALL official tracks, release metadata, and matching Music Videos inside an Album.
      */
     suspend fun fetchAlbumDetails(album: YtAlbumItem): YtAlbumDetails = withContext(Dispatchers.IO) {
         val cacheKey = "${album.browseId}|${album.playlistId}|${album.title}|${album.artist}"
@@ -525,7 +548,7 @@ object YouTubeCatalogService {
             }
 
             val videosDef = async {
-                searchOfficialVideos("${album.artist} ${album.title}")
+                searchOfficialVideos("${album.artist} ${album.title}", maxItems = 10)
                     .filter { v ->
                         val normArt = normalizeText(album.artist)
                         normArt.isBlank() ||
@@ -533,20 +556,19 @@ object YouTubeCatalogService {
                             normalizeText(v.title).contains(normArt) ||
                             normalizeText(v.title).contains(normalizeText(album.title))
                     }
-                    .take(8)
+                    .take(10)
             }
 
             val browseParsed = browseDef.await()
             val tracks = when {
                 browseParsed != null && browseParsed.tracks.isNotEmpty() -> browseParsed.tracks
                 album.playlistId.isNotBlank() -> YouTubeMusicService.fetchYouTubePlaylistItems(album.playlistId).second
-                else -> searchOfficialSongs("${album.artist} ${album.title}")
+                else -> searchOfficialSongs("${album.artist} ${album.title}", maxItems = 30)
                     .filter { !it.isVideo }
-                    .take(18)
             }
 
             val resolvedAlbum = (browseParsed?.album ?: album).copy(
-                thumbnailUrl = upgradeArtworkUrl((browseParsed?.album?.thumbnailUrl ?: album.thumbnailUrl), 600),
+                thumbnailUrl = upgradeArtworkUrl((browseParsed?.album?.thumbnailUrl ?: album.thumbnailUrl), 800),
                 trackCountHint = tracks.size
             )
 
@@ -564,132 +586,321 @@ object YouTubeCatalogService {
     }
 
     /**
-     * Loads the REAL YouTube Music Artist Page (`UC...` browseId):
-     * - Official Artist Portrait & Banner (HD upgraded, never stretched video frames)
-     * - Official Top Songs shelf (never random YouTube videos!)
-     * - Official Albums & Singles/EPs discography
-     * - Official Music Videos & Related Artists ("Fans Might Also Like")
+     * Loads the COMPLETE YouTube Music Artist Page (`UC...` browseId):
+     * - Ultra-HD Artist Portrait & Banner (face-centered `-p-l95-rj` + Deezer `picture_xl` upgrade)
+     * - Short Artist Info / Bio (YouTube Music description + Wikipedia summary fallback)
+     * - ALL Official Songs (follows `allSongsEndpoint` + continuation tokens up to 150 songs)
+     * - WHOLE Discography: ALL Albums + ALL Singles & EPs (follows `moreContentButton` `MPAD...` endpoints)
+     * - ALL Official Music Videos + Related Artists
      */
     suspend fun fetchArtistDetails(artist: YtArtistItem): YtArtistDetails = withContext(Dispatchers.IO) {
         val cacheKey = "${artist.browseId}|${artist.name.lowercase(Locale.US)}"
         artistDetailCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS &&
-                (cached.topTracks.isNotEmpty() || cached.albums.isNotEmpty())
+                (cached.allSongs.isNotEmpty() || cached.albums.isNotEmpty())
             ) {
                 return@withContext cached
             }
         }
 
-        // Resolve real UC... channel browseId if caller passed a synthetic search_artist_ id
         val resolvedBrowseId = if (artist.browseId.startsWith("UC")) {
             artist.browseId
         } else {
-            searchArtists(artist.name)
-                .firstOrNull { it.browseId.startsWith("UC") && normalizeText(it.name) == normalizeText(artist.name) }
-                ?.browseId
-                ?: searchArtists(artist.name).firstOrNull { it.browseId.startsWith("UC") }?.browseId
+            val hits = searchArtists(artist.name)
+            hits.firstOrNull { it.browseId.startsWith("UC") && normalizeText(it.name) == normalizeText(artist.name) }?.browseId
+                ?: hits.firstOrNull { it.browseId.startsWith("UC") }?.browseId
                 ?: artist.browseId
         }
 
-        // 1. Fetch official YouTube Music Artist Page via WEB_REMIX /browse
-        val browseParsed = if (resolvedBrowseId.startsWith("UC")) {
+        val shell = if (resolvedBrowseId.startsWith("UC")) {
             val body = postWebRemix("browse", JSONObject().put("browseId", resolvedBrowseId))
             if (body != null) parseRemixArtistPage(body, artist.copy(browseId = resolvedBrowseId)) else null
         } else null
 
-        // 2. Fill any missing sections using strict, artist-verified YouTube Music searches
-        val normArtist = normalizeText(browseParsed?.artist?.name ?: artist.name)
+        val baseDetails = shell?.details
+        val officialName = baseDetails?.artist?.name?.takeIf { it.isNotBlank() } ?: artist.name
+        val normArtist = normalizeText(officialName)
 
         fun matchesArtistStrictly(item: YtMusicItem): Boolean {
-            if (isNoiseVideo(item.title, item.artist, item.durationSec, artist.name)) return false
+            if (isNoiseVideo(item.title, item.artist, item.durationSec, officialName)) return false
             if (normArtist.isBlank()) return true
             val na = normalizeText(item.artist)
             val nt = normalizeText(item.title)
             val artistTokens = normArtist.split(' ').filter { it.length >= 2 }
             return na.contains(normArtist) ||
-                normArtist.contains(na) && na.length >= 3 ||
+                (normArtist.contains(na) && na.length >= 3) ||
                 nt.contains(normArtist) ||
                 (artistTokens.isNotEmpty() && artistTokens.all { tok -> na.contains(tok) })
         }
 
         val finalDetails = coroutineScope {
-            val fallbackSongsDef = if (browseParsed == null || browseParsed.topTracks.size < 4) {
-                async {
-                    searchOfficialSongs(artist.name)
+            // 1. Expand ALL SONGS via official YouTube Music "See All Songs" browseId + continuations
+            val fullSongsDef = async {
+                val ep = shell?.allSongsEndpoint
+                val fromBrowse = if (ep != null) {
+                    fetchAllSongsFromBrowseEndpoint(ep, defaultArtist = officialName, maxSongs = 150)
+                } else emptyList()
+
+                if (fromBrowse.size >= 15) {
+                    fromBrowse
+                } else {
+                    val extraSearch = searchOfficialSongs(officialName, maxItems = 40)
                         .filter { matchesArtistStrictly(it) }
-                        .distinctBy { it.videoId }
-                        .take(15)
+                    (fromBrowse + extraSearch).distinctBy { it.videoId }
                 }
-            } else null
+            }
 
-            val fallbackAlbumsDef = if (browseParsed == null || browseParsed.albums.isEmpty()) {
-                async {
-                    searchAlbums(artist.name)
-                        .filter { alb ->
-                            val na = normalizeText(alb.artist)
-                            normArtist.isBlank() || na.contains(normArtist) || normArtist.contains(na)
-                        }
-                        .distinctBy { normalizeText(it.title) }
-                        .take(16)
-                }
-            } else null
+            // 2. Expand ALL ALBUMS via official "See All Albums" MPAD browse endpoint
+            val fullAlbumsDef = async {
+                val ep = shell?.allAlbumsEndpoint
+                val fromBrowse = if (ep != null) {
+                    fetchAllReleasesFromBrowseEndpoint(ep, defaultArtist = officialName, defaultType = "Album")
+                } else emptyList()
 
-            val fallbackVideosDef = if (browseParsed == null || browseParsed.musicVideos.isEmpty()) {
-                async {
-                    searchOfficialVideos(artist.name)
+                val extraSearch = if (fromBrowse.size < 4) {
+                    searchAlbums(officialName, maxItems = 30).filter { alb ->
+                        val na = normalizeText(alb.artist)
+                        normArtist.isBlank() || na.contains(normArtist) || normArtist.contains(na)
+                    }
+                } else emptyList()
+
+                (fromBrowse + baseDetails?.albums.orEmpty() + extraSearch)
+                    .distinctBy { normalizeText(it.title) }
+                    .sortedByDescending { it.year.toIntOrNull() ?: 0 }
+            }
+
+            // 3. Expand ALL SINGLES & EPS via official "See All Singles" MPAD browse endpoint
+            val fullSinglesDef = async {
+                val ep = shell?.allSinglesEndpoint
+                val fromBrowse = if (ep != null) {
+                    fetchAllReleasesFromBrowseEndpoint(ep, defaultArtist = officialName, defaultType = "Single")
+                } else emptyList()
+
+                (fromBrowse + baseDetails?.singles.orEmpty())
+                    .distinctBy { normalizeText(it.title) }
+                    .sortedByDescending { it.year.toIntOrNull() ?: 0 }
+            }
+
+            // 4. Expand ALL OFFICIAL MUSIC VIDEOS
+            val fullVideosDef = async {
+                val ep = shell?.allVideosEndpoint
+                val fromBrowse = if (ep != null) {
+                    fetchAllSongsFromBrowseEndpoint(ep, defaultArtist = officialName, maxSongs = 40)
+                        .map { it.copy(isVideo = true, album = "Music Video") }
+                } else emptyList()
+
+                val extraVids = if (fromBrowse.size < 6 && baseDetails?.musicVideos.orEmpty().size < 6) {
+                    searchOfficialVideos(officialName, maxItems = 20)
                         .filter { matchesArtistStrictly(it) }
-                        .distinctBy { it.videoId }
-                        .take(12)
-                }
-            } else null
+                } else emptyList()
 
-            val mergedTracks = (browseParsed?.topTracks.orEmpty() + fallbackSongsDef?.await().orEmpty())
+                (baseDetails?.musicVideos.orEmpty() + fromBrowse + extraVids)
+                    .distinctBy { it.videoId }
+                    .take(36)
+            }
+
+            // 5. Enrich Artist Bio & Ultra-HD Portrait (Deezer XL portrait + Wikipedia summary fallback)
+            val bioAndPortraitDef = async {
+                fetchArtistBioAndHdPortrait(
+                    artistName = officialName,
+                    existingDescription = baseDetails?.description.orEmpty()
+                )
+            }
+
+            val expandedSongs = fullSongsDef.await()
+            val allAlbums = fullAlbumsDef.await()
+            val allSingles = fullSinglesDef.await()
+            val allVideos = fullVideosDef.await()
+            val (enrichedBio, deezerPortraitXl) = bioAndPortraitDef.await()
+
+            val mergedTopTracks = (baseDetails?.topTracks.orEmpty() + expandedSongs)
                 .distinctBy { it.videoId }
-                .take(18)
-
-            val mergedAlbums = (browseParsed?.albums.orEmpty() + fallbackAlbumsDef?.await().orEmpty())
-                .distinctBy { normalizeText(it.title) }
-                .take(18)
-
-            val mergedVideos = (browseParsed?.musicVideos.orEmpty() + fallbackVideosDef?.await().orEmpty())
+                .take(15)
+            val mergedAllSongs = (baseDetails?.topTracks.orEmpty() + expandedSongs)
                 .distinctBy { it.videoId }
-                .take(12)
+                .take(150)
 
-            val bestAvatar = upgradeArtworkUrl(
-                browseParsed?.artist?.thumbnailUrl?.takeIf { it.isNotBlank() }
-                    ?: artist.thumbnailUrl.takeIf { it.isNotBlank() }
-                    ?: mergedAlbums.firstOrNull()?.thumbnailUrl.orEmpty(),
-                targetSizePx = 544,
-                portraitFocus = true
-            )
+            // Prefer official YouTube Music portrait (1080px face-centered) or Deezer 1000x1000 portrait
+            val ytPortraitRaw = baseDetails?.artist?.thumbnailUrl?.takeIf {
+                it.isNotBlank() && !it.contains("i.ytimg.com/vi/", ignoreCase = true)
+            }
+            val bestAvatar = when {
+                !ytPortraitRaw.isNullOrBlank() -> upgradeArtworkUrl(ytPortraitRaw, targetSizePx = 1080, portraitFocus = true)
+                deezerPortraitXl.isNotBlank() -> deezerPortraitXl
+                artist.thumbnailUrl.isNotBlank() -> upgradeArtworkUrl(artist.thumbnailUrl, targetSizePx = 1080, portraitFocus = true)
+                else -> upgradeArtworkUrl(allAlbums.firstOrNull()?.thumbnailUrl.orEmpty(), targetSizePx = 1080, portraitFocus = true)
+            }
 
-            val bestBanner = upgradeArtworkUrl(
-                browseParsed?.bannerUrl?.takeIf { it.isNotBlank() } ?: bestAvatar,
-                targetSizePx = 1080,
-                portraitFocus = true
-            )
+            val bestBanner = when {
+                !baseDetails?.bannerUrl.isNullOrBlank() -> upgradeArtworkUrl(baseDetails!!.bannerUrl, targetSizePx = 1600, portraitFocus = true)
+                deezerPortraitXl.isNotBlank() -> deezerPortraitXl
+                else -> upgradeArtworkUrl(bestAvatar, targetSizePx = 1600, portraitFocus = true)
+            }
 
-            val finalArtist = (browseParsed?.artist ?: artist).copy(
+            val finalArtist = (baseDetails?.artist ?: artist).copy(
                 browseId = resolvedBrowseId,
+                name = officialName,
                 thumbnailUrl = bestAvatar
             )
 
             YtArtistDetails(
                 artist = finalArtist,
-                topTracks = mergedTracks,
-                albums = mergedAlbums,
-                musicVideos = mergedVideos,
-                singles = browseParsed?.singles.orEmpty(),
-                relatedArtists = browseParsed?.relatedArtists.orEmpty(),
+                topTracks = mergedTopTracks,
+                allSongs = mergedAllSongs,
+                albums = allAlbums,
+                singles = allSingles,
+                musicVideos = allVideos,
+                relatedArtists = baseDetails?.relatedArtists.orEmpty(),
                 bannerUrl = bestBanner,
-                description = browseParsed?.description.orEmpty()
+                description = enrichedBio,
+                monthlyListenersText = baseDetails?.monthlyListenersText.orEmpty()
             )
         }
 
-        if (finalDetails.topTracks.isNotEmpty() || finalDetails.albums.isNotEmpty()) {
+        if (finalDetails.allSongs.isNotEmpty() || finalDetails.albums.isNotEmpty() || finalDetails.singles.isNotEmpty()) {
             artistDetailCache[cacheKey] = System.currentTimeMillis() to finalDetails
         }
         finalDetails
+    }
+
+    /**
+     * Fetches a concise artist bio (if YouTube Music didn't provide one) from Wikipedia REST API
+     * and an ultra-crisp 1000x1000 artist portrait (`picture_xl`) from Deezer in parallel.
+     */
+    private suspend fun fetchArtistBioAndHdPortrait(
+        artistName: String,
+        existingDescription: String
+    ): Pair<String, String> = withContext(Dispatchers.IO) {
+        val cleanName = artistName.trim()
+        val key = cleanName.lowercase(Locale.US)
+        artistBioCache[key]?.let { (ts, cached) ->
+            if (System.currentTimeMillis() - ts < CACHE_TTL_MS) {
+                val bio = existingDescription.ifBlank { cached.first }
+                return@withContext bio to cached.second
+            }
+        }
+
+        coroutineScope {
+            val deezerDef = async {
+                runCatching {
+                    val q = URLEncoder.encode(cleanName, "UTF-8")
+                    val req = Request.Builder()
+                        .url("https://api.deezer.com/search/artist?q=$q&limit=3")
+                        .header("Accept", "application/json")
+                        .get()
+                        .build()
+                    httpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@runCatching ""
+                        val data = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: return@runCatching ""
+                        val targetNorm = normalizeText(cleanName)
+                        var bestUrl = ""
+                        for (i in 0 until data.length()) {
+                            val obj = data.optJSONObject(i) ?: continue
+                            val name = normalizeText(obj.optString("name"))
+                            val pic = obj.optString("picture_xl").ifBlank { obj.optString("picture_big") }
+                            if (pic.startsWith("http") && !pic.contains("artist//")) {
+                                if (name == targetNorm) return@runCatching pic
+                                if (bestUrl.isBlank() && (name.contains(targetNorm) || targetNorm.contains(name))) {
+                                    bestUrl = pic
+                                }
+                            }
+                        }
+                        bestUrl
+                    }
+                }.getOrDefault("")
+            }
+
+            val wikiDef = async {
+                if (existingDescription.length >= 40) return@async existingDescription
+                runCatching {
+                    val slug = URLEncoder.encode(cleanName.replace(' ', '_'), "UTF-8")
+                    val req = Request.Builder()
+                        .url("https://en.wikipedia.org/api/rest_v1/page/summary/$slug")
+                        .header("Accept", "application/json")
+                        .header("User-Agent", "BOUNZEAudioStudio/3.0 (Android)")
+                        .get()
+                        .build()
+                    httpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@runCatching existingDescription
+                        val obj = JSONObject(resp.body?.string().orEmpty())
+                        val type = obj.optString("type")
+                        if (type.equals("disambiguation", ignoreCase = true)) return@runCatching existingDescription
+                        val extract = obj.optString("extract").trim()
+                        val low = extract.lowercase(Locale.US)
+                        val musicRelated = low.contains("singer") || low.contains("musician") ||
+                            low.contains("band") || low.contains("rapper") || low.contains("composer") ||
+                            low.contains("songwriter") || low.contains("producer") || low.contains("dj") ||
+                            low.contains("vocalist") || low.contains("group") || low.contains("artist") ||
+                            low.contains("album") || low.contains("music")
+                        if (extract.isNotBlank() && musicRelated) extract else existingDescription
+                    }
+                }.getOrDefault(existingDescription)
+            }
+
+            val bio = wikiDef.await().trim()
+            val portrait = deezerDef.await().trim()
+            artistBioCache[key] = System.currentTimeMillis() to (bio to portrait)
+            bio to portrait
+        }
+    }
+
+    /**
+     * Fetches ALL songs from a YouTube Music `VL...` / `MPAD...` browse endpoint, following
+     * continuation tokens across multiple pages so the artist's entire song catalog loads.
+     */
+    private fun fetchAllSongsFromBrowseEndpoint(
+        endpoint: RemixBrowseEndpoint,
+        defaultArtist: String,
+        maxSongs: Int = 150
+    ): List<YtMusicItem> {
+        val out = mutableListOf<YtMusicItem>()
+        val seen = mutableSetOf<String>()
+
+        val firstPayload = JSONObject().put("browseId", endpoint.browseId).apply {
+            if (endpoint.params.isNotBlank()) put("params", endpoint.params)
+        }
+        var body = postWebRemix("browse", firstPayload) ?: return emptyList()
+        var pagesFetched = 0
+
+        while (pagesFetched < 4 && out.size < maxSongs) {
+            pagesFetched++
+            val root = runCatching { JSONObject(body) }.getOrNull() ?: break
+            collectRemixSongRenderers(root, defaultArtist, "Official Audio", out, seen, maxSongs)
+            val nextToken = extractContinuationToken(root)
+            if (nextToken.isNullOrBlank() || out.size >= maxSongs) break
+            body = postWebRemixContinuation(nextToken) ?: break
+        }
+        return out
+    }
+
+    /**
+     * Fetches ALL albums or singles from a YouTube Music `MPAD...` discography browse endpoint,
+     * following continuation tokens so the WHOLE discography is returned.
+     */
+    private fun fetchAllReleasesFromBrowseEndpoint(
+        endpoint: RemixBrowseEndpoint,
+        defaultArtist: String,
+        defaultType: String,
+        maxReleases: Int = 120
+    ): List<YtAlbumItem> {
+        val out = mutableListOf<YtAlbumItem>()
+        val seen = mutableSetOf<String>()
+
+        val firstPayload = JSONObject().put("browseId", endpoint.browseId).apply {
+            if (endpoint.params.isNotBlank()) put("params", endpoint.params)
+        }
+        var body = postWebRemix("browse", firstPayload) ?: return emptyList()
+        var pagesFetched = 0
+
+        while (pagesFetched < 4 && out.size < maxReleases) {
+            pagesFetched++
+            val root = runCatching { JSONObject(body) }.getOrNull() ?: break
+            collectDiscographyTwoRowItems(root, defaultArtist, defaultType, out, seen, maxReleases)
+            val nextToken = extractContinuationToken(root)
+            if (nextToken.isNullOrBlank() || out.size >= maxReleases) break
+            body = postWebRemixContinuation(nextToken) ?: break
+        }
+        return out
     }
 
     private fun postWebRemix(endpoint: String, payload: JSONObject): String? = runCatching {
@@ -717,20 +928,69 @@ object YouTubeCatalogService {
         }
     }.getOrNull()
 
+    private fun postWebRemixContinuation(continuationToken: String): String? = runCatching {
+        val payload = JSONObject().put(
+            "context",
+            JSONObject().put(
+                "client",
+                JSONObject()
+                    .put("clientName", "WEB_REMIX")
+                    .put("clientVersion", "1.20261101.01.00")
+                    .put("hl", "en")
+                    .put("gl", "US")
+            )
+        )
+        val encoded = URLEncoder.encode(continuationToken, "UTF-8")
+        val req = Request.Builder()
+            .url("https://music.youtube.com/youtubei/v1/browse?ctoken=$encoded&continuation=$encoded&type=next&prettyPrint=false")
+            .header("User-Agent", WEB_REMIX_UA)
+            .header("Accept", "application/json")
+            .header("Origin", "https://music.youtube.com")
+            .header("Referer", "https://music.youtube.com/")
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (resp.isSuccessful) resp.body?.string() else null
+        }
+    }.getOrNull()
+
+    private fun extractContinuationToken(node: Any?): String? {
+        if (node == null) return null
+        when (node) {
+            is JSONObject -> {
+                val nextCont = node.optJSONObject("nextContinuationData")?.optString("continuation")
+                if (!nextCont.isNullOrBlank()) return nextCont
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    val found = extractContinuationToken(node.opt(keys.next()))
+                    if (!found.isNullOrBlank()) return found
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    val found = extractContinuationToken(node.opt(i))
+                    if (!found.isNullOrBlank()) return found
+                }
+            }
+        }
+        return null
+    }
+
     // =========================================================================
-    // WEB_REMIX PARSERS (SONGS, ALBUMS, ARTISTS, ARTIST PAGE, ALBUM PAGE)
+    // WEB_REMIX PARSERS (SONGS, FULL DISCOGRAPHY, ARTIST PAGE, ALBUM PAGE)
     // =========================================================================
 
     private fun parseRemixSongs(
         body: String,
         defaultArtist: String,
-        defaultAlbum: String
+        defaultAlbum: String,
+        maxItems: Int = 24
     ): List<YtMusicItem> = runCatching {
         val root = JSONObject(body)
         val out = mutableListOf<YtMusicItem>()
         val seen = mutableSetOf<String>()
-        collectRemixSongRenderers(root, defaultArtist, defaultAlbum, out, seen)
-        out.take(20)
+        collectRemixSongRenderers(root, defaultArtist, defaultAlbum, out, seen, maxItems)
+        out.take(maxItems)
     }.getOrDefault(emptyList())
 
     private fun collectRemixSongRenderers(
@@ -738,9 +998,10 @@ object YouTubeCatalogService {
         defaultArtist: String,
         defaultAlbum: String,
         out: MutableList<YtMusicItem>,
-        seen: MutableSet<String>
+        seen: MutableSet<String>,
+        maxItems: Int = 24
     ) {
-        if (out.size >= 24 || node == null) return
+        if (out.size >= maxItems || node == null) return
         when (node) {
             is JSONObject -> {
                 val item = node.optJSONObject("musicResponsiveListItemRenderer")
@@ -751,14 +1012,72 @@ object YouTubeCatalogService {
                     return
                 }
                 val keys = node.keys()
-                while (keys.hasNext() && out.size < 24) {
-                    collectRemixSongRenderers(node.opt(keys.next()), defaultArtist, defaultAlbum, out, seen)
+                while (keys.hasNext() && out.size < maxItems) {
+                    collectRemixSongRenderers(node.opt(keys.next()), defaultArtist, defaultAlbum, out, seen, maxItems)
                 }
             }
             is JSONArray -> {
                 for (i in 0 until node.length()) {
-                    if (out.size >= 24) break
-                    collectRemixSongRenderers(node.opt(i), defaultArtist, defaultAlbum, out, seen)
+                    if (out.size >= maxItems) break
+                    collectRemixSongRenderers(node.opt(i), defaultArtist, defaultAlbum, out, seen, maxItems)
+                }
+            }
+        }
+    }
+
+    private fun collectDiscographyTwoRowItems(
+        node: Any?,
+        defaultArtist: String,
+        defaultType: String,
+        out: MutableList<YtAlbumItem>,
+        seen: MutableSet<String>,
+        maxItems: Int = 120
+    ) {
+        if (out.size >= maxItems || node == null) return
+        when (node) {
+            is JSONObject -> {
+                val twoRow = node.optJSONObject("musicTwoRowItemRenderer")
+                if (twoRow != null) {
+                    val title = extractRunsText(twoRow.optJSONObject("title")).trim()
+                    val subtitle = extractRunsText(twoRow.optJSONObject("subtitle")).trim()
+                    val nav = twoRow.optJSONObject("navigationEndpoint")
+                    val browseId = nav?.optJSONObject("browseEndpoint")?.optString("browseId").orEmpty()
+                    val thumb = extractBestThumbFromArray(
+                        twoRow.optJSONObject("thumbnailRenderer")
+                            ?.optJSONObject("musicThumbnailRenderer")
+                            ?.optJSONObject("thumbnail")
+                            ?.optJSONArray("thumbnails")
+                    )
+                    if (browseId.startsWith("MPREb_") && title.isNotBlank() && seen.add(browseId)) {
+                        val year = Regex("""\b(19|20)\d{2}\b""").find(subtitle)?.value.orEmpty()
+                        val relType = when {
+                            subtitle.contains("EP", ignoreCase = true) -> "EP"
+                            subtitle.contains("Single", ignoreCase = true) -> "Single"
+                            subtitle.contains("Album", ignoreCase = true) -> "Album"
+                            else -> defaultType
+                        }
+                        out.add(
+                            YtAlbumItem(
+                                browseId = browseId,
+                                title = title,
+                                artist = defaultArtist,
+                                year = year,
+                                thumbnailUrl = upgradeArtworkUrl(thumb, 600),
+                                releaseType = relType
+                            )
+                        )
+                    }
+                    return
+                }
+                val keys = node.keys()
+                while (keys.hasNext() && out.size < maxItems) {
+                    collectDiscographyTwoRowItems(node.opt(keys.next()), defaultArtist, defaultType, out, seen, maxItems)
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    if (out.size >= maxItems) break
+                    collectDiscographyTwoRowItems(node.opt(i), defaultArtist, defaultType, out, seen, maxItems)
                 }
             }
         }
@@ -836,10 +1155,16 @@ object YouTubeCatalogService {
         )
     }
 
-    private fun parseRemixArtistPage(body: String, fallbackArtist: YtArtistItem): YtArtistDetails? = runCatching {
+    private fun extractBrowseEndpoint(obj: JSONObject?): RemixBrowseEndpoint? {
+        val be = obj?.optJSONObject("browseEndpoint") ?: return null
+        val bid = be.optString("browseId").trim()
+        if (bid.isBlank()) return null
+        return RemixBrowseEndpoint(browseId = bid, params = be.optString("params").trim())
+    }
+
+    private fun parseRemixArtistPage(body: String, fallbackArtist: YtArtistItem): ParsedArtistPageShell? = runCatching {
         val root = JSONObject(body)
 
-        // 1. Parse official header (name, subscribers, HD portrait/banner, bio)
         val header = root.optJSONObject("header")
         val immersiveHeader = header?.optJSONObject("musicImmersiveHeaderRenderer")
             ?: header?.optJSONObject("musicVisualHeaderRenderer")
@@ -853,6 +1178,8 @@ object YouTubeCatalogService {
                 ?.optJSONObject("subscribeButtonRenderer")
                 ?.optJSONObject("subscriberCountText")
         ).trim().ifBlank { fallbackArtist.subscribersText }
+
+        val monthlyAudience = extractRunsText(immersiveHeader?.optJSONObject("monthlyListenerCount")).trim()
 
         val rawHeaderThumb = extractBestThumbFromArray(
             immersiveHeader?.optJSONObject("thumbnail")
@@ -870,21 +1197,25 @@ object YouTubeCatalogService {
 
         val avatarUrl = upgradeArtworkUrl(
             rawHeaderThumb.ifBlank { fallbackArtist.thumbnailUrl },
-            targetSizePx = 544,
+            targetSizePx = 1080,
             portraitFocus = true
         )
         val bannerUrl = upgradeArtworkUrl(
             rawHeaderThumb.ifBlank { fallbackArtist.thumbnailUrl },
-            targetSizePx = 1080,
+            targetSizePx = 1600,
             portraitFocus = true
         )
 
-        // 2. Parse shelves inside singleColumnBrowseResultsRenderer
         val topTracks = mutableListOf<YtMusicItem>()
         val albums = mutableListOf<YtAlbumItem>()
         val singles = mutableListOf<YtAlbumItem>()
         val videos = mutableListOf<YtMusicItem>()
         val relatedArtists = mutableListOf<YtArtistItem>()
+
+        var allSongsEp: RemixBrowseEndpoint? = null
+        var allAlbumsEp: RemixBrowseEndpoint? = null
+        var allSinglesEp: RemixBrowseEndpoint? = null
+        var allVideosEp: RemixBrowseEndpoint? = null
 
         val seenSongs = mutableSetOf<String>()
         val seenAlbums = mutableSetOf<String>()
@@ -897,6 +1228,16 @@ object YouTubeCatalogService {
                 is JSONObject -> {
                     val songShelf = node.optJSONObject("musicShelfRenderer")
                     if (songShelf != null) {
+                        val bottomEp = extractBrowseEndpoint(songShelf.optJSONObject("bottomEndpoint"))
+                            ?: extractBrowseEndpoint(
+                                songShelf.optJSONObject("title")
+                                    ?.optJSONArray("runs")
+                                    ?.optJSONObject(0)
+                                    ?.optJSONObject("navigationEndpoint")
+                            )
+                        if (allSongsEp == null && bottomEp != null) {
+                            allSongsEp = bottomEp
+                        }
                         val contents = songShelf.optJSONArray("contents")
                         if (contents != null) {
                             for (i in 0 until contents.length()) {
@@ -910,11 +1251,27 @@ object YouTubeCatalogService {
 
                     val carousel = node.optJSONObject("musicCarouselShelfRenderer")
                     if (carousel != null) {
-                        val shelfTitle = extractRunsText(
-                            carousel.optJSONObject("header")
-                                ?.optJSONObject("musicCarouselShelfBasicHeaderRenderer")
-                                ?.optJSONObject("title")
-                        ).lowercase(Locale.US)
+                        val headerRenderer = carousel.optJSONObject("header")
+                            ?.optJSONObject("musicCarouselShelfBasicHeaderRenderer")
+                        val shelfTitle = extractRunsText(headerRenderer?.optJSONObject("title")).lowercase(Locale.US)
+                        val moreEp = extractBrowseEndpoint(
+                            headerRenderer?.optJSONObject("moreContentButton")
+                                ?.optJSONObject("buttonRenderer")
+                                ?.optJSONObject("navigationEndpoint")
+                        ) ?: extractBrowseEndpoint(
+                            headerRenderer?.optJSONObject("title")
+                                ?.optJSONArray("runs")
+                                ?.optJSONObject(0)
+                                ?.optJSONObject("navigationEndpoint")
+                        )
+
+                        if (moreEp != null) {
+                            when {
+                                shelfTitle.contains("album") -> if (allAlbumsEp == null) allAlbumsEp = moreEp
+                                shelfTitle.contains("single") || shelfTitle.contains("ep") -> if (allSinglesEp == null) allSinglesEp = moreEp
+                                shelfTitle.contains("video") -> if (allVideosEp == null) allVideosEp = moreEp
+                            }
+                        }
 
                         val contents = carousel.optJSONArray("contents")
                         if (contents != null) {
@@ -935,18 +1292,18 @@ object YouTubeCatalogService {
                                 when {
                                     browseId.startsWith("MPREb_") && title.isNotBlank() && seenAlbums.add(browseId) -> {
                                         val year = Regex("""\b(19|20)\d{2}\b""").find(subtitle)?.value.orEmpty()
+                                        val isSingleOrEp = shelfTitle.contains("single") ||
+                                            subtitle.contains("Single", ignoreCase = true) ||
+                                            subtitle.contains("EP", ignoreCase = true)
                                         val albumObj = YtAlbumItem(
                                             browseId = browseId,
                                             title = title,
                                             artist = officialName,
                                             year = year,
-                                            thumbnailUrl = upgradeArtworkUrl(thumb, 544)
+                                            thumbnailUrl = upgradeArtworkUrl(thumb, 600),
+                                            releaseType = if (subtitle.contains("EP", ignoreCase = true)) "EP" else if (isSingleOrEp) "Single" else "Album"
                                         )
-                                        if (shelfTitle.contains("single") || subtitle.contains("Single", ignoreCase = true)) {
-                                            singles.add(albumObj)
-                                        } else {
-                                            albums.add(albumObj)
-                                        }
+                                        if (isSingleOrEp) singles.add(albumObj) else albums.add(albumObj)
                                     }
                                     videoId.length == 11 && title.isNotBlank() && seenVideos.add(videoId) -> {
                                         val (cTitle, cArtist) = YouTubeMusicService.cleanTrackMetadata(title, officialName)
@@ -957,7 +1314,7 @@ object YouTubeCatalogService {
                                                 artist = cArtist,
                                                 album = "Music Video",
                                                 durationSec = 210L,
-                                                thumbnailUrl = upgradeArtworkUrl(thumb.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }, 544),
+                                                thumbnailUrl = upgradeArtworkUrl(thumb.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }, 600),
                                                 viewsText = subtitle,
                                                 isVideo = true
                                             )
@@ -969,7 +1326,7 @@ object YouTubeCatalogService {
                                                 browseId = browseId,
                                                 name = title,
                                                 subscribersText = subtitle.ifBlank { "Artist" },
-                                                thumbnailUrl = upgradeArtworkUrl(thumb, 400, portraitFocus = true)
+                                                thumbnailUrl = upgradeArtworkUrl(thumb, 480, portraitFocus = true)
                                             )
                                         )
                                     }
@@ -989,19 +1346,27 @@ object YouTubeCatalogService {
 
         walkShelves(root.optJSONObject("contents"))
 
-        YtArtistDetails(
-            artist = fallbackArtist.copy(
-                name = officialName,
-                subscribersText = subsText.ifBlank { "Official Artist" },
-                thumbnailUrl = avatarUrl
+        ParsedArtistPageShell(
+            details = YtArtistDetails(
+                artist = fallbackArtist.copy(
+                    name = officialName,
+                    subscribersText = subsText.ifBlank { "Official Artist" },
+                    thumbnailUrl = avatarUrl
+                ),
+                topTracks = topTracks,
+                allSongs = topTracks,
+                albums = albums,
+                musicVideos = videos,
+                singles = singles,
+                relatedArtists = relatedArtists.take(12),
+                bannerUrl = bannerUrl,
+                description = description,
+                monthlyListenersText = monthlyAudience
             ),
-            topTracks = topTracks,
-            albums = albums,
-            musicVideos = videos,
-            singles = singles,
-            relatedArtists = relatedArtists.take(10),
-            bannerUrl = bannerUrl,
-            description = description
+            allSongsEndpoint = allSongsEp,
+            allAlbumsEndpoint = allAlbumsEp,
+            allSinglesEndpoint = allSinglesEp,
+            allVideosEndpoint = allVideosEp
         )
     }.getOrNull()
 
@@ -1038,7 +1403,7 @@ object YouTubeCatalogService {
 
         val updatedAlbum = fallbackAlbum.copy(
             title = headerTitle,
-            thumbnailUrl = upgradeArtworkUrl(headerThumb.ifBlank { fallbackAlbum.thumbnailUrl }, 600)
+            thumbnailUrl = upgradeArtworkUrl(headerThumb.ifBlank { fallbackAlbum.thumbnailUrl }, 800)
         )
         val tracks = parseRemixAlbumTracks(body, updatedAlbum)
         YtAlbumDetails(
@@ -1049,12 +1414,12 @@ object YouTubeCatalogService {
         )
     }.getOrNull()
 
-    private fun parseRemixAlbums(body: String): List<YtAlbumItem> = runCatching {
+    private fun parseRemixAlbums(body: String, maxItems: Int = 24): List<YtAlbumItem> = runCatching {
         val root = JSONObject(body)
         val out = mutableListOf<YtAlbumItem>()
         val seen = mutableSetOf<String>()
-        collectRemixAlbumRenderers(root, out, seen)
-        out.take(16)
+        collectRemixAlbumRenderers(root, out, seen, maxItems)
+        out.take(maxItems)
     }.getOrDefault(emptyList())
 
     private fun parseRemixArtists(body: String): List<YtArtistItem> = runCatching {
@@ -1068,9 +1433,10 @@ object YouTubeCatalogService {
     private fun collectRemixAlbumRenderers(
         node: Any?,
         out: MutableList<YtAlbumItem>,
-        seen: MutableSet<String>
+        seen: MutableSet<String>,
+        maxItems: Int = 24
     ) {
-        if (out.size >= 16 || node == null) return
+        if (out.size >= maxItems || node == null) return
         when (node) {
             is JSONObject -> {
                 val item = node.optJSONObject("musicResponsiveListItemRenderer")
@@ -1089,7 +1455,7 @@ object YouTubeCatalogService {
                                 !it.equals("Single", ignoreCase = true) &&
                                 it != year
                         }.orEmpty().ifBlank { "Various Artists" }
-                        val thumb = upgradeArtworkUrl(extractRemixThumb(item), 544)
+                        val thumb = upgradeArtworkUrl(extractRemixThumb(item), 600)
                         if (title.isNotBlank()) {
                             out.add(
                                 YtAlbumItem(
@@ -1105,14 +1471,14 @@ object YouTubeCatalogService {
                     return
                 }
                 val keys = node.keys()
-                while (keys.hasNext() && out.size < 16) {
-                    collectRemixAlbumRenderers(node.opt(keys.next()), out, seen)
+                while (keys.hasNext() && out.size < maxItems) {
+                    collectRemixAlbumRenderers(node.opt(keys.next()), out, seen, maxItems)
                 }
             }
             is JSONArray -> {
                 for (i in 0 until node.length()) {
-                    if (out.size >= 16) break
-                    collectRemixAlbumRenderers(node.opt(i), out, seen)
+                    if (out.size >= maxItems) break
+                    collectRemixAlbumRenderers(node.opt(i), out, seen, maxItems)
                 }
             }
         }
@@ -1134,7 +1500,7 @@ object YouTubeCatalogService {
                         val cols = item.optJSONArray("flexColumns")
                         val name = extractFlexColText(cols, 0).trim()
                         val subtitle = extractFlexColText(cols, 1).trim()
-                        val thumb = upgradeArtworkUrl(extractRemixThumb(item), 544, portraitFocus = true)
+                        val thumb = upgradeArtworkUrl(extractRemixThumb(item), 720, portraitFocus = true)
                         if (name.isNotBlank()) {
                             out.add(
                                 YtArtistItem(
@@ -1176,7 +1542,7 @@ object YouTubeCatalogService {
         out: MutableList<YtMusicItem>,
         seen: MutableSet<String>
     ) {
-        if (out.size >= 40 || node == null) return
+        if (out.size >= 80 || node == null) return
         when (node) {
             is JSONObject -> {
                 val item = node.optJSONObject("musicResponsiveListItemRenderer")
@@ -1213,13 +1579,13 @@ object YouTubeCatalogService {
                     return
                 }
                 val keys = node.keys()
-                while (keys.hasNext() && out.size < 40) {
+                while (keys.hasNext() && out.size < 80) {
                     collectAlbumTrackRenderers(node.opt(keys.next()), album, out, seen)
                 }
             }
             is JSONArray -> {
                 for (i in 0 until node.length()) {
-                    if (out.size >= 40) break
+                    if (out.size >= 80) break
                     collectAlbumTrackRenderers(node.opt(i), album, out, seen)
                 }
             }
@@ -1354,7 +1720,7 @@ fun StreamTrackLongPressSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 AsyncImage(
-                    model = YouTubeCatalogService.upgradeArtworkUrl(track.thumbnailUrl, 320),
+                    model = YouTubeCatalogService.upgradeArtworkUrl(track.thumbnailUrl, 360),
                     contentDescription = track.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -1538,7 +1904,7 @@ fun StreamAlbumDetailScreen(
         val resolvedAlbum = data?.album ?: album
         val tracks = data?.tracks.orEmpty()
         val videos = data?.musicVideos.orEmpty()
-        val albumCover = YouTubeCatalogService.upgradeArtworkUrl(resolvedAlbum.thumbnailUrl, 600)
+        val albumCover = YouTubeCatalogService.upgradeArtworkUrl(resolvedAlbum.thumbnailUrl, 800)
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -1556,7 +1922,7 @@ fun StreamAlbumDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(modifier = Modifier.size(120.dp).padding(end = 4.dp, bottom = 4.dp)) {
+                    Box(modifier = Modifier.size(124.dp).padding(end = 4.dp, bottom = 4.dp)) {
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
@@ -1757,10 +2123,10 @@ fun StreamAlbumDetailScreen(
 
 /**
  * Full-bleed Neo-Brutalist Artist Detail Screen:
- * - Crisp HD portrait avatar + full-bleed dark gradient hero card (never stretched/blurry).
- * - Official Top Songs from YouTube Music artist channel (zero random YouTube videos).
- * - Official Albums, Singles & EPs, Music Videos, and Related Artists.
- * - Full bottom clearance above the floating Now Playing bar.
+ * - Ultra-HD portrait avatar + 1600px full-bleed hero backdrop with clean scrim.
+ * - Expandable Short Artist Info / Bio card (YouTube Music + Wikipedia fallback).
+ * - Full-discography tabs: OVERVIEW | ALL SONGS | ALBUMS & SINGLES | VIDEOS.
+ * - Inline search filter for large catalogs so every song & album is immediately reachable.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1778,6 +2144,9 @@ fun StreamArtistDetailScreen(
     var currentArtist by remember(artist.browseId, artist.name) { mutableStateOf(artist) }
     var details by remember(currentArtist.browseId, currentArtist.name) { mutableStateOf<YtArtistDetails?>(null) }
     var loading by remember(currentArtist.browseId, currentArtist.name) { mutableStateOf(true) }
+    var activeTab by remember(currentArtist.browseId, currentArtist.name) { mutableStateOf(ArtistProfileTab.OVERVIEW) }
+    var bioExpanded by remember(currentArtist.browseId, currentArtist.name) { mutableStateOf(false) }
+    var catalogFilter by remember(currentArtist.browseId, currentArtist.name) { mutableStateOf("") }
 
     LaunchedEffect(currentArtist.browseId, currentArtist.name) {
         loading = true
@@ -1821,7 +2190,20 @@ fun StreamArtistDetailScreen(
 
         if (loading && details == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Color(0xFFFF9DE2))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(color = Color(0xFFFF9DE2))
+                    Text(
+                        text = "LOADING FULL DISCOGRAPHY...",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = tokens.palette.inkMuted
+                    )
+                }
             }
             return@Column
         }
@@ -1829,28 +2211,50 @@ fun StreamArtistDetailScreen(
         val data = details
         val resolvedArtist = data?.artist ?: currentArtist
         val topTracks = data?.topTracks.orEmpty()
+        val allSongs = data?.allSongs?.takeIf { it.isNotEmpty() } ?: topTracks
         val albums = data?.albums.orEmpty()
         val singles = data?.singles.orEmpty()
+        val allReleases = remember(albums, singles) {
+            (albums + singles).distinctBy { it.browseId }.sortedByDescending { it.year.toIntOrNull() ?: 0 }
+        }
         val videos = data?.musicVideos.orEmpty()
         val related = data?.relatedArtists.orEmpty()
-        val avatarUrl = YouTubeCatalogService.upgradeArtworkUrl(resolvedArtist.thumbnailUrl, 544, portraitFocus = true)
+        val bioText = data?.description.orEmpty().trim()
+        val avatarUrl = YouTubeCatalogService.upgradeArtworkUrl(resolvedArtist.thumbnailUrl, 1080, portraitFocus = true)
         val bannerUrl = YouTubeCatalogService.upgradeArtworkUrl(
             data?.bannerUrl?.takeIf { it.isNotBlank() } ?: avatarUrl,
-            targetSizePx = 1080,
+            targetSizePx = 1600,
             portraitFocus = true
         )
+
+        val filterNorm = catalogFilter.trim().lowercase(Locale.US)
+        val filteredSongs = remember(allSongs, filterNorm) {
+            if (filterNorm.isBlank()) allSongs
+            else allSongs.filter {
+                it.title.lowercase(Locale.US).contains(filterNorm) ||
+                    it.album.lowercase(Locale.US).contains(filterNorm)
+            }
+        }
+        val filteredReleases = remember(allReleases, filterNorm) {
+            if (filterNorm.isBlank()) allReleases
+            else allReleases.filter {
+                it.title.lowercase(Locale.US).contains(filterNorm) ||
+                    it.year.contains(filterNorm) ||
+                    it.releaseType.lowercase(Locale.US).contains(filterNorm)
+            }
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 8.dp,
+                top = 6.dp,
                 bottom = navBarBottom + 220.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Neo-Brutalist Artist Hero Card with Crisp HD Portrait + Scrim Backdrop
+            // 1. ULTRA-HD NEO-BRUTALIST ARTIST HERO CARD
             item {
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                     Box(
@@ -1863,7 +2267,7 @@ fun StreamArtistDetailScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(172.dp)
+                            .height(196.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color(0xFF141620))
                             .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
@@ -1881,9 +2285,9 @@ fun StreamArtistDetailScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        0.0f to Color(0x660A0B10),
-                                        0.45f to Color(0x880A0B10),
-                                        1.0f to Color(0xF212141D)
+                                        0.0f to Color(0x4D0A0B10),
+                                        0.42f to Color(0x880A0B10),
+                                        1.0f to Color(0xF511131C)
                                     )
                                 )
                         )
@@ -1898,10 +2302,10 @@ fun StreamArtistDetailScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(84.dp)
+                                    .size(92.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFF1E202C))
-                                    .border(2.6.dp, Color(0xFFCCFF00), CircleShape),
+                                    .border(3.dp, Color(0xFFCCFF00), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (avatarUrl.isNotBlank()) {
@@ -1916,7 +2320,7 @@ fun StreamArtistDetailScreen(
                                         Icons.Rounded.Person,
                                         contentDescription = null,
                                         tint = Color(0xFFCCFF00),
-                                        modifier = Modifier.size(38.dp)
+                                        modifier = Modifier.size(42.dp)
                                     )
                                 }
                             }
@@ -1935,7 +2339,12 @@ fun StreamArtistDetailScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = resolvedArtist.subscribersText.ifBlank { "VERIFIED ARTIST" }.uppercase(Locale.US),
+                                        text = buildString {
+                                            append(resolvedArtist.subscribersText.ifBlank { "VERIFIED ARTIST" }.uppercase(Locale.US))
+                                            if (!data?.monthlyListenersText.isNullOrBlank()) {
+                                                append(" · ${data!!.monthlyListenersText.uppercase(Locale.US)}")
+                                            }
+                                        },
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = tokens.monoFont,
                                             fontWeight = FontWeight.Black,
@@ -1943,7 +2352,8 @@ fun StreamArtistDetailScreen(
                                         ),
                                         color = Color(0xFF7CD4FF),
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = false,
+                                        modifier = Modifier.fillMaxWidth().catalogMarquee()
                                     )
                                 }
                                 Text(
@@ -1957,7 +2367,7 @@ fun StreamArtistDetailScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${topTracks.size} SONGS · ${albums.size + singles.size} RELEASES · ${videos.size} VIDEOS",
+                                    text = "${allSongs.size} SONGS · ${albums.size} ALBUMS · ${singles.size} SINGLES · ${videos.size} VIDEOS",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.monoFont,
                                         fontSize = 9.5.sp
@@ -1973,7 +2383,79 @@ fun StreamArtistDetailScreen(
                 }
             }
 
-            if (topTracks.isNotEmpty()) {
+            // 2. SHORT ARTIST INFO / BIO CARD (EXPANDABLE)
+            if (bioText.isNotBlank()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(tokens.palette.surface2)
+                            .border(2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
+                            .clickable { bioExpanded = !bioExpanded }
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFF9DE2),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "ABOUT ${resolvedArtist.name.uppercase(Locale.US)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = if (bioExpanded) "LESS" else "MORE",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.sp
+                                    ),
+                                    color = tokens.palette.inkMuted
+                                )
+                                Icon(
+                                    imageVector = if (bioExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = "Toggle Artist Info",
+                                    tint = tokens.palette.inkMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = bioText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.palette.ink,
+                            maxLines = if (bioExpanded) 20 else 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // 3. PLAY ALL / SHUFFLE ACTION ROW
+            if (allSongs.isNotEmpty()) {
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1985,7 +2467,7 @@ fun StreamArtistDetailScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color(0xFFCCFF00))
                                 .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
-                                .clickable { onPlayTrack(topTracks.first(), topTracks) }
+                                .clickable { onPlayTrack(allSongs.first(), allSongs) }
                                 .padding(vertical = 11.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
@@ -1993,12 +2475,13 @@ fun StreamArtistDetailScreen(
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111))
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                "PLAY TOP",
+                                "PLAY ALL (${allSongs.size})",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black
                                 ),
-                                color = Color(0xFF111111)
+                                color = Color(0xFF111111),
+                                maxLines = 1
                             )
                         }
                         Row(
@@ -2008,7 +2491,7 @@ fun StreamArtistDetailScreen(
                                 .background(Color(0xFF7CD4FF))
                                 .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
                                 .clickable {
-                                    val shuf = topTracks.shuffled()
+                                    val shuf = allSongs.shuffled()
                                     onPlayTrack(shuf.first(), shuf)
                                 }
                                 .padding(vertical = 11.dp),
@@ -2028,167 +2511,383 @@ fun StreamArtistDetailScreen(
                         }
                     }
                 }
+            }
 
-                item {
-                    Text(
-                        text = "TOP SONGS (${topTracks.size})",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = tokens.palette.ink
-                    )
+            // 4. PROFILE SECTION TABS (OVERVIEW | SONGS | ALBUMS | VIDEOS)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ArtistProfileTab.entries.forEach { tab ->
+                        val selected = activeTab == tab
+                        val tabColor = when (tab) {
+                            ArtistProfileTab.OVERVIEW -> Color(0xFFCCFF00)
+                            ArtistProfileTab.ALL_SONGS -> Color(0xFF7CD4FF)
+                            ArtistProfileTab.DISCOGRAPHY -> Color(0xFFFFD84D)
+                            ArtistProfileTab.VIDEOS -> Color(0xFFFF9DE2)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) tabColor else tokens.palette.surface2)
+                                .border(
+                                    width = if (selected) 2.2.dp else 1.5.dp,
+                                    color = if (selected) Color(0xFF111111) else tokens.palette.ink,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    activeTab = tab
+                                    catalogFilter = ""
+                                }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.sp
+                                ),
+                                color = if (selected) Color(0xFF111111) else tokens.palette.ink,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
+            }
 
-                itemsIndexed(topTracks.take(12), key = { idx, t -> "art_tr_${idx}_${t.videoId}" }) { idx, track ->
+            // Inline Filter Bar for ALL SONGS and DISCOGRAPHY tabs
+            if (activeTab == ArtistProfileTab.ALL_SONGS || activeTab == ArtistProfileTab.DISCOGRAPHY) {
+                item {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(tokens.palette.surface2)
-                            .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
-                            .combinedClickable(
-                                onClick = { onPlayTrack(track, topTracks) },
+                            .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.inkMuted, modifier = Modifier.size(18.dp))
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (catalogFilter.isEmpty()) {
+                                Text(
+                                    text = if (activeTab == ArtistProfileTab.ALL_SONGS) {
+                                        "Filter ${allSongs.size} songs..."
+                                    } else {
+                                        "Filter ${allReleases.size} albums & singles..."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.palette.inkMuted
+                                )
+                            }
+                            BasicTextField(
+                                value = catalogFilter,
+                                onValueChange = { catalogFilter = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodySmall.copy(
+                                    color = tokens.palette.ink,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                cursorBrush = SolidColor(Color(0xFFCCFF00)),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (catalogFilter.isNotEmpty()) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Clear",
+                                tint = tokens.palette.ink,
+                                modifier = Modifier.size(16.dp).clickable { catalogFilter = "" }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 5. TAB CONTENT
+            when (activeTab) {
+                ArtistProfileTab.OVERVIEW -> {
+                    if (topTracks.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "TOP SONGS (${allSongs.size} TOTAL)",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink
+                                )
+                                if (allSongs.size > 8) {
+                                    Text(
+                                        text = "SEE ALL ▸",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = Color(0xFF7CD4FF),
+                                        modifier = Modifier.clickable { activeTab = ArtistProfileTab.ALL_SONGS }
+                                    )
+                                }
+                            }
+                        }
+
+                        itemsIndexed(topTracks.take(8), key = { idx, t -> "art_ov_tr_${idx}_${t.videoId}" }) { idx, track ->
+                            ArtistTrackListRow(
+                                index = idx + 1,
+                                track = track,
+                                onClick = { onPlayTrack(track, allSongs) },
                                 onLongClick = { onLongPressTrack(track) }
                             )
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                        }
+                    }
+
+                    if (albums.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "ALBUMS (${albums.size})",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink
+                                )
+                                Text(
+                                    text = "FULL DISCOGRAPHY ▸",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = Color(0xFFFFD84D),
+                                    modifier = Modifier.clickable { activeTab = ArtistProfileTab.DISCOGRAPHY }
+                                )
+                            }
+                        }
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(albums, key = { "art_alb_${it.browseId}_${it.title}" }) { album ->
+                                    CatalogAlbumCard(album = album, onClick = { onOpenAlbum(album) })
+                                }
+                            }
+                        }
+                    }
+
+                    if (singles.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "SINGLES & EPS (${singles.size})",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink
+                                )
+                                Text(
+                                    text = "SEE ALL ▸",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = Color(0xFFFFD84D),
+                                    modifier = Modifier.clickable { activeTab = ArtistProfileTab.DISCOGRAPHY }
+                                )
+                            }
+                        }
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(singles, key = { "art_sng_${it.browseId}_${it.title}" }) { single ->
+                                    CatalogAlbumCard(album = single, onClick = { onOpenAlbum(single) })
+                                }
+                            }
+                        }
+                    }
+
+                    if (videos.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "MUSIC VIDEOS (${videos.size})",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink
+                                )
+                                if (videos.size > 6) {
+                                    Text(
+                                        text = "SEE ALL ▸",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = Color(0xFFFF9DE2),
+                                        modifier = Modifier.clickable { activeTab = ArtistProfileTab.VIDEOS }
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(videos.take(10), key = { "art_vid_${it.videoId}" }) { video ->
+                                    CatalogVideoCard(video = video, onClick = { onPlayVideo(video) })
+                                }
+                            }
+                        }
+                    }
+
+                    if (related.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "FANS ALSO LIKE (${related.size})",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = tokens.palette.ink
+                            )
+                        }
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(related, key = { "art_rel_${it.browseId}" }) { rel ->
+                                    CatalogArtistChipCard(
+                                        artist = rel,
+                                        onClick = {
+                                            if (onOpenRelatedArtist != null) {
+                                                onOpenRelatedArtist(rel)
+                                            } else {
+                                                currentArtist = rel
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ArtistProfileTab.ALL_SONGS -> {
+                    item {
                         Text(
-                            text = String.format(Locale.US, "%02d", idx + 1),
-                            style = MaterialTheme.typography.labelSmall.copy(
+                            text = "ALL SONGS (${filteredSongs.size})",
+                            style = MaterialTheme.typography.labelLarge.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black
                             ),
-                            color = tokens.palette.inkMuted
+                            color = tokens.palette.ink
                         )
-                        AsyncImage(
-                            model = YouTubeCatalogService.upgradeArtworkUrl(track.thumbnailUrl, 240),
-                            contentDescription = track.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF14151C))
-                                .border(1.5.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = track.title,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
-                                color = tokens.palette.ink,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = buildString {
-                                    append(track.album)
-                                    val d = formatCatalogDuration(track.durationSec)
-                                    if (d.isNotBlank()) append(" · $d")
-                                },
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                                color = tokens.palette.inkMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            Icons.Rounded.MoreVert,
-                            contentDescription = "Options",
-                            tint = tokens.palette.ink,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clickable { onLongPressTrack(track) }
+                    }
+                    itemsIndexed(filteredSongs, key = { idx, t -> "art_all_tr_${idx}_${t.videoId}" }) { idx, track ->
+                        ArtistTrackListRow(
+                            index = idx + 1,
+                            track = track,
+                            onClick = { onPlayTrack(track, filteredSongs) },
+                            onLongClick = { onLongPressTrack(track) }
                         )
                     }
                 }
-            }
 
-            if (albums.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "ALBUMS (${albums.size})",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = tokens.palette.ink
-                    )
-                }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(albums, key = { "art_alb_${it.browseId}_${it.title}" }) { album ->
-                            CatalogAlbumCard(album = album, onClick = { onOpenAlbum(album) })
-                        }
+                ArtistProfileTab.DISCOGRAPHY -> {
+                    item {
+                        Text(
+                            text = "COMPLETE DISCOGRAPHY (${filteredReleases.size})",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = tokens.palette.ink
+                        )
                     }
-                }
-            }
-
-            if (singles.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "SINGLES & EPS (${singles.size})",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = tokens.palette.ink
-                    )
-                }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(singles, key = { "art_sng_${it.browseId}_${it.title}" }) { single ->
-                            CatalogAlbumCard(album = single, onClick = { onOpenAlbum(single) })
-                        }
-                    }
-                }
-            }
-
-            if (videos.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "MUSIC VIDEOS (${videos.size})",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = tokens.palette.ink
-                    )
-                }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(videos, key = { "art_vid_${it.videoId}" }) { video ->
-                            CatalogVideoCard(video = video, onClick = { onPlayVideo(video) })
-                        }
-                    }
-                }
-            }
-
-            if (related.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "FANS ALSO LIKE (${related.size})",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = tokens.palette.ink
-                    )
-                }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(related, key = { "art_rel_${it.browseId}" }) { rel ->
-                            CatalogArtistChipCard(
-                                artist = rel,
-                                onClick = {
-                                    if (onOpenRelatedArtist != null) {
-                                        onOpenRelatedArtist(rel)
-                                    } else {
-                                        currentArtist = rel
-                                    }
+                    items(filteredReleases.chunked(2), key = { pair -> "disc_row_${pair.first().browseId}" }) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            pair.forEach { rel ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    CatalogAlbumGridCard(album = rel, onClick = { onOpenAlbum(rel) })
                                 }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+
+                ArtistProfileTab.VIDEOS -> {
+                    item {
+                        Text(
+                            text = "ALL MUSIC VIDEOS (${videos.size})",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = tokens.palette.ink
+                        )
+                    }
+                    items(videos, key = { "art_all_vid_${it.videoId}" }) { video ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF141620))
+                                .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                .clickable { onPlayVideo(video) }
+                                .padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AsyncImage(
+                                model = YouTubeCatalogService.upgradeArtworkUrl(video.thumbnailUrl, 480),
+                                contentDescription = video.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .width(110.dp)
+                                    .height(64.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF0A0B10))
                             )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = video.title,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
+                                    color = Color.White,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(video.artist)
+                                        val d = formatCatalogDuration(video.durationSec)
+                                        if (d.isNotBlank()) append(" · $d")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                    color = Color(0xFFCCFF00),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -2199,18 +2898,90 @@ fun StreamArtistDetailScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CatalogAlbumCard(
+private fun ArtistTrackListRow(
+    index: Int,
+    track: YtMusicItem,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.palette.surface2)
+            .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = String.format(Locale.US, "%02d", index),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = tokens.monoFont,
+                fontWeight = FontWeight.Black
+            ),
+            color = tokens.palette.inkMuted
+        )
+        AsyncImage(
+            model = YouTubeCatalogService.upgradeArtworkUrl(track.thumbnailUrl, 280),
+            contentDescription = track.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF14151C))
+                .border(1.5.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
+                color = tokens.palette.ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = buildString {
+                    append(track.album)
+                    val d = formatCatalogDuration(track.durationSec)
+                    if (d.isNotBlank()) append(" · $d")
+                },
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                color = tokens.palette.inkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            Icons.Rounded.MoreVert,
+            contentDescription = "Options",
+            tint = tokens.palette.ink,
+            modifier = Modifier
+                .size(20.dp)
+                .clickable(onClick = onLongClick)
+        )
+    }
+}
+
+@Composable
+private fun CatalogAlbumGridCard(
     album: YtAlbumItem,
     onClick: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
     val coverUrl = remember(album.thumbnailUrl) {
-        YouTubeCatalogService.upgradeArtworkUrl(album.thumbnailUrl, 400)
+        YouTubeCatalogService.upgradeArtworkUrl(album.thumbnailUrl, 500)
     }
     Column(
         modifier = Modifier
-            .width(142.dp)
+            .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(tokens.palette.surface2)
             .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
@@ -2224,7 +2995,7 @@ fun CatalogAlbumCard(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(124.dp)
+                .height(142.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color(0xFF14151C))
                 .border(1.5.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
@@ -2237,7 +3008,57 @@ fun CatalogAlbumCard(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = if (album.year.isNotBlank()) "${album.artist} · ${album.year}" else album.artist,
+            text = buildString {
+                append(album.releaseType.uppercase(Locale.US))
+                if (album.year.isNotBlank()) append(" · ${album.year}")
+            },
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.5.sp),
+            color = tokens.palette.inkMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun CatalogAlbumCard(
+    album: YtAlbumItem,
+    onClick: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val coverUrl = remember(album.thumbnailUrl) {
+        YouTubeCatalogService.upgradeArtworkUrl(album.thumbnailUrl, 500)
+    }
+    Column(
+        modifier = Modifier
+            .width(146.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.palette.surface2)
+            .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        AsyncImage(
+            model = coverUrl,
+            contentDescription = album.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(128.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF14151C))
+                .border(1.5.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
+        )
+        Text(
+            text = album.title,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+            color = tokens.palette.ink,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = if (album.year.isNotBlank()) "${album.releaseType} · ${album.year}" else album.artist,
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.5.sp),
             color = tokens.palette.inkMuted,
             maxLines = 1,
@@ -2253,7 +3074,7 @@ fun CatalogArtistChipCard(
 ) {
     val tokens = LocalOrngTokens.current
     val avatarUrl = remember(artist.thumbnailUrl) {
-        YouTubeCatalogService.upgradeArtworkUrl(artist.thumbnailUrl, 360, portraitFocus = true)
+        YouTubeCatalogService.upgradeArtworkUrl(artist.thumbnailUrl, 480, portraitFocus = true)
     }
     Column(
         modifier = Modifier
@@ -2303,7 +3124,7 @@ fun CatalogVideoCard(
 ) {
     val tokens = LocalOrngTokens.current
     val thumbUrl = remember(video.thumbnailUrl) {
-        YouTubeCatalogService.upgradeArtworkUrl(video.thumbnailUrl, 480)
+        YouTubeCatalogService.upgradeArtworkUrl(video.thumbnailUrl, 544)
     }
     Column(
         modifier = Modifier
