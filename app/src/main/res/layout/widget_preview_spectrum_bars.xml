@@ -24,11 +24,11 @@
         android:gravity="bottom"
         android:orientation="horizontal">
 
-        <View android:layout_width="0dp" android:layout_height="28dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="#CCFF00" />
-        <View android:layout_width="0dp" android:layout_height="48dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="#FF9DE2" />
-        <View android:layout_width="0dp" android:layout_height="56dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="#CCFF00" />
-        <View android:layout_width="0dp" android:layout_height="38dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="#FF9DE2" />
-        <View android:layout_width="0dp" android:layout_height="50dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="#CCFF00" />
-        <View android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1" android:background="#FF9DE2" />
+        <TextView android:layout_width="0dp" android:layout_height="28dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="#CCFF00" android:text="" />
+        <TextView android:layout_width="0dp" android:layout_height="48dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="#FF9DE2" android:text="" />
+        <TextView android:layout_width="0dp" android:layout_height="56dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="#CCFF00" android:text="" />
+        <TextView android:layout_width="0dp" android:layout_height="38dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="#FF9DE2" android:text="" />
+        <TextView android:layout_width="0dp" android:layout_height="50dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="#CCFF00" android:text="" />
+        <TextView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1" android:background="#FF9DE2" android:text="" />
     </LinearLayout>
 </LinearLayout>

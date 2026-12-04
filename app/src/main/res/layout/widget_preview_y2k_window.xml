@@ -46,8 +46,9 @@
         android:textSize="13sp"
         android:textStyle="bold" />
 
-    <View
+    <TextView
         android:layout_width="match_parent"
         android:layout_height="10dp"
-        android:background="@drawable/bg_wp_card_pink" />
+        android:background="@drawable/bg_wp_card_pink"
+        android:text="" />
 </LinearLayout>

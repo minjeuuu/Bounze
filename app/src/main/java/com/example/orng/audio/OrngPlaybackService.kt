@@ -947,13 +947,13 @@ class OrngPlaybackService : MediaSessionService() {
 
         val karaokeBtn = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
             .setDisplayName(if (karaokeOn) "Karaoke On" else "Karaoke Off")
-            .setIconResId(R.drawable.ic_notif_brutal_play)
+            .setIconResId(if (karaokeOn) R.drawable.ic_notif_karaoke_on else R.drawable.ic_notif_karaoke_off)
             .setSessionCommand(SessionCommand(CMD_TOGGLE_KARAOKE, Bundle.EMPTY))
             .build()
 
         val speedBtn = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
             .setDisplayName("Speed $speedLabel")
-            .setIconResId(R.drawable.ic_notif_brutal_play)
+            .setIconResId(R.drawable.ic_notif_speed)
             .setSessionCommand(SessionCommand(CMD_CYCLE_SPEED, Bundle.EMPTY))
             .build()
 
