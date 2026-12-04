@@ -318,13 +318,11 @@ object HighResVideoStreamEngine {
                 .setAllowVideoMixedMimeTypeAdaptiveness(true)
                 .setAllowAudioMixedMimeTypeAdaptiveness(true)
                 .setExceedVideoConstraintsIfNecessary(true)
+                .setExceedRendererCapabilitiesIfNecessary(false)
             if (maxH >= 720) {
                 builder.setMinVideoSize(1280, 720)
             }
             parameters = builder.build()
-        }
-                .setExceedRendererCapabilitiesIfNecessary(false)
-                .build()
         }
     }
 
