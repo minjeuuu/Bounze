@@ -1190,9 +1190,9 @@ object NeoBrutalNotificationArtFactory {
         val cy = faceRect.centerY()
         val r = min(faceRect.width(), faceRect.height()) * 0.28f
         val iconFillColor = if (upperKind == "FAV_ON" || upperKind == "STOP") {
-            ensureReadableIconColor(bgColor, Color.WHITE)
+            ensureReadableIconColor(fillCol, Color.WHITE)
         } else {
-            ensureReadableIconColor(bgColor, palette.ink)
+            ensureReadableIconColor(fillCol, palette.ink)
         }
 
         val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

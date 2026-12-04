@@ -871,73 +871,76 @@ object YouTubeCatalogService {
 
     private fun fetchDeezerArtistCompleteDiscography(
         artistName: String
-    ): Pair<List<YtAlbumItem>, List<YtAlbumItem>> = runCatching {
-        if (artistName.isBlank()) return@runCatching emptyList<YtAlbumItem>() to emptyList()
-        val encoded = URLEncoder.encode(artistName, "UTF-8")
-        val searchReq = Request.Builder()
-            .url("https://api.deezer.com/search/artist?q=$encoded&limit=5")
-            .header("User-Agent", WEB_REMIX_UA)
-            .get()
-            .build()
-        val artistId = httpClient.newCall(searchReq).execute().use { resp ->
-            if (!resp.isSuccessful) return@runCatching emptyList<YtAlbumItem>() to emptyList()
-            val data = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data")
-                ?: return@runCatching emptyList<YtAlbumItem>() to emptyList()
-            val normExpected = normalizeText(artistName)
-            var matchedId = 0L
-            for (i in 0 until data.length()) {
-                val obj = data.optJSONObject(i) ?: continue
-                val n = normalizeText(obj.optString("name"))
-                if (n == normExpected || n.contains(normExpected) || normExpected.contains(n)) {
-                    matchedId = obj.optLong("id", 0L)
-                    break
+    ): Pair<List<YtAlbumItem>, List<YtAlbumItem>> {
+        val emptyPair: Pair<List<YtAlbumItem>, List<YtAlbumItem>> = emptyList<YtAlbumItem>() to emptyList()
+        if (artistName.isBlank()) return emptyPair
+        return runCatching<Pair<List<YtAlbumItem>, List<YtAlbumItem>>> {
+            val encoded = URLEncoder.encode(artistName, "UTF-8")
+            val searchReq = Request.Builder()
+                .url("https://api.deezer.com/search/artist?q=$encoded&limit=5")
+                .header("User-Agent", WEB_REMIX_UA)
+                .get()
+                .build()
+            val artistId = httpClient.newCall(searchReq).execute().use { resp ->
+                if (!resp.isSuccessful) return@use 0L
+                val data = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data")
+                    ?: return@use 0L
+                val normExpected = normalizeText(artistName)
+                var matchedId = 0L
+                for (i in 0 until data.length()) {
+                    val obj = data.optJSONObject(i) ?: continue
+                    val n = normalizeText(obj.optString("name"))
+                    if (n == normExpected || n.contains(normExpected) || normExpected.contains(n)) {
+                        matchedId = obj.optLong("id", 0L)
+                        break
+                    }
                 }
+                matchedId
             }
-            matchedId
-        }
-        if (artistId <= 0L) return@runCatching emptyList<YtAlbumItem>() to emptyList()
+            if (artistId <= 0L) return@runCatching emptyPair
 
-        val albums = mutableListOf<YtAlbumItem>()
-        val singles = mutableListOf<YtAlbumItem>()
-        var nextUrl: String? = "https://api.deezer.com/artist/$artistId/albums?limit=100"
-        var pages = 0
-        while (!nextUrl.isNullOrBlank() && pages < 6) {
-            pages++
-            val req = Request.Builder().url(nextUrl).header("User-Agent", WEB_REMIX_UA).get().build()
-            val body = httpClient.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
-                ?: break
-            val root = JSONObject(body)
-            val arr = root.optJSONArray("data") ?: break
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val id = obj.optLong("id", 0L)
-                val title = obj.optString("title").trim()
-                if (title.isBlank()) continue
-                val recType = obj.optString("record_type").lowercase(Locale.US)
-                val year = obj.optString("release_date").take(4)
-                val cover = obj.optString("cover_xl").ifBlank { obj.optString("cover_big") }
-                val labelType = when (recType) {
-                    "ep" -> "EP"
-                    "single" -> "Single"
-                    "compile" -> "Compilation"
-                    else -> "Album"
+            val albums = mutableListOf<YtAlbumItem>()
+            val singles = mutableListOf<YtAlbumItem>()
+            var nextUrl: String? = "https://api.deezer.com/artist/$artistId/albums?limit=100"
+            var pages = 0
+            while (!nextUrl.isNullOrBlank() && pages < 6) {
+                pages++
+                val req = Request.Builder().url(nextUrl).header("User-Agent", WEB_REMIX_UA).get().build()
+                val body = httpClient.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
+                    ?: break
+                val root = JSONObject(body)
+                val arr = root.optJSONArray("data") ?: break
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optLong("id", 0L)
+                    val title = obj.optString("title").trim()
+                    if (title.isBlank()) continue
+                    val recType = obj.optString("record_type").lowercase(Locale.US)
+                    val year = obj.optString("release_date").take(4)
+                    val cover = obj.optString("cover_xl").ifBlank { obj.optString("cover_big") }
+                    val labelType = when (recType) {
+                        "ep" -> "EP"
+                        "single" -> "Single"
+                        "compile" -> "Compilation"
+                        else -> "Album"
+                    }
+                    val item = YtAlbumItem(
+                        browseId = "dz_alb_$id",
+                        playlistId = "",
+                        title = title,
+                        artist = artistName,
+                        year = year,
+                        thumbnailUrl = cover,
+                        trackCountHint = obj.optInt("nb_tracks", 0),
+                        releaseType = labelType
+                    )
+                    if (recType == "single" || recType == "ep") singles.add(item) else albums.add(item)
                 }
-                val item = YtAlbumItem(
-                    browseId = "dz_alb_$id",
-                    playlistId = "",
-                    title = title,
-                    artist = artistName,
-                    year = year,
-                    thumbnailUrl = cover,
-                    trackCountHint = obj.optInt("nb_tracks", 0),
-                    releaseType = labelType
-                )
-                if (recType == "single" || recType == "ep") singles.add(item) else albums.add(item)
+                nextUrl = root.optString("next").takeIf { it.startsWith("http") }
             }
-            nextUrl = root.optString("next").takeIf { it.startsWith("http") }
-        }
-        albums to singles
-    }.getOrDefault(emptyList<YtAlbumItem>() to emptyList())
+            albums.toList() to singles.toList()
+        }.getOrDefault(emptyPair)
+    }
 
     /**
      * Fetches ALL songs from a YouTube Music `VL...` / `MPAD...` browse endpoint, following

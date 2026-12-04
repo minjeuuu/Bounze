@@ -1058,12 +1058,11 @@ object BounzeSongDetector {
             if (auddMatch == null && clip.samples.size >= clip.sampleRate * 4) {
                 // Pass 2: Extract highest-energy 4.5s vocal/chorus window with pre-emphasis & retry
                 val focused = AcousticSignalConditioner.extractHighestEnergyWindow(
-                    clip.samples,
-                    clip.sampleRate,
-                    windowSeconds = 4.5f
+                    samples = clip.samples,
+                    windowSamples = (clip.sampleRate * 4.5f).toInt()
                 )
                 val emphasized = AcousticSignalConditioner.normalizeRmsAgc(
-                    AcousticSignalConditioner.applyPreEmphasis(focused, alpha = 0.94f),
+                    AcousticSignalConditioner.applyPreEmphasis(focused, coeff = 0.94f),
                     targetRms = 0.21f
                 )
                 val retryWav = encodeMonoPcmToWav(emphasized, clip.sampleRate)
