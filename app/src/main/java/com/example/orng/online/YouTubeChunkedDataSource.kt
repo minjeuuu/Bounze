@@ -208,16 +208,13 @@ class YouTubeChunkedDataSource(
                 if (bytesRead == C.RESULT_END_OF_INPUT) {
                     closeUpstreamQuietly()
 
-                    // Reached true end of file
                     if (totalLength > 0L && currentPos >= totalLength) {
                         return C.RESULT_END_OF_INPUT
                     }
-                    // If totalLength is unknown and we received no bytes on a fresh open, we are at EOF
                     if (totalLength == C.LENGTH_UNSET.toLong() && currentPos == lastHealthyPos && consecutiveZeroProgressEofs >= 2) {
                         return C.RESULT_END_OF_INPUT
                     }
 
-                    // Premature socket EOF before end of track: seamlessly reconnect at exact currentPos
                     val progressed = currentPos - lastHealthyPos >= PROGRESS_RESET_THRESHOLD_BYTES
                     if (progressed) {
                         lastHealthyPos = currentPos
@@ -285,7 +282,6 @@ class YouTubeChunkedDataSource(
                 put("Connection", "keep-alive")
             }
 
-            // Request full remaining stream with NO artificial KB/MB chunk cap
             val requestLen = if (remainingRequested != C.LENGTH_UNSET.toLong()) {
                 remainingRequested
             } else {
@@ -320,10 +316,12 @@ class YouTubeChunkedDataSource(
                 val openedLen = upstream.open(streamSpec)
                 isUpstreamOpen = true
                 if (totalLength == C.LENGTH_UNSET.toLong()) {
-                    extractTotalLengthFromHeaders()?.let { totalLength = it }
-                        ?: if (openedLen > 0L) {
-                            totalLength = currentPos + openedLen
-                        }
+                    val headerTotal = extractTotalLengthFromHeaders()
+                    if (headerTotal != null) {
+                        totalLength = headerTotal
+                    } else if (openedLen > 0L) {
+                        totalLength = currentPos + openedLen
+                    }
                 }
                 return
             } catch (httpErr: HttpDataSource.InvalidResponseCodeException) {
