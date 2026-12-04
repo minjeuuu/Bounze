@@ -1,7 +1,5 @@
 package com.example.orng.lyrics
 
-import java.util.Locale
-
 /**
  * Comprehensive CJK & Multi-Script Phonetic Lexicon + Disambiguation Engine.
  *
@@ -15,9 +13,9 @@ import java.util.Locale
  * 1. **5-Way CJK Disambiguator** (`ja` vs `zh-CN` vs `zh-TW` vs `yue` vs `ko` Hanja) using
  *    song-level context propagation, Shinjitai/Kokuji exclusive Kanji, Simplified-exclusive Hanzi,
  *    Cantonese-exclusive characters, and high-frequency lyric compound scoring.
- * 2. **Massive Japanese Kanji Compound & Single-Kanji Lyric Reading Tables** (J-Pop, Anime,
+ * 2. **Japanese Kanji Compound & Single-Kanji Lyric Reading Tables** (J-Pop, Anime,
  *    City Pop, Vocaloid, Enka, J-Rock).
- * 3. **Massive Chinese (Mandarin Simplified & Traditional) Compound & Single-Hanzi Pinyin Tables**
+ * 3. **Chinese (Mandarin Simplified & Traditional) Compound & Single-Hanzi Pinyin Tables**
  *    (C-Pop, Mandopop, Guofeng, ballads, dramas).
  * 4. **Cantonese Jyutping Lyric Lexicon** (Cantopop).
  * 5. **Korean Hanja Reading Table** (for mixed Hangul/Hanja historical & ballad lyrics).
@@ -30,41 +28,32 @@ object CjkPhoneticLexicon {
     // 1. CJK LANGUAGE DISAMBIGUATOR (JAPANESE vs CHINESE vs CANTONESE vs HANJA)
     // =========================================================================
 
-    /**
-     * Characters that exist almost exclusively in Japanese (Shinjitai / Kokuji / J-Pop Kanji)
-     * and are NEVER or almost never used in Modern Simplified/Traditional Chinese lyrics.
-     */
     val japaneseExclusiveKanji: Set<Char> = setOf(
         '込', '咲', '届', '戻', '駅', '桜', '涙', '恋', '働', '畑', '辻', '峠', '枠', '笹', '榊',
         '栃', '畠', '鋲', '凧', '凪', '匂', '噺', '躾', '麿', '辷', '喰', '冴', '儚', '眩', '瞳',
         '繋', '囁', '瞬', '煌', '滲', '疼', '辿', '溢', '零', '紡', '綴', '纏', '翔', '蒼', '碧',
         '茜', '栞', '雫', '霞', '蛍', '蕾', '棘', '鍵', '扉', '嘘', '咎', '穢', '贖', '誓', '叶',
-        '祈', '願', '届', '揺', '震', '抱', '繋', '離', '忘', '覚', '醒', '眠', '夢', '幻', '現',
-        '訳', '絵', '広', '転', '軽', '変', '伝', '価', '仮', '仏', '払', '抜', '択', '沢', '状',
-        '独', '獣', '献', '残', '浅', '践', '銭', '鉄', '鉱', '駅', '駆', '騒', '験', '黒', '黙',
-        '点', '党', '堂', '帰', '当', '栄', '営', '桜', '検', '権', '観', '勧', '歓', '罐', '関',
-        '声', '売', '読', '続', '実', '宝', '対', '専', '寿', '将', '奨', '厳', '単', '巣', '巻',
-        '圏', '圧', '塩', '増', '壊', '壌', '嬢', '学', '覚', '楽', '薬', '応', '広', '庁', '廃',
-        '弁', '弐', '弾', '当', '径', '従', '徳', '徴', '悩', '脳', '恋', '惨', '慎', '戦', '戯',
-        '戻', '払', '抜', '択', '拝', '拠', '拡', '挙', '挟', '捜', '挿', '揺', '摂', '撃', '数',
-        '斎', '断', '旧', '昼', '晩', '暦', '暁', '条', '来', '栄', '梅', '桜', '桟', '検', '楽',
-        '様', '権', '横', '欠', '歩', '歯', '歴', '残', '殻', '毎', '気', '沢', '浅', '浜', '海',
-        '涙', '渇', '温', '湾', '湿', '満', '滝', '滞', '漢', '潜', '瀬', '灯', '炉', '点', '為',
-        '焼', '煙', '照', '熱', '燃', '争', '愛', '状', '独', '狭', '猟', '獣', '献', '画', '畳',
-        '発', '県', '真', '砕', '研', '礼', '社', '祈', '祉', '祖', '祝', '神', '祥', '視', '福',
-        '秘', '称', '稲', '穀', '穂', '穏', '突', '窓', '窃', '竜', '童', '競', '笑', '第', '筆',
-        '築', '粋', '精', '糖', '糸', '経', '絵', '継', '続', '総', '緑', '緒', '線', '締', '編',
+        '祈', '願', '揺', '震', '抱', '離', '忘', '覚', '醒', '眠', '夢', '幻', '現', '訳', '絵',
+        '広', '転', '軽', '変', '伝', '価', '仮', '仏', '払', '抜', '択', '沢', '状', '独', '獣',
+        '献', '残', '浅', '践', '銭', '鉄', '鉱', '駆', '騒', '験', '黒', '黙', '点', '党', '堂',
+        '帰', '当', '栄', '営', '検', '権', '観', '勧', '歓', '罐', '関', '声', '売', '読', '続',
+        '実', '宝', '対', '専', '寿', '将', '奨', '厳', '単', '巣', '巻', '圏', '圧', '塩', '増',
+        '壊', '壌', '嬢', '学', '楽', '薬', '応', '庁', '廃', '弁', '弐', '弾', '径', '従', '徳',
+        '徴', '悩', '脳', '惨', '慎', '戦', '戯', '拝', '拠', '拡', '挙', '挟', '捜', '挿', '摂',
+        '撃', '数', '斎', '断', '旧', '昼', '晩', '暦', '暁', '条', '来', '梅', '桟', '様', '横',
+        '欠', '歩', '歯', '歴', '殻', '毎', '気', '浜', '海', '渇', '温', '湾', '湿', '満', '滝',
+        '滞', '漢', '潜', '瀬', '灯', '炉', '為', '焼', '煙', '照', '熱', '燃', '争', '愛', '狭',
+        '猟', '画', '畳', '発', '県', '真', '砕', '研', '礼', '社', '祉', '祖', '祝', '神', '祥',
+        '視', '福', '秘', '称', '稲', '穀', '穂', '穏', '突', '窓', '窃', '竜', '童', '競', '笑',
+        '第', '筆', '築', '粋', '精', '糖', '糸', '経', '継', '総', '緑', '緒', '線', '締', '編',
         '緩', '緯', '練', '縁', '縄', '縛', '縦', '縫', '縮', '繁', '繊', '缶', '罰', '署', '罵',
         '罷', '羅', '羊', '美', '群', '義', '羽', '翌', '習', '翻', '翼', '老', '考', '者', '耐',
         '耕', '耗', '耳', '聖', '聞', '聴', '職', '肉', '肌', '肖', '肝', '肥', '肩', '肯', '育',
-        '肺', '胃', '胆', '背', '胎', '胞', '胴', '胸', '能', '脂', '脅', '脈', '脚', '脱', '脳',
-        '脹', '腐', '腕', '腰', '腸', '腹', '膚', '膜', '膨', '臓', '臣', '臨', '自', '臭', '至',
-        '致', '興', '舌', '舎', '舗', '舞', '舟', '航', '般', '船', '艇', '艦', '良', '色', '艶'
+        '肺', '胃', '胆', '背', '胎', '胞', '胴', '胸', '能', '脂', '脅', '脈', '脚', '脱', '脹',
+        '腐', '腕', '腰', '腸', '腹', '膚', '膜', '膨', '臓', '臣', '臨', '自', '臭', '至', '致',
+        '興', '舌', '舎', '舗', '舞', '舟', '航', '般', '船', '艇', '艦', '良', '色', '艶'
     )
 
-    /**
-     * Strictly Japanese-only Shinjitai / Kokuji (zero overlap with standard Simplified Chinese).
-     */
     val strictJapaneseKanji: Set<Char> = setOf(
         '込', '咲', '届', '戻', '駅', '桜', '涙', '恋', '働', '畑', '辻', '峠', '枠', '笹', '榊',
         '栃', '畠', '鋲', '凧', '凪', '匂', '噺', '躾', '麿', '喰', '冴', '儚', '眩', '繋', '囁',
@@ -84,87 +73,40 @@ object CjkPhoneticLexicon {
         '縮', '繁', '繊', '缶', '罰', '署', '翻', '翼', '聴', '職', '臓', '臨', '臭', '興', '舗'
     )
 
-    /**
-     * Strictly Simplified Chinese characters that NEVER appear in Japanese Kanji.
-     */
     val strictSimplifiedChineseHanzi: Set<Char> = setOf(
-        '这', '为', '们', '说', '给', '让', '还', '没', '着', '里', '爱', '梦', '风', '蓝', '听',
-        '欢', '欢', '乐', '歌', '声', '动', '远', '离', '别', '开', '关', '门', '窗', '问', '间',
-        '时', '候', '经', '过', '来', '去', '回', '头', '眼', '泪', '脸', '笑', '哭', '伤', '痛',
-        '记', '忆', '忘', '怀', '念', '思', '想', '觉', '得', '知', '道', '认', '识', '懂', '明',
-        '白', '黑', '红', '绿', '黄', '蓝', '紫', '银', '金', '光', '亮', '暗', '夜', '晚', '早',
-        '晨', '阳', '太', '月', '星', '云', '雨', '雪', '霜', '雾', '露', '电', '雷', '闪', '飞',
-        '鸟', '鱼', '龙', '凤', '花', '草', '树', '叶', '林', '森', '山', '水', '海', '河', '江',
-        '湖', '浪', '潮', '沙', '滩', '岛', '岸', '桥', '路', '街', '城', '市', '村', '家', '乡',
-        '国', '世', '界', '天', '地', '人', '生', '死', '活', '命', '运', '缘', '分', '情', '意',
-        '心', '灵', '魂', '身', '体', '手', '脚', '肩', '背', '胸', '怀', '抱', '牵', '握', '放',
-        '弃', '留', '守', '护', '陪', '伴', '依', '靠', '信', '任', '诺', '言', '誓', '约', '定',
-        '等', '待', '盼', '望', '期', '许', '愿', '祝', '福', '幸', '苦', '甜', '酸', '辣', '咸',
-        '醉', '醒', '睡', '眠', '梦', '幻', '影', '像', '画', '诗', '词', '曲', '调', '音', '符',
-        '节', '拍', '舞', '步', '跳', '唱', '喊', '叫', '轻', '重', '快', '慢', '高', '低', '长',
-        '短', '深', '浅', '远', '近', '多', '少', '大', '小', '新', '旧', '好', '坏', '美', '丑',
-        '真', '假', '对', '错', '是', '非', '有', '无', '空', '满', '静', '闹', '冷', '热', '暖',
-        '凉', '温', '柔', '坚', '强', '脆', '弱', '勇', '敢', '怕', '惧', '忧', '愁', '郁', '闷',
-        '烦', '恼', '怒', '恨', '怨', '悔', '愧', '羞', '惊', '喜', '乐', '悲', '哀', '凄', '惨',
-        '孤', '独', '寂', '寞', '单', '双', '成', '败', '胜', '负', '输', '赢', '得', '失', '聚',
-        '散', '合', '分', '圆', '缺', '起', '落', '升', '降', '进', '退', '来', '往', '东', '西',
-        '南', '北', '左', '右', '前', '后', '上', '下', '内', '外', '中', '间', '旁', '边', '角',
-        '个', '两', '几', '什', '么', '怎', '哪', '谁', '吗', '呢', '吧', '啊', '呀', '哦', '唉',
-        '喂', '嗯', '哼', '嘿', '哈', '哇', '啦', '呗', '嘛', '哟', '噢', '哒', '嘟', '嘀', '嗒',
-        '与', '和', '跟', '同', '及', '或', '但', '却', '而', '且', '并', '因', '所', '虽', '然',
-        '如', '果', '若', '就', '才', '只', '都', '也', '又', '再', '更', '最', '很', '太', '挺',
-        '非常', '特别', '极其', '十分', '相当', '稍微', '有点', '一点', '一些', '所有', '全部',
-        '每个', '任何', '别人', '自己', '大家', '彼此', '互相', '一起', '一同', '一直', '永远',
-        '曾经', '已经', '正在', '将要', '马上', '立刻', '突然', '忽然', '终于', '最后', '原来',
-        '其实', '确实', '实在', '竟然', '居然', '难道', '也许', '可能', '大概', '应该', '必须',
-        '需要', '想要', '希望', '愿意', '可以', '能够', '会', '要', '想', '爱', '恨', '怕', '敢'
-    ).filter { ch ->
-        // Keep only strictly Simplified Chinese characters (no overlap with Japanese Joyo Kanji)
-        ch in setOf(
-            '这', '为', '们', '说', '给', '让', '还', '没', '着', '里', '爱', '梦', '风', '蓝',
-            '听', '欢', '乐', '动', '远', '离', '开', '关', '门', '问', '间', '时', '经', '过',
-            '来', '头', '泪', '脸', '伤', '记', '忆', '怀', '觉', '认', '识', '红', '绿', '黄',
-            '银', '阳', '云', '电', '闪', '飞', '鸟', '鱼', '龙', '凤', '树', '叶', '浪', '滩',
-            '岛', '桥', '街', '乡', '国', '运', '缘', '灵', '体', '脚', '牵', '弃', '护', '诺',
-            '约', '愿', '险', '醉', '画', '诗', '词', '调', '节', '长', '浅', '对', '错', '无',
-            '静', '闹', '热', '坚', '强', '忧', '闷', '烦', '恼', '惊', '凄', '独', '单', '双',
-            '败', '胜', '负', '输', '赢', '圆', '进', '东', '个', '两', '几', '什', '么', '怎',
-            '哪', '谁', '吗', '与', '却', '虽', '只', '会', '点', '些', '终', '实', '难', '应',
-            '须', '愿', '够', '边', '总', '错', '写', '读', '语', '话', '请', '谢', '错', '错'
-        )
-    }.toSet()
+        '这', '为', '们', '说', '给', '让', '还', '没', '着', '里', '爱', '梦', '风', '蓝',
+        '听', '欢', '乐', '动', '远', '离', '开', '关', '门', '问', '间', '时', '经', '过',
+        '来', '头', '泪', '脸', '伤', '记', '忆', '怀', '觉', '认', '识', '红', '绿', '黄',
+        '银', '阳', '云', '电', '闪', '飞', '鸟', '鱼', '龙', '凤', '树', '叶', '浪', '滩',
+        '岛', '桥', '街', '乡', '国', '运', '缘', '灵', '体', '脚', '牵', '弃', '护', '诺',
+        '约', '愿', '险', '醉', '画', '诗', '词', '调', '节', '长', '浅', '对', '错', '无',
+        '静', '闹', '热', '坚', '强', '忧', '闷', '烦', '恼', '惊', '凄', '独', '单', '双',
+        '败', '胜', '负', '输', '赢', '圆', '进', '东', '个', '两', '几', '什', '么', '怎',
+        '哪', '谁', '吗', '与', '却', '虽', '只', '会', '点', '些', '终', '实', '难', '应',
+        '须', '够', '边', '总', '写', '读', '语', '话', '请', '谢'
+    )
 
-    /**
-     * Strictly Cantonese colloquial characters (Cantopop).
-     */
     val strictCantoneseChars: Set<Char> = setOf(
         '佢', '嘅', '喺', '咗', '唔', '咁', '啲', '睇', '冇', '咩', '係', '嚟', '嗰', '嘢', '諗',
         '搵', '講', '噏', '嗌', '攞', '拎', '企', '行', '食', '飲', '瞓', '唞', '喐', '撳', '抌',
-        '掟', '攬', '錫', '嬲', '驚', '攰', '曳', '靚', '叻', '啱', '錯', '喺', '喎', '囉', '啫',
-        '㗎', '嘛', '咩', '啩', '吖', '喂', '唉', '唏', '唓', '咦', '哎', '呀', '啦', '喇', '咧'
+        '掟', '攬', '錫', '嬲', '驚', '攰', '曳', '靚', '叻', '啱', '錯', '喎', '囉', '啫', '㗎',
+        '嘛', '啩', '吖', '喂', '唉', '唏', '唓', '咦', '哎', '呀', '啦', '喇', '咧'
     )
 
-    /**
-     * High-frequency Japanese Kanji lyric phrases (2+ chars) that strongly signal Japanese
-     * even when a line contains ZERO Hiragana or Katakana.
-     */
     val japaneseLyricCompoundSignals: Set<String> = setOf(
         "永遠", "運命", "奇跡", "記憶", "希望", "未来", "世界", "宇宙", "星空", "夜空", "青空",
         "太陽", "月光", "光陰", "瞬間", "時間", "時代", "季節", "春夏", "秋冬", "桜吹雪", "千本桜",
         "紅蓮", "残酷", "天使", "悪魔", "神様", "女神", "勇者", "魔王", "魔法", "幻想", "現実",
         "夢幻", "真実", "嘘", "秘密", "約束", "誓い", "祈り", "願い", "想い", "気持ち", "言葉",
-        "笑顔", "涙", "瞳", "心臓", "鼓動", "呼吸", "体温", "感触", "記憶", "傷跡", "痛み",
-        "孤独", "絶望", "希望", "自由", "解放", "革命", "伝説", "物語", "最終", "序章", "終焉",
-        "黎明", "黄昏", "薄明", "深淵", "境界", "彼方", "此方", "無限", "有限", "永遠", "刹那",
-        "愛羅武勇", "一期一会", "花鳥風月", "電光石火", "明鏡止水", "百花繚乱", "森羅万象",
-        "完全感覚", "前前前世", "打上花火", "群青", "夜駆", "怪物", "祝福", "勇気", "友情",
-        "青春", "放課後", "卒業", "制服", "教室", "屋上", "自転車", "電車", "踏切", "駅前",
-        "東京", "京都", "大阪", "渋谷", "新宿", "横浜", "沖縄", "北海道", "富士山", "日本"
+        "笑顔", "涙", "瞳", "心臓", "鼓動", "呼吸", "体温", "感触", "傷跡", "痛み", "孤独",
+        "絶望", "自由", "解放", "革命", "伝説", "物語", "最終", "序章", "終焉", "黎明", "黄昏",
+        "薄明", "深淵", "境界", "彼方", "此方", "無限", "有限", "刹那", "愛羅武勇", "一期一会",
+        "花鳥風月", "電光石火", "明鏡止水", "百花繚乱", "森羅万象", "完全感覚", "前前前世",
+        "打上花火", "群青", "夜駆", "怪物", "祝福", "勇気", "友情", "青春", "放課後", "卒業",
+        "制服", "教室", "屋上", "自転車", "電車", "踏切", "駅前", "東京", "京都", "大阪",
+        "渋谷", "新宿", "横浜", "沖縄", "北海道", "富士山", "日本"
     )
 
-    /**
-     * High-frequency Chinese lyric phrases (2+ chars) that strongly signal Mandarin Chinese.
-     */
     val chineseLyricCompoundSignals: Set<String> = setOf(
         "我们", "你们", "他们", "她们", "自己", "因为", "所以", "如果", "但是", "可是", "虽然",
         "还是", "已经", "曾经", "现在", "以后", "以前", "时候", "什么", "怎么", "为什么", "哪里",
@@ -178,15 +120,6 @@ object CjkPhoneticLexicon {
         "七里香", "稻香", "告白气球", "简单爱", "安静", "彩虹", "蒲公英", "珊瑚海", "龙卷风"
     )
 
-    /**
-     * 5-Way CJK Disambiguator:
-     * Accurately separates Japanese (`ja`), Simplified Chinese (`zh-CN`), Traditional Chinese (`zh-TW`),
-     * Cantonese (`yue`), and Korean Hanja (`ko`) — even on Kanji-only lines!
-     *
-     * @param line The specific lyric line to classify.
-     * @param fullSongContext Optional full song text so that if the song has Kana anywhere,
-     *                        Kanji-only lines in that song are NEVER misclassified as Chinese.
-     */
     fun detectCjkLanguage(line: String, fullSongContext: String = ""): String {
         val hasLineKana = line.any { it.code in 0x3040..0x30FF }
         if (hasLineKana) return "ja"
@@ -217,7 +150,6 @@ object CjkPhoneticLexicon {
             if (line.contains(comp)) zhCnScore += 7
         }
 
-        // Check full song context for Cantonese or Simplified Chinese markers if line is ambiguous
         if (jaScore == 0 && zhCnScore == 0 && yueScore == 0 && fullSongContext.isNotBlank()) {
             var ctxYue = 0
             var ctxSimp = 0
@@ -248,7 +180,8 @@ object CjkPhoneticLexicon {
     // =========================================================================
 
     val japaneseKanjiCompounds: List<Pair<String, String>> = listOf(
-        // 4-Character Idioms & Iconic J-Pop / Anime Phrases
+        "自動販売機" to "jidouhanbaiki",
+        "携帯電話" to "keitaidenwa",
         "一期一会" to "ichigo ichie",
         "花鳥風月" to "kachou fuugetsu",
         "電光石火" to "denkou sekka",
@@ -268,7 +201,6 @@ object CjkPhoneticLexicon {
         "天真爛漫" to "tenshin ranman",
         "満天星空" to "manten hoshizora",
 
-        // 3-Character Compounds
         "桜吹雪" to "sakura fubuki",
         "千本桜" to "senbonzakura",
         "紅蓮華" to "gurenge",
@@ -306,8 +238,6 @@ object CjkPhoneticLexicon {
         "図書館" to "toshokan",
         "交差点" to "kousaten",
         "信号機" to "shingouki",
-        "自動販売機" to "jidouhanbaiki",
-        "携帯電話" to "keitaidenwa",
         "主人公" to "shujinkou",
         "お姫様" to "ohimesama",
         "王子様" to "oujisama",
@@ -315,8 +245,11 @@ object CjkPhoneticLexicon {
         "仏様" to "hotokesama",
         "太陽系" to "taiyoukei",
         "銀河系" to "gingakei",
+        "三日月" to "mikazuki",
+        "真夜中" to "mayonaka",
+        "雰囲気" to "funiki",
+        "間違い" to "machigai",
 
-        // 2-Character High-Frequency Lyric Compounds
         "永遠" to "eien",
         "運命" to "unmei",
         "奇跡" to "kiseki",
@@ -336,7 +269,6 @@ object CjkPhoneticLexicon {
         "太陽" to "taiyou",
         "月光" to "gekkou",
         "満月" to "mangetsu",
-        "三日月" to "mikazuki",
         "新月" to "shingetsu",
         "朝日" to "asahi",
         "夕日" to "yuuhi",
@@ -349,7 +281,6 @@ object CjkPhoneticLexicon {
         "午前" to "gozen",
         "午後" to "gogo",
         "深夜" to "shinya",
-        "真夜中" to "mayonaka",
         "今日" to "kyou",
         "明日" to "ashita",
         "昨日" to "kinou",
@@ -383,7 +314,6 @@ object CjkPhoneticLexicon {
         "花弁" to "hanabira",
         "桜色" to "sakurairo",
         "笑顔" to "egao",
-        "涙" to "namida",
         "心臓" to "shinzou",
         "鼓動" to "kodou",
         "呼吸" to "kokyuu",
@@ -423,7 +353,6 @@ object CjkPhoneticLexicon {
         "勇者" to "yuusha",
         "魔王" to "maou",
         "魔法" to "mahou",
-        "奇跡" to "kiseki",
         "伝説" to "densetsu",
         "神話" to "shinwa",
         "革命" to "kakumei",
@@ -535,12 +464,10 @@ object CjkPhoneticLexicon {
         "本気" to "honki",
         "強気" to "tsuyoki",
         "弱気" to "yowaki",
-        "天気" to "tenki",
         "空気" to "kuuki",
         "電気" to "denki",
         "人気" to "ninki",
-        "雰囲気" to "funiki",
-        "大丈夫" to "daijoubu",
+        "部屋" to "heya",
         "一人" to "hitori",
         "二人" to "futari",
         "三人" to "sannin",
@@ -554,7 +481,6 @@ object CjkPhoneticLexicon {
         "答え" to "kotae",
         "問題" to "mondai",
         "正解" to "seikai",
-        "間違い" to "machigai",
         "勝利" to "shouri",
         "敗北" to "haiboku",
         "挑戦" to "chousen",
@@ -576,7 +502,6 @@ object CjkPhoneticLexicon {
     // =========================================================================
 
     val chineseHanziCompounds: List<Pair<String, String>> = listOf(
-        // 4-Character Idioms & Iconic C-Pop Phrases
         "千里之外" to "qian li zhi wai",
         "告白气球" to "gao bai qi qiu",
         "告白氣球" to "gao bai qi qiu",
@@ -608,7 +533,6 @@ object CjkPhoneticLexicon {
         "顺其自然" to "shun qi zi ran",
         "順其自然" to "shun qi zi ran",
 
-        // 3-Character Compounds
         "对不起" to "dui bu qi",
         "對不起" to "dui bu qi",
         "没关系" to "mei guan xi",
@@ -641,7 +565,6 @@ object CjkPhoneticLexicon {
         "小幸运" to "xiao xing yun",
         "小幸運" to "xiao xing yun",
 
-        // 2-Character High-Frequency Lyric Compounds
         "我们" to "wo men", "我們" to "wo men",
         "你们" to "ni men", "你們" to "ni men",
         "他们" to "ta men", "他們" to "ta men",
@@ -797,7 +720,7 @@ object CjkPhoneticLexicon {
     // 4. SINGLE-CHARACTER JAPANESE KANJI READING MAP (COMMON LYRIC KUN/ON)
     // =========================================================================
 
-    val japaneseSingleKanjiMap: Map<Char, String> = mapOf(
+    val japaneseSingleKanjiMap: Map<Char, String> = mapOf<Char, String>(
         '愛' to "ai", '恋' to "koi", '心' to "kokoro", '夢' to "yume", '光' to "hikari",
         '闇' to "yami", '影' to "kage", '星' to "hoshi", '空' to "sora", '月' to "tsuki",
         '日' to "hi", '陽' to "hi", '風' to "kaze", '雨' to "ame", '雪' to "yuki",
@@ -829,49 +752,49 @@ object CjkPhoneticLexicon {
         '胸' to "mune", '背' to "se", '腰' to "koshi", '足' to "ashi", '羽' to "hane",
         '翼' to "tsubasa", '血' to "chi", '骨' to "hone", '命' to "inochi", '魂' to "tamashii",
         '息' to "iki", '熱' to "netsu", '傷' to "kizu", '痛' to "ita", '跡' to "ato",
-        '笑' to "wara", '泣' to "na", '叫' to "sake", '歌' to "uta", '踊' to "odo",
-        '舞' to "mai", '歩' to "aru", '走' to "hashi", '飛' to "to", '翔' to "kake",
-        '落' to "o", '降' to "fu", '昇' to "nobo", '沈' to "shizu", '浮' to "u",
-        '流' to "naga", '消' to "ki", '燃' to "mo", '輝' to "kagaya", '煌' to "kira",
-        '瞬' to "matata", '照' to "te", '揺' to "yu", '震' to "furu", '抱' to "da",
-        '繋' to "tsuna", '握' to "nigi", '離' to "hana", '届' to "todo", '触' to "fu",
-        '見' to "mi", '視' to "mi", '観' to "mi", '聞' to "ki", '聴' to "ki",
-        '言' to "i", '話' to "hana", '語' to "kata", '囁' to "sasaya", '伝' to "tsuta",
-        '思' to "omo", '想' to "omo", '考' to "kanga", '知' to "shi", '忘' to "wasu",
-        '覚' to "obo", '信' to "shin", '疑' to "utaga", '願' to "nega", '祈' to "ino",
-        '誓' to "chika", '叶' to "kana", '待' to "ma", '探' to "saga", '捜' to "saga",
-        '迷' to "mayo", '悩' to "naya", '苦' to "kuru", '悲' to "kana", '寂' to "sabi",
-        '淋' to "sabi", '嬉' to "ure", '楽' to "tano", '喜' to "yoroko", '怒' to "oko",
-        '愛' to "ai", '好' to "su", '嫌' to "kira", '憎' to "niku", '許' to "yuru",
-        '守' to "mamo", '護' to "mamo", '救' to "suku", '助' to "tasu", '壊' to "kowa",
-        '破' to "yabu", '切' to "ki", '裂' to "sa", '刺' to "sa", '撃' to "u",
-        '戦' to "tataka", '勝' to "ka", '負' to "ma", '逃' to "ni", '追' to "o",
-        '越' to "ko", '超' to "ko", '渡' to "wata", '戻' to "modo", '帰' to "kae",
-        '行' to "i", '来' to "ku", '去' to "sa", '出' to "de", '入' to "hai",
-        '開' to "hira", '閉' to "to", '始' to "haji", '終' to "o", '続' to "tsuzu",
-        '止' to "to", '動' to "ugo", '変' to "ka", '生' to "i", '死' to "shi",
-        '眠' to "nemu", '醒' to "sa", '咲' to "sa", '散' to "chi", '枯' to "ka",
-        '道' to "michi", '路' to "michi", '街' to "machi", '町' to "machi", '都' to "miyako",
-        '国' to "kuni", '島' to "shima", '橋' to "hashi", '駅' to "eki", '家' to "ie",
-        '部屋' to "heya", '窓' to "mado", '扉' to "tobira", '門' to "mon", '鍵' to "kagi",
-        '鏡' to "kagami", '壁' to "kabe", '床' to "yuka", '天' to "ten", '地' to "chi",
-        '一' to "ichi", '二' to "ni", '三' to "san", '四' to "yon", '五' to "go",
-        '六' to "roku", '七' to "nana", '八' to "hachi", '九' to "kyuu", '十' to "juu",
-        '百' to "hyaku", '千' to "sen", '万' to "man", '零' to "zero", '無' to "mu",
-        '全' to "zen", '半' to "han", '多' to "oo", '少' to "suku", '大' to "oo",
-        '小' to "chii", '真' to "ma", '嘘' to "uso", '謎' to "nazo", '罪' to "tsumi",
-        '罰' to "batsu", '罠' to "wana", '鎖' to "kusari", '糸' to "ito", '針' to "hari",
-        '剣' to "ken", '刀' to "katana", '盾' to "tate", '矢' to "ya", '弓' to "yumi",
-        '鐘' to "kane", '笛' to "fue", '鼓' to "tsuzumi", '船' to "fune", '車' to "kuruma",
-        '傘' to "kasa", '靴' to "kutsu", '服' to "fuku", '袖' to "sode", '裾' to "suso",
-        '雫' to "shizuku", '蛍' to "hotaru", '蕾' to "tsubomi", '棘' to "toge", '栞' to "shiori"
-    ).filterKeys { it is Char } as Map<Char, String>
+        '笑' to "wara", '泣' to "na", '叫' to "sake", '踊' to "odo", '舞' to "mai",
+        '歩' to "aru", '走' to "hashi", '飛' to "to", '翔' to "kake", '落' to "o",
+        '降' to "fu", '昇' to "nobo", '沈' to "shizu", '浮' to "u", '流' to "naga",
+        '消' to "ki", '燃' to "mo", '輝' to "kagaya", '煌' to "kira", '瞬' to "matata",
+        '照' to "te", '揺' to "yu", '震' to "furu", '抱' to "da", '繋' to "tsuna",
+        '握' to "nigi", '離' to "hana", '届' to "todo", '触' to "fu", '見' to "mi",
+        '視' to "mi", '観' to "mi", '聞' to "ki", '聴' to "ki", '言' to "i",
+        '話' to "hana", '語' to "kata", '囁' to "sasaya", '伝' to "tsuta", '思' to "omo",
+        '想' to "omo", '考' to "kanga", '知' to "shi", '忘' to "wasu", '覚' to "obo",
+        '信' to "shin", '疑' to "utaga", '願' to "nega", '祈' to "ino", '誓' to "chika",
+        '叶' to "kana", '待' to "ma", '探' to "saga", '捜' to "saga", '迷' to "mayo",
+        '悩' to "naya", '苦' to "kuru", '悲' to "kana", '寂' to "sabi", '淋' to "sabi",
+        '嬉' to "ure", '楽' to "tano", '喜' to "yoroko", '怒' to "oko", '好' to "su",
+        '嫌' to "kira", '憎' to "niku", '許' to "yuru", '守' to "mamo", '護' to "mamo",
+        '救' to "suku", '助' to "tasu", '壊' to "kowa", '破' to "yabu", '切' to "ki",
+        '裂' to "sa", '刺' to "sa", '撃' to "u", '戦' to "tataka", '勝' to "ka",
+        '負' to "ma", '逃' to "ni", '追' to "o", '越' to "ko", '超' to "ko",
+        '渡' to "wata", '戻' to "modo", '帰' to "kae", '行' to "i", '来' to "ku",
+        '去' to "sa", '出' to "de", '入' to "hai", '開' to "hira", '閉' to "to",
+        '始' to "haji", '終' to "o", '続' to "tsuzu", '止' to "to", '動' to "ugo",
+        '変' to "ka", '生' to "i", '死' to "shi", '眠' to "nemu", '醒' to "sa",
+        '咲' to "sa", '散' to "chi", '枯' to "ka", '道' to "michi", '路' to "michi",
+        '街' to "machi", '町' to "machi", '都' to "miyako", '国' to "kuni", '島' to "shima",
+        '橋' to "hashi", '駅' to "eki", '家' to "ie", '窓' to "mado", '扉' to "tobira",
+        '門' to "mon", '鍵' to "kagi", '鏡' to "kagami", '壁' to "kabe", '床' to "yuka",
+        '天' to "ten", '地' to "chi", '一' to "ichi", '二' to "ni", '三' to "san",
+        '四' to "yon", '五' to "go", '六' to "roku", '七' to "nana", '八' to "hachi",
+        '九' to "kyuu", '十' to "juu", '百' to "hyaku", '千' to "sen", '万' to "man",
+        '零' to "zero", '無' to "mu", '全' to "zen", '半' to "han", '多' to "oo",
+        '少' to "suku", '大' to "oo", '小' to "chii", '真' to "ma", '嘘' to "uso",
+        '謎' to "nazo", '罪' to "tsumi", '罰' to "batsu", '罠' to "wana", '鎖' to "kusari",
+        '糸' to "ito", '針' to "hari", '剣' to "ken", '刀' to "katana", '盾' to "tate",
+        '矢' to "ya", '弓' to "yumi", '鐘' to "kane", '笛' to "fue", '鼓' to "tsuzumi",
+        '船' to "fune", '車' to "kuruma", '傘' to "kasa", '靴' to "kutsu", '服' to "fuku",
+        '袖' to "sode", '裾' to "suso", '雫' to "shizuku", '蛍' to "hotaru", '蕾' to "tsubomi",
+        '棘' to "toge", '栞' to "shiori"
+    )
 
     // =========================================================================
     // 5. SINGLE-CHARACTER CHINESE HANZI PINYIN MAP (SIMPLIFIED + TRADITIONAL)
     // =========================================================================
 
-    val chineseHanziPinyinMap: Map<Char, String> = mapOf(
+    val chineseHanziPinyinMap: Map<Char, String> = mapOf<Char, String>(
         '我' to "wo", '你' to "ni", '他' to "ta", '她' to "ta", '它' to "ta", '们' to "men", '們' to "men",
         '的' to "de", '了' to "le", '在' to "zai", '是' to "shi", '有' to "you", '和' to "he", '与' to "yu",
         '不' to "bu", '没' to "mei", '沒' to "mei", '这' to "zhe", '這' to "zhe", '那' to "na", '哪' to "na",
@@ -937,7 +860,7 @@ object CjkPhoneticLexicon {
     // 6. CANTONESE JYUTPING LYRIC LEXICON (CANTOPOP)
     // =========================================================================
 
-    val cantoneseJyutpingMap: Map<Char, String> = mapOf(
+    val cantoneseJyutpingMap: Map<Char, String> = mapOf<Char, String>(
         '我' to "ngo", '你' to "nei", '佢' to "keoi", '嘅' to "ge", '喺' to "hai", '咗' to "zo",
         '唔' to "m", '咁' to "gam", '啲' to "di", '睇' to "tai", '冇' to "mou", '咩' to "me",
         '係' to "hai", '嚟' to "lai", '嗰' to "go", '嘢' to "je", '諗' to "nam", '搵' to "wan",
@@ -953,7 +876,25 @@ object CjkPhoneticLexicon {
     )
 
     // =========================================================================
-    // 7. ANDROID ICU4J MULTI-SCRIPT TRANSLITERATOR BRIDGE (REFLECTION-SAFE)
+    // 7. KOREAN HANJA READING MAP (MIXED HANGUL / HANJA BALLADS & OST)
+    // =========================================================================
+
+    val koreanHanjaMap: Map<Char, String> = mapOf<Char, String>(
+        '愛' to "ae", '戀' to "yeon", '心' to "sim", '夢' to "mong", '光' to "gwang",
+        '星' to "seong", '空' to "gong", '月' to "wol", '日' to "il", '風' to "pung",
+        '雨' to "u", '雪' to "seol", '雲' to "un", '海' to "hae", '山' to "san",
+        '水' to "su", '花' to "hwa", '夜' to "ya", '春' to "chun", '夏' to "ha",
+        '秋' to "chu", '冬' to "dong", '時' to "si", '間' to "gan", '永' to "yeong",
+        '遠' to "won", '世' to "se", '界' to "gye", '人' to "in", '生' to "saeng",
+        '死' to "sa", '命' to "myeong", '運' to "un", '緣' to "yeon", '淚' to "nu",
+        '笑' to "so", '歌' to "ga", '聲' to "seong", '音' to "eum", '樂' to "ak",
+        '天' to "cheon", '地' to "ji", '一' to "il", '二' to "i", '三' to "sam",
+        '四' to "sa", '五' to "o", '六' to "yuk", '七' to "chil", '八' to "pal",
+        '九' to "gu", '十' to "sip", '百' to "baek", '千' to "cheon", '萬' to "man"
+    )
+
+    // =========================================================================
+    // 8. ANDROID ICU4J MULTI-SCRIPT TRANSLITERATOR BRIDGE (REFLECTION-SAFE)
     // =========================================================================
 
     @Volatile
@@ -982,33 +923,23 @@ object CjkPhoneticLexicon {
         }.getOrDefault("")
     }
 
-    /**
-     * Transliterates Han (Chinese/Japanese) characters via Android ICU4J `Han-Latin; Latin-ASCII`.
-     */
     fun transliterateHanViaIcu(text: String): String {
         val raw = runIcuTransliterator("Han-Latin; NFD; [:Nonspacing Mark:] Remove; NFC", text)
         return raw.replace(Regex("\\s+"), " ").trim()
     }
 
-    /**
-     * Transliterates ANY non-Latin script (Cyrillic, Greek, Arabic, Hebrew, Devanagari, Thai,
-     * Hangul, Kana, Georgian, Armenian, Ethiopic, etc.) via Android ICU4J `Any-Latin; Latin-ASCII`.
-     */
     fun transliterateAnyViaIcu(text: String): String {
         val raw = runIcuTransliterator("Any-Latin; NFD; [:Nonspacing Mark:] Remove; NFC", text)
         return raw.replace(Regex("\\s+"), " ").trim()
     }
 
-    /**
-     * High-level convenience helper: transliterates a CJK line using the exact detected language
-     * (`ja`, `yue`, `zh-CN`, `zh-TW`) so Japanese Kanji-only lines get Japanese readings instead of Pinyin!
-     */
     fun transliterateCjkSmart(line: String, fullSongContext: String = ""): String {
         if (line.isBlank()) return ""
         val lang = detectCjkLanguage(line, fullSongContext)
         return when (lang) {
             "ja" -> transliterateWithTables(line, japaneseKanjiCompounds, japaneseSingleKanjiMap)
             "yue" -> transliterateWithTables(line, emptyList(), cantoneseJyutpingMap)
+            "ko" -> transliterateWithTables(line, emptyList(), koreanHanjaMap)
             else -> transliterateWithTables(line, chineseHanziCompounds, chineseHanziPinyinMap)
         }.ifBlank { transliterateHanViaIcu(line) }
     }
