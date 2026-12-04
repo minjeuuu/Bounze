@@ -578,7 +578,7 @@ class AutoLrcOffsetCalibrator {
     private var lastBucketWallMs: Long = 0L
     private var lastLagSearchWallMs: Long = 0L
 
-    private val introPresenceHistory = FloatRingBuffer(32)
+    private val introPresenceHistory = FloatRingBuffer(75)
     private var sustainedVocalMs: Long = 0L
     private var candidateVocalStartMs: Long = -1L
     private var introCalibrationDone: Boolean = false
@@ -662,26 +662,27 @@ class AutoLrcOffsetCalibrator {
                     features.harmonicClarity * 0.08f
                 ).coerceIn(0f, 1f)
 
-            if (positionMs > firstLineMs + 8_000L) {
+            if (positionMs > firstLineMs + 10_000L) {
                 introCalibrationDone = true
-            } else if (positionMs < (firstLineMs - 20_000L).coerceAtLeast(600L) || introPresenceHistory.size < 10) {
+            } else if (positionMs < (firstLineMs - 20_000L).coerceAtLeast(1_200L) || introPresenceHistory.size < 35) {
                 introPresenceHistory.add(vocalCue)
             } else {
                 val mean = introPresenceHistory.mean()
-                val stdDev = introPresenceHistory.stdDev(mean).coerceAtLeast(0.010f)
-                val adaptiveEntryThresh = max(mean + stdDev * 1.55f, mean * 1.28f + 0.018f).coerceIn(0.038f, 0.34f)
+                val stdDev = introPresenceHistory.stdDev(mean).coerceAtLeast(0.012f)
+                val adaptiveEntryThresh = max(mean + stdDev * 1.85f, mean * 1.45f + 0.026f).coerceIn(0.055f, 0.42f)
 
                 val isVocalEntryNow = !features.isPercussionDominant &&
                     vocalCue > adaptiveEntryThresh &&
-                    features.f2PresenceEnergy > 0.024f &&
-                    features.spectralTonality > 0.16f
+                    features.f2PresenceEnergy > 0.035f &&
+                    features.harmonicClarity > 0.18f &&
+                    features.spectralTonality > 0.18f
 
                 if (isVocalEntryNow) {
                     if (candidateVocalStartMs < 0L) candidateVocalStartMs = positionMs
                     sustainedVocalMs += dtMs
-                    if (sustainedVocalMs >= 85L) {
+                    if (sustainedVocalMs >= 120L) {
                         val delta = firstLineMs - candidateVocalStartMs
-                        if (abs(delta) in 80L..20_000L) {
+                        if (abs(delta) in 120L..20_000L) {
                             lockedGlobalOffsetMs = delta.coerceIn(-15_000L, 20_000L)
                             isLocked = true
                         }
