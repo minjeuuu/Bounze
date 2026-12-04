@@ -12,7 +12,6 @@
             android:action="com.example.orng.SHORTCUT_PLAY_RESUME"
             android:targetPackage="com.anmnso.bounze"
             android:targetClass="com.example.MainActivity" />
-        <categories android:name="android.shortcut.conversation" />
     </shortcut>
 
     <shortcut

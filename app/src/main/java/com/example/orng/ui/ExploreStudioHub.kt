@@ -554,10 +554,12 @@ fun ExploreStudioHub(
                             }
                             NeoBrutalCircleButton(
                                 onClick = onOpenQuickJump,
-                                bgColor = tokens.palette.cardHighlight,
+                                bgColor = if (isDarkTheme) Color(0xFF7CD4FF) else tokens.palette.cardHighlight,
                                 size = 42.dp
                             ) {
-                                Icon(Icons.Rounded.Search, contentDescription = "Quick Jump", tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
+                                val searchBg = if (isDarkTheme) Color(0xFF7CD4FF) else tokens.palette.cardHighlight
+                                val searchTint = com.example.ui.theme.AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), searchBg)
+                                Icon(Icons.Rounded.Search, contentDescription = "Quick Jump", tint = searchTint, modifier = Modifier.size(20.dp))
                             }
                             NeoBrutalCircleButton(
                                 onClick = onOpenSettings,

@@ -246,7 +246,40 @@ data class NotifBrutalRenderOptions(
     val abLoopEndFrac: Float? = null,
     val showPlayheadThumb: Boolean = true,
     val renderButtonsAsBitmaps: Boolean = false
-)
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is NotifBrutalRenderOptions) return false
+        return seekbarStyle == other.seekbarStyle &&
+            palette == other.palette &&
+            widthPx == other.widthPx &&
+            heightPx == other.heightPx &&
+            isLiveStream == other.isLiveStream &&
+            isPlaying == other.isPlaying &&
+            animationPhase == other.animationPhase &&
+            (waveformPeaks contentEquals other.waveformPeaks) &&
+            abLoopStartFrac == other.abLoopStartFrac &&
+            abLoopEndFrac == other.abLoopEndFrac &&
+            showPlayheadThumb == other.showPlayheadThumb &&
+            renderButtonsAsBitmaps == other.renderButtonsAsBitmaps
+    }
+
+    override fun hashCode(): Int {
+        var result = seekbarStyle.hashCode()
+        result = 31 * result + palette.hashCode()
+        result = 31 * result + widthPx
+        result = 31 * result + heightPx
+        result = 31 * result + isLiveStream.hashCode()
+        result = 31 * result + isPlaying.hashCode()
+        result = 31 * result + animationPhase.hashCode()
+        result = 31 * result + (waveformPeaks?.contentHashCode() ?: 0)
+        result = 31 * result + (abLoopStartFrac?.hashCode() ?: 0)
+        result = 31 * result + (abLoopEndFrac?.hashCode() ?: 0)
+        result = 31 * result + showPlayheadThumb.hashCode()
+        result = 31 * result + renderButtonsAsBitmaps.hashCode()
+        return result
+    }
+}
 
 /**
  * High-DPI Neo-Brutalist Notification Controls & Seekbar Renderer for Android RemoteViews.
@@ -273,6 +306,37 @@ object NeoBrutalNotificationArtFactory {
         }
     }
 
+    private fun toSafeSoftwareBitmap(src: Bitmap): Bitmap? {
+        if (src.isRecycled || src.width < 1 || src.height < 1) return null
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            src.config == Bitmap.Config.HARDWARE
+        ) {
+            runCatching { src.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+        } else {
+            src
+        }
+    }
+
+    private fun computeRelativeLuminance(argb: Int): Double {
+        fun lin(c: Int): Double {
+            val s = c / 255.0
+            return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * lin(Color.red(argb)) + 0.7152 * lin(Color.green(argb)) + 0.0722 * lin(Color.blue(argb))
+    }
+
+    private fun ensureReadableIconColor(bgArgb: Int, preferredInk: Int): Int {
+        val bgLum = computeRelativeLuminance(bgArgb)
+        val inkLum = computeRelativeLuminance(preferredInk)
+        val hi = max(bgLum, inkLum)
+        val lo = min(bgLum, inkLum)
+        val ratio = (hi + 0.05) / (lo + 0.05)
+        if (ratio >= 4.5) return preferredInk
+        val whiteRatio = (max(bgLum, 1.0) + 0.05) / (min(bgLum, 1.0) + 0.05)
+        val blackRatio = (max(bgLum, 0.0) + 0.05) / (min(bgLum, 0.0) + 0.05)
+        return if (whiteRatio >= blackRatio) Color.WHITE else Color.rgb(17, 17, 17)
+    }
+
     /**
      * Extracts a vivid, readable Neo-Brutalist button & seekbar palette directly from the
      * currently playing album artwork so buttons harmonize with the track without losing punch.
@@ -284,8 +348,14 @@ object NeoBrutalNotificationArtFactory {
         if (artwork == null || artwork.isRecycled || artwork.width < 4 || artwork.height < 4) {
             return fallback
         }
-        val sample = runCatching { Bitmap.createScaledBitmap(artwork, 16, 16, true) }.getOrNull()
-            ?: return fallback
+        val softSrc = toSafeSoftwareBitmap(artwork) ?: return fallback
+        val createdSoftCopy = softSrc !== artwork
+        val sample = runCatching { Bitmap.createScaledBitmap(softSrc, 16, 16, true) }.getOrNull()
+            ?: run {
+                if (createdSoftCopy && !softSrc.isRecycled) softSrc.recycle()
+                return fallback
+            }
+        val createdSample = sample !== softSrc
 
         var primaryColor = fallback.fillAcid
         var secondaryColor = fallback.bufferCyan
@@ -293,40 +363,44 @@ object NeoBrutalNotificationArtFactory {
         var bestSecondaryScore = -1f
         val hsv = FloatArray(3)
         val primaryHsv = FloatArray(3)
+        Color.colorToHSV(fallback.fillAcid, primaryHsv)
 
-        for (y in 0 until sample.height) {
-            for (x in 0 until sample.width) {
-                val px = sample.getPixel(x, y)
-                if (Color.alpha(px) < 180) continue
-                Color.colorToHSV(px, hsv)
-                val sat = hsv[1]
-                val lum = hsv[2]
-                // Prefer bright, saturated Neo-Brutal ink-friendly swatches (black glyphs sit on top)
-                val score = sat * 1.6f + lum * 0.9f - abs(lum - 0.82f) * 1.4f
-                if (lum >= 0.56f && sat >= 0.30f && score > bestPrimaryScore) {
-                    bestPrimaryScore = score
-                    primaryColor = Color.HSVToColor(floatArrayOf(hsv[0], sat.coerceIn(0.55f, 0.96f), lum.coerceIn(0.76f, 0.98f)))
-                    Color.colorToHSV(primaryColor, primaryHsv)
+        runCatching {
+            for (y in 0 until sample.height) {
+                for (x in 0 until sample.width) {
+                    val px = sample.getPixel(x, y)
+                    if (Color.alpha(px) < 180) continue
+                    Color.colorToHSV(px, hsv)
+                    val sat = hsv[1]
+                    val lum = hsv[2]
+                    // Prefer bright, saturated Neo-Brutal ink-friendly swatches (black glyphs sit on top)
+                    val score = sat * 1.6f + lum * 0.9f - abs(lum - 0.82f) * 1.4f
+                    if (lum >= 0.56f && sat >= 0.30f && score > bestPrimaryScore) {
+                        bestPrimaryScore = score
+                        primaryColor = Color.HSVToColor(floatArrayOf(hsv[0], sat.coerceIn(0.55f, 0.96f), lum.coerceIn(0.76f, 0.98f)))
+                        Color.colorToHSV(primaryColor, primaryHsv)
+                    }
+                }
+            }
+
+            for (y in 0 until sample.height) {
+                for (x in 0 until sample.width) {
+                    val px = sample.getPixel(x, y)
+                    if (Color.alpha(px) < 180) continue
+                    Color.colorToHSV(px, hsv)
+                    val hueDiff = min(abs(hsv[0] - primaryHsv[0]), 360f - abs(hsv[0] - primaryHsv[0]))
+                    if (hueDiff < 45f) continue
+                    val score = hsv[1] * 1.4f + hsv[2] * 0.7f
+                    if (hsv[2] >= 0.55f && score > bestSecondaryScore) {
+                        bestSecondaryScore = score
+                        secondaryColor = Color.HSVToColor(floatArrayOf(hsv[0], hsv[1].coerceIn(0.45f, 0.92f), hsv[2].coerceIn(0.74f, 0.96f)))
+                    }
                 }
             }
         }
 
-        for (y in 0 until sample.height) {
-            for (x in 0 until sample.width) {
-                val px = sample.getPixel(x, y)
-                if (Color.alpha(px) < 180) continue
-                Color.colorToHSV(px, hsv)
-                val hueDiff = min(abs(hsv[0] - primaryHsv[0]), 360f - abs(hsv[0] - primaryHsv[0]))
-                if (hueDiff < 45f) continue
-                val score = hsv[1] * 1.4f + hsv[2] * 0.7f
-                if (hsv[2] >= 0.55f && score > bestSecondaryScore) {
-                    bestSecondaryScore = score
-                    secondaryColor = Color.HSVToColor(floatArrayOf(hsv[0], hsv[1].coerceIn(0.45f, 0.92f), hsv[2].coerceIn(0.74f, 0.96f)))
-                }
-            }
-        }
-
-        sample.recycle()
+        if (createdSample && !sample.isRecycled) sample.recycle()
+        if (createdSoftCopy && !softSrc.isRecycled) softSrc.recycle()
         return fallback.copy(
             fillAcid = primaryColor,
             bufferCyan = secondaryColor,
@@ -1115,7 +1189,11 @@ object NeoBrutalNotificationArtFactory {
         val cx = faceRect.centerX()
         val cy = faceRect.centerY()
         val r = min(faceRect.width(), faceRect.height()) * 0.28f
-        val iconFillColor = if (upperKind == "FAV_ON" || upperKind == "STOP") Color.WHITE else palette.ink
+        val iconFillColor = if (upperKind == "FAV_ON" || upperKind == "STOP") {
+            ensureReadableIconColor(bgColor, Color.WHITE)
+        } else {
+            ensureReadableIconColor(bgColor, palette.ink)
+        }
 
         val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = iconFillColor
@@ -1236,25 +1314,30 @@ object NeoBrutalNotificationArtFactory {
     }
 
     /**
-     * Center-crops album art cleanly into a 1:1 square for `R.id.notif_cover` without distorting
-     * 16:9 YouTube thumbnails or painting over the device's native notification background.
+     * Center-crops album art cleanly into a 1:1 square for `R.id.notif_cover` & MediaStyle
+     * largeIcon without distorting 16:9 YouTube thumbnails or crashing on HARDWARE bitmaps.
      */
-    fun cropSquareNotificationCover(src: Bitmap, targetPx: Int = 192): Bitmap {
+    fun cropSquareNotificationCover(src: Bitmap, targetPx: Int = 256): Bitmap {
         val safeTarget = targetPx.coerceIn(96, 512)
-        val sw = src.width.coerceAtLeast(1)
-        val sh = src.height.coerceAtLeast(1)
+        val out = Bitmap.createBitmap(safeTarget, safeTarget, Bitmap.Config.ARGB_8888)
+        val softSrc = toSafeSoftwareBitmap(src) ?: return out
+        val createdCopy = softSrc !== src
+        val sw = softSrc.width.coerceAtLeast(1)
+        val sh = softSrc.height.coerceAtLeast(1)
         val side = min(sw, sh)
         val left = (sw - side) / 2
         val top = (sh - side) / 2
-        val out = Bitmap.createBitmap(safeTarget, safeTarget, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(
-            src,
-            Rect(left, top, left + side, top + side),
-            Rect(0, 0, safeTarget, safeTarget),
-            paint
-        )
+        runCatching {
+            canvas.drawBitmap(
+                softSrc,
+                Rect(left, top, left + side, top + side),
+                Rect(0, 0, safeTarget, safeTarget),
+                paint
+            )
+        }
+        if (createdCopy && !softSrc.isRecycled) softSrc.recycle()
         return out
     }
 }

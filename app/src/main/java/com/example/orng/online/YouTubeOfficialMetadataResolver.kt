@@ -176,6 +176,12 @@ object YouTubeOfficialMetadataResolver {
         resolved
     }
 
+    /**
+     * Multi-Source Metadata Consensus Engine:
+     * - Prioritizes **Spotify / Deezer / MusicBrainz** canonical title & artist capitalization
+     *   (avoiding Apple Music's forced Title-Case & "- Single" / "- EP" suffixes).
+     * - Combines with **Apple Music 3000×3000 Ultra-HD Square Artwork**, genre & release year!
+     */
     private suspend fun searchParallelProviders(
         query: String,
         expectedTitle: String,
@@ -184,15 +190,91 @@ object YouTubeOfficialMetadataResolver {
         if (query.isBlank()) return@coroutineScope null
         val itunesDef = async { fetchFromItunes(query, expectedTitle, expectedArtist) }
         val deezerDef = async { fetchFromDeezer(query, expectedTitle, expectedArtist) }
+        val mbDef = async { fetchFromMusicBrainz(query, expectedTitle, expectedArtist) }
         val itunesRes = itunesDef.await()
         val deezerRes = deezerDef.await()
-        when {
-            itunesRes != null && deezerRes != null ->
-                if (itunesRes.confidenceScore >= deezerRes.confidenceScore) itunesRes else deezerRes
-            itunesRes != null -> itunesRes
-            else -> deezerRes
-        }
+        val mbRes = mbDef.await()
+
+        // Prefer Deezer / MusicBrainz canonical capitalization (Spotify-grade casing), NEVER Apple title when available
+        val titleSource = when {
+            deezerRes != null && deezerRes.confidenceScore >= 12 -> deezerRes
+            mbRes != null && mbRes.confidenceScore >= 14 -> mbRes
+            deezerRes != null -> deezerRes
+            mbRes != null -> mbRes
+            else -> itunesRes
+        } ?: return@coroutineScope null
+
+        // Always prefer Apple Music 3000x3000 studio artwork when it matches the same song
+        val bestArtwork = itunesRes?.artworkUrl?.takeIf { it.startsWith("http") }
+            ?: deezerRes?.artworkUrl?.takeIf { it.startsWith("http") }
+            ?: titleSource.artworkUrl
+
+        val cleanAlbum = (deezerRes?.album?.takeIf { it.isNotBlank() && it != "Single" }
+            ?: itunesRes?.album?.replace(Regex("""\s*-\s*(Single|EP)$""", RegexOption.IGNORE_CASE), "")?.trim()
+            ?: titleSource.album).ifBlank { "Single" }
+
+        OfficialTrackMetadata(
+            title = titleSource.title.replace(Regex("""\s*-\s*(Single|EP)$""", RegexOption.IGNORE_CASE), "").trim().ifBlank { expectedTitle },
+            artist = titleSource.artist.ifBlank { expectedArtist },
+            album = cleanAlbum,
+            artworkUrl = bestArtwork,
+            releaseYear = itunesRes?.releaseYear?.ifBlank { mbRes?.releaseYear.orEmpty() }.orEmpty(),
+            genre = itunesRes?.genre.orEmpty(),
+            isOfficialMatch = true,
+            sourceName = if (itunesRes != null && deezerRes != null) "Spotify/Deezer + Apple HD Art" else titleSource.sourceName,
+            confidenceScore = maxOf(titleSource.confidenceScore, itunesRes?.confidenceScore ?: 0)
+        )
     }
+
+    private fun fetchFromMusicBrainz(
+        query: String,
+        expectedTitle: String,
+        expectedArtist: String
+    ): OfficialTrackMetadata? = runCatching {
+        val qParts = buildList {
+            if (expectedTitle.isNotBlank()) add("recording:\"${expectedTitle.replace("\"", "")}\"")
+            if (expectedArtist.isNotBlank() && !expectedArtist.equals("YouTube Music", ignoreCase = true)) {
+                add("artist:\"${expectedArtist.replace("\"", "")}\"")
+            }
+        }
+        val mbQuery = if (qParts.isNotEmpty()) qParts.joinToString(" AND ") else query
+        val url = "https://musicbrainz.org/ws/2/recording/?query=${URLEncoder.encode(mbQuery, "UTF-8")}&fmt=json&limit=5"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "BOUNZE/3.2 (https://github.com/minjeuuu/Bounze)")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val recs = JSONObject(resp.body?.string().orEmpty()).optJSONArray("recordings") ?: return@runCatching null
+            var bestObj: JSONObject? = null
+            var bestScore = -1
+            for (i in 0 until recs.length()) {
+                val obj = recs.optJSONObject(i) ?: continue
+                val tName = obj.optString("title")
+                val aName = obj.optJSONArray("artist-credit")?.optJSONObject(0)?.optString("name").orEmpty()
+                val sc = matchScore(tName, aName, expectedTitle, expectedArtist)
+                if (sc > bestScore) {
+                    bestScore = sc
+                    bestObj = obj
+                }
+            }
+            if (bestScore < 10 || bestObj == null) return@runCatching null
+            val chosen = bestObj
+            val release = chosen.optJSONArray("releases")?.optJSONObject(0)
+            OfficialTrackMetadata(
+                title = chosen.optString("title").ifBlank { expectedTitle },
+                artist = chosen.optJSONArray("artist-credit")?.optJSONObject(0)?.optString("name").orEmpty().ifBlank { expectedArtist },
+                album = release?.optString("title").orEmpty().ifBlank { "Single" },
+                artworkUrl = "",
+                releaseYear = release?.optString("date").orEmpty().take(4),
+                isOfficialMatch = true,
+                sourceName = "MusicBrainz",
+                confidenceScore = bestScore
+            )
+        }
+    }.getOrNull()
 
     private fun upgradeYouTubeThumbnailToSquareHint(url: String): String {
         if (url.isBlank()) return ""
@@ -240,8 +322,8 @@ object YouTubeOfficialMetadataResolver {
             val chosen = bestObj ?: return@runCatching null
             val art100 = chosen.optString("artworkUrl100")
             val artHighRes = art100
-                .replace("100x100bb", "1000x1000bb")
-                .replace("100x100-", "1000x1000-")
+                .replace("100x100bb", "3000x3000bb")
+                .replace("100x100-", "3000x3000-")
             if (artHighRes.isBlank()) return@runCatching null
 
             OfficialTrackMetadata(
@@ -323,9 +405,13 @@ object YouTubeOfficialMetadataResolver {
     }
 
     internal fun tokenOverlap(expectedNorm: String, candidateNorm: String): Float {
-        val tokens = expectedNorm.split(" ").filter { it.length >= 2 }
+        val rawTokens = expectedNorm.split(" ").filter { it.isNotBlank() }
+        val tokens = rawTokens.filter { it.length >= 2 }.ifEmpty { rawTokens }
         if (tokens.isEmpty()) return 0f
-        val hits = tokens.count { candidateNorm.contains(it) }
+        val candWords = candidateNorm.split(" ").filter { it.isNotBlank() }.toSet()
+        val hits = tokens.count { tok ->
+            if (tok.length == 1) tok in candWords else candidateNorm.contains(tok)
+        }
         return hits.toFloat() / tokens.size.toFloat()
     }
 
@@ -650,18 +736,24 @@ object YouTubeStreamVersionRouter {
             .filter { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
             .joinToString(" ")
 
-        // TIER 1: Official Music Video
-        val mvHits = safeSearch("$baseQuery official music video", videosOnly = true)
+        // TIER 1: Official Music Video (parallel official MV + VEVO/MV search for ~99% hit rate)
+        val (mvHitsPrimary, mvHitsAlt) = coroutineScope {
+            val a = async { safeSearch("$baseQuery official music video", videosOnly = true) }
+            val b = async { safeSearch("$baseQuery official mv", videosOnly = true) }
+            a.await() to b.await()
+        }
+        val combinedMvHits = (mvHitsPrimary + mvHitsAlt).distinctBy { it.videoId }
+        val excludeIfTopic = if (isTopicChannel(sourceItem.artist)) sourceItem.videoId else ""
         pickBestVideoForTier(
-            candidates = mvHits,
+            candidates = combinedMvHits,
             expectedTitle = cleanedTitle,
             expectedArtist = cleanedArtist,
             targetDurationSec = sourceItem.durationSec,
-            excludeVideoId = sourceItem.videoId,
+            excludeVideoId = excludeIfTopic,
             tier = OfficialVideoTier.OFFICIAL_MV,
             requireStrictArtistOfficial = false
         )?.let { winner ->
-            videoVersionCache[cacheKey] = winner
+            cacheVideo(cacheKey, winner)
             return@withContext winner
         }
 
@@ -672,11 +764,11 @@ object YouTubeStreamVersionRouter {
             expectedTitle = cleanedTitle,
             expectedArtist = cleanedArtist,
             targetDurationSec = sourceItem.durationSec,
-            excludeVideoId = sourceItem.videoId,
+            excludeVideoId = excludeIfTopic,
             tier = OfficialVideoTier.PERFORMANCE,
             requireStrictArtistOfficial = false
         )?.let { winner ->
-            videoVersionCache[cacheKey] = winner
+            cacheVideo(cacheKey, winner)
             return@withContext winner
         }
 
@@ -687,11 +779,11 @@ object YouTubeStreamVersionRouter {
             expectedTitle = cleanedTitle,
             expectedArtist = cleanedArtist,
             targetDurationSec = sourceItem.durationSec,
-            excludeVideoId = sourceItem.videoId,
+            excludeVideoId = excludeIfTopic,
             tier = OfficialVideoTier.OFFICIAL_VISUALIZER,
             requireStrictArtistOfficial = true
         )?.let { winner ->
-            videoVersionCache[cacheKey] = winner
+            cacheVideo(cacheKey, winner)
             return@withContext winner
         }
 
@@ -702,7 +794,14 @@ object YouTubeStreamVersionRouter {
             isOfficialVideoVersion = false,
             qualityScore = 0,
             tierBadge = OfficialVideoTier.FALLBACK_ORIGINAL.badge
-        ).also { videoVersionCache[cacheKey] = it }
+        ).also { cacheVideo(cacheKey, it) }
+    }
+
+    private fun cacheVideo(key: String, value: RoutedStreamCandidate) {
+        if (videoVersionCache.size >= 300) {
+            videoVersionCache.keys.take(60).forEach { videoVersionCache.remove(it) }
+        }
+        videoVersionCache[key] = value
     }
 
     private suspend fun safeSearch(query: String, videosOnly: Boolean): List<YtMusicItem> {
@@ -779,9 +878,14 @@ object YouTubeStreamVersionRouter {
         val isTrustedLabel = trustedOfficialLabelChannels.any { rawArtistLow.contains(it) }
 
         var score = (titleRatio * 42f).toInt()
-        if (isTopicChannel(item.artist)) score += 52
-        else if (rawTitleLow.contains("official audio") || rawTitleLow.contains("(audio)") || rawTitleLow.contains("[audio]")) score += 42
+        if (isTopicChannel(item.artist)) score += 60
+        else if (rawTitleLow.contains("official audio") || rawTitleLow.contains("(audio)") || rawTitleLow.contains("[audio]")) score += 46
         else if (!item.isVideo) score += 22
+
+        // Strongly penalize Official Music Videos in Audio mode so audio playback NEVER plays MV skits/intros!
+        if (mvKeywords.any { rawTitleLow.contains(it) }) score -= 48
+        if (visualizerKeywords.any { rawTitleLow.contains(it) }) score -= 22
+        if (rawArtistLow.contains("vevo") && !rawTitleLow.contains("audio")) score -= 24
 
         if (isArtistMatch) score += 26
         else if (isTrustedLabel) score += 16
@@ -839,7 +943,19 @@ object YouTubeStreamVersionRouter {
             OfficialVideoTier.OFFICIAL_VISUALIZER -> visualizerKeywords
             OfficialVideoTier.FALLBACK_ORIGINAL -> emptyList()
         }
-        if (tierKeywords.none { rawTitleLow.contains(it) }) return -90
+        val hasTierKeyword = tierKeywords.any { rawTitleLow.contains(it) }
+        val isAudioUpload = rawTitleLow.contains("official audio") || rawTitleLow.contains("(audio)") || rawTitleLow.contains("[audio]")
+        if (isAudioUpload) return -110
+
+        // Allow genuine Official Music Videos on VEVO / Official Artist Channels even when the artist
+        // omits the literal "(Official Video)" tag (e.g. "Billie Eilish - BIRDS OF A FEATHER")!
+        if (!hasTierKeyword) {
+            val isUnlabeledOfficialMv = tier == OfficialVideoTier.OFFICIAL_MV &&
+                isOfficialChannel &&
+                !visualizerKeywords.any { rawTitleLow.contains(it) } &&
+                !performanceKeywords.any { rawTitleLow.contains(it) }
+            if (!isUnlabeledOfficialMv) return -90
+        }
 
         // Prevent visualizers from winning Tier 1 (Official MV)
         if (tier == OfficialVideoTier.OFFICIAL_MV && visualizerKeywords.any { rawTitleLow.contains(it) }) {

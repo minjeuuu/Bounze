@@ -1983,20 +1983,21 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         return picked
     }
 
-    private var lastLightThemeId: String = "neobrutal_paper"
-    private var lastDarkThemeId: String = "midnight_brutal"
+    private var lastLightThemeId: String = "acid_lime_brutal"
+    private var lastDarkThemeId: String = "electric_neon"
 
     fun toggleQuickDarkMode() {
         val currentlyDark = activePalette.value.isDark
         val currentId = settings.value.activeThemeId
         if (currentlyDark) {
-            lastDarkThemeId = currentId
+            if (OrngThemes.byId(currentId).isDark) lastDarkThemeId = currentId
             val lightCandidate = OrngThemes.byId(lastLightThemeId)
-            _forceDarkOverride.value = if (!lightCandidate.isDark) null else false
-            selectTheme(lastLightThemeId)
+            val resolvedLightId = if (!lightCandidate.isDark) lightCandidate.id else "acid_lime_brutal"
+            _forceDarkOverride.value = null
+            selectTheme(resolvedLightId)
             showToast("Switched to Light Mode")
         } else {
-            lastLightThemeId = currentId
+            if (!OrngThemes.byId(currentId).isDark) lastLightThemeId = currentId
             val darkCandidate = OrngThemes.byId(lastDarkThemeId)
             if (darkCandidate.isDark) {
                 _forceDarkOverride.value = null
@@ -2381,6 +2382,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         val theme = OrngThemes.byId(themeId)
         val wantGrid = theme.overlay == DecorativeOverlay.GRID_PAPER
         val wantStickers = false
+        _forceDarkOverride.value = null
         _extractedArtTheme.value = null
         updateSettings {
             it.copy(

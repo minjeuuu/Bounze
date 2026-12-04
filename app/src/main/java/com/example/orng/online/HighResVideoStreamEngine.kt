@@ -236,8 +236,9 @@ object HighResVideoStreamEngine {
         val chosenVideo = selectVideoVariant(pkg, preference)
         val chosenAudio = selectBestAudioVariant(pkg)
 
-        // Priority 1: Adaptive 720p / 1080p60 / 1440p / 4K MergingMediaSource
-        if (chosenVideo != null && chosenAudio != null && chosenVideo.height >= 720) {
+        // Priority 1: Adaptive MergingMediaSource for ANY resolution (480p / 720p / 1080p60 / 1440p / 4K)
+        // Always merges chosenVideo + chosenAudio so selecting 480p or lower NEVER produces silent video!
+        if (chosenVideo != null && chosenAudio != null) {
             val videoItem = MediaItem.Builder()
                 .setUri(Uri.parse(chosenVideo.url))
                 .setMimeType(chosenVideo.mimeType)
@@ -271,8 +272,8 @@ object HighResVideoStreamEngine {
                 .createMediaSource(hlsItem)
         }
 
-        // Priority 3: Progressive fallback
-        val fallbackUrl = chosenVideo?.url ?: pkg.muxedFallbackUrl ?: return null
+        // Priority 3: Muxed progressive fallback (prefer muxed with audio before video-only)
+        val fallbackUrl = pkg.muxedFallbackUrl ?: chosenVideo?.url ?: return null
         return ProgressiveMediaSource.Factory(dataSourceFactory)
             .createMediaSource(MediaItem.fromUri(fallbackUrl))
     }
@@ -302,9 +303,8 @@ object HighResVideoStreamEngine {
         )
 
         return DefaultTrackSelector(context, adaptiveFactory).apply {
-            parameters = buildUponParameters()
+            val builder = buildUponParameters()
                 .setMaxVideoSize(maxW, maxH)
-                .setMinVideoSize(1280, 720)
                 .setForceHighestSupportedBitrate(preference == VideoQualityPreference.AUTO_MAX || maxH >= 1080)
                 .setPreferredVideoMimeTypes(
                     MimeTypes.VIDEO_H264,
@@ -318,6 +318,11 @@ object HighResVideoStreamEngine {
                 .setAllowVideoMixedMimeTypeAdaptiveness(true)
                 .setAllowAudioMixedMimeTypeAdaptiveness(true)
                 .setExceedVideoConstraintsIfNecessary(true)
+            if (maxH >= 720) {
+                builder.setMinVideoSize(1280, 720)
+            }
+            parameters = builder.build()
+        }
                 .setExceedRendererCapabilitiesIfNecessary(false)
                 .build()
         }

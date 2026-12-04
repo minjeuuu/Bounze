@@ -297,7 +297,17 @@ object AudioPcmTapBus {
         private set
 
     init {
-        OrngDspAudioProcessor.pcmTapConsumer = ::pushMono
+        ensureRegistered()
+    }
+
+    /**
+     * Explicitly attaches the internal PCM tap consumer to [OrngDspAudioProcessor].
+     * Calling this during service startup ensures instant pre-roll audio on the very first scan.
+     */
+    fun ensureRegistered() {
+        if (OrngDspAudioProcessor.pcmTapConsumer == null) {
+            OrngDspAudioProcessor.pcmTapConsumer = ::pushMono
+        }
     }
 
     fun pushMono(sample: Float, sampleRateHz: Int) {
@@ -538,7 +548,10 @@ object AcousticFingerprinter {
             else -> 0.55f
         }
 
-        return (landmarkScore * 0.72f + chromaCosine * 0.20f + tempoScore * 0.08f).coerceIn(0f, 1f)
+        if (landmarkScore < 0.08f) {
+            return (landmarkScore * 0.85f + chromaCosine * 0.08f).coerceIn(0f, 0.25f)
+        }
+        return (landmarkScore * 0.76f + chromaCosine * 0.17f + tempoScore * 0.07f).coerceIn(0f, 1f)
     }
 
     private fun estimateMusicalKey(chroma: FloatArray): String {
@@ -846,27 +859,32 @@ object BounzeSongDetector {
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(4096)
 
-        val recorder = runCatching {
-            AudioRecord(
-                MediaRecorder.AudioSource.UNPROCESSED,
-                sampleRate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minBuf * 2
-            ).takeIf { it.state == AudioRecord.STATE_INITIALIZED }
-                ?: AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+        val audioSources = intArrayOf(
+            MediaRecorder.AudioSource.UNPROCESSED,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC
+        )
+        var recorder: AudioRecord? = null
+        for (src in audioSources) {
+            val candidate = runCatching {
+                AudioRecord(
+                    src,
                     sampleRate,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                     minBuf * 2
                 )
-        }.getOrNull() ?: return@withContext null
-
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-            runCatching { recorder.release() }
-            return@withContext null
+            }.getOrNull()
+            if (candidate != null) {
+                if (candidate.state == AudioRecord.STATE_INITIALIZED) {
+                    recorder = candidate
+                    break
+                } else {
+                    runCatching { candidate.release() }
+                }
+            }
         }
+        if (recorder == null) return@withContext null
 
         val targetSamples = ((sampleRate * durationMs) / 1000L).toInt().coerceAtLeast(sampleRate * 2)
         val outSamples = FloatArray(targetSamples)
@@ -1036,7 +1054,22 @@ object BounzeSongDetector {
 
         if (clip != null) {
             val wavBytes = encodeMonoPcmToWav(clip.samples, clip.sampleRate)
-            val auddMatch = recognizeViaAudD(wavBytes, auddApiToken)
+            var auddMatch = recognizeViaAudD(wavBytes, auddApiToken)
+            if (auddMatch == null && clip.samples.size >= clip.sampleRate * 4) {
+                // Pass 2: Extract highest-energy 4.5s vocal/chorus window with pre-emphasis & retry
+                val focused = AcousticSignalConditioner.extractHighestEnergyWindow(
+                    clip.samples,
+                    clip.sampleRate,
+                    windowSeconds = 4.5f
+                )
+                val emphasized = AcousticSignalConditioner.normalizeRmsAgc(
+                    AcousticSignalConditioner.applyPreEmphasis(focused, alpha = 0.94f),
+                    targetRms = 0.21f
+                )
+                val retryWav = encodeMonoPcmToWav(emphasized, clip.sampleRate)
+                auddMatch = recognizeViaAudD(retryWav, auddApiToken)
+                    ?: recognizeViaAudDHumming(retryWav, auddApiToken)
+            }
             if (auddMatch != null) {
                 recognizedTitle = auddMatch.title
                 recognizedArtist = auddMatch.artist
@@ -1047,8 +1080,8 @@ object BounzeSongDetector {
                 recognizedArt = auddMatch.artworkUrl
                 recognizedSongLink = auddMatch.songLink
                 isUnpublished = auddMatch.isUnpublishedOrIndie
-                matchSource = "Acoustic Audio Recognition"
-                confidence = 99
+                matchSource = auddMatch.matchSource
+                confidence = auddMatch.confidencePercent
             }
         }
 
@@ -1088,7 +1121,9 @@ object BounzeSongDetector {
             }
             val ytDeferred = async(Dispatchers.IO) {
                 runCatching {
-                    YouTubeMusicService.findVideoIdForTrack(recognizedTitle, recognizedArtist)
+                    YouTubeMusicService.searchMusic("$recognizedArtist $recognizedTitle", videosOnly = false)
+                        .firstOrNull()
+                        ?: YouTubeMusicService.findVideoIdForTrack(recognizedTitle, recognizedArtist)
                 }.getOrNull()
             }
             Quadruple(artDeferred.await(), creditsDeferred.await(), lyricsDeferred.await(), ytDeferred.await())
@@ -1167,6 +1202,20 @@ object BounzeSongDetector {
             val spotifyObj = res.optJSONObject("spotify")
             val deezerObj = res.optJSONObject("deezer")
 
+            // Prioritize Spotify exact capitalization for Title & Artist, while preferring
+            // Apple Music 3000x3000 ultra-high-resolution square artwork!
+            val spotifyTitle = spotifyObj?.optString("name")?.trim().orEmpty()
+            val spotifyArtist = spotifyObj?.optJSONArray("artists")
+                ?.optJSONObject(0)
+                ?.optString("name")
+                ?.trim()
+                .orEmpty()
+            val deezerTitle = deezerObj?.optString("title")?.trim().orEmpty()
+            val deezerArtist = deezerObj?.optJSONObject("artist")?.optString("name")?.trim().orEmpty()
+
+            val canonicalTitle = spotifyTitle.ifBlank { deezerTitle }.ifBlank { title }
+            val canonicalArtist = spotifyArtist.ifBlank { deezerArtist }.ifBlank { artist }
+
             val appleArt = appleObj
                 ?.optJSONObject("artwork")
                 ?.optString("url")
@@ -1185,15 +1234,56 @@ object BounzeSongDetector {
                 .orEmpty()
 
             DetectedSongResult(
-                title = title,
-                artist = artist,
-                album = album.ifBlank { "Single" },
+                title = canonicalTitle,
+                artist = canonicalArtist,
+                album = album.ifBlank { spotifyObj?.optJSONObject("album")?.optString("name").orEmpty() }.ifBlank { "Single" },
                 releaseYear = year,
                 artworkUrl = appleArt.ifBlank { spotifyArt }.ifBlank { deezerArt },
                 isrc = isrc,
                 label = label,
                 songLink = songLink,
+                confidencePercent = 99,
+                matchSource = "Acoustic Fingerprint + Spotify/Apple Studio",
                 isUnpublishedOrIndie = appleObj == null && spotifyObj == null
+            )
+        }
+    }.getOrNull()
+
+    private fun recognizeViaAudDHumming(wavBytes: ByteArray, apiToken: String): DetectedSongResult? = runCatching {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("api_token", apiToken.ifBlank { "test" })
+            .addFormDataPart(
+                "file",
+                "bounze_hum.wav",
+                wavBytes.toRequestBody("audio/wav".toMediaType())
+            )
+            .build()
+
+        val req = Request.Builder()
+            .url("https://api.audd.io/recognizeWithOffset/")
+            .header("User-Agent", UA)
+            .post(body)
+            .build()
+
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val raw = resp.body?.string() ?: return@runCatching null
+            val root = JSONObject(raw)
+            if (root.optString("status") != "success") return@runCatching null
+            val list = root.optJSONObject("result")?.optJSONArray("list") ?: return@runCatching null
+            if (list.length() == 0) return@runCatching null
+            val top = list.optJSONObject(0) ?: return@runCatching null
+            val title = top.optString("title").trim()
+            val artist = top.optString("artist").trim()
+            if (title.isBlank() || artist.isBlank()) return@runCatching null
+            DetectedSongResult(
+                title = title,
+                artist = artist,
+                album = "Single",
+                confidencePercent = 91,
+                matchSource = "Acoustic Melodic Offset Match",
+                isUnpublishedOrIndie = true
             )
         }
     }.getOrNull()

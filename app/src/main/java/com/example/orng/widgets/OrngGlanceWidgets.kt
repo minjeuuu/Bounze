@@ -13,6 +13,7 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -230,8 +231,8 @@ object WidgetPickerPreviewPublisher {
         for ((receiverClass, widgetId) in widgetRegistry) {
             runCatching {
                 val bmp = BounzeWidgetArtRenderer.renderPickerPreview(context, widgetId, sampleState)
-                val rv = RemoteViews(context.packageName, android.R.layout.simple_list_item_1)
-                // Attach generated preview bitmap when supported by the host launcher
+                val rv = RemoteViews(context.packageName, com.example.R.layout.widget_preview_bitmap_host)
+                rv.setImageViewBitmap(com.example.R.id.widget_preview_image, bmp)
                 val provider = ComponentName(context, receiverClass)
                 setPreviewMethod.invoke(mgr, provider, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN, rv)
                 if (!bmp.isRecycled) bmp.recycle()
@@ -258,10 +259,6 @@ object WidgetSyncManager {
             CandyBentoGlanceWidget::class.java to CandyBentoGlanceWidget(),
             LyricsGlanceWidget::class.java to LyricsGlanceWidget(),
             LyricPosterGlanceWidget::class.java to LyricPosterGlanceWidget(),
-            CdJewelCaseGlanceWidget(),
-            WalkmanDeckGlanceWidget(),
-            FrostedPillGlanceWidget(),
-            KaraokeStageGlanceWidget(),
             CompanionTimerGlanceWidget::class.java to CompanionTimerGlanceWidget(),
             MiniBookshelfGlanceWidget::class.java to MiniBookshelfGlanceWidget(),
             CdJewelCaseGlanceWidget::class.java to CdJewelCaseGlanceWidget(),
@@ -2206,7 +2203,7 @@ object BounzeWidgetArtRenderer {
         }
     }
 
-    // 16. CD Jewel Case / Discman (CD_JEWEL_CASE)
+    // 16. CD Jewel Case / Discman (CD_JEWEL_CASE) — Iridescent Disc + Clear Case Spine + Specular Glaze
     private fun drawCdJewelCase(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
@@ -2214,132 +2211,306 @@ object BounzeWidgetArtRenderer {
         val lime = 0xFFCCFF00.toInt()
         val stroke = m.dp(2.2f)
         val outer = safeOuterRect(m, stroke)
-        val bgGrad = LinearGradient(outer.left, outer.top, outer.right, outer.bottom, 0xFF1E2436.toInt(), 0xFF0E111B.toInt(), Shader.TileMode.CLAMP)
+        val bgGrad = LinearGradient(
+            outer.left, outer.top, outer.right, outer.bottom,
+            intArrayOf(0xFF232B42.toInt(), 0xFF141827.toInt(), 0xFF0B0E17.toInt()),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
         c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = bgGrad })
+
+        // Clear polycarbonate jewel-case ribbed left spine
+        val spineW = m.dp(11f)
+        val spineRect = RectF(outer.left + m.dp(2f), outer.top + m.dp(2f), outer.left + spineW, outer.bottom - m.dp(2f))
+        c.drawRoundRect(spineRect, m.dp(4f), m.dp(4f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26FFFFFF })
+        val ribPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF; strokeWidth = m.dp(1f) }
+        var ry = spineRect.top + m.dp(7f)
+        while (ry < spineRect.bottom - m.dp(6f)) {
+            c.drawLine(spineRect.left + m.dp(2f), ry, spineRect.right - m.dp(2f), ry, ribPaint)
+            ry += m.dp(4.2f)
+        }
+
+        // Diagonal glass reflection across the jewel case lid
+        val glareGrad = LinearGradient(
+            outer.left, outer.top, outer.left + outer.width() * 0.65f, outer.bottom,
+            intArrayOf(0x28FFFFFF, 0x06FFFFFF, 0x00FFFFFF),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = glareGrad })
         c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cyan; style = Paint.Style.STROKE; strokeWidth = stroke })
 
-        val pad = m.dp(13f)
-        val discR = min(m.dp(42f), (outer.height() - pad * 2f) * 0.48f)
-        val cx = outer.left + pad + discR
+        val pad = m.dp(12f)
+        val discR = min(m.dp(44f), (outer.height() - pad * 2f) * 0.48f)
+        val cx = outer.left + spineW + m.dp(8f) + discR
         val cy = outer.centerY()
-        val rot = if (st.isPlaying) (((st.revision * 32f) + (st.progressFrac * 900f)) % 360f) else 0f
+        val rot = if (st.isPlaying) (((st.revision * 34f) + (st.progressFrac * 1080f)) % 360f) else 18f
+
+        // Soft drop shadow behind spinning CD
+        c.drawCircle(cx + m.dp(1.5f), cy + m.dp(2.5f), discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66000000 })
 
         c.save()
         c.rotate(rot, cx, cy)
         val holo = SweepGradient(
             cx, cy,
-            intArrayOf(0xFFE0F7FF.toInt(), 0xFFFFB3E6.toInt(), 0xFFCCFF00.toInt(), 0xFF7CD4FF.toInt(), 0xFFE0F7FF.toInt()),
+            intArrayOf(
+                0xFFE4F8FF.toInt(), 0xFFFFACE6.toInt(), 0xFFCCFF00.toInt(),
+                0xFF7CD4FF.toInt(), 0xFFC4B5FD.toInt(), 0xFFFFE58F.toInt(), 0xFFE4F8FF.toInt()
+            ),
             null
         )
         c.drawCircle(cx, cy, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = holo })
-        c.drawCircle(cx, cy, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAAFFFFFF.toInt(); style = Paint.Style.STROKE; strokeWidth = m.dp(1.5f) })
-        c.drawCircle(cx, cy, discR * 0.34f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFFFFF })
-        c.drawCircle(cx, cy, discR * 0.16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0E111B.toInt() })
+
+        // Subtle metallic optical data-track rings
+        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x33FFFFFF
+            style = Paint.Style.STROKE
+            strokeWidth = m.dp(0.8f)
+        }
+        c.drawCircle(cx, cy, discR * 0.86f, trackPaint)
+        c.drawCircle(cx, cy, discR * 0.72f, trackPaint)
+        c.drawCircle(cx, cy, discR * 0.58f, trackPaint)
+
+        // Outer polished bevel + polycarbonate clamping hub
+        c.drawCircle(cx, cy, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCCFFFFFF.toInt(); style = Paint.Style.STROKE; strokeWidth = m.dp(1.4f) })
+        c.drawCircle(cx, cy, discR * 0.36f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x88FFFFFF.toInt() })
+        c.drawCircle(cx, cy, discR * 0.36f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x660F172A; style = Paint.Style.STROKE; strokeWidth = m.dp(1.2f) })
+        c.drawCircle(cx, cy, discR * 0.24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x44FFFFFF })
+        c.drawCircle(cx, cy, discR * 0.15f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0E111B.toInt() })
         c.restore()
 
+        // Tactile lime transport button with subtle dark bevel
         val btnR = min(m.dp(20f), (outer.height() - pad * 2f) * 0.38f)
         val btnCx = outer.right - pad - btnR
+        c.drawCircle(btnCx + m.dp(1.5f), cy + m.dp(2f), btnR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF05070C.toInt() })
         c.drawCircle(btnCx, cy, btnR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lime })
-        drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", btnCx, cy, btnR * 0.45f, 0xFF111111.toInt())
+        c.drawCircle(btnCx, cy, btnR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF111111.toInt(); style = Paint.Style.STROKE; strokeWidth = m.dp(1.5f) })
+        drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", btnCx, cy, btnR * 0.44f, 0xFF111111.toInt())
 
-        val tx = cx + discR + m.dp(12f)
+        val tx = cx + discR + m.dp(11f)
         val tw = (btnCx - btnR - m.dp(10f) - tx).coerceAtLeast(m.dp(36f))
-        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.2f); color = cyan }
-        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14.5f); color = android.graphics.Color.WHITE }
-        val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10.5f); color = 0xFFCBD5E1.toInt() }
-        drawEllipsizedText(c, "COMPACT DISC · 24-BIT", tx, cy - m.dp(14f), tw, tagTp)
-        drawEllipsizedText(c, st.title, tx, cy + m.dp(5f), tw, titleTp)
-        drawEllipsizedText(c, st.artist, tx, cy + m.dp(20f), tw, artistTp)
+        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.0f); color = cyan }
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14.2f); color = android.graphics.Color.WHITE }
+        val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10.2f); color = 0xFFCBD5E1.toInt() }
+        val badgeText = if (st.isPlaying) "● SPINNING · ${st.techBadge.take(14)}" else "◌ DISC READY · 24-BIT"
+        drawEllipsizedText(c, badgeText, tx, cy - m.dp(16f), tw, tagTp)
+        drawEllipsizedText(c, st.title, tx, cy + m.dp(2f), tw, titleTp)
+        drawEllipsizedText(c, st.artist, tx, cy + m.dp(16f), tw, artistTp)
+
+        // Slim laser progress rail below artist
+        val railH = m.dp(3.5f)
+        val railY = min(outer.bottom - pad - railH, cy + m.dp(23f))
+        val railRect = RectF(tx, railY, tx + tw, railY + railH)
+        c.drawRoundRect(railRect, railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF })
+        val progW = (railRect.width() * st.progressFrac.coerceIn(0.06f, 1f))
+        c.drawRoundRect(RectF(railRect.left, railRect.top, railRect.left + progW, railRect.bottom), railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cyan })
     }
 
-    // 17. Retro Walkman TPS Deck (WALKMAN_DECK)
+    // 17. Retro Walkman TPS Deck (WALKMAN_DECK) — Brushed Metallic Blue + Live Dual Tape Reels + LED
     private fun drawWalkmanDeck(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
-        val silver = 0xFFCBD5E1.toInt()
+        val silver = 0xFFDCE4EE.toInt()
         val cyan = 0xFF38BDF8.toInt()
         val stroke = m.dp(2.4f)
         val outer = safeOuterRect(m, stroke)
-        val blueGrad = LinearGradient(outer.left, outer.top, outer.left, outer.bottom, 0xFF1E3A8A.toInt(), 0xFF0F172A.toInt(), Shader.TileMode.CLAMP)
+        val blueGrad = LinearGradient(
+            outer.left, outer.top, outer.right, outer.bottom,
+            intArrayOf(0xFF2548A8.toInt(), 0xFF172D6E.toInt(), 0xFF0C152B.toInt()),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
         c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = blueGrad })
+
+        // Classic TPS-L2 metallic silver top accent band
+        val topBandH = m.dp(24f)
+        val silverGrad = LinearGradient(outer.left, outer.top, outer.right, outer.top, 0xFFE2E8F0.toInt(), 0xFF94A3B8.toInt(), Shader.TileMode.CLAMP)
+        val topBand = RectF(outer.left + stroke * 0.5f, outer.top + stroke * 0.5f, outer.right - stroke * 0.5f, outer.top + topBandH)
+        c.drawRoundRect(topBand, m.cornerPx * 0.85f, m.cornerPx * 0.85f, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = silverGrad })
+        c.drawRect(RectF(topBand.left, topBand.centerY(), topBand.right, topBand.bottom), Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = silverGrad })
         c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = silver; style = Paint.Style.STROKE; strokeWidth = stroke })
 
-        val pad = m.dp(13f)
-        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.5f); color = silver }
-        c.drawText("STEREO WALKMAN · TPS", outer.left + pad, outer.top + pad + m.dp(9f), tagTp)
-        // Red BATT LED
-        c.drawCircle(outer.right - pad - m.dp(4f), outer.top + pad + m.dp(6f), m.dp(3.5f), Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (st.isPlaying) 0xFF22C55E.toInt() else 0xFFEF4444.toInt()
-        })
+        val pad = m.dp(12f)
+        val tagTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.6f); color = 0xFF0F172A.toInt() }
+        c.drawText("STEREO WALKMAN · TPS-L2", outer.left + pad, outer.top + m.dp(15.5f), tagTp)
+        // Glowing BATT / OPERATION LED
+        val ledCx = outer.right - pad - m.dp(4f)
+        val ledCy = outer.top + m.dp(12f)
+        val ledColor = if (st.isPlaying) 0xFF22C55E.toInt() else 0xFFEF4444.toInt()
+        c.drawCircle(ledCx, ledCy, m.dp(6f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color(ledColor).copy(alpha = 0.28f).toArgb() })
+        c.drawCircle(ledCx, ledCy, m.dp(3.4f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ledColor })
 
-        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14.5f); color = android.graphics.Color.WHITE }
-        drawEllipsizedText(c, "${st.title} — ${st.artist}", outer.left + pad, outer.centerY() + m.dp(4f), outer.width() - pad * 2f, titleTp)
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14f); color = android.graphics.Color.WHITE }
+        val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10f); color = 0xFFBFDBFE.toInt() }
+        val textTop = outer.top + topBandH + m.dp(14f)
+        drawEllipsizedText(c, st.title, outer.left + pad, textTop, outer.width() - pad * 2f, titleTp)
+        if (!m.isCompactHeight) {
+            drawEllipsizedText(c, st.artist, outer.left + pad, textTop + m.dp(13.5f), outer.width() - pad * 2f, artistTp)
+        }
 
-        val deckH = m.dp(26f)
+        // Tinted cassette window with dual live-spinning reels
+        val deckH = min(m.dp(34f), outer.height() * 0.34f)
         val deckRect = RectF(outer.left + pad, outer.bottom - pad - deckH, outer.right - pad, outer.bottom - pad)
-        drawBrutalCard(c, deckRect, m.dp(7f), 0xFF090D16.toInt(), silver, m.dp(1.4f))
-        val stTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(9.5f); color = cyan }
-        drawEllipsizedText(c, if (st.isPlaying) "◎  TAPE PLAYING ▸  ◎" else "◎  TAPE PAUSED ❚❚  ◎", deckRect.centerX(), deckRect.centerY() + m.dp(3.5f), deckRect.width() - m.dp(10f), stTp, centered = true)
+        drawBrutalCard(c, deckRect, m.dp(8f), 0xFF070B13.toInt(), silver, m.dp(1.5f))
+
+        val reelR = (deckH * 0.35f).coerceIn(m.dp(6f), m.dp(11f))
+        val leftReelX = deckRect.left + m.dp(18f)
+        val rightReelX = deckRect.right - m.dp(18f)
+        val reelY = deckRect.centerY()
+        val reelAngle = if (st.isPlaying) ((st.revision * 28f) + (st.progressFrac * 720f)) % 360f else 0f
+
+        // Magnetic tape ribbon connecting left & right reels
+        c.drawRect(
+            RectF(leftReelX, reelY - reelR * 0.42f, rightReelX, reelY + reelR * 0.42f),
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1F2937.toInt() }
+        )
+        listOf(leftReelX to (1f - st.progressFrac * 0.35f), rightReelX to (0.65f + st.progressFrac * 0.35f)).forEach { (rx, packScale) ->
+            // Tape spool pack
+            c.drawCircle(rx, reelY, reelR * packScale, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3B281E.toInt() })
+            // White toothed spindle hub
+            c.save()
+            c.rotate(reelAngle, rx, reelY)
+            c.drawCircle(rx, reelY, reelR * 0.56f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE2E8F0.toInt() })
+            val spokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0F172A.toInt(); strokeWidth = m.dp(1.3f) }
+            for (k in 0 until 3) {
+                val a = Math.toRadians(k * 120.0)
+                c.drawLine(
+                    rx, reelY,
+                    rx + (kotlin.math.cos(a) * reelR * 0.52f).toFloat(),
+                    reelY + (kotlin.math.sin(a) * reelR * 0.52f).toFloat(),
+                    spokePaint
+                )
+            }
+            c.restore()
+            c.drawCircle(rx, reelY, reelR * 0.22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF070B13.toInt() })
+        }
+
+        val stTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.8f); color = cyan }
+        val statusLabel = if (st.isPlaying) "CHROME TYPE II ▸" else "PAUSED ❚❚"
+        drawEllipsizedText(c, statusLabel, deckRect.centerX(), deckRect.centerY() + m.dp(3.2f), (rightReelX - leftReelX - reelR * 2.6f).coerceAtLeast(m.dp(30f)), stTp, centered = true)
     }
 
-    // 18. Frosted Glass Studio Pill (FROSTED_PILL)
+    // 18. Frosted Glass Studio Pill (FROSTED_PILL) — Ambient Halo + Specular Rim + Live Scrubber
     private fun drawFrostedPill(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
         val lime = st.themeAccent.toArgb()
         val stroke = m.dp(1.8f)
         val outer = safeOuterRect(m, stroke)
-        drawBrutalCard(c, outer, m.cornerPx, 0xE6141622.toInt(), 0x55FFFFFF, stroke)
+
+        val glassGrad = LinearGradient(
+            outer.left, outer.top, outer.right, outer.bottom,
+            intArrayOf(0xEB1D2234.toInt(), 0xEA121521.toInt(), 0xED0B0D16.toInt()),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = glassGrad })
+
+        // Soft accent ambient glow behind artwork
+        val haloGrad = RadialGradient(
+            outer.left + m.dp(42f), outer.centerY(), m.dp(68f),
+            intArrayOf(Color(lime).copy(alpha = 0.24f).toArgb(), 0x00000000),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = haloGrad })
+
+        // Top specular glass highlight edge
+        val rimGrad = LinearGradient(
+            outer.left, outer.top, outer.left, outer.bottom,
+            intArrayOf(0x70FFFFFF, 0x22FFFFFF, 0x18FFFFFF),
+            floatArrayOf(0f, 0.35f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = rimGrad; style = Paint.Style.STROKE; strokeWidth = stroke })
 
         val pad = m.dp(13f)
         val railH = m.dp(5f)
         val railRect = RectF(outer.left + pad, outer.bottom - pad - railH, outer.right - pad, outer.bottom - pad)
         val topH = (railRect.top - outer.top - pad - m.dp(8f)).coerceAtLeast(m.dp(34f))
-        val artSize = min(m.dp(50f), topH)
+        val artSize = min(m.dp(52f), topH)
         val artRect = RectF(outer.left + pad, outer.top + pad + (topH - artSize) * 0.5f, outer.left + pad + artSize, outer.top + pad + (topH + artSize) * 0.5f)
-        drawRoundedArtwork(context, c, artRect, m.dp(12f), st, 0x66FFFFFF, m.dp(1.2f))
+        drawRoundedArtwork(context, c, artRect, m.dp(13f), st, 0x77FFFFFF, m.dp(1.2f))
 
         val cy = artRect.centerY()
         val playX = outer.right - pad - m.dp(34f)
-        drawTransportIcon(c, "PREV", playX - m.dp(26f), cy, m.dp(8.5f), 0xCCFFFFFF.toInt())
-        c.drawCircle(playX, cy, m.dp(15f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lime })
-        drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", playX, cy, m.dp(7.5f), 0xFF111111.toInt())
-        drawTransportIcon(c, "NEXT", playX + m.dp(26f), cy, m.dp(8.5f), 0xCCFFFFFF.toInt())
+        drawTransportIcon(c, "PREV", playX - m.dp(26f), cy, m.dp(8.5f), 0xDDFFFFFF.toInt())
+        c.drawCircle(playX, cy, m.dp(16f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lime })
+        val playInk = ensureReadableTextColor(st.themeInk, st.themeAccent)
+        drawTransportIcon(c, if (st.isPlaying) "PAUSE" else "PLAY", playX, cy, m.dp(7.5f), playInk)
+        drawTransportIcon(c, "NEXT", playX + m.dp(26f), cy, m.dp(8.5f), 0xDDFFFFFF.toInt())
 
-        val tx = artRect.right + m.dp(10f)
-        val tw = (playX - m.dp(38f) - tx).coerceAtLeast(m.dp(36f))
-        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14f); color = android.graphics.Color.WHITE }
-        val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10.5f); color = 0xFF94A3B8.toInt() }
+        val tx = artRect.right + m.dp(11f)
+        val tw = (playX - m.dp(40f) - tx).coerceAtLeast(m.dp(36f))
+        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14.2f); color = android.graphics.Color.WHITE }
+        val artistTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10.5f); color = 0xFFA5B4FC.toInt() }
         drawEllipsizedText(c, st.title, tx, cy - m.dp(3f), tw, titleTp)
         drawEllipsizedText(c, st.artist, tx, cy + m.dp(12f), tw, artistTp)
 
-        c.drawRoundRect(railRect, railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF })
-        c.drawRoundRect(RectF(railRect.left, railRect.top, railRect.left + railRect.width() * st.progressFrac.coerceIn(0.08f, 1f), railRect.bottom), railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lime })
+        // Glowing scrubber bar with thumb dot
+        c.drawRoundRect(railRect, railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2EFFFFFF })
+        val fillRight = railRect.left + railRect.width() * st.progressFrac.coerceIn(0.06f, 1f)
+        c.drawRoundRect(RectF(railRect.left, railRect.top, fillRight, railRect.bottom), railH / 2f, railH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lime })
+        c.drawCircle(fillRight, railRect.centerY(), m.dp(3.5f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
     }
 
-    // 19. Karaoke Lyric Stage (KARAOKE_STAGE)
+    // 19. Karaoke Lyric Stage (KARAOKE_STAGE) — Dual Stage Spotlights + Live Lyric Glow + Beat Dots
     private fun drawKaraokeStage(
         context: Context, c: AndroidCanvas, m: WidgetCanvasMetrics, st: BounzeWidgetRenderState
     ) {
-        val pink = 0xFFFF9DE2.toInt()
+        val pink = 0xFFFF7CE5.toInt()
+        val cyan = 0xFF38BDF8.toInt()
+        val gold = 0xFFFDE047.toInt()
         val stroke = m.dp(2.4f)
         val outer = safeOuterRect(m, stroke)
-        val grad = LinearGradient(outer.left, outer.top, outer.right, outer.bottom, 0xFF241438.toInt(), 0xFF0E0F18.toInt(), Shader.TileMode.CLAMP)
+        val grad = LinearGradient(
+            outer.left, outer.top, outer.right, outer.bottom,
+            intArrayOf(0xFF2D1247.toInt(), 0xFF151228.toInt(), 0xFF0A0C14.toInt()),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
         c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = grad })
+
+        // Stage spotlight beams (magenta left + cyan right)
+        val leftBeam = RadialGradient(outer.left + m.dp(24f), outer.top + m.dp(18f), outer.width() * 0.55f, intArrayOf(0x36FF7CE5, 0x00000000), null, Shader.TileMode.CLAMP)
+        val rightBeam = RadialGradient(outer.right - m.dp(24f), outer.bottom - m.dp(14f), outer.width() * 0.50f, intArrayOf(0x2E38BDF8, 0x00000000), null, Shader.TileMode.CLAMP)
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = leftBeam })
+        c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = rightBeam })
         c.drawRoundRect(outer, m.cornerPx, m.cornerPx, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pink; style = Paint.Style.STROKE; strokeWidth = stroke })
 
         val pad = m.dp(13f)
-        val hdrTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.8f); color = pink }
+        val hdrTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = monoTf(context); textSize = m.sp(8.6f); color = pink }
         val hdrY = outer.top + pad + m.dp(9f)
-        drawEllipsizedText(c, "KARAOKE STAGE · ${st.title.uppercase(Locale.US)}", outer.left + pad, hdrY, outer.width() - pad * 2f, hdrTp)
+        val statusIcon = if (st.isPlaying) "● LIVE KARAOKE" else "◌ KARAOKE STAGE"
+        drawEllipsizedText(c, "$statusIcon · ${st.title.uppercase(Locale.US)}", outer.left + pad, hdrY, outer.width() - pad * 2f - m.dp(30f), hdrTp)
 
-        val lrcTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(14.5f); color = android.graphics.Color.WHITE }
-        drawWrappedLines(c, st.lyricCurrent, outer.left + pad, hdrY + m.dp(10f), outer.width() - pad * 2f, if (m.isCompactHeight) 1 else 2, lrcTp, m.dp(4f))
+        // Pulsing beat equalizer dots on top-right
+        val beatPhase = ((st.revision + (st.progressFrac * 24f).toInt()) % 4)
+        for (d in 0 until 3) {
+            val active = st.isPlaying && (d == beatPhase % 3)
+            val dx = outer.right - pad - m.dp(4f) - d * m.dp(8f)
+            c.drawCircle(dx, hdrY - m.dp(3f), m.dp(if (active) 3.0f else 2.0f), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (active) gold else 0x55FFFFFF
+            })
+        }
+
+        val lrcTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayTf(context); textSize = m.sp(15f); color = android.graphics.Color.WHITE }
+        drawWrappedLines(c, st.lyricCurrent, outer.left + pad, hdrY + m.dp(9f), outer.width() - pad * 2f, if (m.isCompactHeight) 1 else 2, lrcTp, m.dp(4f))
 
         if (st.lyricNext.isNotBlank() && !m.isCompactHeight) {
-            val nextTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10f); color = 0x99FFFFFF.toInt() }
-            drawEllipsizedText(c, st.lyricNext, outer.left + pad, outer.bottom - pad - m.dp(2f), outer.width() - pad * 2f, nextTp)
+            val nextTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bodyTf(context); textSize = m.sp(10.2f); color = 0xAAFFE4FA.toInt() }
+            drawEllipsizedText(c, "↳ ${st.lyricNext}", outer.left + pad, outer.bottom - pad - m.dp(7f), outer.width() - pad * 2f, nextTp)
         }
+
+        // Slim neon progress bar along bottom edge
+        val barH = m.dp(3.5f)
+        val barRect = RectF(outer.left + pad, outer.bottom - m.dp(7f), outer.right - pad, outer.bottom - m.dp(7f) + barH)
+        c.drawRoundRect(barRect, barH / 2f, barH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26FFFFFF })
+        val barGrad = LinearGradient(barRect.left, barRect.top, barRect.right, barRect.top, pink, cyan, Shader.TileMode.CLAMP)
+        c.drawRoundRect(
+            RectF(barRect.left, barRect.top, barRect.left + barRect.width() * st.progressFrac.coerceIn(0.05f, 1f), barRect.bottom),
+            barH / 2f, barH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = barGrad }
+        )
     }
 
 }

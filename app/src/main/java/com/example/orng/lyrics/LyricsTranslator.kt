@@ -1659,17 +1659,33 @@ private object SouthAsianAbugidaEngine {
         'प' to "p", 'फ' to "ph", 'ब' to "b", 'भ' to "bh", 'म' to "m",
         'य' to "y", 'र' to "r", 'ल' to "l", 'व' to "v",
         'श' to "sh", 'ष' to "sh", 'स' to "s", 'ह' to "h", 'ळ' to "l",
-        'क़' to "q", 'ख़' to "kh", 'ग़' to "gh", 'ज़' to "z", 'फ़' to "f", 'ड़' to "r", 'ढ़' to "rh",
+        '\u0958' to "q", '\u0959' to "kh", '\u095A' to "gh", '\u095B' to "z", '\u095C' to "r", '\u095D' to "rh", '\u095E' to "f", '\u095F' to "y",
         // Bengali
         'ক' to "k", 'খ' to "kh", 'গ' to "g", 'ঘ' to "gh", 'চ' to "ch", 'ছ' to "chh", 'জ' to "j", 'ঝ' to "jh",
         'ট' to "t", 'ঠ' to "th", 'ড' to "d", 'ঢ' to "dh", 'ত' to "t", 'থ' to "th", 'দ' to "d", 'ধ' to "dh", 'ন' to "n",
         'প' to "p", 'ফ' to "ph", 'ব' to "b", 'ভ' to "bh", 'ম' to "m", 'য' to "j", 'র' to "r", 'ল' to "l",
-        'শ' to "sh", 'ষ' to "sh", 'স' to "s", 'হ' to "h", 'য়' to "y",
+        'শ' to "sh", 'ষ' to "sh", 'স' to "s", 'হ' to "h", '\u09DC' to "r", '\u09DD' to "rh", '\u09DF' to "y",
         // Gurmukhi
         'ਕ' to "k", 'ਖ' to "kh", 'ਗ' to "g", 'ਘ' to "gh", 'ਚ' to "ch", 'ਛ' to "chh", 'ਜ' to "j", 'ਝ' to "jh",
         'ਟ' to "t", 'ਠ' to "th", 'ਡ' to "d", 'ਢ' to "dh", 'ਤ' to "t", 'ਥ' to "th", 'ਦ' to "d", 'ਧ' to "dh", 'ਨ' to "n",
         'ਪ' to "p", 'ਫ' to "ph", 'ਬ' to "b", 'ਭ' to "bh", 'ਮ' to "m", 'ਯ' to "y", 'ਰ' to "r", 'ਲ' to "l", 'ਵ' to "v",
-        'ਸ਼' to "sh", 'ਸ' to "s", 'ਹ' to "h",
+        '\u0A33' to "l", '\u0A36' to "sh", 'ਸ' to "s", 'ਹ' to "h",
+        '\u0A59' to "kh", '\u0A5A' to "gh", '\u0A5B' to "z", '\u0A5C' to "r", '\u0A5E' to "f",
+        // Odia
+        'କ' to "k", 'ଖ' to "kh", 'ଗ' to "g", 'ଘ' to "gh", 'ଙ' to "ng",
+        'ଚ' to "ch", 'ଛ' to "chh", 'ଜ' to "j", 'ଝ' to "jh", 'ଞ' to "ny",
+        'ଟ' to "t", 'ଠ' to "th", 'ଡ' to "d", 'ଢ' to "dh", 'ଣ' to "n",
+        'ତ' to "t", 'ଥ' to "th", 'ଦ' to "d", 'ଧ' to "dh", 'ନ' to "n",
+        'ପ' to "p", 'ଫ' to "ph", 'ବ' to "b", 'ଭ' to "bh", 'ମ' to "m",
+        'ଯ' to "j", 'ୟ' to "y", 'ର' to "r", 'ଲ' to "l", 'ଳ' to "l", 'ଵ' to "v", 'ୱ' to "w",
+        'ଶ' to "sh", 'ଷ' to "sh", 'ସ' to "s", 'ହ' to "h",
+        // Sinhala
+        'ක' to "k", 'ඛ' to "kh", 'ග' to "g", 'ඝ' to "gh", 'ඞ' to "ng", 'ඟ' to "ng",
+        'ච' to "ch", 'ඡ' to "chh", 'ජ' to "j", 'ඣ' to "jh", 'ඤ' to "ny",
+        'ට' to "t", 'ඨ' to "th", 'ඩ' to "d", 'ඪ' to "dh", 'ණ' to "n", 'ඬ' to "nd",
+        'ත' to "th", 'ථ' to "th", 'ද' to "d", 'ධ' to "dh", 'න' to "n", 'ඳ' to "nd",
+        'ප' to "p", 'ඵ' to "ph", 'බ' to "b", 'භ' to "bh", 'ම' to "m", 'ඹ' to "mb",
+        'ය' to "y", 'ර' to "r", 'ල' to "l", 'ව' to "v", 'ශ' to "sh", 'ෂ' to "sh", 'ස' to "s", 'හ' to "h", 'ළ' to "l", 'ෆ' to "f",
         // Gujarati
         'ક' to "k", 'ખ' to "kh", 'ગ' to "g", 'ઘ' to "gh", 'ચ' to "ch", 'છ' to "chh", 'જ' to "j", 'ઝ' to "jh",
         'ટ' to "t", 'ઠ' to "th", 'ડ' to "d", 'ઢ' to "dh", 'ત' to "t", 'થ' to "th", 'દ' to "d", 'ધ' to "dh", 'ન' to "n",
@@ -1704,7 +1720,11 @@ private object SouthAsianAbugidaEngine {
         'அ' to "a", 'ஆ' to "aa", 'இ' to "i", 'ஈ' to "ee", 'உ' to "u", 'ஊ' to "oo", 'எ' to "e", 'ஏ' to "ae", 'ஐ' to "ai", 'ஒ' to "o", 'ஓ' to "oo", 'ஔ' to "au",
         'అ' to "a", 'ఆ' to "aa", 'ఇ' to "i", 'ఈ' to "ee", 'ఉ' to "u", 'ఊ' to "oo", 'ఎ' to "e", 'ఏ' to "ae", 'ఐ' to "ai", 'ఒ' to "o", 'ఓ' to "oo", 'ఔ' to "au",
         'ಅ' to "a", 'ಆ' to "aa", 'ಇ' to "i", 'ಈ' to "ee", 'ಉ' to "u", 'ಊ' to "oo", 'ಎ' to "e", 'ಏ' to "ae", 'ಐ' to "ai", 'ಒ' to "o", 'ಓ' to "oo", 'ಔ' to "au",
-        'അ' to "a", 'ആ' to "aa", 'ഇ' to "i", 'ഈ' to "ee", 'ഉ' to "u", 'ഊ' to "oo", 'എ' to "e", 'ഏ' to "ae", 'ഐ' to "ai", 'ഒ' to "o", 'ഓ' to "oo", 'ഔ' to "au"
+        'അ' to "a", 'ആ' to "aa", 'ഇ' to "i", 'ഈ' to "ee", 'ഉ' to "u", 'ഊ' to "oo", 'എ' to "e", 'ഏ' to "ae", 'ഐ' to "ai", 'ഒ' to "o", 'ഓ' to "oo", 'ഔ' to "au",
+        // Odia
+        'ଅ' to "a", 'ଆ' to "aa", 'ଇ' to "i", 'ଈ' to "ee", 'ଉ' to "u", 'ଊ' to "oo", 'ଋ' to "ri", 'ଏ' to "e", 'ଐ' to "ai", 'ଓ' to "o", 'ଔ' to "au",
+        // Sinhala
+        'අ' to "a", 'ආ' to "aa", 'ඇ' to "ae", 'ඈ' to "aae", 'ඉ' to "i", 'ඊ' to "ee", 'උ' to "u", 'ඌ' to "oo", 'එ' to "e", 'ඒ' to "ee", 'ඓ' to "ai", 'ඔ' to "o", 'ඕ' to "oo", 'ඖ' to "au"
     )
 
     private val vowelMatras: Map<Char, String> = mapOf(
@@ -1723,11 +1743,16 @@ private object SouthAsianAbugidaEngine {
         // Kannada
         'ಾ' to "aa", 'ಿ' to "i", 'ೀ' to "ee", 'ು' to "u", 'ೂ' to "oo", 'ೆ' to "e", 'ೇ' to "ae", 'ೈ' to "ai", 'ೊ' to "o", 'ೋ' to "oo", 'ೌ' to "au",
         // Malayalam
-        'ാ' to "aa", 'ി' to "i", 'ീ' to "ee", 'ു' to "u", 'ൂ' to "oo", 'െ' to "e", 'േ' to "ae", 'ൈ' to "ai", 'ൊ' to "o", 'ോ' to "oo", 'ൌ' to "au"
+        'ാ' to "aa", 'ി' to "i", 'ീ' to "ee", 'ു' to "u", 'ൂ' to "oo", 'െ' to "e", 'േ' to "ae", 'ൈ' to "ai", 'ൊ' to "o", 'ോ' to "oo", 'ൌ' to "au",
+        // Odia
+        'ା' to "aa", 'ି' to "i", 'ୀ' to "ee", 'ୁ' to "u", 'ୂ' to "oo", 'ୃ' to "ri", 'େ' to "e", 'ୈ' to "ai", 'ୋ' to "o", 'ୌ' to "au",
+        // Sinhala
+        'ා' to "aa", 'ැ' to "ae", 'ෑ' to "aae", 'ි' to "i", 'ී' to "ee", 'ු' to "u", 'ූ' to "oo", 'ෙ' to "e", 'ේ' to "ee", 'ෛ' to "ai", 'ො' to "o", 'ෝ' to "oo", 'ෞ' to "au"
     )
 
     private val viramas: Set<Char> = setOf('्', '্', '੍', '્', '୍', '்', '్', '್', '്', '්')
-    private val nasals: Set<Char> = setOf('ं', 'ँ', 'ং', 'ঁ', 'ਂ', 'ੰ', 'ં', 'ం', 'ಂ', 'ം')
+    private val nasals: Set<Char> = setOf('ं', 'ँ', 'ং', 'ঁ', 'ਂ', 'ੰ', 'ં', 'ଂ', 'ం', 'ಂ', 'ം', 'ං')
+    private val visargas: Set<Char> = setOf('ः', 'ঃ', 'ઃ', 'ଃ', 'ః', 'ಃ', 'ഃ', 'ඃ')
 
     fun transliterate(run: String): String {
         val sb = StringBuilder()
@@ -1783,6 +1808,9 @@ private object SouthAsianAbugidaEngine {
                 i++
             } else if (ch in nasals) {
                 sb.append('n')
+                i++
+            } else if (ch in visargas) {
+                sb.append('h')
                 i++
             } else if (ch in viramas) {
                 i++
@@ -3393,6 +3421,7 @@ object LyricsTranslator {
         nativeScriptCache.clear()
         onlineLangDetectCache.clear()
         TranslationEndpointTracker.clear()
+        LyricsTranslatorProEngine.clearCaches()
     }
 
     fun languageLabelForCode(code: String): String =
@@ -3771,6 +3800,9 @@ object LyricsTranslator {
 
     fun toBaybayin(line: String): String {
         if (line.isBlank()) return ""
+        val proResult = runCatching { LyricsTranslatorProEngine.toCompleteBaybayin(line) }.getOrNull()
+        if (!proResult.isNullOrBlank()) return proResult
+
         val consonants = mapOf(
             "k" to "\u1703", "c" to "\u1703", "q" to "\u1703",
             "g" to "\u1704", "ng" to "\u1705", "t" to "\u1706",
@@ -3789,14 +3821,14 @@ object LyricsTranslator {
 
         val lower = normalizeApostrophesAndQuotes(line)
             .lowercase(Locale.US)
-            .replace(Regex("\bmga\b"), "manga")
-            .replace(Regex("\bng\b"), "nang")
+            .replace(Regex("\\bmga\\b"), "manga")
+            .replace(Regex("\\bng\\b"), "nang")
         val out = StringBuilder()
         var i = 0
         while (i < lower.length) {
             val ch = lower[i]
             if (!ch.isLetter()) {
-                out.append(if (ch == ',' || ch == '.') " \u1735 " else line[i])
+                out.append(if (ch == ',' || ch == '.') " \u1735 " else ch)
                 i++
                 continue
             }
@@ -4060,6 +4092,14 @@ object LyricsTranslator {
                 !TranslationQualityValidator.isSuspicious(clean, retry, effectiveTarget, strongEnglishWords, ::hasNonLatinScript)
             ) {
                 result = retry
+            }
+        }
+        if (result.isBlank()) {
+            val proFallback = runCatching {
+                LyricsTranslatorProEngine.translateLineFast(clean, effectiveTarget, sourceLang)
+            }.getOrNull()?.trim().orEmpty()
+            if (proFallback.isNotBlank() && !proFallback.equals(clean, ignoreCase = true)) {
+                result = decodeHtmlEntities(proFallback)
             }
         }
         if (result.isNotBlank()) {
@@ -5318,9 +5358,9 @@ object LyricsTranslator {
                 continue
             }
 
-            if (line[i].code in 0x0900..0x0D7F) {
+            if (line[i].code in 0x0900..0x0DFF) {
                 val start = i
-                while (i < line.length && line[i].code in 0x0900..0x0D7F) {
+                while (i < line.length && line[i].code in 0x0900..0x0DFF) {
                     i++
                 }
                 val indicRun = line.substring(start, i)

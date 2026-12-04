@@ -718,6 +718,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
     private val fftReal = FloatArray(FFT_SIZE)
     private val fftImag = FloatArray(FFT_SIZE)
     private val smoothBands = FloatArray(16)
+    private val smoothBins32 = FloatArray(32)
 
     private var fftWriteIdx = 0
     private var samplesSinceTelemetry = 0
@@ -1038,14 +1039,74 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             )
         )
 
+        // 32-band vocal-formant-aligned log FFT spectrum (fast onset response for VocalSyncLyricsEngine & visualizers)
+        // Bins 0..3: Sub/Bass (30..250 Hz), 4..9: Vocal F1 (250..900 Hz), 10..16: Vocal F2 (900..3200 Hz),
+        // 17..23: Sibilance/F3 (3.2..7.5 kHz), 24..31: Brilliance/Air (7.5..18 kHz)
+        val hzPerBin = (sampleRate / FFT_SIZE.toFloat()).coerceAtLeast(1f)
+        val bandEdgesHz = floatArrayOf(
+            30f, 60f, 105f, 170f, 250f,
+            330f, 430f, 540f, 660f, 780f, 900f,
+            1100f, 1340f, 1620f, 1950f, 2320f, 2740f, 3200f,
+            3750f, 4350f, 5000f, 5700f, 6500f, 7500f,
+            8600f, 9800f, 11200f, 12600f, 14100f, 15600f, 17000f, 18500f, 20000f
+        )
+        val fft32List = ArrayList<Float>(32)
+        for (b in 0 until 32) {
+            val loBin = (bandEdgesHz[b] / hzPerBin).toInt().coerceIn(1, half - 1)
+            val hiBin = (bandEdgesHz[b + 1] / hzPerBin).toInt().coerceIn(loBin + 1, half)
+            var sumMag = 0f
+            var peakMag = 0f
+            for (k in loBin until hiBin) {
+                val m = sqrt(fftReal[k] * fftReal[k] + fftImag[k] * fftImag[k])
+                sumMag += m
+                if (m > peakMag) peakMag = m
+            }
+            val avgMag = sumMag / (hiBin - loBin).coerceAtLeast(1)
+            val blended = avgMag * 0.65f + peakMag * 0.35f
+            val freqTilt = when {
+                b < 4 -> 0.14f
+                b < 10 -> 0.24f
+                b < 17 -> 0.34f
+                b < 24 -> 0.44f
+                else -> 0.52f
+            }
+            val rawBin = (blended * freqTilt).coerceIn(0f, 1f)
+            // Nimble attack/release preserves sharp vocal syllable onsets while avoiding flicker
+            smoothBins32[b] = if (rawBin > smoothBins32[b]) {
+                smoothBins32[b] * 0.22f + rawBin * 0.78f
+            } else {
+                smoothBins32[b] * 0.58f + rawBin * 0.42f
+            }
+            fft32List.add(smoothBins32[b])
+        }
+
+        // 32 evenly-spaced time-domain waveform samples from the newest half of fftRing
+        val waveform32 = ArrayList<Float>(32)
+        val waveStep = FFT_SIZE / 32
+        for (i in 0 until 32) {
+            val idx = (fftWriteIdx + i * waveStep) and (FFT_SIZE - 1)
+            waveform32.add(fftRing[idx].coerceIn(-1f, 1f))
+        }
+
+        val subBass = ((smoothBins32[0] + smoothBins32[1]) * 0.5f).coerceIn(0f, 1f)
+        val overall = (bass * 0.34f + mid * 0.42f + treble * 0.24f).coerceIn(0f, 1f)
+
         AudioAnalysisBus.publish(
             AudioTelemetry(
+                fftBins = fft32List,
+                waveform = waveform32,
+                leftVu = leftVu,
+                rightVu = rightVu,
+                leftRms = rmsL.coerceIn(0f, 1f),
+                rightRms = rmsR.coerceIn(0f, 1f),
+                rmsLevel = avgRms.coerceIn(0f, 1f),
+                peakLevel = avgPeak.coerceIn(0f, 1f),
+                subBassEnergy = subBass,
                 bassEnergy = bass,
                 midEnergy = mid,
                 trebleEnergy = treble,
+                overallEnergy = overall,
                 beatPulse = beatDecay,
-                leftVu = leftVu,
-                rightVu = rightVu,
                 isClipping = isClipping
             )
         )
@@ -1225,6 +1286,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         limiter.reset()
         fftRing.fill(0f)
         smoothBands.fill(0f)
+        smoothBins32.fill(0f)
         fftWriteIdx = 0
         vuEnvL = 0f
         vuEnvR = 0f

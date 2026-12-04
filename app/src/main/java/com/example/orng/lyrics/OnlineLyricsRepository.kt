@@ -13,8 +13,12 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.ConnectionPool
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import com.example.orng.online.YouTubeMusicService
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -33,7 +37,8 @@ enum class LyricsProvider(val id: String, val label: String, val badge: String) 
     QQ_MUSIC("qq_music", "QQ Music", "QQ"),
     KUGOU("kugou", "KuGou", "KUGOU"),
     LYRIST("lyrist", "Lyrist (Genius)", "GENIUS"),
-    LYRICS_OVH("lyrics_ovh", "lyrics.ovh", "OVH");
+    LYRICS_OVH("lyrics_ovh", "lyrics.ovh", "OVH"),
+    YOUTUBE_AI_CAPTIONS("youtube_ai_captions", "Auto-Generated AI Sync", "AI-SYNC");
 
     companion object {
         fun byId(id: String): LyricsProvider = entries.firstOrNull { it.id == id } ?: AUTO
@@ -299,7 +304,8 @@ object OnlineLyricsRepository {
                 LyricsProvider.QQ_MUSIC,
                 LyricsProvider.KUGOU,
                 LyricsProvider.LYRIST,
-                LyricsProvider.LYRICS_OVH
+                LyricsProvider.LYRICS_OVH,
+                LyricsProvider.YOUTUBE_AI_CAPTIONS
             )
         } else {
             listOf(preferredProvider)
@@ -322,6 +328,7 @@ object OnlineLyricsRepository {
                     LyricsProvider.KUGOU -> fetchKuGou(cleanTitle, cleanArtist, durationMs)
                     LyricsProvider.LYRIST -> fetchLyristGenius(cleanTitle, cleanArtist)
                     LyricsProvider.LYRICS_OVH -> fetchLyricsOvh(cleanTitle, cleanArtist)
+                    LyricsProvider.YOUTUBE_AI_CAPTIONS -> fetchYouTubeTimedCaptions(cleanTitle, cleanArtist, durationMs)
                     LyricsProvider.AUTO -> null
                 }
             }.getOrNull() ?: continue
@@ -375,7 +382,20 @@ object OnlineLyricsRepository {
             }
         }
 
-        val winner = bestSynced ?: bestPlain
+        val winner = bestSynced ?: bestPlain?.let { plainRes ->
+            // Auto-upgrade plain unsynced lyrics into syllable-weighted word-synced Enhanced LRC
+            // so VocalSyncLyricsEngine can lock every syllable to the singer's live voice!
+            val autoSynced = synthesizeEnhancedLrcFromPlain(plainRes.lrcText, durationMs)
+            if (autoSynced.isNotBlank()) {
+                plainRes.copy(
+                    lrcText = autoSynced,
+                    isSynced = true,
+                    isWordSynced = true
+                )
+            } else {
+                plainRes
+            }
+        }
         if (winner != null) {
             cache[cacheKey] = System.currentTimeMillis() to winner
         }
@@ -851,6 +871,223 @@ object OnlineLyricsRepository {
             matchedArtist = artist,
             confidenceScore = 180
         )
+    }
+
+    /**
+     * Auto-Generates Word-Level Enhanced Synced Lyrics from YouTube's InnerTube Timed Captions
+     * (`fmt=json3` with millisecond-accurate per-word `tOffsetMs`) whenever traditional lyric
+     * databases (Apple/Musixmatch/Spotify/LRCLIB/NetEase/QQ/KuGou) have no synced lyrics!
+     * Prefers creator/official lyric captions first, then auto-generated ASR captions.
+     */
+    private suspend fun fetchYouTubeTimedCaptions(
+        title: String,
+        artist: String,
+        durationMs: Long
+    ): OnlineLyricsResult? = withContext(Dispatchers.IO) {
+        val query = listOf(artist, title).filter { it.isNotBlank() }.joinToString(" ").trim()
+        if (query.isBlank()) return@withContext null
+
+        val ytCandidates = runCatching {
+            val primary = YouTubeMusicService.searchMusic("$query official audio", videosOnly = false)
+            if (primary.isNotEmpty()) primary else YouTubeMusicService.searchMusic(query, videosOnly = false)
+        }.getOrDefault(emptyList()).take(4)
+
+        for (candidate in ytCandidates) {
+            if (candidate.videoId.length != 11) continue
+            val lrc = runCatching { fetchJson3CaptionsForVideoId(candidate.videoId) }.getOrNull()
+            if (!lrc.isNullOrBlank()) {
+                val parsed = LrcParser.parse(lrc)
+                if (parsed.lines.size >= 4) {
+                    return@withContext OnlineLyricsResult(
+                        provider = LyricsProvider.YOUTUBE_AI_CAPTIONS,
+                        lrcText = lrc,
+                        isSynced = true,
+                        isWordSynced = parsed.isEnhanced,
+                        matchedTitle = candidate.title.ifBlank { title },
+                        matchedArtist = candidate.artist.ifBlank { artist },
+                        confidenceScore = if (parsed.isEnhanced) 460 else 390
+                    )
+                }
+            }
+        }
+        null
+    }
+
+    private fun fetchJson3CaptionsForVideoId(videoId: String): String? {
+        val payload = JSONObject().apply {
+            put("videoId", videoId)
+            put("context", JSONObject().apply {
+                put("client", JSONObject().apply {
+                    put("clientName", "ANDROID")
+                    put("clientVersion", "19.44.38")
+                    put("androidSdkVersion", 34)
+                    put("hl", "en")
+                    put("gl", "US")
+                })
+            })
+        }
+        val req = Request.Builder()
+            .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+            .header("User-Agent", "com.google.android.youtube/19.44.38 (Linux; U; Android 14) gzip")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+
+        val playerBody = client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            resp.body?.string() ?: return null
+        }
+        val root = runCatching { JSONObject(playerBody) }.getOrNull() ?: return null
+        val tracks = root.optJSONObject("captions")
+            ?.optJSONObject("playerCaptionsTracklistRenderer")
+            ?.optJSONArray("captionTracks") ?: return null
+        if (tracks.length() == 0) return null
+
+        // Score caption tracks: prefer manual/official lyrics over auto-generated ASR, prefer English/original
+        var bestUrl: String? = null
+        var bestTrackScore = Int.MIN_VALUE
+        for (i in 0 until tracks.length()) {
+            val tr = tracks.optJSONObject(i) ?: continue
+            val baseUrl = tr.optString("baseUrl").trim()
+            if (baseUrl.isBlank()) continue
+            val kind = tr.optString("kind").lowercase(Locale.US)
+            val lang = tr.optString("languageCode").lowercase(Locale.US)
+            val isAsr = kind == "asr"
+            var sc = if (isAsr) 40 else 120
+            if (lang.startsWith("en")) sc += 25
+            if (sc > bestTrackScore) {
+                bestTrackScore = sc
+                bestUrl = baseUrl
+            }
+        }
+        val chosenUrl = bestUrl ?: return null
+        val json3Url = if (chosenUrl.contains("fmt=")) {
+            chosenUrl.replace(Regex("fmt=[^&]+"), "fmt=json3")
+        } else {
+            "$chosenUrl&fmt=json3"
+        }
+        val capBody = httpGet(json3Url) ?: return null
+        val capRoot = runCatching { JSONObject(capBody) }.getOrNull() ?: return null
+        val events = capRoot.optJSONArray("events") ?: return null
+
+        val noisePattern = Regex("^\\s*[\\[\\(](music|applause|laughter|cheering|instrumental|♪+|♫+|silence)[\\]\\)]\\s*$", RegexOption.IGNORE_CASE)
+        val sb = StringBuilder()
+        var lastLineStartMs = -1L
+        var validLines = 0
+
+        for (i in 0 until events.length()) {
+            val ev = events.optJSONObject(i) ?: continue
+            val startMs = ev.optLong("tStartMs", -1L)
+            if (startMs < 0L) continue
+            val segs = ev.optJSONArray("segs") ?: continue
+            if (segs.length() == 0) continue
+
+            val words = mutableListOf<Pair<Long, String>>()
+            val plainLine = StringBuilder()
+            for (j in 0 until segs.length()) {
+                val seg = segs.optJSONObject(j) ?: continue
+                val rawUtf8 = seg.optString("utf8")
+                    .replace("\n", " ")
+                    .replace("♪", "")
+                    .replace("♫", "")
+                val cleaned = rawUtf8.replace(Regex("\\s+"), " ").trim()
+                if (cleaned.isBlank()) continue
+                val offMs = seg.optLong("tOffsetMs", 0L).coerceAtLeast(0L)
+                val absMs = (startMs + offMs).coerceAtLeast(0L)
+                plainLine.append(if (plainLine.isEmpty()) cleaned else " $cleaned")
+                words.add(absMs to cleaned)
+            }
+
+            val lineText = unescapeXml(plainLine.toString()).trim()
+            if (lineText.length < 2 || noisePattern.matches(lineText)) continue
+
+            val safeLineMs = if (startMs <= lastLineStartMs) lastLineStartMs + 60L else startMs
+            lastLineStartMs = safeLineMs
+            val lineTs = LrcParser.formatTimestamp(safeLineMs)
+
+            if (words.size >= 2) {
+                sb.append("[$lineTs]")
+                words.forEachIndexed { idx, (wMs, wTxt) ->
+                    val safeWMs = wMs.coerceAtLeast(safeLineMs)
+                    val prefix = if (idx == 0) "" else " "
+                    sb.append("<${LrcParser.formatTimestamp(safeWMs)}>$prefix${unescapeXml(wTxt)}")
+                }
+                sb.append('\n')
+            } else {
+                sb.append("[$lineTs]$lineText\n")
+            }
+            validLines++
+        }
+        return if (validLines >= 4) sb.toString().trim() else null
+    }
+
+    /**
+     * Synthesizes high-precision syllable-weighted Enhanced LRC (`[mm:ss.xx]<mm:ss.xx>word`)
+     * from plain unsynced lyrics so VocalSyncLyricsEngine & AutoLrcOffsetCalibrator can lock
+     * onto the live voice even when only plain text lyrics exist.
+     */
+    fun synthesizeEnhancedLrcFromPlain(plainLyrics: String, durationMs: Long): String {
+        val rawLines = plainLyrics.lines()
+        val entries = mutableListOf<Pair<String, Boolean>>() // (lineText, precededByStanzaBreak)
+        var pendingBreak = false
+        for (raw in rawLines) {
+            val clean = raw.trim()
+            if (clean.isBlank()) {
+                if (entries.isNotEmpty()) pendingBreak = true
+                continue
+            }
+            if (clean.startsWith("[") && clean.endsWith("]") && clean.length < 36) {
+                if (entries.isNotEmpty()) pendingBreak = true
+                continue
+            }
+            entries.add(clean to pendingBreak)
+            pendingBreak = false
+        }
+        if (entries.size < 2) return ""
+
+        val totalMs = if (durationMs > 20_000L) durationMs else (entries.size * 3_400L + 18_000L)
+        val introMs = (totalMs * 0.065f).toLong().coerceIn(3_500L, 18_000L)
+        val outroMs = (totalMs * 0.055f).toLong().coerceIn(3_000L, 14_000L)
+        val usableMs = (totalMs - introMs - outroMs).coerceAtLeast(entries.size * 1_600L)
+
+        // Weight each line by syllable count + stanza breath pauses for natural vocal cadence
+        val weights = entries.map { (text, hasBreak) ->
+            val syls = VocalSyncLyricsEngine.countLineSyllables(text).coerceAtLeast(2)
+            val breakBonus = if (hasBreak) 4.2f else 0f
+            syls.toFloat() + 1.6f + breakBonus
+        }
+        val totalWeight = weights.sum().coerceAtLeast(1f)
+
+        val sb = StringBuilder()
+        var cursorMs = introMs.toDouble()
+        entries.forEachIndexed { idx, (text, hasBreak) ->
+            if (hasBreak) {
+                cursorMs += (4.2 / totalWeight) * usableMs
+            }
+            val lineStartMs = cursorMs.toLong().coerceAtLeast(0L)
+            val lineSyls = VocalSyncLyricsEngine.countLineSyllables(text).coerceAtLeast(2)
+            val lineSpanMs = (((lineSyls + 1.6) / totalWeight) * usableMs).toLong().coerceIn(1_100L, 9_000L)
+            val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+
+            sb.append("[${LrcParser.formatTimestamp(lineStartMs)}]")
+            if (words.size >= 2) {
+                val wordSyls = words.map { VocalSyncLyricsEngine.splitWordIntoSyllables(it).size.coerceAtLeast(1) }
+                val sumWSyls = wordSyls.sum().coerceAtLeast(1)
+                var wCursor = lineStartMs.toDouble()
+                val vocalSpan = (lineSpanMs * 0.88).coerceAtLeast(600.0)
+                words.forEachIndexed { wIdx, word ->
+                    val ts = LrcParser.formatTimestamp(wCursor.toLong())
+                    val prefix = if (wIdx == 0) "" else " "
+                    sb.append("<$ts>$prefix$word")
+                    wCursor += (wordSyls[wIdx].toDouble() / sumWSyls.toDouble()) * vocalSpan
+                }
+            } else {
+                sb.append(text)
+            }
+            sb.append('\n')
+            cursorMs += lineSpanMs
+        }
+        return sb.toString().trim()
     }
 
     private fun parseTtmlToLrc(ttml: String): String {

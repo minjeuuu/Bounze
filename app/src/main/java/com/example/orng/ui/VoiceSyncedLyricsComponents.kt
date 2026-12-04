@@ -33,6 +33,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +56,7 @@ import com.example.orng.audio.AudioAnalysisBus
 import com.example.orng.lyrics.LiveVocalSyncSnapshot
 import com.example.orng.lyrics.LiveVocalSyncTracker
 import com.example.orng.lyrics.LyricLine
+import com.example.orng.lyrics.ParsedLyrics
 import com.example.orng.lyrics.TimedLyricLinePlan
 import com.example.orng.lyrics.VocalSyncLyricsEngine
 import com.example.orng.lyrics.VoiceSyncGranularity
@@ -69,10 +71,13 @@ fun rememberLiveVocalSyncState(
     nextLineStartMs: Long,
     positionMs: Long,
     isPlaying: Boolean,
-    voiceSyncEnabled: Boolean
+    voiceSyncEnabled: Boolean,
+    parsedLyrics: ParsedLyrics? = null
 ): Pair<TimedLyricLinePlan?, LiveVocalSyncSnapshot> {
-    val telemetry by AudioAnalysisBus.telemetry.collectAsState()
     val tracker = remember { LiveVocalSyncTracker() }
+    val latestPositionMs by rememberUpdatedState(positionMs)
+    val latestIsPlaying by rememberUpdatedState(isPlaying)
+    val latestParsed by rememberUpdatedState(parsedLyrics)
 
     val plan = remember(activeLineIndex, activeLine?.timestampMs, activeLine?.text, nextLineStartMs) {
         if (activeLine == null || activeLineIndex < 0) null
@@ -81,32 +86,22 @@ fun rememberLiveVocalSyncState(
 
     var snapshot by remember { mutableStateOf(LiveVocalSyncSnapshot()) }
 
-    LaunchedEffect(plan, isPlaying, voiceSyncEnabled) {
+    LaunchedEffect(plan, voiceSyncEnabled) {
         if (plan == null) {
             snapshot = LiveVocalSyncSnapshot()
             return@LaunchedEffect
         }
         while (isActive) {
+            val playingNow = latestIsPlaying
             snapshot = tracker.step(
                 plan = plan,
-                positionMs = positionMs,
+                positionMs = latestPositionMs,
                 telemetry = AudioAnalysisBus.telemetry.value,
-                isPlaying = isPlaying,
-                voiceSyncEnabled = voiceSyncEnabled
+                isPlaying = playingNow,
+                voiceSyncEnabled = voiceSyncEnabled,
+                parsedLyrics = latestParsed
             )
-            delay(if (isPlaying) 24L else 90L)
-        }
-    }
-
-    LaunchedEffect(positionMs, telemetry.midEnergy) {
-        if (plan != null) {
-            snapshot = tracker.step(
-                plan = plan,
-                positionMs = positionMs,
-                telemetry = telemetry,
-                isPlaying = isPlaying,
-                voiceSyncEnabled = voiceSyncEnabled
-            )
+            delay(if (playingNow) 20L else 90L)
         }
     }
 

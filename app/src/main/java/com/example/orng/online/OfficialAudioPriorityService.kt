@@ -213,7 +213,15 @@ object OfficialAudioPriorityService {
             return@withContext exactAudius.toTrackEntity()
         }
 
-        val seedItem = YouTubeMusicService.findVideoIdForTrack(cTitle, cArtist) ?: return@withContext null
+        // Search Official Audio / Topic tracks FIRST (never video-first!)
+        val audioSearchHits = YouTubeMusicService.searchMusic("$cArtist $cTitle".trim(), videosOnly = false)
+        val seedItem = audioSearchHits.firstOrNull { hit ->
+            val low = hit.artist.lowercase(Locale.US)
+            low.endsWith("- topic") || !hit.isVideo
+        } ?: audioSearchHits.firstOrNull()
+            ?: YouTubeMusicService.findVideoIdForTrack(cTitle, cArtist)
+            ?: return@withContext null
+
         // Strictly route to Official Audio / "- Topic" version (never an MV with intro skits)
         val officialAudioItem = YouTubeStreamVersionRouter.resolveBestOfficialAudioItem(
             sourceItem = seedItem,
@@ -248,13 +256,13 @@ object OfficialAudioPriorityService {
             artist = enriched?.artist?.ifBlank { resolvedStreams.artist } ?: resolvedStreams.artist.ifBlank { officialAudioItem.artist },
             album = enriched?.album?.ifBlank { officialAudioItem.album } ?: officialAudioItem.album.ifBlank { "Official Audio" },
             genre = enriched?.genre?.ifBlank { "Official Audio" } ?: "Official Audio",
-            year = enriched?.year ?: 2026,
-            durationMs = (resolvedStreams.durationSec.takeIf { it > 0L } ?: officialAudioItem.durationSec).coerceAtLeast(180L) * 1000L,
+            year = enriched?.year?.takeIf { it in 1900..2030 } ?: 0,
+            durationMs = (resolvedStreams.durationSec.takeIf { it > 0L } ?: officialAudioItem.durationSec).coerceAtLeast(1L) * 1000L,
             codec = "NATIVE OPUS/AAC",
             sampleRateHz = 48000,
             bitDepth = 24,
             bitrateKbps = 256,
-            bpm = enriched?.bpm?.takeIf { it in 55..220 } ?: 112,
+            bpm = enriched?.bpm?.takeIf { it in 55..220 } ?: 0,
             artUri = enriched?.artworkUrl?.takeIf { it.startsWith("http") }
                 ?: resolvedStreams.thumbnailUrl.ifBlank { officialAudioItem.thumbnailUrl },
             linerNotes = linerNotes,
@@ -350,7 +358,7 @@ object OfficialAudioPriorityService {
             var album = "Single"
             var artworkUrl = ""
             var genre = "Music"
-            var year = 2026
+            var year = 0
             var isrc = ""
             var bpm = 0
             var composer = ""
@@ -358,37 +366,52 @@ object OfficialAudioPriorityService {
             var label = ""
             var matchedAny = false
 
-            if (itunesBest != null) {
-                matchedAny = true
-                title = itunesBest.optString("trackName").ifBlank { title }
-                artist = itunesBest.optString("artistName").ifBlank { artist }
-                album = itunesBest.optString("collectionName").ifBlank { album }
-                genre = itunesBest.optString("primaryGenreName").ifBlank { genre }
-                year = itunesBest.optString("releaseDate").take(4).toIntOrNull() ?: year
-                val art100 = itunesBest.optString("artworkUrl100")
-                if (art100.isNotBlank()) {
-                    artworkUrl = art100.replace("100x100bb", "1000x1000bb").replace("100x100", "1000x1000")
-                }
-            }
-
             val dzTrack = dzPair?.first
             val dzDetail = dzPair?.second
+
+            // 1. Prioritize Spotify/Deezer original canonical capitalization for Title, Artist & Album!
+            //    (NEVER blindly replace with Apple Music's altered Title-Case / "- Single" suffixes.)
             if (dzTrack != null) {
                 matchedAny = true
-                if (album == "Single") {
-                    dzTrack.optJSONObject("album")?.optString("title")?.takeIf { it.isNotBlank() }?.let { album = it }
-                }
-                if (artworkUrl.isBlank()) {
-                    val xl = dzTrack.optJSONObject("album")?.optString("cover_xl").orEmpty()
-                    if (xl.startsWith("http")) artworkUrl = xl
-                }
+                dzTrack.optString("title").trim().takeIf { it.isNotBlank() }?.let { title = it }
+                dzTrack.optJSONObject("artist")?.optString("name")?.trim()?.takeIf { it.isNotBlank() }?.let { artist = it }
+                dzTrack.optJSONObject("album")?.optString("title")?.trim()?.takeIf { it.isNotBlank() }?.let { album = it }
+                val xl = dzTrack.optJSONObject("album")?.optString("cover_xl").orEmpty()
+                if (xl.startsWith("http")) artworkUrl = xl
                 if (dzDetail != null) {
                     if (isrc.isBlank()) isrc = dzDetail.optString("isrc").trim()
                     val dzBpm = dzDetail.optDouble("bpm", 0.0).toInt()
                     if (dzBpm in 55..220) bpm = dzBpm
-                    if (year == 2026) {
-                        dzDetail.optString("release_date").take(4).toIntOrNull()?.let { year = it }
-                    }
+                    dzDetail.optString("release_date").take(4).toIntOrNull()?.let { year = it }
+                }
+            }
+
+            // 2. Harvest Apple Music's 3000x3000 Ultra-HD studio square artwork, genre & release year
+            //    (Only fall back to Apple title/artist if Deezer didn't return a match.)
+            if (itunesBest != null) {
+                matchedAny = true
+                if (dzTrack == null) {
+                    itunesBest.optString("trackName")
+                        .replace(Regex("""\s*-\s*(Single|EP)$""", RegexOption.IGNORE_CASE), "")
+                        .trim()
+                        .takeIf { it.isNotBlank() }
+                        ?.let { title = it }
+                    itunesBest.optString("artistName").trim().takeIf { it.isNotBlank() }?.let { artist = it }
+                }
+                if (album == "Single") {
+                    itunesBest.optString("collectionName")
+                        .replace(Regex("""\s*-\s*(Single|EP)$""", RegexOption.IGNORE_CASE), "")
+                        .trim()
+                        .takeIf { it.isNotBlank() }
+                        ?.let { album = it }
+                }
+                genre = itunesBest.optString("primaryGenreName").ifBlank { genre }
+                if (year == 0) {
+                    year = itunesBest.optString("releaseDate").take(4).toIntOrNull() ?: 0
+                }
+                val art100 = itunesBest.optString("artworkUrl100")
+                if (art100.isNotBlank()) {
+                    artworkUrl = art100.replace("100x100bb", "3000x3000bb").replace("100x100", "3000x3000")
                 }
             }
 
@@ -567,7 +590,7 @@ object OfficialAudioPriorityService {
                 bestObj = obj
             }
         }
-        return bestObj ?: results.optJSONObject(0)
+        return if (bestScore >= 40) bestObj else null
     }
 
     private fun pickBestDeezerCandidate(
@@ -595,7 +618,7 @@ object OfficialAudioPriorityService {
                 bestObj = obj
             }
         }
-        return bestObj ?: data.optJSONObject(0)
+        return if (bestScore >= 40) bestObj else null
     }
 
     private fun <V> trimCacheIfNeeded(map: ConcurrentHashMap<String, V>) {

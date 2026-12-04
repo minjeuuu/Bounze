@@ -1869,18 +1869,18 @@ fun Modifier.bouncyClick(onClick: () -> Unit): Modifier = composed {
         }
     }
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1.0f,
+        targetValue = if (pressed) 0.925f else 1.0f,
         animationSpec = spring(
-            dampingRatio = 0.48f,
-            stiffness = Spring.StiffnessHigh
+            dampingRatio = 0.40f,
+            stiffness = Spring.StiffnessMedium
         ),
         label = "bounze_press_scale"
     )
     val shiftPx by animateFloatAsState(
         targetValue = if (pressed) 5.5f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.52f,
-            stiffness = Spring.StiffnessHigh
+            dampingRatio = 0.42f,
+            stiffness = Spring.StiffnessMedium
         ),
         label = "bounze_press_shift"
     )
@@ -2011,11 +2011,12 @@ fun NeoBrutalSwitch(
                 .height(30.dp)
                 .padding(end = 2.dp, bottom = 2.dp)
         ) {
+            val switchShadow = if (tokens.palette.isDark) Color(0x99000000) else tokens.palette.ink
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .offset(x = 2.dp, y = 2.dp)
-                    .background(tokens.palette.ink, RoundedCornerShape(50))
+                    .background(switchShadow, RoundedCornerShape(50))
             )
             Box(
                 modifier = Modifier
@@ -2026,12 +2027,17 @@ fun NeoBrutalSwitch(
                     .padding(horizontal = 3.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
+                val thumbBg = when {
+                    checked -> tokens.palette.onAccent
+                    tokens.palette.isDark -> Color(0xFFE2E8F0)
+                    else -> tokens.palette.cardHighlight
+                }
                 Box(
                     modifier = Modifier
                         .offset(x = thumbOffset.dp)
                         .size(21.dp)
                         .clip(CircleShape)
-                        .background(if (checked) tokens.palette.surface else tokens.palette.cardHighlight)
+                        .background(thumbBg)
                         .border(2.dp, tokens.palette.borderColor, CircleShape)
                 )
             }
@@ -2082,12 +2088,13 @@ fun NeoBrutalSlider(
         contentAlignment = Alignment.CenterStart
     ) {
         val totalW = maxWidth
+        val sliderShadow = if (tokens.palette.isDark) Color(0x99000000) else tokens.palette.ink
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(14.dp)
                 .offset(x = 2.dp, y = 2.dp)
-                .background(tokens.palette.ink, RoundedCornerShape(50))
+                .background(sliderShadow, RoundedCornerShape(50))
         )
         Box(
             modifier = Modifier
@@ -2106,13 +2113,15 @@ fun NeoBrutalSlider(
         }
         val thumbW = 19.dp
         val thumbX = (totalW - thumbW) * frac
+        val thumbFill = if (tokens.palette.isDark) Color(0xFFF8FAFC) else tokens.palette.cardHighlight
+        val thumbNotch = com.example.ui.theme.AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), thumbFill)
         Box(
             modifier = Modifier
                 .offset(x = thumbX + 1.5.dp, y = 1.5.dp)
                 .width(thumbW)
                 .height(24.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(tokens.palette.ink)
+                .background(sliderShadow)
         )
         Box(
             modifier = Modifier
@@ -2120,7 +2129,7 @@ fun NeoBrutalSlider(
                 .width(thumbW)
                 .height(24.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(tokens.palette.cardHighlight)
+                .background(thumbFill)
                 .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(6.dp)),
             contentAlignment = Alignment.Center
         ) {
@@ -2128,7 +2137,7 @@ fun NeoBrutalSlider(
                 modifier = Modifier
                     .width(2.dp)
                     .height(10.dp)
-                    .background(Color(0xFF111111))
+                    .background(thumbNotch)
             )
         }
     }

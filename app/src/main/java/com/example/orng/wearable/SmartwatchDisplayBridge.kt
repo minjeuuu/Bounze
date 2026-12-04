@@ -536,8 +536,12 @@ object WatchMetadataFormatter {
 
 object SmartwatchDisplayBridge {
 
+    private const val PREF_NAME = "bounze_watch_bridge_prefs"
     private const val ACTION_AVRCP_META_CHANGED = "com.android.music.metachanged"
     private const val ACTION_AVRCP_PLAYSTATE_CHANGED = "com.android.music.playstatechanged"
+
+    @Volatile
+    private var appContextRef: Context? = null
 
     private val samsungWearablePackages = listOf(
         "com.samsung.android.app.watchmanager",
@@ -581,9 +585,50 @@ object SmartwatchDisplayBridge {
     }
 
     fun initialize(context: Context, onWatchReconnected: (() -> Unit)? = null) {
+        val appCtx = context.applicationContext
+        appContextRef = appCtx
+        loadConfigFromPrefs(appCtx)
         onWatchReconnectCallback = onWatchReconnected
-        refreshConnectedWatch(context)
-        registerBluetoothMonitor(context.applicationContext)
+        refreshConnectedWatch(appCtx)
+        registerBluetoothMonitor(appCtx)
+    }
+
+    private fun loadConfigFromPrefs(context: Context) {
+        runCatching {
+            val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            if (!sp.contains("enabled")) return
+            val restored = WatchBridgeConfig(
+                enabled = sp.getBoolean("enabled", true),
+                autoDetectWatch = sp.getBoolean("autoDetectWatch", true),
+                manualProfile = WatchDeviceProfile.byId(sp.getString("manualProfile", WatchDeviceProfile.SAMSUNG_GALAXY_FIT3.id).orEmpty()),
+                displayMode = WatchDisplayMode.byId(sp.getString("displayMode", WatchDisplayMode.ALBUM_ART_PRO.id).orEmpty()),
+                stripTitleNoise = sp.getBoolean("stripTitleNoise", true),
+                oledContrastBoost = sp.getBoolean("oledContrastBoost", true),
+                oledControlScrim = sp.getBoolean("oledControlScrim", true),
+                rtosFontSafeTransliteration = sp.getBoolean("rtosFontSafeTransliteration", true),
+                sendLegacyAvrcpBroadcasts = sp.getBoolean("sendLegacyAvrcpBroadcasts", true),
+                showPlaybackStatusBadge = sp.getBoolean("showPlaybackStatusBadge", true)
+            )
+            _config.value = restored
+        }
+    }
+
+    private fun saveConfigToPrefs(cfg: WatchBridgeConfig) {
+        val ctx = appContextRef ?: return
+        runCatching {
+            ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+                .putBoolean("enabled", cfg.enabled)
+                .putBoolean("autoDetectWatch", cfg.autoDetectWatch)
+                .putString("manualProfile", cfg.manualProfile.id)
+                .putString("displayMode", cfg.displayMode.id)
+                .putBoolean("stripTitleNoise", cfg.stripTitleNoise)
+                .putBoolean("oledContrastBoost", cfg.oledContrastBoost)
+                .putBoolean("oledControlScrim", cfg.oledControlScrim)
+                .putBoolean("rtosFontSafeTransliteration", cfg.rtosFontSafeTransliteration)
+                .putBoolean("sendLegacyAvrcpBroadcasts", cfg.sendLegacyAvrcpBroadcasts)
+                .putBoolean("showPlaybackStatusBadge", cfg.showPlaybackStatusBadge)
+                .apply()
+        }
     }
 
     fun release(context: Context) {
@@ -598,6 +643,7 @@ object SmartwatchDisplayBridge {
     fun updateConfig(transform: (WatchBridgeConfig) -> WatchBridgeConfig) {
         val next = transform(_config.value)
         _config.value = next
+        saveConfigToPrefs(next)
         if (!next.autoDetectWatch) {
             _state.value = _state.value.copy(activeProfile = next.manualProfile)
         }
@@ -881,11 +927,13 @@ fun SmartwatchDisplaySettingsCard(
                 }
             }
 
+            val scanBg = if (state.isWatchConnected) Color(0xFF7CD4FF) else tokens.palette.surface2
+            val scanTint = if (state.isWatchConnected) Color(0xFF111111) else tokens.palette.ink
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (state.isWatchConnected) Color(0xFF7CD4FF) else tokens.palette.surface2)
-                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                    .background(scanBg)
+                    .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(9.dp))
                     .clickable(onClick = onRefreshWatch)
                     .padding(horizontal = 8.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -894,10 +942,10 @@ fun SmartwatchDisplaySettingsCard(
                 Icon(
                     imageVector = if (state.isWatchConnected) Icons.Rounded.BluetoothConnected else Icons.Rounded.BluetoothSearching,
                     contentDescription = "Refresh Watch",
-                    tint = Color(0xFF111111),
+                    tint = scanTint,
                     modifier = Modifier.size(14.dp)
                 )
-                Icon(Icons.Rounded.Refresh, contentDescription = "Scan", tint = Color(0xFF111111), modifier = Modifier.size(13.dp))
+                Icon(Icons.Rounded.Refresh, contentDescription = "Scan", tint = scanTint, modifier = Modifier.size(13.dp))
             }
         }
 
@@ -989,7 +1037,7 @@ fun SmartwatchDisplaySettingsCard(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (selected) Color(0xFFCCFF00) else tokens.palette.surface2)
-                            .border(if (selected) 2.dp else 1.5.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .border(if (selected) 2.dp else 1.5.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
                             .clickable { SmartwatchDisplayBridge.updateConfig { it.copy(displayMode = mode) } }
                             .padding(horizontal = 10.dp, vertical = 7.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1021,7 +1069,7 @@ fun SmartwatchDisplaySettingsCard(
                         .weight(1f)
                         .clip(RoundedCornerShape(9.dp))
                         .background(if (active) Color(0xFFFF9DE2) else tokens.palette.surface2)
-                        .border(if (active) 2.dp else 1.4.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                        .border(if (active) 2.dp else 1.4.dp, tokens.palette.borderColor, RoundedCornerShape(9.dp))
                         .clickable { SmartwatchDisplayBridge.updateConfig { it.copy(autoDetectWatch = false, manualProfile = prof) } }
                         .padding(vertical = 7.dp),
                     contentAlignment = Alignment.Center
@@ -1070,7 +1118,7 @@ private fun WatchTogglePill(
         modifier = modifier
             .clip(RoundedCornerShape(9.dp))
             .background(if (active) Color(0xFFFFD84D) else tokens.palette.surface2)
-            .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+            .border(1.6.dp, tokens.palette.borderColor, RoundedCornerShape(9.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 7.dp, horizontal = 4.dp),
         contentAlignment = Alignment.Center

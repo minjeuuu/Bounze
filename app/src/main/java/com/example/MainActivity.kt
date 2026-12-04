@@ -126,6 +126,8 @@ import com.example.orng.data.TrackEntity
 import com.example.orng.data.TrackSanitizer
 import com.example.orng.lyrics.LrcParser
 import com.example.orng.online.YouTubeMusicService
+import com.example.orng.shortcuts.BounzeAppShortcutsManager
+import com.example.orng.shortcuts.BounzeShortcutAction
 import com.example.orng.ui.AudioSignalInfoDialog
 import com.example.orng.ui.AuthSignInDialog
 import com.example.orng.ui.BounzeAppIconManager
@@ -179,6 +181,7 @@ class MainActivity : ComponentActivity() {
     private val deviceMutedState = mutableStateOf(false)
     private val isInPipModeState = mutableStateOf(false)
     private val authAccountState = mutableStateOf(GoogleAccountSnapshot())
+    private val pendingShortcutActionState = mutableStateOf<Pair<Long, BounzeShortcutAction>?>(null)
 
     private fun readSystemMusicVolume(): Pair<Float, Boolean> {
         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 0.5f to false
@@ -236,6 +239,12 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(incoming: Intent?) {
         if (incoming == null) return
+
+        // Handle App Icon Long-Press & Pinned Home Screen Quick Shortcuts
+        BounzeAppShortcutsManager.parseIntent(incoming)?.let { shortcutAction ->
+            pendingShortcutActionState.value = System.nanoTime() to shortcutAction
+            return
+        }
 
         if (incoming.action == Intent.ACTION_SEND && incoming.type == "text/plain") {
             val sharedText = incoming.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
@@ -441,7 +450,9 @@ class MainActivity : ComponentActivity() {
                     onDeviceToggleMute = { toggleSystemMusicMute() },
                     isInPipMode = inPip,
                     account = account,
-                    onAccountChanged = { authAccountState.value = it }
+                    onAccountChanged = { authAccountState.value = it },
+                    pendingShortcutAction = pendingShortcutActionState.value,
+                    onShortcutActionConsumed = { pendingShortcutActionState.value = null }
                 )
             }
         }
@@ -460,7 +471,9 @@ private fun RetroMuseRootApp(
     onDeviceToggleMute: () -> Unit = {},
     isInPipMode: Boolean = false,
     account: GoogleAccountSnapshot = GoogleAccountSnapshot(),
-    onAccountChanged: (GoogleAccountSnapshot) -> Unit = {}
+    onAccountChanged: (GoogleAccountSnapshot) -> Unit = {},
+    pendingShortcutAction: Pair<Long, BounzeShortcutAction>? = null,
+    onShortcutActionConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val hostActivity = remember(context) { context as? Activity }
@@ -597,6 +610,72 @@ private fun RetroMuseRootApp(
         if (youtubeFallbackEvent != null && StreamPlaybackModeController.isVideoTheaterActive) {
             vm.openNativeStreamTheater(videoMode = true)
         }
+    }
+
+    // Execute App Icon Long-Press & Pinned Home Screen Quick Shortcuts immediately
+    LaunchedEffect(pendingShortcutAction?.first, tracks.isNotEmpty()) {
+        val action = pendingShortcutAction?.second ?: return@LaunchedEffect
+        if (action is BounzeShortcutAction.PlayTrackById && tracks.isEmpty()) return@LaunchedEffect
+        showSplash = false
+        showSettingsDialog = false
+        showQueueManager = false
+        showCommandPalette = false
+        showCreativeStudio = false
+        showAuthDialog = false
+        vm.closeNativeStreamTheater()
+        when (action) {
+            BounzeShortcutAction.PlayResume -> {
+                if (playback.currentTrack != null) {
+                    if (!playback.isPlaying) vm.togglePlayPause()
+                } else if (tracks.isNotEmpty()) {
+                    vm.playTrack(tracks.first(), tracks)
+                }
+                nowPlayingInitialMode = "DECK"
+                isNowPlayingOpen = true
+            }
+            BounzeShortcutAction.OpenSearch -> {
+                isNowPlayingOpen = false
+                selectedTab = 2
+                isNavBarVisible = true
+            }
+            BounzeShortcutAction.OpenKaraoke -> {
+                if (playback.currentTrack == null && tracks.isNotEmpty()) {
+                    vm.playTrack(tracks.first(), tracks)
+                }
+                vm.setKaraokeStrength(0.85f)
+                nowPlayingInitialMode = "LYRICS"
+                isNowPlayingOpen = true
+            }
+            BounzeShortcutAction.ShuffleAll -> {
+                if (tracks.isNotEmpty()) {
+                    val shuffled = tracks.shuffled()
+                    vm.playTrack(shuffled.first(), shuffled)
+                    nowPlayingInitialMode = "DECK"
+                    isNowPlayingOpen = true
+                } else {
+                    vm.showToast("Import music to shuffle!")
+                }
+            }
+            BounzeShortcutAction.OpenLiveRadio -> {
+                isNowPlayingOpen = false
+                exploreRequestedDestination = ExploreDestination.RADIO
+                selectedTab = 3
+                isNavBarVisible = true
+            }
+            is BounzeShortcutAction.PlayTrackById -> {
+                val found = tracks.firstOrNull { it.id == action.trackId }
+                if (found != null) {
+                    vm.playTrack(found, tracks)
+                    nowPlayingInitialMode = "DECK"
+                    isNowPlayingOpen = true
+                } else if (playback.currentTrack != null) {
+                    if (!playback.isPlaying) vm.togglePlayPause()
+                    nowPlayingInitialMode = "DECK"
+                    isNowPlayingOpen = true
+                }
+            }
+        }
+        onShortcutActionConsumed()
     }
 
     fun triggerSlapStamp(label: String, color: Color = Color(0xFFCCFF00)) {

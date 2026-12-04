@@ -2116,6 +2116,85 @@ private fun LookAndFeelSettingsPage(
         }
     }
 
+    SettingsGroupCard("Home Screen Quick Shortcuts", Color(0xFF7CD4FF)) {
+        Text(
+            text = "Pin 1-tap Neo-Brutal quick buttons straight to your home screen, or long-press the BOUNZE! app icon.",
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.palette.inkMuted
+        )
+        val quickShortcuts = listOf(
+            Triple("pin_play", "Play / Resume", com.example.orng.shortcuts.BounzeAppShortcutsManager.ACTION_PLAY_RESUME to com.example.R.drawable.ic_shortcut_play),
+            Triple("pin_search", "Quick Search", com.example.orng.shortcuts.BounzeAppShortcutsManager.ACTION_SEARCH to com.example.R.drawable.ic_shortcut_search),
+            Triple("pin_karaoke", "Karaoke Stage", com.example.orng.shortcuts.BounzeAppShortcutsManager.ACTION_KARAOKE to com.example.R.drawable.ic_shortcut_karaoke),
+            Triple("pin_shuffle", "Shuffle All", com.example.orng.shortcuts.BounzeAppShortcutsManager.ACTION_SHUFFLE to com.example.R.drawable.ic_shortcut_shuffle),
+            Triple("pin_radio", "Live Radio", com.example.orng.shortcuts.BounzeAppShortcutsManager.ACTION_RADIO to com.example.R.drawable.ic_shortcut_radio)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            quickShortcuts.take(3).forEach { (id, label, pair) ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(tokens.palette.surface2)
+                        .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                        .bouncyClick {
+                            com.example.orng.shortcuts.BounzeAppShortcutsManager.requestPinQuickButton(
+                                context = context,
+                                shortcutId = id,
+                                shortLabel = label,
+                                action = pair.first,
+                                iconResId = pair.second
+                            )
+                        }
+                        .padding(vertical = 9.dp, horizontal = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "+ $label",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                        color = tokens.palette.ink,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            quickShortcuts.drop(3).forEach { (id, label, pair) ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(tokens.palette.surface2)
+                        .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                        .bouncyClick {
+                            com.example.orng.shortcuts.BounzeAppShortcutsManager.requestPinQuickButton(
+                                context = context,
+                                shortcutId = id,
+                                shortLabel = label,
+                                action = pair.first,
+                                iconResId = pair.second
+                            )
+                        }
+                        .padding(vertical = 9.dp, horizontal = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "+ $label",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                        color = tokens.palette.ink,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+
     SettingsGroupCard("Navigation & Chrome", Color(0xFFD2F56F)) {
         NeoSettingToggle(
             title = "Auto-Hide Nav Bar",
@@ -2714,6 +2793,13 @@ private fun HeadsetBluetoothSettingsPage(
             checked = settings.headsetHighPriorityCapture
         ) { on -> onUpdateSettings { it.copy(headsetHighPriorityCapture = on) } }
     }
+
+    val watchCtx = LocalContext.current
+    com.example.orng.wearable.SmartwatchDisplaySettingsCard(
+        onRefreshWatch = {
+            com.example.orng.wearable.SmartwatchDisplayBridge.refreshConnectedWatch(watchCtx)
+        }
+    )
 }
 
 @Composable

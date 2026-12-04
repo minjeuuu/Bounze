@@ -544,6 +544,13 @@ object YouTubeCatalogService {
                 if (album.browseId.startsWith("MPREb_") || album.browseId.startsWith("VL")) {
                     val body = postWebRemix("browse", JSONObject().put("browseId", album.browseId))
                     if (body != null) parseRemixAlbumPage(body, album) else null
+                } else if (album.browseId.startsWith("dz_alb_")) {
+                    val matched = searchAlbums("${album.artist} ${album.title}", maxItems = 8)
+                        .firstOrNull { it.browseId.startsWith("MPREb_") && normalizeText(it.title).contains(normalizeText(album.title)) }
+                    if (matched != null) {
+                        val body = postWebRemix("browse", JSONObject().put("browseId", matched.browseId))
+                        if (body != null) parseRemixAlbumPage(body, album.copy(browseId = matched.browseId)) else null
+                    } else null
                 } else null
             }
 
@@ -634,72 +641,83 @@ object YouTubeCatalogService {
         }
 
         val finalDetails = coroutineScope {
-            // 1. Expand ALL SONGS via official YouTube Music "See All Songs" browseId + continuations
+            // 1. Expand ALL SONGS via official YouTube Music "See All Songs" browseId + unlimited continuations
             val fullSongsDef = async {
                 val ep = shell?.allSongsEndpoint
                 val fromBrowse = if (ep != null) {
-                    fetchAllSongsFromBrowseEndpoint(ep, defaultArtist = officialName, maxSongs = 150)
+                    fetchAllSongsFromBrowseEndpoint(ep, defaultArtist = officialName, maxSongs = 2000)
                 } else emptyList()
 
-                if (fromBrowse.size >= 15) {
+                if (fromBrowse.size >= 25) {
                     fromBrowse
                 } else {
-                    val extraSearch = searchOfficialSongs(officialName, maxItems = 40)
+                    val extraSearch = searchOfficialSongs(officialName, maxItems = 60)
                         .filter { matchesArtistStrictly(it) }
                     (fromBrowse + extraSearch).distinctBy { it.videoId }
                 }
             }
 
-            // 2. Expand ALL ALBUMS via official "See All Albums" MPAD browse endpoint
+            // 2. Fetch Deezer complete artist discography in parallel (fills any missing Albums / EPs / Singles)
+            val deezerDiscogDef = async {
+                fetchDeezerArtistCompleteDiscography(officialName)
+            }
+
+            // 3. Expand ALL ALBUMS via official "See All Albums" MPAD browse endpoint + unlimited continuations
             val fullAlbumsDef = async {
                 val ep = shell?.allAlbumsEndpoint
                 val fromBrowse = if (ep != null) {
-                    fetchAllReleasesFromBrowseEndpoint(ep, defaultArtist = officialName, defaultType = "Album")
+                    fetchAllReleasesFromBrowseEndpoint(ep, defaultArtist = officialName, defaultType = "Album", maxReleases = 1000)
                 } else emptyList()
 
-                val extraSearch = if (fromBrowse.size < 4) {
-                    searchAlbums(officialName, maxItems = 30).filter { alb ->
+                val extraSearch = if (fromBrowse.isEmpty() && baseDetails?.albums.orEmpty().size < 3) {
+                    searchAlbums(officialName, maxItems = 40).filter { alb ->
                         val na = normalizeText(alb.artist)
                         normArtist.isBlank() || na.contains(normArtist) || normArtist.contains(na)
                     }
                 } else emptyList()
 
                 (fromBrowse + baseDetails?.albums.orEmpty() + extraSearch)
-                    .distinctBy { normalizeText(it.title) }
+                    .distinctBy { alb ->
+                        if (alb.browseId.isNotBlank() && !alb.browseId.startsWith("dz_")) alb.browseId
+                        else "${normalizeText(alb.title)}|${alb.year}"
+                    }
                     .sortedByDescending { it.year.toIntOrNull() ?: 0 }
             }
 
-            // 3. Expand ALL SINGLES & EPS via official "See All Singles" MPAD browse endpoint
+            // 4. Expand ALL SINGLES & EPS via official "See All Singles" MPAD browse endpoint + unlimited continuations
             val fullSinglesDef = async {
                 val ep = shell?.allSinglesEndpoint
                 val fromBrowse = if (ep != null) {
-                    fetchAllReleasesFromBrowseEndpoint(ep, defaultArtist = officialName, defaultType = "Single")
+                    fetchAllReleasesFromBrowseEndpoint(ep, defaultArtist = officialName, defaultType = "Single", maxReleases = 1000)
                 } else emptyList()
 
                 (fromBrowse + baseDetails?.singles.orEmpty())
-                    .distinctBy { normalizeText(it.title) }
+                    .distinctBy { sng ->
+                        if (sng.browseId.isNotBlank() && !sng.browseId.startsWith("dz_")) sng.browseId
+                        else "${normalizeText(sng.title)}|${sng.year}"
+                    }
                     .sortedByDescending { it.year.toIntOrNull() ?: 0 }
             }
 
-            // 4. Expand ALL OFFICIAL MUSIC VIDEOS
+            // 5. Expand ALL OFFICIAL MUSIC VIDEOS (unlimited continuations up to 120)
             val fullVideosDef = async {
                 val ep = shell?.allVideosEndpoint
                 val fromBrowse = if (ep != null) {
-                    fetchAllSongsFromBrowseEndpoint(ep, defaultArtist = officialName, maxSongs = 40)
+                    fetchAllSongsFromBrowseEndpoint(ep, defaultArtist = officialName, maxSongs = 120)
                         .map { it.copy(isVideo = true, album = "Music Video") }
                 } else emptyList()
 
-                val extraVids = if (fromBrowse.size < 6 && baseDetails?.musicVideos.orEmpty().size < 6) {
-                    searchOfficialVideos(officialName, maxItems = 20)
+                val extraVids = if (fromBrowse.size < 8 && baseDetails?.musicVideos.orEmpty().size < 8) {
+                    searchOfficialVideos(officialName, maxItems = 35)
                         .filter { matchesArtistStrictly(it) }
                 } else emptyList()
 
                 (baseDetails?.musicVideos.orEmpty() + fromBrowse + extraVids)
                     .distinctBy { it.videoId }
-                    .take(36)
+                    .take(120)
             }
 
-            // 5. Enrich Artist Bio & Ultra-HD Portrait (Deezer XL portrait + Wikipedia summary fallback)
+            // 6. Enrich Artist Bio & Ultra-HD Portrait (Deezer XL portrait + Wikipedia summary fallback)
             val bioAndPortraitDef = async {
                 fetchArtistBioAndHdPortrait(
                     artistName = officialName,
@@ -708,17 +726,24 @@ object YouTubeCatalogService {
             }
 
             val expandedSongs = fullSongsDef.await()
-            val allAlbums = fullAlbumsDef.await()
-            val allSingles = fullSinglesDef.await()
+            val (dzAlbums, dzSingles) = deezerDiscogDef.await()
+            val ytAlbums = fullAlbumsDef.await()
+            val ytSingles = fullSinglesDef.await()
+            val seenAlbumNorms = ytAlbums.map { normalizeText(it.title) }.toSet()
+            val allAlbums = (ytAlbums + dzAlbums.filter { normalizeText(it.title) !in seenAlbumNorms })
+                .sortedByDescending { it.year.toIntOrNull() ?: 0 }
+            val seenSingleNorms = ytSingles.map { normalizeText(it.title) }.toSet()
+            val allSingles = (ytSingles + dzSingles.filter { normalizeText(it.title) !in seenSingleNorms })
+                .sortedByDescending { it.year.toIntOrNull() ?: 0 }
             val allVideos = fullVideosDef.await()
             val (enrichedBio, deezerPortraitXl) = bioAndPortraitDef.await()
 
             val mergedTopTracks = (baseDetails?.topTracks.orEmpty() + expandedSongs)
                 .distinctBy { it.videoId }
-                .take(15)
+                .take(50)
             val mergedAllSongs = (baseDetails?.topTracks.orEmpty() + expandedSongs)
                 .distinctBy { it.videoId }
-                .take(150)
+                .take(2000)
 
             // Prefer official YouTube Music portrait (1080px face-centered) or Deezer 1000x1000 portrait
             val ytPortraitRaw = baseDetails?.artist?.thumbnailUrl?.takeIf {
@@ -844,14 +869,84 @@ object YouTubeCatalogService {
         }
     }
 
+    private fun fetchDeezerArtistCompleteDiscography(
+        artistName: String
+    ): Pair<List<YtAlbumItem>, List<YtAlbumItem>> = runCatching {
+        if (artistName.isBlank()) return@runCatching emptyList<YtAlbumItem>() to emptyList()
+        val encoded = URLEncoder.encode(artistName, "UTF-8")
+        val searchReq = Request.Builder()
+            .url("https://api.deezer.com/search/artist?q=$encoded&limit=5")
+            .header("User-Agent", WEB_REMIX_UA)
+            .get()
+            .build()
+        val artistId = httpClient.newCall(searchReq).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching emptyList<YtAlbumItem>() to emptyList()
+            val data = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data")
+                ?: return@runCatching emptyList<YtAlbumItem>() to emptyList()
+            val normExpected = normalizeText(artistName)
+            var matchedId = 0L
+            for (i in 0 until data.length()) {
+                val obj = data.optJSONObject(i) ?: continue
+                val n = normalizeText(obj.optString("name"))
+                if (n == normExpected || n.contains(normExpected) || normExpected.contains(n)) {
+                    matchedId = obj.optLong("id", 0L)
+                    break
+                }
+            }
+            matchedId
+        }
+        if (artistId <= 0L) return@runCatching emptyList<YtAlbumItem>() to emptyList()
+
+        val albums = mutableListOf<YtAlbumItem>()
+        val singles = mutableListOf<YtAlbumItem>()
+        var nextUrl: String? = "https://api.deezer.com/artist/$artistId/albums?limit=100"
+        var pages = 0
+        while (!nextUrl.isNullOrBlank() && pages < 6) {
+            pages++
+            val req = Request.Builder().url(nextUrl).header("User-Agent", WEB_REMIX_UA).get().build()
+            val body = httpClient.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
+                ?: break
+            val root = JSONObject(body)
+            val arr = root.optJSONArray("data") ?: break
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optLong("id", 0L)
+                val title = obj.optString("title").trim()
+                if (title.isBlank()) continue
+                val recType = obj.optString("record_type").lowercase(Locale.US)
+                val year = obj.optString("release_date").take(4)
+                val cover = obj.optString("cover_xl").ifBlank { obj.optString("cover_big") }
+                val labelType = when (recType) {
+                    "ep" -> "EP"
+                    "single" -> "Single"
+                    "compile" -> "Compilation"
+                    else -> "Album"
+                }
+                val item = YtAlbumItem(
+                    browseId = "dz_alb_$id",
+                    playlistId = "",
+                    title = title,
+                    artist = artistName,
+                    year = year,
+                    thumbnailUrl = cover,
+                    trackCountHint = obj.optInt("nb_tracks", 0),
+                    releaseType = labelType
+                )
+                if (recType == "single" || recType == "ep") singles.add(item) else albums.add(item)
+            }
+            nextUrl = root.optString("next").takeIf { it.startsWith("http") }
+        }
+        albums to singles
+    }.getOrDefault(emptyList<YtAlbumItem>() to emptyList())
+
     /**
      * Fetches ALL songs from a YouTube Music `VL...` / `MPAD...` browse endpoint, following
-     * continuation tokens across multiple pages so the artist's entire song catalog loads.
+     * continuation tokens across up to 25 pages so the artist's entire song catalog loads.
      */
     private fun fetchAllSongsFromBrowseEndpoint(
         endpoint: RemixBrowseEndpoint,
         defaultArtist: String,
-        maxSongs: Int = 150
+        maxSongs: Int = 2000
     ): List<YtMusicItem> {
         val out = mutableListOf<YtMusicItem>()
         val seen = mutableSetOf<String>()
@@ -862,12 +957,13 @@ object YouTubeCatalogService {
         var body = postWebRemix("browse", firstPayload) ?: return emptyList()
         var pagesFetched = 0
 
-        while (pagesFetched < 4 && out.size < maxSongs) {
+        while (pagesFetched < 25 && out.size < maxSongs) {
             pagesFetched++
             val root = runCatching { JSONObject(body) }.getOrNull() ?: break
+            val prevCount = out.size
             collectRemixSongRenderers(root, defaultArtist, "Official Audio", out, seen, maxSongs)
             val nextToken = extractContinuationToken(root)
-            if (nextToken.isNullOrBlank() || out.size >= maxSongs) break
+            if (nextToken.isNullOrBlank() || out.size >= maxSongs || (pagesFetched > 1 && out.size == prevCount)) break
             body = postWebRemixContinuation(nextToken) ?: break
         }
         return out
@@ -875,13 +971,13 @@ object YouTubeCatalogService {
 
     /**
      * Fetches ALL albums or singles from a YouTube Music `MPAD...` discography browse endpoint,
-     * following continuation tokens so the WHOLE discography is returned.
+     * following continuation tokens across up to 25 pages so the COMPLETE discography is returned.
      */
     private fun fetchAllReleasesFromBrowseEndpoint(
         endpoint: RemixBrowseEndpoint,
         defaultArtist: String,
         defaultType: String,
-        maxReleases: Int = 120
+        maxReleases: Int = 1000
     ): List<YtAlbumItem> {
         val out = mutableListOf<YtAlbumItem>()
         val seen = mutableSetOf<String>()
@@ -892,12 +988,13 @@ object YouTubeCatalogService {
         var body = postWebRemix("browse", firstPayload) ?: return emptyList()
         var pagesFetched = 0
 
-        while (pagesFetched < 4 && out.size < maxReleases) {
+        while (pagesFetched < 25 && out.size < maxReleases) {
             pagesFetched++
             val root = runCatching { JSONObject(body) }.getOrNull() ?: break
+            val prevCount = out.size
             collectDiscographyTwoRowItems(root, defaultArtist, defaultType, out, seen, maxReleases)
             val nextToken = extractContinuationToken(root)
-            if (nextToken.isNullOrBlank() || out.size >= maxReleases) break
+            if (nextToken.isNullOrBlank() || out.size >= maxReleases || (pagesFetched > 1 && out.size == prevCount)) break
             body = postWebRemixContinuation(nextToken) ?: break
         }
         return out
@@ -910,7 +1007,7 @@ object YouTubeCatalogService {
                 "client",
                 JSONObject()
                     .put("clientName", "WEB_REMIX")
-                    .put("clientVersion", "1.20261101.01.00")
+                    .put("clientVersion", "1.20250601.01.00")
                     .put("hl", "en")
                     .put("gl", "US")
             )
@@ -929,17 +1026,19 @@ object YouTubeCatalogService {
     }.getOrNull()
 
     private fun postWebRemixContinuation(continuationToken: String): String? = runCatching {
-        val payload = JSONObject().put(
-            "context",
-            JSONObject().put(
-                "client",
-                JSONObject()
-                    .put("clientName", "WEB_REMIX")
-                    .put("clientVersion", "1.20261101.01.00")
-                    .put("hl", "en")
-                    .put("gl", "US")
+        val payload = JSONObject()
+            .put("continuation", continuationToken)
+            .put(
+                "context",
+                JSONObject().put(
+                    "client",
+                    JSONObject()
+                        .put("clientName", "WEB_REMIX")
+                        .put("clientVersion", "1.20250601.01.00")
+                        .put("hl", "en")
+                        .put("gl", "US")
+                )
             )
-        )
         val encoded = URLEncoder.encode(continuationToken, "UTF-8")
         val req = Request.Builder()
             .url("https://music.youtube.com/youtubei/v1/browse?ctoken=$encoded&continuation=$encoded&type=next&prettyPrint=false")
@@ -2641,7 +2740,7 @@ fun StreamArtistDetailScreen(
                             }
                         }
 
-                        itemsIndexed(topTracks.take(8), key = { idx, t -> "art_ov_tr_${idx}_${t.videoId}" }) { idx, track ->
+                        itemsIndexed(topTracks.take(15), key = { idx, t -> "art_ov_tr_${idx}_${t.videoId}" }) { idx, track ->
                             ArtistTrackListRow(
                                 index = idx + 1,
                                 track = track,
@@ -2666,20 +2765,28 @@ fun StreamArtistDetailScreen(
                                     ),
                                     color = tokens.palette.ink
                                 )
-                                Text(
-                                    text = "FULL DISCOGRAPHY ▸",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Black
-                                    ),
-                                    color = Color(0xFFFFD84D),
-                                    modifier = Modifier.clickable { activeTab = ArtistProfileTab.DISCOGRAPHY }
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFFFD84D))
+                                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                        .clickable { activeTab = ArtistProfileTab.DISCOGRAPHY }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "FULL DISCOGRAPHY ▸",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = Color(0xFF111111)
+                                    )
+                                }
                             }
                         }
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(albums, key = { "art_alb_${it.browseId}_${it.title}" }) { album ->
+                                items(albums, key = { "art_alb_${it.browseId}_${it.title}_${it.year}" }) { album ->
                                     CatalogAlbumCard(album = album, onClick = { onOpenAlbum(album) })
                                 }
                             }
@@ -2701,20 +2808,28 @@ fun StreamArtistDetailScreen(
                                     ),
                                     color = tokens.palette.ink
                                 )
-                                Text(
-                                    text = "SEE ALL ▸",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Black
-                                    ),
-                                    color = Color(0xFFFFD84D),
-                                    modifier = Modifier.clickable { activeTab = ArtistProfileTab.DISCOGRAPHY }
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF7CD4FF))
+                                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                        .clickable { activeTab = ArtistProfileTab.DISCOGRAPHY }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "SEE ALL ▸",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = Color(0xFF111111)
+                                    )
+                                }
                             }
                         }
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(singles, key = { "art_sng_${it.browseId}_${it.title}" }) { single ->
+                                items(singles, key = { "art_sng_${it.browseId}_${it.title}_${it.year}" }) { single ->
                                     CatalogAlbumCard(album = single, onClick = { onOpenAlbum(single) })
                                 }
                             }
@@ -2736,22 +2851,30 @@ fun StreamArtistDetailScreen(
                                     ),
                                     color = tokens.palette.ink
                                 )
-                                if (videos.size > 6) {
-                                    Text(
-                                        text = "SEE ALL ▸",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = tokens.monoFont,
-                                            fontWeight = FontWeight.Black
-                                        ),
-                                        color = Color(0xFFFF9DE2),
-                                        modifier = Modifier.clickable { activeTab = ArtistProfileTab.VIDEOS }
-                                    )
+                                if (videos.size > 4) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFFFF9DE2))
+                                            .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                            .clickable { activeTab = ArtistProfileTab.VIDEOS }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "SEE ALL ▸",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black
+                                            ),
+                                            color = Color(0xFF111111)
+                                        )
+                                    }
                                 }
                             }
                         }
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(videos.take(10), key = { "art_vid_${it.videoId}" }) { video ->
+                                items(videos, key = { "art_vid_${it.videoId}" }) { video ->
                                     CatalogVideoCard(video = video, onClick = { onPlayVideo(video) })
                                 }
                             }

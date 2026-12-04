@@ -65,6 +65,7 @@ import com.example.orng.data.parseFloatList
 import com.example.orng.online.ActiveNativePlayerCoordinator
 import com.example.orng.online.OkHttpStreamDataSource
 import com.example.orng.online.YouTubeChunkedDataSource
+import com.example.orng.shortcuts.BounzeAppShortcutsManager
 import com.example.orng.wearable.SmartwatchDisplayBridge
 import com.example.orng.wearable.WatchTrackPayload
 import com.example.orng.widgets.WidgetSyncManager
@@ -372,6 +373,7 @@ class OrngPlaybackService : MediaSessionService() {
         ensureNotificationIcons()
         registerAudioRoutingReceiver()
         initWifiLock()
+        AudioPcmTapBus.ensureRegistered()
         SmartwatchDisplayBridge.initialize(applicationContext) {
             pushArtworkToSessionAndNotification()
         }
@@ -385,7 +387,10 @@ class OrngPlaybackService : MediaSessionService() {
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(karaokeProcessor, dspProcessor))
+                    // Run dspProcessor BEFORE karaokeProcessor so AudioAnalysisBus & AudioPcmTapBus
+                    // always receive the clean full vocal spectrum (keeps Vocal Sync & Song Detector
+                    // locked even at 100% Karaoke vocal removal!).
+                    .setAudioProcessors(arrayOf(dspProcessor, karaokeProcessor))
                     .build()
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -1148,7 +1153,13 @@ class OrngPlaybackService : MediaSessionService() {
         }
 
         if (artEntry != null && !artEntry.bitmap.isRecycled) {
-            builder.setLargeIcon(artEntry.bitmap)
+            val squareArt = if (artEntry.bitmap.width != artEntry.bitmap.height) {
+                runCatching { NeoBrutalNotificationArtFactory.cropSquareNotificationCover(artEntry.bitmap, 384) }
+                    .getOrDefault(artEntry.bitmap)
+            } else {
+                artEntry.bitmap
+            }
+            builder.setLargeIcon(squareArt)
         }
 
         // Full 8-Action Studio Control Deck:
@@ -1854,6 +1865,10 @@ class OrngPlaybackService : MediaSessionService() {
         lastSyncedArtist = resolvedArtist
         lastSyncedPlaying = isPlaying
 
+        val currentArtEntry = runCatching {
+            if (lockScreenShowArt) resolveNotificationArtworkEntry(player, resolvedTitle, resolvedArtist) else null
+        }.getOrNull()
+
         runCatching {
             SmartwatchDisplayBridge.pushPlaybackSync(
                 context = applicationContext,
@@ -1866,10 +1881,25 @@ class OrngPlaybackService : MediaSessionService() {
                     positionMs = player.currentPosition.coerceAtLeast(0L),
                     isPlaying = isPlaying,
                     playbackSpeed = player.playbackParameters.speed,
+                    queueIndex = player.currentMediaItemIndex.coerceAtLeast(0),
+                    queueSize = player.mediaItemCount.coerceAtLeast(1),
                     isKaraokeActive = karaokeProcessor.getConfig().strength > 0.1f,
-                    isLiveRadio = player.currentMediaItem?.mediaId?.startsWith("stream_") == true
+                    isLiveRadio = player.currentMediaItem?.mediaId?.startsWith("stream_") == true,
+                    artworkBitmap = currentArtEntry?.bitmap
                 )
             )
+        }
+        runCatching {
+            val mediaId = player.currentMediaItem?.mediaId.orEmpty()
+            if (mediaId.isNotBlank() && resolvedTitle != "No track loaded") {
+                BounzeAppShortcutsManager.updateDynamicShortcuts(
+                    context = applicationContext,
+                    lastTrackId = mediaId,
+                    lastTrackTitle = resolvedTitle,
+                    lastTrackArtist = resolvedArtist,
+                    lastTrackArtwork = currentArtEntry?.bitmap
+                )
+            }
         }
         serviceScope.launch {
             runCatching {

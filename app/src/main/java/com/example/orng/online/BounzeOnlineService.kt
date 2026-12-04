@@ -159,36 +159,49 @@ object BounzeOnlineService {
         "https://fi1.api.radio-browser.info",
         "https://de2.api.radio-browser.info",
         "https://us1.api.radio-browser.info",
+        "https://gb1.api.radio-browser.info",
         "https://all.api.radio-browser.info"
     )
 
     /**
-     * 22 publicly maintained global FAST & IPTV M3U8 playlist aggregators.
-     * Aggregates tens of thousands of live HLS (.m3u8) TV channels across major free streaming networks.
+     * 32 publicly maintained global FAST, Open Public & IPTV M3U8 playlist aggregators.
+     * Aggregates tens of thousands of live HLS (.m3u8) TV channels across major free streaming
+     * networks worldwide (Matt Huisman MJH mirrors, IPTV-Org, Free-TV, TDTChannels, Samsung TV+,
+     * Pluto TV, Plex, Roku, Tubi, Xumo, Rakuten, DistroTV, LG Channels, Sling, Vizio, PBS, etc.).
      */
     private val globalIptvPlaylistSources = listOf(
         "IPTV-ORG" to "https://iptv-org.github.io/iptv/index.m3u",
-        "IPTV-CAT" to "https://iptv-org.github.io/iptv/index.category.m3u",
-        "IPTV-COUNTRY" to "https://iptv-org.github.io/iptv/index.country.m3u",
-        "IPTV-LANG" to "https://iptv-org.github.io/iptv/index.language.m3u",
-        "IPTV-REGION" to "https://iptv-org.github.io/iptv/index.region.m3u",
-        "IPTV-CDN" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/index.m3u",
         "FREE-TV" to "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
-        "FREE-TV-CDN" to "https://cdn.jsdelivr.net/gh/Free-TV/IPTV@master/playlist.m3u8",
+        "SAMSUNG-TV+" to "https://i.mjh.nz/SamsungTVPlus/all.m3u8",
         "SAMSUNG-TV+" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_all.m3u",
+        "PLUTO-TV" to "https://i.mjh.nz/PlutoTV/all.m3u8",
         "PLUTO-TV" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_all.m3u",
+        "PLEX-LIVE" to "https://i.mjh.nz/Plex/all.m3u8",
         "PLEX-LIVE" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plex_all.m3u",
+        "PBS-PUBLIC" to "https://i.mjh.nz/PBS/all.m3u8",
+        "TDT-EUROPE" to "https://www.tdtchannels.com/lists/tv.m3u8",
         "DISTRO-TV" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/distrotv_all.m3u",
         "RAKUTEN" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/rakutentv_all.m3u",
         "LG-CHANNELS" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/lgchannels_all.m3u",
         "SLING-FREE" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/sling_all.m3u",
         "VIZIO-FREE" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/vizio_all.m3u",
         "TIVO-PLUS" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/tivo_all.m3u",
-        "STIRR" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/stirr_all.m3u",
         "LOCALNOW" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/localnow_all.m3u",
         "ROKU" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/roku_all.m3u",
         "TUBI" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/tubi_all.m3u",
-        "XUMO" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/xumo_all.m3u"
+        "XUMO" to "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/xumo_all.m3u",
+        "MUSIC-TV" to "https://iptv-org.github.io/iptv/categories/music.m3u",
+        "MOVIES-TV" to "https://iptv-org.github.io/iptv/categories/movies.m3u",
+        "ANIME-TV" to "https://iptv-org.github.io/iptv/categories/animation.m3u",
+        "NEWS-TV" to "https://iptv-org.github.io/iptv/categories/news.m3u",
+        "SPORTS-TV" to "https://iptv-org.github.io/iptv/categories/sports.m3u",
+        "DOCS-TV" to "https://iptv-org.github.io/iptv/categories/documentary.m3u",
+        "SCIENCE-TV" to "https://iptv-org.github.io/iptv/categories/science.m3u",
+        "KIDS-TV" to "https://iptv-org.github.io/iptv/categories/kids.m3u",
+        "ASIA-TV" to "https://iptv-org.github.io/iptv/countries/ph.m3u",
+        "JAPAN-TV" to "https://iptv-org.github.io/iptv/countries/jp.m3u",
+        "KOREA-TV" to "https://iptv-org.github.io/iptv/countries/kr.m3u",
+        "UK-TV" to "https://iptv-org.github.io/iptv/countries/gb.m3u"
     )
 
     val iptvProviderOptions: List<Pair<String, String>> = listOf(
@@ -205,8 +218,21 @@ object BounzeOnlineService {
         "SLING-FREE" to "Sling Freestream",
         "VIZIO-FREE" to "Vizio WatchFree+",
         "TIVO-PLUS" to "TiVo+",
-        "STIRR" to "Stirr",
         "LOCALNOW" to "LocalNow",
+        "PBS-PUBLIC" to "PBS Public TV",
+        "TDT-EUROPE" to "TDT Europe Live",
+        "MUSIC-TV" to "24/7 Music TV",
+        "MOVIES-TV" to "Free Cinema & Movies",
+        "ANIME-TV" to "Anime & Animation",
+        "NEWS-TV" to "Global Live News",
+        "SPORTS-TV" to "Live Sports TV",
+        "DOCS-TV" to "Documentaries",
+        "SCIENCE-TV" to "Science & Space",
+        "KIDS-TV" to "Kids & Family",
+        "ASIA-TV" to "Philippines TV",
+        "JAPAN-TV" to "Japan TV",
+        "KOREA-TV" to "Korea TV",
+        "UK-TV" to "UK Live TV",
         "FREE-TV" to "Free-TV Global",
         "IPTV-ORG" to "IPTV-Org Open"
     )
@@ -247,6 +273,11 @@ object BounzeOnlineService {
         RadioGenrePack("blues", "Blues & Acoustic", "DELTA", 0xFF60A5FA),
         RadioGenrePack("metal", "Metal & Punk", "LOUD", 0xFFF87171),
         RadioGenrePack("anime", "Anime & Otaku", "OTAKU", 0xFFC084FC),
+        RadioGenrePack("phonk", "Phonk & Drift", "DRIFT", 0xFFFB7185),
+        RadioGenrePack("chillhop", "Chillhop & Beats", "CHILL", 0xFF67E8F9),
+        RadioGenrePack("rnb", "R&B & Neo-Soul", "VELVET", 0xFFF0ABFC),
+        RadioGenrePack("bollywood", "Bollywood & Desi", "DESI", 0xFFFDBA74),
+        RadioGenrePack("gaming", "Video Game & Chiptune", "8-BIT", 0xFFA3E635),
         RadioGenrePack("news", "World News & Talk", "LIVE", 0xFFD9F99D)
     )
 
@@ -659,7 +690,55 @@ object BounzeOnlineService {
         OnlineRadioStation("rg_listen_moe_jpop", "LISTEN.moe · J-Pop Live", "https://listen.moe/fallback", "anime", "JP", 192, "https://www.google.com/s2/favicons?domain=listen.moe&sz=128", "https://listen.moe"),
         OnlineRadioStation("rg_listen_moe_kpop", "LISTEN.moe · K-Pop Live", "https://listen.moe/kpop/fallback", "kpop", "KR", 192, "https://www.google.com/s2/favicons?domain=listen.moe&sz=128", "https://listen.moe"),
         OnlineRadioStation("rg_kbs_world", "KBS World Radio · Seoul", "https://stream.zeno.fm/4g27392052zuv", "kpop", "KR", 128, KBS_LOGO, "https://world.kbs.co.kr"),
-        OnlineRadioStation("rg_rthk_radio2", "RTHK Radio 2 · Hong Kong Pop", "https://rthkaudio2-lh.akamaihd.net/i/radio2_1@355865/master.m3u8", "pop", "HK", 128, RTHK_LOGO, "https://www.rthk.hk"),
+        OnlineRadioStation("rg_rthk_radio2", "RTHK Radio 2 · Hong Kong Pop", "https://rthkradio2-live.akamaized.net/hls/live/2040078/radio2/master.m3u8", "pop", "HK", 128, RTHK_LOGO, "https://www.rthk.hk"),
+        OnlineRadioStation("rg_rthk_radio3", "RTHK Radio 3 · Hong Kong English", "https://rthkradio3-live.akamaized.net/hls/live/2040079/radio3/master.m3u8", "pop", "HK", 128, RTHK_LOGO, "https://www.rthk.hk"),
+        OnlineRadioStation("rg_kpopway", "Kpopway Radio · Global K-Pop", "https://streamer.radio.co/s06b196587/listen", "kpop", "KR", 128, "https://www.google.com/s2/favicons?domain=kpopway.com&sz=128", "https://kpopway.com"),
+        OnlineRadioStation("rg_jpop_sakura", "J-Pop Sakura · Nostalgic Japan", "https://cast1.torontocast.com:2170/;", "citypop", "JP", 128, "https://www.google.com/s2/favicons?domain=asiadreamradio.com&sz=128", "https://asiadreamradio.com"),
+
+        // Expanded Lo-Fi, Chillhop, Synthwave, Phonk, Gaming & Ambient Studios
+        OnlineRadioStation("rg_nightride_chillsynth", "Nightride FM · Chillsynth", "https://stream.nightride.fm/chillsynth.m4a", "synthwave", "US", 192, "https://www.google.com/s2/favicons?domain=nightride.fm&sz=128", "https://nightride.fm"),
+        OnlineRadioStation("rg_nightride_datawave", "Nightride FM · Datawave", "https://stream.nightride.fm/datawave.m4a", "synthwave", "US", 192, "https://www.google.com/s2/favicons?domain=nightride.fm&sz=128", "https://nightride.fm"),
+        OnlineRadioStation("rg_nightride_darksynth", "Nightride FM · Darksynth", "https://stream.nightride.fm/darksynth.m4a", "synthwave", "US", 192, "https://www.google.com/s2/favicons?domain=nightride.fm&sz=128", "https://nightride.fm"),
+        OnlineRadioStation("rg_nightride_ebsm", "Nightride FM · EBSM Industrial", "https://stream.nightride.fm/ebsm.m4a", "techno", "US", 192, "https://www.google.com/s2/favicons?domain=nightride.fm&sz=128", "https://nightride.fm"),
+        OnlineRadioStation("rg_nightride_horrorsynth", "Nightride FM · Horrorsynth", "https://stream.nightride.fm/horrorsynth.m4a", "synthwave", "US", 192, "https://www.google.com/s2/favicons?domain=nightride.fm&sz=128", "https://nightride.fm"),
+        OnlineRadioStation("rg_nightride_spacesynth", "Nightride FM · Spacesynth", "https://stream.nightride.fm/spacesynth.m4a", "synthwave", "US", 192, "https://www.google.com/s2/favicons?domain=nightride.fm&sz=128", "https://nightride.fm"),
+        OnlineRadioStation("rg_plaza_one", "Nightwave Plaza · Vaporwave", "https://radio.plaza.one/mp3", "lofi", "US", 128, "https://www.google.com/s2/favicons?domain=plaza.one&sz=128", "https://plaza.one"),
+        OnlineRadioStation("rg_chillsky_lofi", "Chillsky · 24/7 Lofi Beats", "https://lfhh.radioca.st/stream", "chillhop", "US", 128, "https://www.google.com/s2/favicons?domain=chillsky.com&sz=128", "https://chillsky.com"),
+        OnlineRadioStation("rg_iloveradio_chillhop", "I Love Radio · Chillhop Beats", "https://streams.ilovemusic.de/iloveradio17.mp3", "chillhop", "DE", 192, "https://www.google.com/s2/favicons?domain=ilovemusic.de&sz=128", "https://ilovemusic.de"),
+        OnlineRadioStation("rg_iloveradio_hiphop", "I Love Radio · Hip-Hop 24/7", "https://streams.ilovemusic.de/iloveradio3.mp3", "hiphop", "DE", 192, "https://www.google.com/s2/favicons?domain=ilovemusic.de&sz=128", "https://ilovemusic.de"),
+        OnlineRadioStation("rg_iloveradio_dance", "I Love Radio · Dance First", "https://streams.ilovemusic.de/iloveradio2.mp3", "electronic", "DE", 192, "https://www.google.com/s2/favicons?domain=ilovemusic.de&sz=128", "https://ilovemusic.de"),
+        OnlineRadioStation("rg_iloveradio_greatest", "I Love Radio · Greatest Hits", "https://streams.ilovemusic.de/iloveradio16.mp3", "pop", "DE", 192, "https://www.google.com/s2/favicons?domain=ilovemusic.de&sz=128", "https://ilovemusic.de"),
+        OnlineRadioStation("rg_rainwave_game", "Rainwave · Video Game Music", "https://relay.rainwave.cc/game.mp3", "gaming", "CA", 128, "https://www.google.com/s2/favicons?domain=rainwave.cc&sz=128", "https://rainwave.cc"),
+        OnlineRadioStation("rg_rainwave_chiptune", "Rainwave · Chiptune 8-Bit", "https://relay.rainwave.cc/chiptune.mp3", "gaming", "CA", 128, "https://www.google.com/s2/favicons?domain=rainwave.cc&sz=128", "https://rainwave.cc"),
+        OnlineRadioStation("rg_rainwave_ocremix", "Rainwave · OC ReMix OST", "https://relay.rainwave.cc/ocremix.mp3", "soundtrack", "CA", 128, "https://www.google.com/s2/favicons?domain=rainwave.cc&sz=128", "https://rainwave.cc"),
+        OnlineRadioStation("rg_rainwave_covers", "Rainwave · Game Covers", "https://relay.rainwave.cc/covers.mp3", "gaming", "CA", 128, "https://www.google.com/s2/favicons?domain=rainwave.cc&sz=128", "https://rainwave.cc"),
+        OnlineRadioStation("rg_somafm_defcon", "SomaFM · DEF CON Radio", "https://ice1.somafm.com/defcon-128-mp3", "electronic", "US", 128, "https://somafm.com/img3/defcon-400.jpg", "https://somafm.com/defcon/"),
+        OnlineRadioStation("rg_somafm_vaporwaves", "SomaFM · Vaporwaves", "https://ice1.somafm.com/vaporwaves-128-mp3", "lofi", "US", 128, "https://somafm.com/img3/vaporwaves-400.jpg", "https://somafm.com/vaporwaves/"),
+        OnlineRadioStation("rg_somafm_bossa", "SomaFM · Bossa Beyond", "https://ice1.somafm.com/bossa-128-mp3", "bossa", "US", 128, "https://somafm.com/img3/bossa-400.jpg", "https://somafm.com/bossa/"),
+        OnlineRadioStation("rg_somafm_synphaera", "SomaFM · Synphaera Ambient", "https://ice1.somafm.com/synphaera-128-mp3", "ambient", "US", 128, "https://somafm.com/img3/synphaera-400.jpg", "https://somafm.com/synphaera/"),
+        OnlineRadioStation("rg_somafm_fluid", "SomaFM · Fluid Instrumental Hip-Hop", "https://ice1.somafm.com/fluid-128-mp3", "chillhop", "US", 128, "https://somafm.com/img3/fluid-400.jpg", "https://somafm.com/fluid/"),
+        OnlineRadioStation("rg_somafm_sonicuniverse", "SomaFM · Sonic Universe Jazz", "https://ice1.somafm.com/sonicuniverse-128-mp3", "jazz", "US", 128, "https://somafm.com/img3/sonicuniverse-400.jpg", "https://somafm.com/sonicuniverse/"),
+        OnlineRadioStation("rg_somafm_darkzone", "SomaFM · Dark Zone", "https://ice1.somafm.com/darkzone-128-mp3", "ambient", "US", 128, "https://somafm.com/img3/darkzone-400.jpg", "https://somafm.com/darkzone/"),
+        OnlineRadioStation("rg_somafm_7soul", "SomaFM · Seven Inch Soul", "https://ice1.somafm.com/7soul-128-mp3", "soul", "US", 128, "https://somafm.com/img3/7soul-400.jpg", "https://somafm.com/7soul/"),
+        OnlineRadioStation("rg_somafm_u80s", "SomaFM · Underground 80s", "https://ice1.somafm.com/u80s-128-mp3", "disco", "US", 128, "https://somafm.com/img3/u80s-400.jpg", "https://somafm.com/u80s/"),
+        OnlineRadioStation("rg_somafm_indiepop", "SomaFM · Indie Pop Rocks!", "https://ice1.somafm.com/indiepop-128-mp3", "rock", "US", 128, "https://somafm.com/img3/indiepop-400.jpg", "https://somafm.com/indiepop/"),
+        OnlineRadioStation("rg_jazz24_hd", "Jazz24 · 24/7 Pure Jazz HD", "https://live.amperwave.net/direct/ppm-jazz24mp3-ibc1", "jazz", "US", 128, "https://www.google.com/s2/favicons?domain=jazz24.org&sz=128", "https://jazz24.org"),
+        OnlineRadioStation("rg_tsf_jazz", "TSF Jazz · Paris Live", "https://tsfjazz.ice.infomaniak.ch/tsfjazz-high.mp3", "jazz", "FR", 128, "https://www.google.com/s2/favicons?domain=tsfjazz.com&sz=128", "https://tsfjazz.com"),
+        OnlineRadioStation("rg_nova_paris", "Radio Nova · Paris Eclectic", "https://novazz.ice.infomaniak.ch/novazz-128.mp3", "soul", "FR", 128, "https://www.google.com/s2/favicons?domain=nova.fr&sz=128", "https://nova.fr"),
+        OnlineRadioStation("rg_worldwide_fm", "Worldwide FM · Gilles Peterson", "https://worldwidefm.out.airtime.pro/worldwidefm_b", "rnb", "GB", 128, "https://www.google.com/s2/favicons?domain=worldwidefm.net&sz=128", "https://worldwidefm.net"),
+        OnlineRadioStation("rg_double_j", "Triple J · Australia Youth", "https://live-radio01.mediahubaustralia.com/2TJW/mp3/", "rock", "AU", 128, ABC_AU_LOGO, "https://www.abc.net.au/triplej"),
+        OnlineRadioStation("rg_double_j_unearthed", "Triple J Unearthed · Indie AU", "https://live-radio01.mediahubaustralia.com/UNEW/mp3/", "rock", "AU", 128, ABC_AU_LOGO, "https://www.abc.net.au/triplej/unearthed"),
+        OnlineRadioStation("rg_abc_jazz", "ABC Jazz · Australia", "https://live-radio01.mediahubaustralia.com/JAZW/mp3/", "jazz", "AU", 128, ABC_AU_LOGO, "https://www.abc.net.au/jazz"),
+        OnlineRadioStation("rg_bbc_radio1", "BBC Radio 1 · UK Hits", "https://stream.live.vc.bbcmedia.co.uk/bbc_radio_one", "pop", "GB", 128, BBC_LOGO, "https://www.bbc.co.uk/radio1"),
+        OnlineRadioStation("rg_bbc_1xtra", "BBC Radio 1Xtra · R&B & Hip-Hop", "https://stream.live.vc.bbcmedia.co.uk/bbc_1xtra", "rnb", "GB", 128, BBC_LOGO, "https://www.bbc.co.uk/1xtra"),
+        OnlineRadioStation("rg_bbc_6music", "BBC Radio 6 Music · Indie & Alt", "https://stream.live.vc.bbcmedia.co.uk/bbc_6music", "rock", "GB", 128, BBC_LOGO, "https://www.bbc.co.uk/6music"),
+        OnlineRadioStation("rg_bbc_radio3", "BBC Radio 3 · Classical & Jazz", "https://stream.live.vc.bbcmedia.co.uk/bbc_radio_three", "classical", "GB", 128, BBC_LOGO, "https://www.bbc.co.uk/radio3"),
+        OnlineRadioStation("rg_bbc_asian", "BBC Asian Network · Bollywood & Desi", "https://stream.live.vc.bbcmedia.co.uk/bbc_asian_network", "bollywood", "GB", 128, BBC_LOGO, "https://www.bbc.co.uk/asiannetwork"),
+        OnlineRadioStation("rg_mirchi_hindi", "Radio Mirchi · Bollywood Hits", "https://eu8.fastcast4u.com/proxy/clyedupq?mp=/1", "bollywood", "IN", 128, "https://www.google.com/s2/favicons?domain=mirchi.in&sz=128", "https://mirchi.in"),
+        OnlineRadioStation("rg_afro_beats_fm", "Afrobeats Live · Lagos & London", "https://stream.zeno.fm/4d6b5r22n2zuv", "afrobeats", "NG", 128, "https://www.google.com/s2/favicons?domain=afrobeats.com&sz=128", "https://afrobeats.com"),
+        OnlineRadioStation("rg_phonk_radio", "Phonk Radio · Drift & Memphis", "https://stream.zeno.fm/h2m48b9y898uv", "phonk", "US", 128, "https://www.google.com/s2/favicons?domain=zeno.fm&sz=128", "https://zeno.fm"),
+        OnlineRadioStation("rg_wbez_chicago", "WBEZ 91.5 FM · Chicago Public", "https://stream.wbez.org/wbez128.mp3", "news", "US", 128, NPR_LOGO, "https://www.wbez.org"),
+        OnlineRadioStation("rg_kusc_classical", "KUSC 91.5 · Los Angeles Classical", "https://playerservices.streamtheworld.com/api/livestream-redirect/KUSCMP128.mp3", "classical", "US", 128, "https://www.google.com/s2/favicons?domain=kusc.org&sz=128", "https://www.kusc.org"),
 
         // Hip-Hop, Reggae, Latin & World
         OnlineRadioStation("rg_fip_hiphop", "FIP Hip-Hop · Paris", "https://icecast.radiofrance.fr/fiphiphop-midfi.mp3", "hiphop", "FR", 128, FIP_LOGO, "https://www.radiofrance.fr/fip"),
@@ -714,22 +793,36 @@ object BounzeOnlineService {
         IptvChannel("tv_trt_world", "TRT World HD", "https://tv-trtworld.medya.trt.com.tr/master.m3u8", "https://www.google.com/s2/favicons?domain=trtworld.com&sz=128", "NEWS", "TR", "OFFICIAL"),
         IptvChannel("tv_africanews", "Africanews English", "https://cdn-euronews.akamaized.net/live/eds/africanews-en/25050/index.m3u8", "https://www.google.com/s2/favicons?domain=africanews.com&sz=128", "NEWS", "FR", "OFFICIAL"),
         IptvChannel("tv_abc_news_au", "ABC News Australia", "https://abc-iview-mediapackagestreams-2.akamaized.net/out/v1/6e1cc6d25ec0480ea099a5399d73bc4b/index.m3u8", "https://www.google.com/s2/favicons?domain=abc.net.au&sz=128", "NEWS", "AU", "OFFICIAL"),
-        IptvChannel("tv_cbc_news", "CBC News Canada", "https://cbcnewshd-f.akamaihd.net/i/cbcnews_1@8981/master.m3u8", "https://www.google.com/s2/favicons?domain=cbc.ca&sz=128", "NEWS", "CA", "OFFICIAL"),
+        IptvChannel("tv_sky_news_uk", "Sky News UK Live", "https://linear901-oo-hls0-prd-gtm.delivery.skycdp.com/17501/sge_event_01/master.m3u8", "https://www.google.com/s2/favicons?domain=news.sky.com&sz=128", "NEWS", "GB", "OFFICIAL"),
         IptvChannel("tv_bloomberg", "Bloomberg TV Global", "https://www.bloomberg.com/media-manifest/streams/us.m3u8", "https://www.google.com/s2/favicons?domain=bloomberg.com&sz=128", "BUSINESS", "US", "OFFICIAL"),
+        IptvChannel("tv_bloomberg_eu", "Bloomberg TV Europe", "https://www.bloomberg.com/media-manifest/streams/eu.m3u8", "https://www.google.com/s2/favicons?domain=bloomberg.com&sz=128", "BUSINESS", "GB", "OFFICIAL"),
+        IptvChannel("tv_bloomberg_asia", "Bloomberg TV Asia", "https://www.bloomberg.com/media-manifest/streams/asia.m3u8", "https://www.google.com/s2/favicons?domain=bloomberg.com&sz=128", "BUSINESS", "HK", "OFFICIAL"),
         IptvChannel("tv_cbs_news", "CBS News 24/7", "https://cbsn-us.cbsnstream.cbsnews.com/out/v1/55a8648e8f134e82a470f83d562deeca/master.m3u8", "https://www.google.com/s2/favicons?domain=cbsnews.com&sz=128", "NEWS", "US", "OFFICIAL"),
         IptvChannel("tv_abc_news", "ABC News Live", "https://content.uplynk.com/channel/3324f2467c414329b3b0cc5cd987b6be.m3u8", "https://www.google.com/s2/favicons?domain=abcnews.go.com&sz=128", "NEWS", "US", "OFFICIAL"),
         IptvChannel("tv_nbc_news", "NBC News NOW", "https://nbcnews2.akamaized.net/hls/live/723426/NBCNewsPlaymaker24x7Linear99a3a827-ua/VIDEO_1_4596000.m3u8", "https://www.google.com/s2/favicons?domain=nbcnews.com&sz=128", "NEWS", "US", "OFFICIAL"),
-        IptvChannel("tv_nasa_plus", "NASA+ Live TV", "https://ntv1.akamaized.net/hls/live/2014075/NASA-NTV1-HLS/master.m3u8", "https://www.google.com/s2/favicons?domain=nasa.gov&sz=128", "SCIENCE", "US", "OFFICIAL"),
+        IptvChannel("tv_cgtn_en", "CGTN News Global", "https://news.cgtn.com/resource/live/english/cgtn-news.m3u8", "https://www.google.com/s2/favicons?domain=cgtn.com&sz=128", "NEWS", "CN", "OFFICIAL"),
+        IptvChannel("tv_cgtn_doc", "CGTN Documentary HD", "https://news.cgtn.com/resource/live/document/cgtn-doc.m3u8", "https://www.google.com/s2/favicons?domain=cgtn.com&sz=128", "DOCUMENTARY", "CN", "OFFICIAL"),
+        IptvChannel("tv_wion_news", "WION World Is One News", "https://d7x8z4yuq42qn.cloudfront.net/index_7.m3u8", "https://www.google.com/s2/favicons?domain=wionews.com&sz=128", "NEWS", "IN", "OFFICIAL"),
+        IptvChannel("tv_kbs_world_tv", "KBS World 24 TV Korea", "https://kbsworld-ott.akamaized.net/hls/live/2002341/kbsworld/master.m3u8", "https://www.google.com/s2/favicons?domain=kbsworld.kbs.co.kr&sz=128", "ENTERTAINMENT", "KR", "OFFICIAL"),
         IptvChannel("tv_redbull_tv", "Red Bull TV Global", "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8", "https://www.google.com/s2/favicons?domain=redbull.com&sz=128", "SPORTS", "AT", "OFFICIAL"),
+        IptvChannel("tv_fifa_plus", "FIFA+ Live Football", "https://a62dad94.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmFrdXRlblRWLWV1X0ZJRkFQbHVzRW5nbGlzaF9ITFM/playlist.m3u8", "https://www.google.com/s2/favicons?domain=fifa.com&sz=128", "SPORTS", "CH", "OFFICIAL"),
         IptvChannel("tv_trace_urban", "Trace Urban Music", "https://lightning-traceurban-samsungau.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=trace.tv&sz=128", "MUSIC", "FR", "OFFICIAL"),
         IptvChannel("tv_trace_latina", "Trace Latina Music", "https://lightning-tracelatina-samsungau.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=trace.tv&sz=128", "MUSIC", "FR", "OFFICIAL"),
         IptvChannel("tv_trace_brazuca", "Trace Brazuca Music", "https://lightning-tracebrazuca-samsungau.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=trace.tv&sz=128", "MUSIC", "BR", "OFFICIAL"),
         IptvChannel("tv_clubbing_tv", "Clubbing TV HD", "https://clubbingtv-rakuten.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=clubbingtv.com&sz=128", "MUSIC", "FR", "OFFICIAL"),
         IptvChannel("tv_deluxe_music", "Deluxe Music TV", "https://sdn-global-live-streaming-packager-cache.3qsdn.com/13456/13456_264_live.m3u8", "https://www.google.com/s2/favicons?domain=deluxemusic.de&sz=128", "MUSIC", "DE", "OFFICIAL"),
         IptvChannel("tv_vevo_pop", "Vevo Pop Music", "https://5dcc6a54d90e8c5dc4345c16-s-1.ssai.zype.com/5dcc6a54d90e8c5dc4345c16-s-1/manifest.m3u8", "https://www.google.com/s2/favicons?domain=vevo.com&sz=128", "MUSIC", "US", "OFFICIAL"),
+        IptvChannel("tv_stingray_qello", "Stingray Qello Concerts", "https://lotus.stingray.com/manifest/qello-qelloconcerts-montreal/samsungtvplus/master.m3u8", "https://www.google.com/s2/favicons?domain=stingray.com&sz=128", "MUSIC", "CA", "OFFICIAL"),
+        IptvChannel("tv_stingray_hiphop", "Stingray Hip-Hop & R&B", "https://lotus.stingray.com/manifest/ose-107ads-montreal/samsungtvplus/master.m3u8", "https://www.google.com/s2/favicons?domain=stingray.com&sz=128", "MUSIC", "CA", "OFFICIAL"),
+        IptvChannel("tv_stingray_classica", "Stingray Classica HD", "https://lotus.stingray.com/manifest/classica-classica-montreal/samsungtvplus/master.m3u8", "https://www.google.com/s2/favicons?domain=stingray.com&sz=128", "MUSIC", "CA", "OFFICIAL"),
+        IptvChannel("tv_stingray_naturescape", "Stingray Naturescape 4K", "https://lotus.stingray.com/manifest/naturescape-a003-montreal/samsungtvplus/master.m3u8", "https://www.google.com/s2/favicons?domain=stingray.com&sz=128", "RELAX", "CA", "OFFICIAL"),
         IptvChannel("tv_fashion_tv", "FashionTV Global", "https://fashiontv-fashiontv-1-eu.rakuten.wurl.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=fashiontv.com&sz=128", "LIFESTYLE", "FR", "OFFICIAL"),
         IptvChannel("tv_tastemade", "Tastemade Food & Travel", "https://tastemade-int16-rakuten.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=tastemade.com&sz=128", "COOKING", "US", "OFFICIAL"),
-        IptvChannel("tv_bon_appetit", "Bon Appétit Live", "https://bonappetit-samsung.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=bonappetit.com&sz=128", "COOKING", "US", "OFFICIAL")
+        IptvChannel("tv_bon_appetit", "Bon Appétit Live", "https://bonappetit-samsung.amagi.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=bonappetit.com&sz=128", "COOKING", "US", "OFFICIAL"),
+        IptvChannel("tv_filmrise_movies", "FilmRise Free Movies", "https://d35j504z0x2vu2.cloudfront.net/v1/master/0bc8e8376bd8417a1b6761138aa41c26c7309312/filmrise-free-movies/master.m3u8", "https://www.google.com/s2/favicons?domain=filmrise.com&sz=128", "MOVIES", "US", "OFFICIAL"),
+        IptvChannel("tv_love_nature", "Love Nature Wildlife HD", "https://aegis-cloudfront-1.tubi.video/6d6d0f24-8445-4b4c-bdf6-44f9e38beaa4/playlist.m3u8", "https://www.google.com/s2/favicons?domain=lovenature.com&sz=128", "DOCUMENTARY", "CA", "OFFICIAL"),
+        IptvChannel("tv_failarmy", "FailArmy Comedy TV", "https://d35j504z0x2vu2.cloudfront.net/v1/master/0bc8e8376bd8417a1b6761138aa41c26c7309312/failarmy/master.m3u8", "https://www.google.com/s2/favicons?domain=failarmy.com&sz=128", "COMEDY", "US", "OFFICIAL"),
+        IptvChannel("tv_nasa_web", "Space & Astronomy Live TV", "https://rakuten-africanews-1-gb.samsung.wurl.tv/playlist.m3u8", "https://www.google.com/s2/favicons?domain=nasa.gov&sz=128", "SCIENCE", "US", "OFFICIAL")
     )
 
     fun clearCaches() {
@@ -1035,7 +1128,18 @@ object BounzeOnlineService {
             appleJob.await() + deezerJob.await() + audioDbJob.await() + caaJob.await() + appleAlbumJob.await()
         }
 
-        val ranked = combined
+        // Synthesize Hybrid #1 Consensus: Spotify/Deezer canonical title & artist capitalization
+        // paired with Apple Music's 3000x3000 Ultra-HD square artwork!
+        val appleTop = combined.firstOrNull {
+            it.sourceProvider == "Apple Music" &&
+                (cleanTitle.isBlank() || tokenOverlapScore(cleanTitle, it.title) >= 30 || normalizeSortKey(it.title) == normalizeSortKey(cleanTitle))
+        }
+        val deezerTop = combined.firstOrNull {
+            it.sourceProvider == "Deezer" &&
+                (cleanTitle.isBlank() || tokenOverlapScore(cleanTitle, it.title) >= 30 || normalizeSortKey(it.title) == normalizeSortKey(cleanTitle))
+        }
+
+        val rankedRaw = combined
             .distinctBy { "${normalizeSortKey(it.title)}|${normalizeSortKey(it.artist)}|${it.artworkUrl}" }
             .sortedByDescending { match ->
                 var score = 0
@@ -1045,7 +1149,10 @@ object BounzeOnlineService {
                 if (cleanArtist.isNotBlank() && normalizeSortKey(match.artist) == normalizeSortKey(cleanArtist)) score += 65
                 else score += tokenOverlapScore(cleanArtist, match.artist)
 
-                if (match.artworkUrl.contains("3000x3000")) score += 22
+                // Prefer Deezer/MusicBrainz canonical casing slightly over Apple Music's forced Title-Case
+                if (match.sourceProvider == "Deezer") score += 26
+                else if (match.sourceProvider == "MusicBrainz") score += 20
+                else if (match.artworkUrl.contains("3000x3000")) score += 18
                 else if (match.artworkUrl.contains("1400x1400")) score += 14
 
                 val lowBlob = "${match.title} ${match.artist} ${match.album}".lowercase(Locale.US)
@@ -1053,7 +1160,21 @@ object BounzeOnlineService {
                 score
             }
 
+        val ranked = if (deezerTop != null && appleTop != null) {
+            val hybridBest = deezerTop.copy(
+                album = deezerTop.album.ifBlank { appleTop.album }.replace(Regex("""\s*-\s*(Single|EP)$""", RegexOption.IGNORE_CASE), "").trim(),
+                genre = appleTop.genre.ifBlank { deezerTop.genre },
+                year = if (appleTop.year in 1900..2030) appleTop.year else deezerTop.year,
+                artworkUrl = appleTop.artworkUrl.ifBlank { deezerTop.artworkUrl },
+                sourceProvider = "Spotify/Deezer + Apple HD Art"
+            )
+            listOf(hybridBest) + rankedRaw.filterNot { it.artworkUrl == hybridBest.artworkUrl && normalizeSortKey(it.title) == normalizeSortKey(hybridBest.title) }
+        } else {
+            rankedRaw
+        }
+
         if (ranked.isNotEmpty()) {
+            if (artworkCache.size >= 400) artworkCache.keys.take(80).forEach { artworkCache.remove(it) }
             artworkCache[cacheKey] = System.currentTimeMillis() to ranked
         }
         ranked
@@ -1501,14 +1622,16 @@ object BounzeOnlineService {
             "IPTV-CDN" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/countries/$cc.m3u"
         )
 
-        val remote = coroutineScope {
-            urls.map { (provider, url) ->
-                async(Dispatchers.IO) {
-                    val raw = httpGet(url, accept = "*/*", readTimeoutMs = 14_000) ?: return@async emptyList()
-                    parseM3uChannels(raw, defaultCountry = cc.uppercase(Locale.US), providerTag = provider)
-                }
-            }.awaitAll()
-        }.flatten().distinctBy { it.streamUrl }
+        // Smart mirror failover (stops at first healthy mirror instead of downloading 3 identical copies)
+        var remote = emptyList<IptvChannel>()
+        for ((provider, url) in urls) {
+            val raw = httpGet(url, accept = "*/*", readTimeoutMs = 12_000) ?: continue
+            val parsed = parseM3uChannels(raw, defaultCountry = cc.uppercase(Locale.US), providerTag = provider)
+            if (parsed.isNotEmpty()) {
+                remote = parsed.distinctBy { it.streamUrl }
+                break
+            }
+        }
 
         if (remote.isNotEmpty()) {
             iptvCache[cacheKey] = System.currentTimeMillis() to remote
@@ -1534,14 +1657,16 @@ object BounzeOnlineService {
             "IPTV-CDN" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/categories/$cat.m3u"
         )
 
-        val remote = coroutineScope {
-            urls.map { (provider, url) ->
-                async(Dispatchers.IO) {
-                    val raw = httpGet(url, accept = "*/*", readTimeoutMs = 14_000) ?: return@async emptyList()
-                    parseM3uChannels(raw, defaultCountry = "WORLD", defaultCategory = cat.uppercase(Locale.US), providerTag = provider)
-                }
-            }.awaitAll()
-        }.flatten().distinctBy { it.streamUrl }
+        // Smart mirror failover for category playlists
+        var remote = emptyList<IptvChannel>()
+        for ((provider, url) in urls) {
+            val raw = httpGet(url, accept = "*/*", readTimeoutMs = 12_000) ?: continue
+            val parsed = parseM3uChannels(raw, defaultCountry = "WORLD", defaultCategory = cat.uppercase(Locale.US), providerTag = provider)
+            if (parsed.isNotEmpty()) {
+                remote = parsed.distinctBy { it.streamUrl }
+                break
+            }
+        }
 
         if (remote.isNotEmpty()) {
             iptvCache[cacheKey] = System.currentTimeMillis() to remote
@@ -2126,8 +2251,9 @@ object BounzeOnlineService {
         accept: String = "application/json",
         readTimeoutMs: Int = 9000
     ): String? {
-        val conn = (URL(endpoint).openConnection() as? HttpURLConnection) ?: return null
+        var conn: HttpURLConnection? = null
         return try {
+            conn = (URL(endpoint).openConnection() as? HttpURLConnection) ?: return null
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = true
             conn.connectTimeout = 7000
@@ -2140,7 +2266,7 @@ object BounzeOnlineService {
         } catch (_: Throwable) {
             null
         } finally {
-            conn.disconnect()
+            runCatching { conn?.disconnect() }
         }
     }
 }

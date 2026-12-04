@@ -71,6 +71,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -892,11 +893,13 @@ private fun ShazamBrutalRadarCanvas(
             }
         }
 
-        // 28-Bar Live Audio Spectrum Ribbon
+        // 28-Bar Real Live Audio Spectrum Ribbon (driven by real 32-band FFT + mic reactivity)
+        val liveTelemetry by com.example.orng.audio.AudioAnalysisBus.telemetry.collectAsState()
+        val liveBins = liveTelemetry.fftBins
         Canvas(
             modifier = Modifier
                 .fillMaxWidth(0.88f)
-                .height(28.dp)
+                .height(30.dp)
                 .clip(RoundedCornerShape(9.dp))
                 .background(Color(0xFF14151E))
                 .border(2.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
@@ -905,11 +908,17 @@ private fun ShazamBrutalRadarCanvas(
             val bars = 28
             val gap = 2.4.dp.toPx()
             val bw = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(2f)
+            val hasRealFft = liveBins.size >= bars && liveBins.any { it > 0.01f }
             for (i in 0 until bars) {
                 val wave = if (isListening) {
-                    (0.20f + 0.80f * abs(sin((spin * PI / 90.0) + i * 0.52)).toFloat() * smoothLevel).coerceIn(0.15f, 1f)
+                    if (hasRealFft) {
+                        val binVal = liveBins[i].coerceIn(0f, 1f)
+                        (0.14f + binVal * 0.86f * (0.45f + smoothLevel * 0.75f)).coerceIn(0.14f, 1f)
+                    } else {
+                        (0.20f + 0.80f * abs(sin((spin * PI / 90.0) + i * 0.52)).toFloat() * smoothLevel).coerceIn(0.15f, 1f)
+                    }
                 } else {
-                    0.18f
+                    0.16f
                 }
                 val bh = size.height * wave
                 val col = when (i % 3) {

@@ -263,37 +263,40 @@ fun LyricsAndStudioScreen(
         }
     }
 
-    // Immediate reactive sync pass
-    LaunchedEffect(parsed, linePlans, positionMs, offsetMs, isPlaying, voiceSyncEnabled, audioTelemetry, track?.id) {
-        val currentIdx = LrcParser.activeLineIndex(
-            parsed = parsed,
-            positionMs = positionMs,
-            userOffsetMs = offsetMs,
-            autoOffsetMs = if (voiceSyncEnabled) syncSnapshot.recommendedGlobalOffsetMs else 0L
-        )
-        val activePlan = linePlans.getOrNull(currentIdx)
-        val snap = vocalTracker.step(
-            plan = activePlan,
-            positionMs = positionMs,
-            telemetry = audioTelemetry,
-            isPlaying = isPlaying,
-            voiceSyncEnabled = voiceSyncEnabled,
-            parsedLyrics = parsed
-        )
-        syncSnapshot = snap
-        activeIdx = LrcParser.activeLineIndex(
-            parsed = parsed,
-            positionMs = positionMs,
-            userOffsetMs = offsetMs,
-            autoOffsetMs = if (voiceSyncEnabled) snap.recommendedGlobalOffsetMs else 0L
-        )
+    // Immediate reactive sync pass (runs on seek/pause/lyrics change without duplicating 45Hz playing loop)
+    LaunchedEffect(parsed, linePlans, offsetMs, isPlaying, voiceSyncEnabled, track?.id) {
+        if (!isPlaying || !parsed.isSynced) {
+            val currentIdx = LrcParser.activeLineIndex(
+                parsed = parsed,
+                positionMs = latestPositionMs,
+                userOffsetMs = offsetMs,
+                autoOffsetMs = if (voiceSyncEnabled) syncSnapshot.recommendedGlobalOffsetMs else 0L
+            )
+            val activePlan = linePlans.getOrNull(currentIdx)
+            val snap = vocalTracker.step(
+                plan = activePlan,
+                positionMs = latestPositionMs,
+                telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
+                isPlaying = isPlaying,
+                voiceSyncEnabled = voiceSyncEnabled,
+                parsedLyrics = parsed
+            )
+            syncSnapshot = snap
+            activeIdx = LrcParser.activeLineIndex(
+                parsed = parsed,
+                positionMs = latestPositionMs,
+                userOffsetMs = offsetMs,
+                autoOffsetMs = if (voiceSyncEnabled) snap.recommendedGlobalOffsetMs else 0L
+            )
+        }
     }
 
-    // High-cadence 30 Hz live vocal tracker loop
+    // Ultra-responsive 45 Hz live vocal formant tracker loop reading live AudioAnalysisBus telemetry directly
     LaunchedEffect(track?.id, parsed, linePlans, isPlaying, voiceSyncEnabled, offsetMs) {
         while (isActive) {
             if (isPlaying && parsed.isSynced && parsed.lines.isNotEmpty()) {
                 val nowPos = latestPositionMs
+                val liveAudio = com.example.orng.audio.AudioAnalysisBus.telemetry.value
                 val preIdx = LrcParser.activeLineIndex(
                     parsed = parsed,
                     positionMs = nowPos,
@@ -303,7 +306,7 @@ fun LyricsAndStudioScreen(
                 val snap = vocalTracker.step(
                     plan = linePlans.getOrNull(preIdx),
                     positionMs = nowPos,
-                    telemetry = audioTelemetry,
+                    telemetry = liveAudio,
                     isPlaying = true,
                     voiceSyncEnabled = voiceSyncEnabled,
                     parsedLyrics = parsed
@@ -316,7 +319,7 @@ fun LyricsAndStudioScreen(
                     autoOffsetMs = if (voiceSyncEnabled) snap.recommendedGlobalOffsetMs else 0L
                 )
             }
-            delay(33L)
+            delay(22L)
         }
     }
 

@@ -91,6 +91,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1500,8 +1501,20 @@ object YouTubeMusicService {
     }.getOrDefault(false)
 
     private fun searchInnerTube(query: String, videosOnly: Boolean): List<YtMusicItem> {
+        val qLow = query.lowercase(Locale.US)
+        val alreadyQualified = qLow.contains("official") ||
+            qLow.contains("music video") ||
+            qLow.contains("visualizer") ||
+            qLow.contains(" mv") ||
+            qLow.contains("audio") ||
+            qLow.contains("live performance")
+        val finalQuery = when {
+            alreadyQualified -> query.trim()
+            videosOnly -> "$query official music video"
+            else -> "$query official audio"
+        }
         val payload = JSONObject().apply {
-            put("query", if (videosOnly) "$query official video" else "$query official audio")
+            put("query", finalQuery)
             put("params", "EgIQAQ%3D%3D")
             put(
                 "context",
@@ -2286,7 +2299,10 @@ fun AdFreeYouTubeVideoStage(
     }
     val streamKey = "${cleanInputId.orEmpty()}|${directVideoUrl.orEmpty()}|$cleanTitle|$cleanArtist"
 
+    val stageScope = rememberCoroutineScope()
     var resolvedVideoId by remember(streamKey) { mutableStateOf(cleanInputId) }
+    var cachedOfficialVideoId by remember(streamKey) { mutableStateOf<String?>(null) }
+    var cachedOfficialAudioId by remember(streamKey) { mutableStateOf<String?>(null) }
     var resolvedStreams by remember(streamKey) { mutableStateOf<YtResolvedStreams?>(null) }
     var localOfflineFile by remember(streamKey) {
         mutableStateOf(
@@ -2910,11 +2926,11 @@ fun AdFreeYouTubeVideoStage(
 
         resolving = true
         var targetId = cleanInputId
-        var matchedOfficialVideo = true
+        var matchedOfficialVideo = false
 
-        // Upgrade "- Topic" / audio-only tracks to Official MV -> Performance -> Artist Visualizer
+        // Strictly resolve Official Music Video (NEVER play a static "- Topic" album cover as a video!)
         if (cleanTitle.isNotBlank()) {
-            val routed = withTimeoutOrNull(5_500L) {
+            val routed = withTimeoutOrNull(6_000L) {
                 YouTubeStreamVersionRouter.resolveDetailedVideoCandidate(
                     sourceItem = YtMusicItem(
                         videoId = cleanInputId.orEmpty(),
@@ -2927,20 +2943,31 @@ fun AdFreeYouTubeVideoStage(
             if (myGen != ActiveNativePlayerCoordinator.currentGeneration()) return@LaunchedEffect
             if (routed != null && routed.isOfficialVideoVersion && routed.item.videoId.length == 11) {
                 targetId = routed.item.videoId
+                cachedOfficialVideoId = targetId
                 matchedOfficialVideo = true
                 resolvedVideoId = targetId
-            } else if (targetId.isNullOrBlank()) {
+            } else {
+                // Retry broader Official MV search before ever falling back
                 val found = withTimeoutOrNull(4_500L) {
-                    YouTubeMusicService.findBestOfficialVideoOrAudio(cleanTitle, cleanArtist)
+                    YouTubeMusicService.searchMusic("$cleanArtist $cleanTitle official music video", videosOnly = true)
+                        .firstOrNull { !it.artist.endsWith("- Topic", ignoreCase = true) && it.videoId.length == 11 }
+                        ?: YouTubeMusicService.findBestOfficialVideoOrAudio(cleanTitle, cleanArtist)
                 }
                 if (myGen != ActiveNativePlayerCoordinator.currentGeneration()) return@LaunchedEffect
-                targetId = found?.videoId
-                matchedOfficialVideo = found?.isVideo ?: false
-                resolvedVideoId = targetId
-            } else {
-                resolvedVideoId = targetId
+                if (found != null && !found.artist.endsWith("- Topic", ignoreCase = true) && found.isVideo) {
+                    targetId = found.videoId
+                    cachedOfficialVideoId = targetId
+                    matchedOfficialVideo = true
+                    resolvedVideoId = targetId
+                } else {
+                    targetId = targetId ?: found?.videoId
+                    cachedOfficialAudioId = targetId
+                    matchedOfficialVideo = false
+                    resolvedVideoId = targetId
+                }
             }
         } else {
+            matchedOfficialVideo = !targetId.isNullOrBlank()
             resolvedVideoId = targetId
         }
 
@@ -3063,7 +3090,7 @@ fun AdFreeYouTubeVideoStage(
                             }
                         },
                         onDoubleTap = { tapOffset ->
-                            if (isLocked) return@detectTapGestures
+                            if (isLocked || !directVideoUrl.isNullOrBlank() || durationMs <= 0L) return@detectTapGestures
                             val delta = if (tapOffset.x < size.width / 2f) -10_000L else 10_000L
                             val nextPos = (exoPlayer.currentPosition + delta)
                                 .coerceIn(0L, durationMs.coerceAtLeast(1L))
@@ -3492,9 +3519,52 @@ fun AdFreeYouTubeVideoStage(
                                         label = if (audioOnlyMode) "AUDIO" else "VIDEO",
                                         bgColor = if (audioOnlyMode) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
                                         onClick = {
-                                            audioOnlyMode = !audioOnlyMode
-                                            prepareNativeMedia(preservePosition = true)
+                                            val wantAudioOnly = !audioOnlyMode
+                                            audioOnlyMode = wantAudioOnly
                                             touchHud()
+                                            if (directVideoUrl.isNullOrBlank() && cleanTitle.isNotBlank()) {
+                                                stageScope.launch {
+                                                    val targetVersionId = if (wantAudioOnly) {
+                                                        cachedOfficialAudioId ?: withTimeoutOrNull(4_500L) {
+                                                            YouTubeStreamVersionRouter.resolveBestOfficialAudioItem(
+                                                                YtMusicItem(
+                                                                    videoId = resolvedVideoId.orEmpty(),
+                                                                    title = cleanTitle,
+                                                                    artist = cleanArtist,
+                                                                    isVideo = false
+                                                                )
+                                                            ).videoId
+                                                        }?.also { cachedOfficialAudioId = it }
+                                                    } else {
+                                                        cachedOfficialVideoId ?: withTimeoutOrNull(4_500L) {
+                                                            val r = YouTubeStreamVersionRouter.resolveDetailedVideoCandidate(
+                                                                YtMusicItem(
+                                                                    videoId = resolvedVideoId.orEmpty(),
+                                                                    title = cleanTitle,
+                                                                    artist = cleanArtist,
+                                                                    isVideo = false
+                                                                )
+                                                            )
+                                                            if (r.isOfficialVideoVersion) r.item.videoId else null
+                                                        }?.also { cachedOfficialVideoId = it }
+                                                    }
+                                                    if (!targetVersionId.isNullOrBlank() && targetVersionId != resolvedVideoId) {
+                                                        val switched = withTimeoutOrNull(7_000L) {
+                                                            YouTubeMusicService.resolveStreams(
+                                                                videoId = targetVersionId,
+                                                                requireVideo = !wantAudioOnly
+                                                            )
+                                                        }
+                                                        if (switched != null) {
+                                                            resolvedVideoId = targetVersionId
+                                                            resolvedStreams = switched
+                                                        }
+                                                    }
+                                                    prepareNativeMedia(preservePosition = true)
+                                                }
+                                            } else {
+                                                prepareNativeMedia(preservePosition = true)
+                                            }
                                         }
                                     )
                                 }

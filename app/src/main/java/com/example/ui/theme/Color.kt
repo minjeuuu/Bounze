@@ -374,7 +374,7 @@ object OrngThemes {
         accent = Color(0xFFFF785A),
         accent2 = Color(0xFF7CD4FF),
         onAccent = Color(0xFF111111),
-        borderColor = Color(0xFF000000),
+        borderColor = Color(0xFFE5E7EB),
         cornerRadiusDp = 16f,
         borderStyle = BorderStyle.CRISP_INK,
         overlay = DecorativeOverlay.NONE,

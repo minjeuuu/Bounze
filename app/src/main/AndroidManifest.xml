@@ -74,6 +74,13 @@
                 <data android:mimeType="audio/*" />
             </intent-filter>
 
+            <!-- Open shared YouTube / YouTube Music links directly in BOUNZE! -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
             <!-- Primary OAuth Sign-In Deep Link Callback (matches bounze://auth/callback) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -408,7 +415,7 @@
         </provider>
 
         <!-- =============================================================== -->
-        <!-- 15 HOME SCREEN GLANCE WIDGET PROVIDERS                           -->
+        <!-- 19 HOME SCREEN GLANCE WIDGET PROVIDERS                          -->
         <!-- =============================================================== -->
 
         <receiver

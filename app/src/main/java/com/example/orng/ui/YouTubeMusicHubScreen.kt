@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
@@ -2115,16 +2116,11 @@ fun YouTubeMusicTrackCard(
                     .background(
                         when {
                             saveIconIsDelete -> Color(0xFFFF6B6B)
-                            activeAudioTask != null || activeVideoTask != null -> Color(0xFFFF9DE2)
                             else -> Color(0xFFFFD84D)
                         }
                     )
                     .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                    .bouncyClick {
-                        if (saveIconIsDelete) onSave()
-                        else if (onDownloadAudio != null && !isAudioDownloaded) onDownloadAudio()
-                        else onSave()
-                    },
+                    .bouncyClick { onSave() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -2133,6 +2129,39 @@ fun YouTubeMusicTrackCard(
                     tint = Color(0xFF111111),
                     modifier = Modifier.size(18.dp)
                 )
+            }
+
+            if (!saveIconIsDelete && (onDownloadAudio != null || onDownloadVideo != null)) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            when {
+                                activeAudioTask != null || activeVideoTask != null -> Color(0xFFFF9DE2)
+                                isAudioDownloaded || isVideoDownloaded -> Color(0xFF5CF28B)
+                                else -> Color(0xFFE9E2FF)
+                            }
+                        )
+                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                        .bouncyClick {
+                            if (item.isVideo && onDownloadVideo != null && !isVideoDownloaded) {
+                                onDownloadVideo()
+                            } else if (onDownloadAudio != null) {
+                                onDownloadAudio()
+                            } else {
+                                onDownloadVideo?.invoke()
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isAudioDownloaded || isVideoDownloaded) Icons.Rounded.Check else Icons.Rounded.Download,
+                        contentDescription = if (isAudioDownloaded || isVideoDownloaded) "Downloaded" else "Download Offline",
+                        tint = Color(0xFF111111),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }

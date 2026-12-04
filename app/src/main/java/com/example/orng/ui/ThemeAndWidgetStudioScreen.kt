@@ -708,7 +708,14 @@ fun ThemeAndWidgetStudioScreen(
                                         }
                                         .padding(12.dp)
                                 ) {
-                                    val rowInk = if (selected) Color(0xFF141218) else tokens.palette.ink
+                                    val rowInk = if (selected) {
+                                        com.example.ui.theme.AlbumArtPastelExtractor.ensureReadableInk(
+                                            Color(0xFF141218),
+                                            tokens.palette.cardHighlight
+                                        )
+                                    } else {
+                                        tokens.palette.ink
+                                    }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
