@@ -1,15 +1,33 @@
 package com.example.orng.online
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+
+enum class OfficialVideoTier(val badge: String) {
+    OFFICIAL_MV("OFFICIAL MV"),
+    PERFORMANCE("PERFORMANCE"),
+    OFFICIAL_VISUALIZER("OFFICIAL VISUALIZER"),
+    FALLBACK_ORIGINAL("VIDEO")
+}
+
+enum class OfficialAudioTier(val badge: String) {
+    TOPIC_ART_TRACK("OFFICIAL AUDIO"),
+    OFFICIAL_AUDIO("OFFICIAL AUDIO"),
+    STUDIO_AUDIO("STUDIO AUDIO"),
+    FALLBACK_ORIGINAL("AUDIO")
+}
 
 data class OfficialTrackMetadata(
     val title: String,
@@ -19,64 +37,76 @@ data class OfficialTrackMetadata(
     val releaseYear: String = "",
     val genre: String = "",
     val isOfficialMatch: Boolean = false,
-    val sourceName: String = "YouTube"
+    val sourceName: String = "YouTube",
+    val confidenceScore: Int = 0
 )
 
 data class RoutedStreamCandidate(
     val item: YtMusicItem,
     val isOfficialAudioVersion: Boolean,
     val isOfficialVideoVersion: Boolean,
-    val qualityScore: Int
+    val qualityScore: Int,
+    val tierBadge: String = ""
+)
+
+data class DualRoutedStreamPair(
+    val audioCandidate: RoutedStreamCandidate,
+    val videoCandidate: RoutedStreamCandidate
 )
 
 /**
  * 3-Tier Official Studio Metadata Resolver:
- * 1. Aggressively strips YouTube video clutter (`(Official Music Video)`, `[4K]`, `Eurovision 2019 / Country`,
+ * 1. Strips YouTube video clutter (`(Official Music Video)`, `[4K]`, `Eurovision 2019 / Country`,
  *    `feat.`, `VEVO`, `- Topic`, `| ...`) into clean studio search queries.
- * 2. Races/chains iTunes Search API (1000x1000 square cover) -> Deezer API (`cover_xl`) ->
- *    Fallback cleaned query without parentheticals/featured artists so tracks ALWAYS get
- *    official square album art and clean metadata instead of raw 16:9 YouTube thumbnails.
+ * 2. Queries iTunes Search API (1000x1000 square cover) and Deezer API (`cover_xl`) in parallel
+ *    with diacritic-normalized token scoring and TTL caching so tracks consistently receive
+ *    official square album art and clean studio metadata instead of 16:9 YouTube thumbnails.
  */
 object YouTubeOfficialMetadataResolver {
 
-    private val cache = ConcurrentHashMap<String, OfficialTrackMetadata>()
+    private const val CACHE_TTL_MS = 30 * 60 * 1000L
+    private const val MAX_CACHE_ENTRIES = 400
+
+    private val cache = ConcurrentHashMap<String, Pair<Long, OfficialTrackMetadata>>()
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS)
             .callTimeout(7, TimeUnit.SECONDS)
-            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
             .build()
     }
 
     private val noiseBracketRegex = Regex(
-        """(?i)[\(\[\{]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric(?:s)?\s*video|visualizer|mv|m/v|performance(?:\s*video)?|live(?:\s*performance)?|stage|hd|4k|8k|hd\s*remaster)|lyric(?:s)?|audio\s*only|music\s*video|m/v|mv|hq|hd|4k|visualizer|color\s*coded(?:\s*lyrics)?|eng\s*sub|full\s*ver\.?|topic|eurovision[^)\]\}]*|junior\s*eurovision[^)\]\}]*|national\s*final[^)\]\}]*|live\s+at[^)\]\}]*)\s*[\)\]\}]"""
+        """(?i)[\(\[\{]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric(?:s)?\s*video|visuali[sz]er|mv|m/v|performance(?:\s*video)?|live(?:\s*performance)?|stage|hd|4k|8k|hd\s*remaster|video\s*clip)|lyric(?:s)?|audio\s*only|music\s*video|m/v|mv|hq|hd|4k|visuali[sz]er|color\s*coded(?:\s*lyrics)?|eng\s*sub|full\s*ver\.?|topic|eurovision[^)\]\}]*|junior\s*eurovision[^)\]\}]*|national\s*final[^)\]\}]*|live\s+at[^)\]\}]*|live\s+from[^)\]\}]*)\s*[\)\]\}]"""
     )
     private val trailingNoiseRegex = Regex(
-        """(?i)\s*(?:\||//|—|–|-)\s*(?:official\s*(?:music\s*)?(?:video|audio|mv|m/v|lyric(?:s)?|performance)|lyric(?:s)?|hd|4k|eurovision.*|junior\s*eurovision.*).*$"""
+        """(?i)\s*(?:\||//|—|–|-)\s*(?:official\s*(?:music\s*)?(?:video|audio|mv|m/v|lyric(?:s)?|performance|visuali[sz]er)|lyric(?:s)?|hd|4k|eurovision.*|junior\s*eurovision.*|colors\s*show.*|the\s*first\s*take.*).*$"""
     )
     private val featRegex = Regex("""(?i)\s*[\(\[]?\s*(?:feat\.?|ft\.?|featuring|with|x)\s+[^)\]]+[\)\]]?""")
     private val yearSlashRegex = Regex("""(?i)\b(?:19|20)\d{2}\s*/\s*[a-z\s]+""")
 
+    fun clearCache() {
+        cache.clear()
+    }
+
     fun cleanYouTubeTitleAndArtist(rawTitle: String, rawChannel: String): Pair<String, String> {
         val cleanedChannel = rawChannel
             .trim()
-            .removeSuffix(" - Topic")
-            .removeSuffix("VEVO")
-            .removeSuffix("Official")
-            .removeSuffix("Music")
+            .replace(Regex("""(?i)\s*-\s*topic$"""), "")
+            .replace(Regex("""(?i)vevo$"""), "")
+            .replace(Regex("""(?i)\s+official$"""), "")
             .replace(Regex("""(?i)\s*-\s*official.*$"""), "")
             .trim()
 
-        var title = rawTitle
+        val title = rawTitle
             .replace(noiseBracketRegex, " ")
             .replace(trailingNoiseRegex, "")
             .replace(yearSlashRegex, " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
 
-        // Split "Artist - Song Title" format if present in the YouTube title
         val dashSplit = Regex("""\s+[-–—]\s+""").split(title, limit = 2)
         return if (dashSplit.size == 2 && dashSplit[0].length in 2..48 && dashSplit[1].length >= 2) {
             val parsedArtist = dashSplit[0].trim()
@@ -100,35 +130,68 @@ object YouTubeOfficialMetadataResolver {
         rawChannel: String,
         fallbackThumbnailUrl: String
     ): OfficialTrackMetadata = withContext(Dispatchers.IO) {
-        val cacheKey = videoId.ifBlank { "${rawTitle.lowercase(Locale.US)}|${rawChannel.lowercase(Locale.US)}" }
-        cache[cacheKey]?.let { return@withContext it }
+        val cacheKey = videoId.ifBlank { "${normalizeText(rawTitle)}|${normalizeText(rawChannel)}" }
+        val now = System.currentTimeMillis()
+        cache[cacheKey]?.let { (ts, cached) ->
+            if (now - ts < CACHE_TTL_MS) return@withContext cached
+        }
 
         val (cleanTitle, cleanArtist) = cleanYouTubeTitleAndArtist(rawTitle, rawChannel)
-        val primaryQuery = "$cleanArtist $cleanTitle".trim()
+        val primaryQuery = listOf(cleanArtist, cleanTitle)
+            .filter { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
+            .joinToString(" ")
+            .trim()
         val simplifiedTitle = stripFeaturedForRetry(cleanTitle)
         val simplifiedArtist = stripFeaturedForRetry(cleanArtist)
-        val secondaryQuery = "$simplifiedArtist $simplifiedTitle".trim()
+        val secondaryQuery = listOf(simplifiedArtist, simplifiedTitle)
+            .filter { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
+            .joinToString(" ")
+            .trim()
 
-        val resolved = fetchFromItunes(primaryQuery, cleanTitle, cleanArtist)
-            ?: fetchFromDeezer(primaryQuery, cleanTitle, cleanArtist)
+        // Race iTunes & Deezer in parallel on the primary query first
+        val primaryBest = searchParallelProviders(primaryQuery, cleanTitle, cleanArtist)
+
+        val resolved = primaryBest
             ?: (if (secondaryQuery != primaryQuery && secondaryQuery.length >= 3) {
-                fetchFromItunes(secondaryQuery, simplifiedTitle, simplifiedArtist)
-                    ?: fetchFromDeezer(secondaryQuery, simplifiedTitle, simplifiedArtist)
+                searchParallelProviders(secondaryQuery, simplifiedTitle, simplifiedArtist)
             } else null)
-            ?: (if (simplifiedTitle.length >= 3) {
+            ?: (if (simplifiedTitle.length >= 3 && simplifiedTitle != secondaryQuery) {
                 fetchFromItunes(simplifiedTitle, simplifiedTitle, simplifiedArtist)
+                    ?: fetchFromDeezer(simplifiedTitle, simplifiedTitle, simplifiedArtist)
             } else null)
             ?: OfficialTrackMetadata(
-                title = cleanTitle,
-                artist = cleanArtist,
+                title = cleanTitle.ifBlank { rawTitle.trim() },
+                artist = cleanArtist.ifBlank { "YouTube Music" },
                 album = "YouTube Music",
                 artworkUrl = upgradeYouTubeThumbnailToSquareHint(fallbackThumbnailUrl),
                 isOfficialMatch = false,
-                sourceName = "YouTube"
+                sourceName = "YouTube",
+                confidenceScore = 0
             )
 
-        cache[cacheKey] = resolved
+        if (cache.size >= MAX_CACHE_ENTRIES) {
+            cache.keys.take(80).forEach { cache.remove(it) }
+        }
+        cache[cacheKey] = now to resolved
         resolved
+    }
+
+    private suspend fun searchParallelProviders(
+        query: String,
+        expectedTitle: String,
+        expectedArtist: String
+    ): OfficialTrackMetadata? = coroutineScope {
+        if (query.isBlank()) return@coroutineScope null
+        val itunesDef = async { fetchFromItunes(query, expectedTitle, expectedArtist) }
+        val deezerDef = async { fetchFromDeezer(query, expectedTitle, expectedArtist) }
+        val itunesRes = itunesDef.await()
+        val deezerRes = deezerDef.await()
+        when {
+            itunesRes != null && deezerRes != null ->
+                if (itunesRes.confidenceScore >= deezerRes.confidenceScore) itunesRes else deezerRes
+            itunesRes != null -> itunesRes
+            else -> deezerRes
+        }
     }
 
     private fun upgradeYouTubeThumbnailToSquareHint(url: String): String {
@@ -145,10 +208,10 @@ object YouTubeOfficialMetadataResolver {
     ): OfficialTrackMetadata? = runCatching {
         if (query.isBlank()) return@runCatching null
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = "https://itunes.apple.com/search?term=$encoded&media=music&entity=song&limit=6"
+        val url = "https://itunes.apple.com/search?term=$encoded&media=music&entity=song&limit=8"
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "BOUNZE/2.9 (Android)")
+            .header("User-Agent", "BOUNZE/3.0 (Android)")
             .get()
             .build()
 
@@ -173,7 +236,7 @@ object YouTubeOfficialMetadataResolver {
                 }
             }
 
-            if (bestScore < 4) return@runCatching null
+            if (bestScore < 6) return@runCatching null
             val chosen = bestObj ?: return@runCatching null
             val art100 = chosen.optString("artworkUrl100")
             val artHighRes = art100
@@ -189,7 +252,8 @@ object YouTubeOfficialMetadataResolver {
                 releaseYear = chosen.optString("releaseDate").take(4),
                 genre = chosen.optString("primaryGenreName"),
                 isOfficialMatch = true,
-                sourceName = "iTunes"
+                sourceName = "iTunes",
+                confidenceScore = bestScore
             )
         }
     }.getOrNull()
@@ -201,10 +265,10 @@ object YouTubeOfficialMetadataResolver {
     ): OfficialTrackMetadata? = runCatching {
         if (query.isBlank()) return@runCatching null
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = "https://api.deezer.com/search?q=$encoded&limit=6"
+        val url = "https://api.deezer.com/search?q=$encoded&limit=8"
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "BOUNZE/2.9 (Android)")
+            .header("User-Agent", "BOUNZE/3.0 (Android)")
             .get()
             .build()
 
@@ -228,7 +292,7 @@ object YouTubeOfficialMetadataResolver {
                 }
             }
 
-            if (bestScore < 4) return@runCatching null
+            if (bestScore < 6) return@runCatching null
             val chosen = bestObj ?: return@runCatching null
             val albumObj = chosen.optJSONObject("album")
             val artistObj = chosen.optJSONObject("artist")
@@ -242,10 +306,28 @@ object YouTubeOfficialMetadataResolver {
                 album = albumObj?.optString("title").orEmpty().ifBlank { "Single" },
                 artworkUrl = cover,
                 isOfficialMatch = true,
-                sourceName = "Deezer"
+                sourceName = "Deezer",
+                confidenceScore = bestScore
             )
         }
     }.getOrNull()
+
+    internal fun normalizeText(input: String): String {
+        val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
+        return decomposed
+            .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            .lowercase(Locale.US)
+            .replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+    }
+
+    internal fun tokenOverlap(expectedNorm: String, candidateNorm: String): Float {
+        val tokens = expectedNorm.split(" ").filter { it.length >= 2 }
+        if (tokens.isEmpty()) return 0f
+        val hits = tokens.count { candidateNorm.contains(it) }
+        return hits.toFloat() / tokens.size.toFloat()
+    }
 
     private fun matchScore(
         candidateTitle: String,
@@ -253,127 +335,550 @@ object YouTubeOfficialMetadataResolver {
         expectedTitle: String,
         expectedArtist: String
     ): Int {
-        val ct = candidateTitle.lowercase(Locale.US).trim()
-        val ca = candidateArtist.lowercase(Locale.US).trim()
-        val et = expectedTitle.lowercase(Locale.US).trim()
-        val ea = expectedArtist.lowercase(Locale.US).trim()
+        val ct = normalizeText(candidateTitle)
+        val ca = normalizeText(candidateArtist)
+        val et = normalizeText(expectedTitle)
+        val ea = normalizeText(expectedArtist)
         var score = 0
-        if (ct == et) score += 12
-        else if (ct.contains(et) || et.contains(ct)) score += 7
+
+        if (ct == et && et.isNotBlank()) score += 16
+        else if (et.isNotBlank() && (ct.contains(et) || et.contains(ct))) score += 10
+        else score += (tokenOverlap(et, ct) * 8f).toInt()
+
         if (ea.isNotBlank() && ea != "youtube music") {
-            if (ca == ea) score += 10
-            else if (ca.contains(ea) || ea.contains(ca)) score += 5
+            if (ca == ea) score += 12
+            else if (ca.contains(ea) || ea.contains(ca)) score += 7
+            else score += (tokenOverlap(ea, ca) * 5f).toInt()
+        }
+
+        val rawLow = candidateTitle.lowercase(Locale.US)
+        if (rawLow.contains("karaoke") || rawLow.contains("tribute") || rawLow.contains("lullaby") || rawLow.contains("instrumental cover")) {
+            score -= 14
         }
         return score
     }
 }
 
 /**
- * Dual-Version Official Stream Router:
- * - In AUDIO mode: Automatically prefers the clean **Official Audio / Topic / Studio** version
- *   (no music-video intro skits, no crowd noise, highest stereo bitrate).
- * - In VIDEO mode: Automatically prefers the **Official Music Video / Official M/V / Performance Video**
- *   for that exact track so switching from Audio -> Video always plays the real official video!
+ * Dual-Version Official Stream Router (Strict Audio vs. Video Separation):
+ *
+ * - **AUDIO MODE (`resolveBestOfficialAudioItem`)**:
+ *   Strictly targets clean studio masters (**YouTube Music "- Topic" Art Tracks -> Official Audio**).
+ *   Rejects music videos, live performances, MV skits, covers, reactions, and slowed/reverb edits.
+ *
+ * - **VIDEO MODE (`resolveBestOfficialVideoItem`)**:
+ *   Runs a strict 3-tier waterfall so switching from Audio -> Video NEVER shows static album covers:
+ *     Tier 1: **Official Music Video** (`Official Music Video`, `Official M/V`, `Official Video`)
+ *     Tier 2: **Official Performance Video** (`Performance Video`, `Live Performance`, `The First Take`, `COLORS`, `Stage`)
+ *     Tier 3: **Official Visualizer** (STRICTLY from the official artist / VEVO / label channel only)
  */
 object YouTubeStreamVersionRouter {
 
-    private val audioVersionCache = ConcurrentHashMap<String, YtMusicItem>()
-    private val videoVersionCache = ConcurrentHashMap<String, YtMusicItem>()
+    private val audioVersionCache = ConcurrentHashMap<String, RoutedStreamCandidate>()
+    private val videoVersionCache = ConcurrentHashMap<String, RoutedStreamCandidate>()
+
+    private val commonRejectKeywords = listOf(
+        "lyric video",
+        "lyrics video",
+        "color coded",
+        "han/rom/eng",
+        "kan/rom/eng",
+        "slowed",
+        "reverb",
+        "nightcore",
+        "sped up",
+        "8d audio",
+        "karaoke",
+        "instrumental",
+        "type beat",
+        "reaction",
+        "reacts to",
+        "cover by",
+        "piano cover",
+        "guitar cover",
+        "drum cover",
+        "dance cover",
+        "tutorial",
+        "teaser",
+        "trailer",
+        "behind the scenes",
+        "making of",
+        "interview",
+        "unboxing",
+        "full album",
+        "1 hour",
+        "loop"
+    )
+
+    private val audioRejectKeywords = commonRejectKeywords + listOf(
+        "official music video",
+        "official video",
+        "music video",
+        "official m/v",
+        "official mv",
+        " m/v",
+        "(m/v)",
+        "[m/v]",
+        " mv",
+        "(mv)",
+        "[mv]",
+        "live performance",
+        "performance video",
+        "live at",
+        "live from",
+        "concert",
+        "fancam",
+        "stage mix",
+        "choreography",
+        "dance practice",
+        "visualizer",
+        "visualiser"
+    )
+
+    private val videoRejectKeywords = commonRejectKeywords + listOf(
+        "official audio",
+        "audio only",
+        "(audio)",
+        "[audio]",
+        "auto-generated by youtube",
+        "provided to youtube by"
+    )
+
+    private val mvKeywords = listOf(
+        "official music video",
+        "official video",
+        "official m/v",
+        "official mv",
+        "music video",
+        " m/v",
+        "(m/v)",
+        "[m/v]",
+        " mv",
+        "(mv)",
+        "[mv]"
+    )
+
+    private val performanceKeywords = listOf(
+        "official performance",
+        "performance video",
+        "live performance",
+        "official live",
+        "live session",
+        "studio live",
+        "live from",
+        "live at",
+        "stage mix",
+        "special clip",
+        "choreography video",
+        "dance practice",
+        "tiny desk",
+        "vevo live",
+        "the first take",
+        "it's live",
+        "colors show",
+        "open mic"
+    )
+
+    private val visualizerKeywords = listOf(
+        "official visualizer",
+        "official visualiser",
+        "visualizer",
+        "visualiser",
+        "official canvas"
+    )
+
+    private val trustedOfficialLabelChannels = listOf(
+        "vevo",
+        "hybe labels",
+        "smtown",
+        "jyp entertainment",
+        "yg entertainment",
+        "starship",
+        "cube entertainment",
+        "1thek",
+        "stone music entertainment",
+        "warner records",
+        "atlantic records",
+        "republic records",
+        "columbia records",
+        "interscope",
+        "universal music",
+        "sony music",
+        "rca records",
+        "capitol records",
+        "avex",
+        "toho animation",
+        "king records",
+        "eurovision song contest",
+        "junior eurovision song contest",
+        "colors",
+        "the first take",
+        "npr music",
+        "genius",
+        "bbc radio 1"
+    )
+
+    fun clearCache() {
+        audioVersionCache.clear()
+        videoVersionCache.clear()
+    }
+
+    suspend fun resolveDualStreamPair(
+        sourceItem: YtMusicItem,
+        officialMeta: OfficialTrackMetadata? = null
+    ): DualRoutedStreamPair = coroutineScope {
+        val audioDef = async { resolveDetailedAudioCandidate(sourceItem, officialMeta) }
+        val videoDef = async { resolveDetailedVideoCandidate(sourceItem, officialMeta) }
+        DualRoutedStreamPair(audioDef.await(), videoDef.await())
+    }
 
     suspend fun resolveBestOfficialAudioItem(
         sourceItem: YtMusicItem,
         officialMeta: OfficialTrackMetadata? = null
-    ): YtMusicItem = withContext(Dispatchers.IO) {
-        val title = officialMeta?.title?.takeIf { it.isNotBlank() } ?: sourceItem.title
-        val artist = officialMeta?.artist?.takeIf { it.isNotBlank() } ?: sourceItem.artist
-        val cacheKey = "${artist.lowercase(Locale.US)}|${title.lowercase(Locale.US)}"
-        audioVersionCache[cacheKey]?.let { return@withContext it }
-
-        // If source is already a clean Topic / Official Audio item, keep it immediately
-        if (scoreAudioCandidate(sourceItem, title, artist) >= 16) {
-            audioVersionCache[cacheKey] = sourceItem
-            return@withContext sourceItem
-        }
-
-        val candidates = runCatching {
-            YouTubeMusicService.searchMusic("$artist $title official audio", videosOnly = false)
-        }.getOrDefault(emptyList())
-
-        val best = candidates
-            .filter { it.videoId.isNotBlank() }
-            .maxByOrNull { scoreAudioCandidate(it, title, artist) }
-
-        val chosen = if (best != null && scoreAudioCandidate(best, title, artist) > scoreAudioCandidate(sourceItem, title, artist)) {
-            best
-        } else {
-            sourceItem
-        }
-        audioVersionCache[cacheKey] = chosen
-        chosen
-    }
+    ): YtMusicItem = resolveDetailedAudioCandidate(sourceItem, officialMeta).item
 
     suspend fun resolveBestOfficialVideoItem(
         sourceItem: YtMusicItem,
         officialMeta: OfficialTrackMetadata? = null
-    ): YtMusicItem = withContext(Dispatchers.IO) {
-        val title = officialMeta?.title?.takeIf { it.isNotBlank() } ?: sourceItem.title
-        val artist = officialMeta?.artist?.takeIf { it.isNotBlank() } ?: sourceItem.artist
-        val cacheKey = "${artist.lowercase(Locale.US)}|${title.lowercase(Locale.US)}"
-        videoVersionCache[cacheKey]?.let { return@withContext it }
+    ): YtMusicItem = resolveDetailedVideoCandidate(sourceItem, officialMeta).item
 
-        if (scoreVideoCandidate(sourceItem, title, artist) >= 16) {
-            videoVersionCache[cacheKey] = sourceItem
-            return@withContext sourceItem
+    suspend fun resolveDetailedAudioCandidate(
+        sourceItem: YtMusicItem,
+        officialMeta: OfficialTrackMetadata? = null
+    ): RoutedStreamCandidate = withContext(Dispatchers.IO) {
+        val (cleanedTitle, cleanedArtist) = YouTubeOfficialMetadataResolver.cleanYouTubeTitleAndArtist(
+            officialMeta?.title?.takeIf { it.isNotBlank() } ?: sourceItem.title,
+            officialMeta?.artist?.takeIf { it.isNotBlank() } ?: sourceItem.artist
+        )
+        val cacheKey = "${YouTubeOfficialMetadataResolver.normalizeText(cleanedArtist)}|${YouTubeOfficialMetadataResolver.normalizeText(cleanedTitle)}"
+        audioVersionCache[cacheKey]?.let { return@withContext it }
+
+        val sourceScore = scoreAudioCandidate(sourceItem, cleanedTitle, cleanedArtist, sourceItem.durationSec)
+        if (isTopicChannel(sourceItem.artist) && !looksLikeVideoTitle(sourceItem.title) && sourceScore >= 55) {
+            return@withContext RoutedStreamCandidate(
+                item = sourceItem.copy(isVideo = false),
+                isOfficialAudioVersion = true,
+                isOfficialVideoVersion = false,
+                qualityScore = sourceScore,
+                tierBadge = OfficialAudioTier.TOPIC_ART_TRACK.badge
+            ).also { audioVersionCache[cacheKey] = it }
         }
 
-        val candidates = runCatching {
-            YouTubeMusicService.searchMusic("$artist $title official music video", videosOnly = true)
-        }.getOrDefault(emptyList())
+        val baseQuery = listOf(cleanedArtist, cleanedTitle)
+            .filter { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
+            .joinToString(" ")
 
-        val best = candidates
-            .filter { it.videoId.isNotBlank() }
-            .maxByOrNull { scoreVideoCandidate(it, title, artist) }
-
-        val chosen = if (best != null && scoreVideoCandidate(best, title, artist) >= 6) {
-            best.copy(isVideo = true)
+        // 1. Search YouTube Music catalog (prioritizes "- Topic" Art Tracks)
+        val catalogHits = safeSearch(baseQuery, videosOnly = false)
+        // 2. Explicit "official audio" fallback search
+        val explicitHits = if (catalogHits.none { isTopicChannel(it.artist) }) {
+            safeSearch("$baseQuery official audio", videosOnly = false)
         } else {
-            sourceItem.copy(isVideo = true)
+            emptyList()
         }
-        videoVersionCache[cacheKey] = chosen
+
+        val pool = (catalogHits + explicitHits).distinctBy { it.videoId }.filter { it.videoId.isNotBlank() }
+        var bestItem: YtMusicItem? = null
+        var bestScore = Int.MIN_VALUE
+
+        for (cand in pool) {
+            val s = scoreAudioCandidate(cand, cleanedTitle, cleanedArtist, sourceItem.durationSec)
+            if (s > bestScore) {
+                bestScore = s
+                bestItem = cand
+            }
+        }
+
+        val chosen = if (bestItem != null && bestScore >= 55 && bestScore > sourceScore) {
+            val tier = when {
+                isTopicChannel(bestItem.artist) -> OfficialAudioTier.TOPIC_ART_TRACK
+                bestItem.title.lowercase(Locale.US).contains("official audio") -> OfficialAudioTier.OFFICIAL_AUDIO
+                else -> OfficialAudioTier.STUDIO_AUDIO
+            }
+            RoutedStreamCandidate(
+                item = bestItem.copy(isVideo = false),
+                isOfficialAudioVersion = true,
+                isOfficialVideoVersion = false,
+                qualityScore = bestScore,
+                tierBadge = tier.badge
+            )
+        } else {
+            RoutedStreamCandidate(
+                item = sourceItem.copy(isVideo = false),
+                isOfficialAudioVersion = sourceScore >= 45,
+                isOfficialVideoVersion = false,
+                qualityScore = sourceScore.coerceAtLeast(0),
+                tierBadge = if (sourceScore >= 45) OfficialAudioTier.OFFICIAL_AUDIO.badge else OfficialAudioTier.FALLBACK_ORIGINAL.badge
+            )
+        }
+
+        audioVersionCache[cacheKey] = chosen
         chosen
     }
 
-    private fun scoreAudioCandidate(item: YtMusicItem, expectedTitle: String, expectedArtist: String): Int {
-        val t = item.title.lowercase(Locale.US)
-        val a = item.artist.lowercase(Locale.US)
-        val et = expectedTitle.lowercase(Locale.US)
-        val ea = expectedArtist.lowercase(Locale.US)
-        var score = 0
-        if (t.contains(et) || et.contains(t)) score += 6
-        if (ea.isNotBlank() && (a.contains(ea) || t.contains(ea))) score += 5
-        if (a.endsWith("- topic") || !item.isVideo) score += 10
-        if (t.contains("official audio") || t.contains("audio")) score += 8
-        if (t.contains("official music video") || t.contains("m/v") || t.contains(" mv")) score -= 6
-        if (t.contains("live") || t.contains("concert") || t.contains("reaction") || t.contains("cover")) score -= 10
-        if (t.contains("slowed") || t.contains("sped up") || t.contains("nightcore") || t.contains("8d")) score -= 12
+    suspend fun resolveDetailedVideoCandidate(
+        sourceItem: YtMusicItem,
+        officialMeta: OfficialTrackMetadata? = null
+    ): RoutedStreamCandidate = withContext(Dispatchers.IO) {
+        val (cleanedTitle, cleanedArtist) = YouTubeOfficialMetadataResolver.cleanYouTubeTitleAndArtist(
+            officialMeta?.title?.takeIf { it.isNotBlank() } ?: sourceItem.title,
+            officialMeta?.artist?.takeIf { it.isNotBlank() } ?: sourceItem.artist
+        )
+        val cacheKey = "${YouTubeOfficialMetadataResolver.normalizeText(cleanedArtist)}|${YouTubeOfficialMetadataResolver.normalizeText(cleanedTitle)}|${sourceItem.videoId}"
+        videoVersionCache[cacheKey]?.let { return@withContext it }
+
+        // If sourceItem is ALREADY a genuine Official MV (and NOT a Topic Art Track), keep it immediately
+        val sourceMvScore = scoreVideoCandidateForTier(
+            item = sourceItem,
+            expectedTitle = cleanedTitle,
+            expectedArtist = cleanedArtist,
+            targetDurationSec = sourceItem.durationSec,
+            tier = OfficialVideoTier.OFFICIAL_MV,
+            requireStrictArtistOfficial = false
+        )
+        if (sourceMvScore >= 70) {
+            return@withContext RoutedStreamCandidate(
+                item = sourceItem.copy(isVideo = true),
+                isOfficialAudioVersion = false,
+                isOfficialVideoVersion = true,
+                qualityScore = sourceMvScore,
+                tierBadge = OfficialVideoTier.OFFICIAL_MV.badge
+            ).also { videoVersionCache[cacheKey] = it }
+        }
+
+        val baseQuery = listOf(cleanedArtist, cleanedTitle)
+            .filter { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
+            .joinToString(" ")
+
+        // TIER 1: Official Music Video
+        val mvHits = safeSearch("$baseQuery official music video", videosOnly = true)
+        pickBestVideoForTier(
+            candidates = mvHits,
+            expectedTitle = cleanedTitle,
+            expectedArtist = cleanedArtist,
+            targetDurationSec = sourceItem.durationSec,
+            excludeVideoId = sourceItem.videoId,
+            tier = OfficialVideoTier.OFFICIAL_MV,
+            requireStrictArtistOfficial = false
+        )?.let { winner ->
+            videoVersionCache[cacheKey] = winner
+            return@withContext winner
+        }
+
+        // TIER 2: Official Performance Video (Live Performance / Stage / First Take / COLORS)
+        val perfHits = safeSearch("$baseQuery official live performance video", videosOnly = true)
+        pickBestVideoForTier(
+            candidates = perfHits,
+            expectedTitle = cleanedTitle,
+            expectedArtist = cleanedArtist,
+            targetDurationSec = sourceItem.durationSec,
+            excludeVideoId = sourceItem.videoId,
+            tier = OfficialVideoTier.PERFORMANCE,
+            requireStrictArtistOfficial = false
+        )?.let { winner ->
+            videoVersionCache[cacheKey] = winner
+            return@withContext winner
+        }
+
+        // TIER 3: Official Visualizer (STRICTLY from the official artist / VEVO / label channel)
+        val visHits = safeSearch("$baseQuery official visualizer", videosOnly = true)
+        pickBestVideoForTier(
+            candidates = visHits,
+            expectedTitle = cleanedTitle,
+            expectedArtist = cleanedArtist,
+            targetDurationSec = sourceItem.durationSec,
+            excludeVideoId = sourceItem.videoId,
+            tier = OfficialVideoTier.OFFICIAL_VISUALIZER,
+            requireStrictArtistOfficial = true
+        )?.let { winner ->
+            videoVersionCache[cacheKey] = winner
+            return@withContext winner
+        }
+
+        // Fallback if no MV, performance, or artist-official visualizer exists
+        RoutedStreamCandidate(
+            item = sourceItem.copy(isVideo = true),
+            isOfficialAudioVersion = false,
+            isOfficialVideoVersion = false,
+            qualityScore = 0,
+            tierBadge = OfficialVideoTier.FALLBACK_ORIGINAL.badge
+        ).also { videoVersionCache[cacheKey] = it }
+    }
+
+    private suspend fun safeSearch(query: String, videosOnly: Boolean): List<YtMusicItem> {
+        if (query.isBlank()) return emptyList()
+        return runCatching {
+            YouTubeMusicService.searchMusic(query, videosOnly = videosOnly)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun pickBestVideoForTier(
+        candidates: List<YtMusicItem>,
+        expectedTitle: String,
+        expectedArtist: String,
+        targetDurationSec: Long,
+        excludeVideoId: String,
+        tier: OfficialVideoTier,
+        requireStrictArtistOfficial: Boolean
+    ): RoutedStreamCandidate? {
+        var bestItem: YtMusicItem? = null
+        var bestScore = Int.MIN_VALUE
+
+        for (cand in candidates.take(15)) {
+            if (cand.videoId.isBlank() || cand.videoId == excludeVideoId) continue
+            val s = scoreVideoCandidateForTier(
+                item = cand,
+                expectedTitle = expectedTitle,
+                expectedArtist = expectedArtist,
+                targetDurationSec = targetDurationSec,
+                tier = tier,
+                requireStrictArtistOfficial = requireStrictArtistOfficial
+            )
+            if (s > bestScore) {
+                bestScore = s
+                bestItem = cand
+            }
+        }
+
+        val minThreshold = if (requireStrictArtistOfficial) 60 else 55
+        val chosen = bestItem ?: return null
+        if (bestScore < minThreshold) return null
+
+        return RoutedStreamCandidate(
+            item = chosen.copy(isVideo = true),
+            isOfficialAudioVersion = false,
+            isOfficialVideoVersion = true,
+            qualityScore = bestScore,
+            tierBadge = tier.badge
+        )
+    }
+
+    private fun scoreAudioCandidate(
+        item: YtMusicItem,
+        expectedTitle: String,
+        expectedArtist: String,
+        targetDurationSec: Long
+    ): Int {
+        val rawTitleLow = item.title.lowercase(Locale.US)
+        val rawArtistLow = item.artist.lowercase(Locale.US)
+        if (audioRejectKeywords.any { rawTitleLow.contains(it) }) return -100
+
+        val normTitle = YouTubeOfficialMetadataResolver.normalizeText(item.title)
+        val normExpectedTitle = YouTubeOfficialMetadataResolver.normalizeText(expectedTitle)
+        val titleRatio = YouTubeOfficialMetadataResolver.tokenOverlap(normExpectedTitle, normTitle)
+        if (titleRatio < 0.55f) return -80
+
+        val normArtist = YouTubeOfficialMetadataResolver.normalizeText(
+            item.artist.replace(" - Topic", "", ignoreCase = true).replace("VEVO", "", ignoreCase = true)
+        )
+        val normExpectedArtist = YouTubeOfficialMetadataResolver.normalizeText(expectedArtist)
+        val isArtistMatch = normExpectedArtist.isNotBlank() &&
+            (normArtist.contains(normExpectedArtist) ||
+                normExpectedArtist.contains(normArtist) ||
+                YouTubeOfficialMetadataResolver.tokenOverlap(normExpectedArtist, normArtist) >= 0.5f)
+        val isTrustedLabel = trustedOfficialLabelChannels.any { rawArtistLow.contains(it) }
+
+        var score = (titleRatio * 42f).toInt()
+        if (isTopicChannel(item.artist)) score += 52
+        else if (rawTitleLow.contains("official audio") || rawTitleLow.contains("(audio)") || rawTitleLow.contains("[audio]")) score += 42
+        else if (!item.isVideo) score += 22
+
+        if (isArtistMatch) score += 26
+        else if (isTrustedLabel) score += 16
+        else if (normExpectedArtist.isNotBlank() && YouTubeOfficialMetadataResolver.tokenOverlap(normExpectedArtist, normTitle) >= 0.5f) score += 10
+        else score -= 24
+
+        if (targetDurationSec > 30L && item.durationSec > 0L) {
+            val diff = abs(item.durationSec - targetDurationSec)
+            when {
+                diff <= 10L -> score += 18
+                diff <= 30L -> score += 8
+                diff > 150L -> score -= 35
+            }
+        }
         return score
     }
 
-    private fun scoreVideoCandidate(item: YtMusicItem, expectedTitle: String, expectedArtist: String): Int {
-        val t = item.title.lowercase(Locale.US)
-        val a = item.artist.lowercase(Locale.US)
-        val et = expectedTitle.lowercase(Locale.US)
-        val ea = expectedArtist.lowercase(Locale.US)
-        var score = 0
-        if (t.contains(et) || et.contains(t)) score += 6
-        if (ea.isNotBlank() && (a.contains(ea) || t.contains(ea))) score += 5
-        if (t.contains("official music video") || t.contains("official m/v") || t.contains("official mv")) score += 14
-        else if (t.contains("official video") || t.contains("music video")) score += 11
-        else if (t.contains("performance video") || t.contains("live performance") || t.contains("stage")) score += 9
-        else if (t.contains("visualizer")) score += 5
-        if (a.endsWith("- topic")) score -= 12
-        if (t.contains("official audio") || t.contains("audio only")) score -= 10
-        if (t.contains("reaction") || t.contains("tutorial") || t.contains("karaoke")) score -= 14
+    private fun scoreVideoCandidateForTier(
+        item: YtMusicItem,
+        expectedTitle: String,
+        expectedArtist: String,
+        targetDurationSec: Long,
+        tier: OfficialVideoTier,
+        requireStrictArtistOfficial: Boolean
+    ): Int {
+        val rawTitleLow = item.title.lowercase(Locale.US)
+        val rawArtistLow = item.artist.lowercase(Locale.US)
+
+        // Never allow "- Topic" album-cover Art Tracks or audio-only uploads in Video mode
+        if (isTopicChannel(item.artist)) return -120
+        if (videoRejectKeywords.any { rawTitleLow.contains(it) }) return -100
+
+        val normTitle = YouTubeOfficialMetadataResolver.normalizeText(item.title)
+        val normExpectedTitle = YouTubeOfficialMetadataResolver.normalizeText(expectedTitle)
+        val titleRatio = YouTubeOfficialMetadataResolver.tokenOverlap(normExpectedTitle, normTitle)
+        if (titleRatio < 0.55f) return -80
+
+        val normArtist = YouTubeOfficialMetadataResolver.normalizeText(
+            item.artist.replace("VEVO", "", ignoreCase = true)
+        )
+        val normExpectedArtist = YouTubeOfficialMetadataResolver.normalizeText(expectedArtist)
+        val isArtistChannelMatch = normExpectedArtist.isNotBlank() &&
+            (normArtist.contains(normExpectedArtist) ||
+                normExpectedArtist.contains(normArtist) ||
+                YouTubeOfficialMetadataResolver.tokenOverlap(normExpectedArtist, normArtist) >= 0.5f)
+        val isTrustedLabel = trustedOfficialLabelChannels.any { rawArtistLow.contains(it) }
+        val isOfficialChannel = isArtistChannelMatch || isTrustedLabel
+
+        // Strict requirement for Tier 3 (Official Visualizer): MUST be from official artist / VEVO / label
+        if (requireStrictArtistOfficial && !isOfficialChannel) return -100
+
+        val tierKeywords = when (tier) {
+            OfficialVideoTier.OFFICIAL_MV -> mvKeywords
+            OfficialVideoTier.PERFORMANCE -> performanceKeywords
+            OfficialVideoTier.OFFICIAL_VISUALIZER -> visualizerKeywords
+            OfficialVideoTier.FALLBACK_ORIGINAL -> emptyList()
+        }
+        if (tierKeywords.none { rawTitleLow.contains(it) }) return -90
+
+        // Prevent visualizers from winning Tier 1 (Official MV)
+        if (tier == OfficialVideoTier.OFFICIAL_MV && visualizerKeywords.any { rawTitleLow.contains(it) }) {
+            return -90
+        }
+
+        var score = (titleRatio * 40f).toInt()
+        if (isArtistChannelMatch) score += 44
+        else if (isTrustedLabel) score += 32
+        else if (normExpectedArtist.isNotBlank() && YouTubeOfficialMetadataResolver.tokenOverlap(normExpectedArtist, normTitle) >= 0.5f) score += 16
+        else score -= 28
+
+        if (rawTitleLow.contains("official")) score += 20
+        if (tier == OfficialVideoTier.OFFICIAL_MV &&
+            (rawTitleLow.contains("official music video") || rawTitleLow.contains("official m/v"))
+        ) {
+            score += 18
+        }
+
+        if (targetDurationSec > 30L && item.durationSec > 0L) {
+            val diff = abs(item.durationSec - targetDurationSec)
+            when {
+                diff <= 20L -> score += 16
+                diff <= 75L -> score += 8
+                diff > 240L -> score -= 35
+            }
+        }
         return score
+    }
+
+    private fun isTopicChannel(channel: String): Boolean {
+        val low = channel.lowercase(Locale.US).trim()
+        return low.endsWith("- topic") || low.contains(" - topic")
+    }
+
+    private fun looksLikeVideoTitle(title: String): Boolean {
+        val low = title.lowercase(Locale.US)
+        return mvKeywords.any { low.contains(it) } ||
+            performanceKeywords.any { low.contains(it) } ||
+            visualizerKeywords.any { low.contains(it) }
     }
 }
