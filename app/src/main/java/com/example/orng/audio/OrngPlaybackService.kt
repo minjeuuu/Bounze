@@ -41,7 +41,6 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -64,6 +63,7 @@ import com.example.R
 import com.example.orng.data.OrngPreferences
 import com.example.orng.data.parseFloatList
 import com.example.orng.online.ActiveNativePlayerCoordinator
+import com.example.orng.online.OkHttpStreamDataSource
 import com.example.orng.online.YouTubeChunkedDataSource
 import com.example.orng.widgets.WidgetSyncManager
 import com.example.ui.theme.OrngThemes
@@ -132,7 +132,7 @@ class OrngPlaybackService : MediaSessionService() {
         private const val HEARTBEAT_INTERVAL_MS = 2_500L
 
         private const val ARTWORK_TARGET_PX = 768
-        private const val ARTWORK_LRU_MAX = 6
+        private const val ARTWORK_LRU_MAX = 8
         private const val MAX_BINDER_ARTWORK_BYTES = 380_000
         private const val STREAM_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
@@ -414,18 +414,20 @@ class OrngPlaybackService : MediaSessionService() {
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
-            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES))
             .build()
 
-        val okHttpDataSourceFactory = OkHttpDataSource.Factory(streamOkHttpClient)
-            .setUserAgent(STREAM_USER_AGENT)
-            .setDefaultRequestProperties(
-                mapOf(
-                    "Icy-MetaData" to "1",
-                    "Accept" to "*/*",
-                    "Accept-Encoding" to "identity"
-                )
-            )
+        // Uses StreamUserAgentRegistry per-URL UA so googlevideo.com never rejects chunks with 403
+        val okHttpDataSourceFactory = OkHttpStreamDataSource.Factory(
+            httpClient = streamOkHttpClient,
+            userAgent = STREAM_USER_AGENT,
+            defaultHeaders = mapOf(
+                "Icy-MetaData" to "1",
+                "Accept" to "*/*",
+                "Accept-Encoding" to "identity"
+            ),
+            forceOverrideUserAgent = false
+        )
         val chunkedHttpFactory = YouTubeChunkedDataSource.Factory(okHttpDataSourceFactory)
         val dataSourceFactory = DefaultDataSource.Factory(this, chunkedHttpFactory)
 
@@ -433,9 +435,9 @@ class OrngPlaybackService : MediaSessionService() {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
                 val base = super.getRetryDelayMsFor(loadErrorInfo)
                 if (base == C.TIME_UNSET) {
-                    return (loadErrorInfo.errorCount * 750L).coerceAtMost(4_500L)
+                    return (loadErrorInfo.errorCount * 650L).coerceAtMost(4_000L)
                 }
-                return base.coerceAtMost(4_500L)
+                return base.coerceAtMost(4_000L)
             }
         }
 
@@ -943,9 +945,7 @@ class OrngPlaybackService : MediaSessionService() {
         val curSpeed = player.playbackParameters.speed
         val speedLabel = String.format(Locale.US, "%.2gx", curSpeed)
 
-        val karaokeBtn = CommandButton.Builder(
-            if (karaokeOn) CommandButton.ICON_UNDEFINED else CommandButton.ICON_UNDEFINED
-        )
+        val karaokeBtn = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
             .setDisplayName(if (karaokeOn) "Karaoke On" else "Karaoke Off")
             .setIconResId(R.drawable.ic_notif_brutal_play)
             .setSessionCommand(SessionCommand(CMD_TOGGLE_KARAOKE, Bundle.EMPTY))
@@ -1247,6 +1247,7 @@ class OrngPlaybackService : MediaSessionService() {
         }
         if (p.shuffleModeEnabled) parts.add("SHUFFLE")
         if (p.repeatMode == Player.REPEAT_MODE_ONE) parts.add("REPEAT 1")
+        else if (p.repeatMode == Player.REPEAT_MODE_ALL) parts.add("REPEAT ALL")
         return parts.take(2).joinToString(" · ")
     }
 
@@ -1389,6 +1390,8 @@ class OrngPlaybackService : MediaSessionService() {
                         isFakeBoldText = true
                     }
                     c.drawText("1", cx, cy + r * 0.32f, txt)
+                } else if (glyph == NotifGlyph.REPEAT_ALL) {
+                    c.drawCircle(cx, cy + r * 0.98f, 6.5f, fillPaint)
                 }
             }
 
@@ -1396,7 +1399,7 @@ class OrngPlaybackService : MediaSessionService() {
                 c.drawLine(cx - r * 0.85f, cy - r * 0.60f, cx + r * 0.85f, cy + r * 0.60f, innerStrokePaint)
                 c.drawLine(cx - r * 0.85f, cy + r * 0.60f, cx + r * 0.85f, cy - r * 0.60f, innerStrokePaint)
                 if (glyph == NotifGlyph.SHUFFLE_ON) {
-                    c.drawCircle(cx, cy + r * 0.95f, 6f, fillPaint)
+                    c.drawCircle(cx, cy + r * 0.98f, 6.5f, fillPaint)
                 }
             }
 
@@ -1407,7 +1410,7 @@ class OrngPlaybackService : MediaSessionService() {
                 c.drawLine(cx, cy + r * 0.42f, cx, cy + r * 0.86f, innerStrokePaint)
                 c.drawLine(cx - r * 0.42f, cy + r * 0.86f, cx + r * 0.42f, cy + r * 0.86f, innerStrokePaint)
                 if (glyph == NotifGlyph.KARAOKE_ON) {
-                    c.drawCircle(cx + r * 0.72f, cy - r * 0.72f, 8f, fillPaint)
+                    c.drawCircle(cx + r * 0.72f, cy - r * 0.72f, 8.5f, fillPaint)
                 }
             }
 
@@ -1417,7 +1420,7 @@ class OrngPlaybackService : MediaSessionService() {
                 c.drawLine(cx, cy + r * 0.28f, cx + r * 0.58f, cy - r * 0.32f, innerStrokePaint)
                 c.drawCircle(cx, cy + r * 0.28f, 7f, fillPaint)
                 if (glyph == NotifGlyph.SPEED_ACTIVE) {
-                    c.drawCircle(cx + r * 0.75f, cy - r * 0.72f, 7f, fillPaint)
+                    c.drawCircle(cx + r * 0.75f, cy - r * 0.72f, 8f, fillPaint)
                 }
             }
 
@@ -1542,8 +1545,8 @@ class OrngPlaybackService : MediaSessionService() {
                 android.graphics.Color.colorToHSV(px, hsv)
                 val sat = hsv[1]
                 val valLum = hsv[2]
-                val score = sat * 1.4f - abs(valLum - 0.55f)
-                if (score > bestScore && valLum in 0.22f..0.88f) {
+                val score = sat * 1.45f - abs(valLum - 0.52f)
+                if (score > bestScore && valLum in 0.24f..0.82f) {
                     bestScore = score
                     bestColor = px
                 }
