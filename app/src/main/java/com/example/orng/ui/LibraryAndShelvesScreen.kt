@@ -3767,34 +3767,46 @@ private fun FastAlphabetScroller(
     val tokens = LocalOrngTokens.current
     val view = LocalView.current
     var activeLetter by remember { mutableStateOf<Char?>(null) }
+    var isDragging by remember { mutableStateOf(false) }
     var railHeightPx by remember { mutableIntStateOf(1) }
 
+    // Auto-dismiss magnifying bubble cleanly after tap so it never gets stuck on screen!
+    LaunchedEffect(activeLetter, isDragging) {
+        if (activeLetter != null && !isDragging) {
+            kotlinx.coroutines.delay(700L)
+            activeLetter = null
+        }
+    }
+
     Box(modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             AnimatedVisibility(
                 visible = activeLetter != null,
-                enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
+                enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) + fadeIn(),
                 exit = scaleOut() + fadeOut()
             ) {
                 Box(modifier = Modifier.padding(end = 3.dp, bottom = 3.dp)) {
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(54.dp)
                             .offset(x = 3.dp, y = 3.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(Color(0xFF111111))
                     )
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .background(Color(0xFFCCFF00))
-                            .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(12.dp)),
+                            .border(2.5.dp, Color(0xFF111111), RoundedCornerShape(16.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = activeLetter?.toString().orEmpty(),
-                            style = MaterialTheme.typography.titleLarge.copy(
+                            style = MaterialTheme.typography.headlineSmall.copy(
                                 fontFamily = tokens.displayFont,
                                 fontWeight = FontWeight.Black
                             ),
@@ -3804,64 +3816,106 @@ private fun FastAlphabetScroller(
                 }
             }
 
-            Column(
-                modifier = Modifier
-                    .width(18.dp)
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(tokens.palette.surface.copy(alpha = 0.88f))
-                    .border(1.2.dp, tokens.palette.borderColor.copy(alpha = 0.45f), RoundedCornerShape(99.dp))
-                    .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
-                    .pointerInput(letters, availableMap) {
-                        detectVerticalDragGestures(
-                            onDragEnd = { activeLetter = null },
-                            onDragCancel = { activeLetter = null },
-                            onVerticalDrag = { change, _ ->
-                                val frac = (change.position.y / railHeightPx.toFloat()).coerceIn(0f, 0.999f)
-                                val idx = (frac * letters.size).toInt().coerceIn(0, letters.lastIndex)
-                                val ch = letters[idx]
-                                if (activeLetter != ch) {
+            // Sleek Neo-Brutalist tactile A–Z pill capsule with crisp ink shadow
+            Box(modifier = Modifier.padding(end = 2.dp, bottom = 2.dp)) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .offset(x = 2.dp, y = 2.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(tokens.palette.ink.copy(alpha = 0.85f))
+                )
+                Column(
+                    modifier = Modifier
+                        .width(24.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(tokens.palette.surface.copy(alpha = 0.96f))
+                        .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
+                        .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
+                        .pointerInput(letters, availableMap) {
+                            detectVerticalDragGestures(
+                                onDragStart = { offset ->
+                                    isDragging = true
+                                    val frac = (offset.y / railHeightPx.toFloat()).coerceIn(0f, 0.999f)
+                                    val idx = (frac * letters.size).toInt().coerceIn(0, letters.lastIndex)
+                                    val ch = letters[idx]
                                     activeLetter = ch
                                     availableMap[ch]?.let { target ->
                                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                         onJump(target)
                                     }
+                                },
+                                onDragEnd = {
+                                    isDragging = false
+                                    activeLetter = null
+                                },
+                                onDragCancel = {
+                                    isDragging = false
+                                    activeLetter = null
+                                },
+                                onVerticalDrag = { change, _ ->
+                                    val frac = (change.position.y / railHeightPx.toFloat()).coerceIn(0f, 0.999f)
+                                    val idx = (frac * letters.size).toInt().coerceIn(0, letters.lastIndex)
+                                    val ch = letters[idx]
+                                    if (activeLetter != ch) {
+                                        activeLetter = ch
+                                        availableMap[ch]?.let { target ->
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            onJump(target)
+                                        }
+                                    }
                                 }
+                            )
+                        }
+                        .padding(vertical = 6.dp, horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    letters.forEach { ch ->
+                        val target = availableMap[ch]
+                        val selected = activeLetter == ch
+                        Box(
+                            modifier = Modifier
+                                .size(width = 18.dp, height = 13.5.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    when {
+                                        selected -> Color(0xFFCCFF00)
+                                        else -> Color.Transparent
+                                    }
+                                )
+                                .then(
+                                    if (selected) Modifier.border(1.2.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
+                                    else Modifier
+                                )
+                                .clickable(enabled = target != null) {
+                                    activeLetter = ch
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    target?.let(onJump)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (target != null || selected) {
+                                Text(
+                                    text = ch.toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontSize = if (selected) 9.5.sp else 8.2.sp,
+                                        lineHeight = 9.5.sp,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = if (selected) Color(0xFF111111) else tokens.palette.ink
+                                )
+                            } else {
+                                // Clean minimalist dot for empty letters so available letters pop crisply!
+                                Box(
+                                    modifier = Modifier
+                                        .size(2.5.dp)
+                                        .clip(CircleShape)
+                                        .background(tokens.palette.inkMuted.copy(alpha = 0.28f))
+                                )
                             }
-                        )
-                    }
-                    .padding(vertical = 5.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceEvenly
-            ) {
-                letters.forEach { ch ->
-                    val target = availableMap[ch]
-                    val selected = activeLetter == ch
-                    Box(
-                        modifier = Modifier
-                            .size(width = 14.dp, height = 13.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) Color(0xFFCCFF00) else Color.Transparent)
-                            .clickable(enabled = target != null) {
-                                activeLetter = ch
-                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                target?.let(onJump)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = ch.toString(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontSize = 8.5.sp,
-                                lineHeight = 9.sp,
-                                fontWeight = if (target != null || selected) FontWeight.Black else FontWeight.Medium
-                            ),
-                            color = when {
-                                selected -> Color(0xFF111111)
-                                target != null -> tokens.palette.ink
-                                else -> tokens.palette.inkMuted.copy(alpha = 0.25f)
-                            }
-                        )
+                        }
                     }
                 }
             }

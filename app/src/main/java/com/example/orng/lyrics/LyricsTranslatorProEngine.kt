@@ -72,45 +72,137 @@ object LyricsTranslatorProEngine {
         "lang", "lamang", "natin", "namin", "tayo", "kami", "kayo", "sila", "dito",
         "doon", "kahit", "hindi", "huwag", "wag", "sana", "pasko", "buhay", "mundo",
         "pag-ibig", "salamat", "walang", "hanggan", "ngayon", "bukas", "habang",
-        "ng", "sa", "ay", "ko", "mo", "niya", "siya", "para", "mula", "hanggang"
+        "ng", "sa", "ay", "ko", "mo", "niya", "siya", "para", "mula", "hanggang",
+        "pangarap", "ngiti", "luha", "yakap", "halik", "sinta", "giliw", "tanging",
+        "kapiling", "damdamin", "alaala", "tadhana", "bituin", "langit", "ulap",
+        "araw", "gabi", "umaga", "hapon", "init", "lamig", "ulan", "hangin", "tubig",
+        "kasama", "magpakailanman", "habambuhay", "kalimutan", "iniibig", "minamahal",
+        "patawad", "paalam", "babalik", "maghihintay", "naghihintay", "sumayaw",
+        "kumanta", "awit", "himig", "tugtog", "saya", "lungkot", "takot", "tapang",
+        "di", "ba", "naman", "talaga", "kaya", "kasi", "pero", "kung", "kapag",
+        "paano", "bakit", "saan", "kailan", "sino", "ano", "alin", "iyan", "ito",
+        "iyon", "ganyan", "ganito", "nasaan", "nandito", "nandoon", "walang-hanggan",
+        "gugma", "kasingkasing", "ikaw", "akoa", "kanimo", "unta", "ngano", "asa"
     )
 
     private val spanishMarkers = setOf(
         "que", "por", "para", "con", "sin", "como", "pero", "porque", "cuando", "donde",
         "corazon", "corazón", "amor", "noche", "vida", "siempre", "nunca", "todo", "nada",
-        "quiero", "tengo", "eres", "estoy", "contigo", "conmigo", "mi", "tu", "sus", "los", "las"
+        "quiero", "tengo", "eres", "estoy", "contigo", "conmigo", "mi", "tu", "sus", "los", "las",
+        "solo", "beso", "besos", "alma", "cielo", "estrellas", "llorar", "bailar", "cantar",
+        "fuego", "tiempo", "sueno", "sueño", "suenos", "sueños", "olvido", "recuerdo", "ojos",
+        "labios", "manos", "camino", "destino", "verdad", "mentira", "dolor", "calor", "frio",
+        "frío", "juntos", "lejos", "cerca", "aunque", "quien", "quién", "donde", "dónde", "qué",
+        "cómo", "dime", "ven", "vuelve", "mira", "siento", "pienso", "extraño", "te", "me", "nos"
     )
 
     private val frenchMarkers = setOf(
         "je", "tu", "il", "elle", "nous", "vous", "ils", "elles", "mais", "avec", "sans",
         "pour", "dans", "sur", "sous", "c'est", "j'ai", "suis", "toujours", "jamais",
-        "coeur", "cœur", "amour", "nuit", "vie", "monde", "tout", "rien", "moi", "toi", "une", "des"
+        "coeur", "cœur", "amour", "nuit", "vie", "monde", "tout", "rien", "moi", "toi", "une", "des",
+        "les", "aux", "est", "sont", "être", "avoir", "faire", "dire", "voir", "savoir",
+        "pouvoir", "vouloir", "venir", "aller", "rêve", "rêves", "étoile", "soleil", "lune",
+        "pluie", "vent", "temps", "yeux", "mains", "larmes", "sourire", "chanson", "danser",
+        "chanter", "oublier", "souvenir", "encore", "déjà", "ici", "là", "où", "quand", "pourquoi",
+        "parce", "comme", "aussi", "même", "très", "plus", "moins", "bien", "mal", "oui", "non"
     )
 
     private val portugueseMarkers = setOf(
         "voce", "você", "nao", "não", "com", "sem", "para", "mas", "porque", "quando",
         "coracao", "coração", "saudade", "noite", "vida", "sempre", "nunca", "tudo", "nada",
-        "quero", "tenho", "estou", "voce", "meu", "minha", "seu", "sua", "nos", "nós"
+        "quero", "tenho", "estou", "meu", "minha", "seu", "sua", "nos", "nós", "eles", "elas",
+        "isso", "aqui", "agora", "então", "entao", "também", "tambem", "ainda", "muito", "pouco",
+        "olhos", "beijo", "abraço", "abraco", "sonho", "estrela", "céu", "ceu", "mar", "chuva",
+        "paixão", "paixao", "feliz", "triste", "chorar", "dançar", "cantar", "voltar", "ficar",
+        "saber", "sentir", "amar", "falar", "olhar", "tempo", "mundo", "gente", "assim", "onde"
     )
 
     private val italianMarkers = setOf(
         "che", "non", "per", "con", "senza", "come", "sempre", "mai", "tutto", "niente",
-        "cuore", "amore", "notte", "vita", "mondo", "sono", "sei", "siamo", "voglio", "ti", "mi"
+        "cuore", "amore", "notte", "vita", "mondo", "sono", "sei", "siamo", "voglio", "ti", "mi",
+        "tuo", "tua", "mio", "mia", "nostro", "vostro", "questo", "quello", "qui", "ora", "adesso",
+        "ancora", "solo", "sola", "occhi", "mani", "bacio", "sogno", "stelle", "cielo", "mare",
+        "pioggia", "vento", "sole", "luna", "tempo", "canzone", "ballare", "cantare", "piangere",
+        "ridere", "ricordo", "dimenticare", "insieme", "lontano", "vicino", "perché", "perche",
+        "quando", "dove", "chi", "cosa", "molto", "poco", "bene", "male", "nella", "della", "alla"
     )
 
     private val germanMarkers = setOf(
         "ich", "du", "wir", "ihr", "sie", "und", "oder", "aber", "nicht", "kein", "keine",
-        "mein", "dein", "herz", "liebe", "nacht", "leben", "welt", "immer", "nie", "alles", "nichts"
+        "mein", "dein", "herz", "liebe", "nacht", "leben", "welt", "immer", "nie", "alles", "nichts",
+        "bist", "sind", "war", "habe", "hast", "wird", "kann", "will", "muss", "soll", "dich", "mich",
+        "uns", "euch", "mit", "ohne", "für", "durch", "über", "unter", "auf", "aus", "bei", "nach",
+        "von", "zu", "zum", "zur", "der", "die", "das", "ein", "eine", "einen", "einer", "schon",
+        "noch", "jetzt", "hier", "dort", "heute", "morgen", "gestern", "traum", "sterne", "himmel",
+        "sonne", "mond", "regen", "wind", "zeit", "augen", "tränen", "tanzen", "singen", "bleiben"
     )
 
     private val indonesianMarkers = setOf(
         "aku", "kamu", "kita", "kami", "yang", "dan", "atau", "tidak", "tak", "bukan",
-        "cinta", "hati", "malam", "hidup", "dunia", "selalu", "pernah", "semua", "tiada", "untuk", "dengan"
+        "cinta", "hati", "malam", "hidup", "dunia", "selalu", "pernah", "semua", "tiada", "untuk", "dengan",
+        "kau", "engkau", "dia", "mereka", "ini", "itu", "sini", "sana", "disini", "disana", "dari",
+        "ke", "di", "pada", "dalam", "akan", "sudah", "telah", "belum", "masih", "lagi", "juga",
+        "hanya", "cuma", "bisa", "dapat", "mau", "ingin", "harus", "boleh", "jangan", "bila", "kalau",
+        "jika", "ketika", "saat", "waktu", "hari", "pagi", "siang", "sore", "rindu", "sayang", "kasih",
+        "mimpi", "bintang", "langit", "hujan", "angin", "air", "mata", "senyum", "tangis", "lupa",
+        "ingat", "pulang", "pergi", "datang", "tinggal", "bersama", "sendiri", "sepi", "bahagia", "luka"
     )
 
     private val turkishMarkers = setOf(
         "ben", "sen", "biz", "siz", "ve", "ama", "için", "değil", "aşk", "kalp", "gece",
-        "hayat", "dünya", "her", "hiç", "seni", "beni", "gibi", "kadar"
+        "hayat", "dünya", "her", "hiç", "seni", "beni", "gibi", "kadar", "bana", "sana", "bir", "bu",
+        "şu", "o", "var", "yok", "çok", "az", "daha", "en", "ne", "kim", "nerede", "neden", "nasıl",
+        "zaman", "gün", "göz", "gözler", "el", "eller", "rüya", "yıldız", "gökyüzü", "yağmur",
+        "rüzgar", "güneş", "ay", "sevgi", "seviyorum", "özledim", "gitme", "gel", "kal", "bak",
+        "dinle", "şarkı", "dans", "yalnız", "mutlu", "üzgün", "ağlama", "gül", "hatırla", "unutma"
+    )
+
+    private val polishMarkers = setOf(
+        "ja", "ty", "my", "wy", "oni", "nie", "tak", "jest", "są", "być", "mam", "masz", "chcę",
+        "kocham", "serce", "miłość", "noc", "dzień", "życie", "świat", "zawsze", "nigdy", "wszystko",
+        "nic", "ciebie", "mnie", "dla", "bez", "przez", "kiedy", "gdzie", "dlaczego", "tylko", "już",
+        "jeszcze", "teraz", "tutaj", "tam", "oczy", "łzy", "sen", "gwiazdy", "niebo", "deszcz", "czas"
+    )
+
+    private val dutchMarkers = setOf(
+        "ik", "jij", "je", "wij", "we", "jullie", "zij", "ze", "het", "een", "van", "voor", "met",
+        "zonder", "maar", "want", "omdat", "niet", "geen", "mijn", "jouw", "hart", "liefde", "nacht",
+        "leven", "wereld", "altijd", "nooit", "alles", "niets", "ben", "bent", "zijn", "heb", "hebt",
+        "kan", "wil", "moet", "nog", "nu", "hier", "daar", "ogen", "tranen", "droom", "sterren", "regen"
+    )
+
+    private val swedishMarkers = setOf(
+        "jag", "du", "vi", "ni", "de", "och", "men", "inte", "för", "med", "utan", "som", "att",
+        "det", "den", "ett", "en", "min", "din", "hjärta", "kärlek", "natt", "liv", "värld", "alltid",
+        "aldrig", "allt", "inget", "är", "var", "har", "kan", "vill", "ska", "dig", "mig", "oss",
+        "här", "där", "nu", "ögon", "tårar", "dröm", "stjärnor", "himmel", "regn", "sol", "tid"
+    )
+
+    private val finnishMarkers = setOf(
+        "minä", "sinä", "hän", "me", "te", "he", "ja", "mutta", "tai", "ei", "ole", "olen", "olet",
+        "rakastan", "sydän", "rakkaus", "yö", "päivä", "elämä", "maailma", "aina", "koskaan", "kaikki",
+        "ei mitään", "sinua", "minua", "nyt", "täällä", "siellä", "silmät", "kyyneleet", "uni", "taivas"
+    )
+
+    private val romanianMarkers = setOf(
+        "eu", "tu", "el", "ea", "noi", "voi", "ei", "ele", "și", "sau", "dar", "nu", "pentru", "cu",
+        "fără", "când", "unde", "mereu", "niciodată", "tot", "nimic", "inima", "inimă", "dragoste",
+        "iubire", "noapte", "viață", "lume", "sunt", "ești", "vreau", "te", "mă", "ochi", "lacrimi", "vis"
+    )
+
+    private val swahiliMarkers = setOf(
+        "mimi", "wewe", "yeye", "sisi", "ninyi", "wao", "na", "lakini", "au", "kwa", "bila", "katika",
+        "moyo", "upendo", "nakupenda", "usiku", "mchana", "maisha", "dunia", "daima", "kamwe", "yote",
+        "hapa", "pale", "sasa", "macho", "machozi", "ndoto", "nyota", "mbingu", "mvua", "jua", "mwezi"
+    )
+
+    private val englishMarkers = setOf(
+        "the", "and", "you", "that", "was", "for", "are", "with", "his", "they", "this", "have",
+        "from", "one", "had", "word", "but", "not", "what", "all", "were", "when", "your", "can",
+        "said", "there", "use", "each", "which", "she", "how", "their", "will", "other", "about",
+        "out", "many", "then", "them", "these", "would", "like", "into", "time", "could", "know",
+        "heart", "love", "night", "baby", "never", "always", "yeah", "don't", "can't", "won't", "i'm",
+        "you're", "we're", "it's", "that's", "everything", "nothing", "tonight", "forever", "dream"
     )
 
     fun detectLanguageAndScript(text: String): DetectedLyricLanguage {
@@ -118,11 +210,30 @@ object LyricsTranslatorProEngine {
         var kana = 0
         var cjk = 0
         var cyrillic = 0
+        var ukrainianSpecific = 0
+        var serbianSpecific = 0
         var georgian = 0
+        var armenian = 0
         var greek = 0
+        var hebrew = 0
         var thai = 0
+        var lao = 0
+        var khmer = 0
+        var myanmar = 0
         var arabic = 0
+        var persianSpecific = 0
+        var urduSpecific = 0
         var devanagari = 0
+        var bengali = 0
+        var tamil = 0
+        var telugu = 0
+        var kannada = 0
+        var malayalam = 0
+        var gujarati = 0
+        var gurmukhi = 0
+        var odia = 0
+        var sinhala = 0
+        var ethiopic = 0
         var vietnameseDiacritics = 0
 
         for (ch in text) {
@@ -131,25 +242,76 @@ object LyricsTranslatorProEngine {
                 code in 0xAC00..0xD7AF || code in 0x1100..0x11FF || code in 0x3130..0x318F -> hangul++
                 code in 0x3040..0x30FF || code in 0x31F0..0x31FF -> kana++
                 code in 0x4E00..0x9FFF || code in 0x3400..0x4DBF -> cjk++
-                code in 0x0400..0x04FF -> cyrillic++
+                code in 0x0400..0x04FF -> {
+                    cyrillic++
+                    if (ch in "єіїґЄІЇҐ") ukrainianSpecific++
+                    if (ch in "ђјљњћџЂЈЉЊЋЏ") serbianSpecific++
+                }
                 code in 0x10A0..0x10FF -> georgian++
+                code in 0x0530..0x058F -> armenian++
                 code in 0x0370..0x03FF -> greek++
+                code in 0x0590..0x05FF -> hebrew++
                 code in 0x0E00..0x0E7F -> thai++
-                code in 0x0600..0x06FF -> arabic++
+                code in 0x0E80..0x0EFF -> lao++
+                code in 0x1780..0x17FF -> khmer++
+                code in 0x1000..0x109F -> myanmar++
+                code in 0x0600..0x06FF -> {
+                    arabic++
+                    if (ch in "پچژگ") persianSpecific++
+                    if (ch in "ٹڈڑںےھ") urduSpecific++
+                }
                 code in 0x0900..0x097F -> devanagari++
+                code in 0x0980..0x09FF -> bengali++
+                code in 0x0B80..0x0BFF -> tamil++
+                code in 0x0C00..0x0C7F -> telugu++
+                code in 0x0C80..0x0CFF -> kannada++
+                code in 0x0D00..0x0D7F -> malayalam++
+                code in 0x0A80..0x0AFF -> gujarati++
+                code in 0x0A00..0x0A7F -> gurmukhi++
+                code in 0x0B00..0x0B7F -> odia++
+                code in 0x0D80..0x0DFF -> sinhala++
+                code in 0x1200..0x137F -> ethiopic++
                 ch in "ăâđêôơưĂÂĐÊÔƠƯảãạắằẳẵặấầẩẫậẻẽẹếềểễệỉĩịỏõọốồổỗộớờởỡợủũụứừửữựỷỹỵ" -> vietnameseDiacritics++
             }
         }
 
+        // Script-level detection handles mixed-language songs (Konglish, J-Pop/English, C-Pop/English, etc.)
         if (hangul >= 2) return DetectedLyricLanguage("ko", "Korean", "Hangul", true)
         if (kana >= 2) return DetectedLyricLanguage("ja", "Japanese", "Kana/Kanji", true)
         if (cjk >= 2) return DetectedLyricLanguage("zh-CN", "Chinese", "Hanzi", true)
         if (georgian >= 2) return DetectedLyricLanguage("ka", "Georgian", "Mkhedruli", true)
-        if (cyrillic >= 2) return DetectedLyricLanguage("ru", "Russian/Cyrillic", "Cyrillic", true)
+        if (armenian >= 2) return DetectedLyricLanguage("hy", "Armenian", "Armenian", true)
+        if (cyrillic >= 2) {
+            return when {
+                ukrainianSpecific >= 1 -> DetectedLyricLanguage("uk", "Ukrainian", "Cyrillic", true)
+                serbianSpecific >= 1 -> DetectedLyricLanguage("sr", "Serbian", "Cyrillic", true)
+                else -> DetectedLyricLanguage("ru", "Russian/Cyrillic", "Cyrillic", true)
+            }
+        }
         if (greek >= 2) return DetectedLyricLanguage("el", "Greek", "Greek", true)
+        if (hebrew >= 2) return DetectedLyricLanguage("iw", "Hebrew", "Hebrew", true)
         if (thai >= 2) return DetectedLyricLanguage("th", "Thai", "Thai", true)
-        if (arabic >= 2) return DetectedLyricLanguage("ar", "Arabic", "Arabic", true)
+        if (lao >= 2) return DetectedLyricLanguage("lo", "Lao", "Lao", true)
+        if (khmer >= 2) return DetectedLyricLanguage("km", "Khmer", "Khmer", true)
+        if (myanmar >= 2) return DetectedLyricLanguage("my", "Burmese", "Myanmar", true)
+        if (arabic >= 2) {
+            return when {
+                urduSpecific >= 1 -> DetectedLyricLanguage("ur", "Urdu", "Nastaliq/Arabic", true)
+                persianSpecific >= 1 -> DetectedLyricLanguage("fa", "Persian", "Persian", true)
+                else -> DetectedLyricLanguage("ar", "Arabic", "Arabic", true)
+            }
+        }
         if (devanagari >= 2) return DetectedLyricLanguage("hi", "Hindi", "Devanagari", true)
+        if (bengali >= 2) return DetectedLyricLanguage("bn", "Bengali", "Bengali", true)
+        if (tamil >= 2) return DetectedLyricLanguage("ta", "Tamil", "Tamil", true)
+        if (telugu >= 2) return DetectedLyricLanguage("te", "Telugu", "Telugu", true)
+        if (kannada >= 2) return DetectedLyricLanguage("kn", "Kannada", "Kannada", true)
+        if (malayalam >= 2) return DetectedLyricLanguage("ml", "Malayalam", "Malayalam", true)
+        if (gujarati >= 2) return DetectedLyricLanguage("gu", "Gujarati", "Gujarati", true)
+        if (gurmukhi >= 2) return DetectedLyricLanguage("pa", "Punjabi", "Gurmukhi", true)
+        if (odia >= 2) return DetectedLyricLanguage("or", "Odia", "Odia", true)
+        if (sinhala >= 2) return DetectedLyricLanguage("si", "Sinhala", "Sinhala", true)
+        if (ethiopic >= 2) return DetectedLyricLanguage("am", "Amharic", "Ge'ez", true)
         if (vietnameseDiacritics >= 2) return DetectedLyricLanguage("vi", "Vietnamese", "Latin", false)
 
         val tokens = text.lowercase(Locale.US)
@@ -159,22 +321,53 @@ object LyricsTranslatorProEngine {
 
         if (tokens.isEmpty()) return DetectedLyricLanguage("auto", "Auto", "Latin", false)
 
-        val scores = listOf(
-            "tl" to ("Filipino" to tokens.count { it in filipinoMarkers }),
-            "es" to ("Spanish" to tokens.count { it in spanishMarkers }),
-            "fr" to ("French" to tokens.count { it in frenchMarkers }),
-            "pt" to ("Portuguese" to tokens.count { it in portugueseMarkers }),
-            "it" to ("Italian" to tokens.count { it in italianMarkers }),
-            "de" to ("German" to tokens.count { it in germanMarkers }),
-            "id" to ("Indonesian" to tokens.count { it in indonesianMarkers }),
-            "tr" to ("Turkish" to tokens.count { it in turkishMarkers })
+        // Diacritic bonus signals for Latin languages
+        val spanishBonus = if (text.any { it in "¡¿ñÑ" }) 3 else 0
+        val portugueseBonus = if (text.any { it in "ãõÃÕçÇ" }) 3 else 0
+        val frenchBonus = if (text.any { it in "œŒêëîïûùàç" }) 2 else 0
+        val germanBonus = if (text.any { it in "ßäöüÄÖÜ" }) 3 else 0
+        val turkishBonus = if (text.any { it in "ğĞşŞıİ" }) 4 else 0
+        val polishBonus = if (text.any { it in "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ" }) 4 else 0
+        val swedishBonus = if (text.any { it in "åÅäÄöÖ" }) 2 else 0
+        val romanianBonus = if (text.any { it in "ăâîșțĂÂÎȘȚ" }) 3 else 0
+
+        val nonEnglishScores = listOf(
+            "tl" to ("Filipino" to (tokens.count { it in filipinoMarkers } * 2)),
+            "es" to ("Spanish" to (tokens.count { it in spanishMarkers } * 2 + spanishBonus)),
+            "fr" to ("French" to (tokens.count { it in frenchMarkers } * 2 + frenchBonus)),
+            "pt" to ("Portuguese" to (tokens.count { it in portugueseMarkers } * 2 + portugueseBonus)),
+            "it" to ("Italian" to (tokens.count { it in italianMarkers } * 2)),
+            "de" to ("German" to (tokens.count { it in germanMarkers } * 2 + germanBonus)),
+            "id" to ("Indonesian" to (tokens.count { it in indonesianMarkers } * 2)),
+            "tr" to ("Turkish" to (tokens.count { it in turkishMarkers } * 2 + turkishBonus)),
+            "pl" to ("Polish" to (tokens.count { it in polishMarkers } * 2 + polishBonus)),
+            "nl" to ("Dutch" to (tokens.count { it in dutchMarkers } * 2)),
+            "sv" to ("Swedish" to (tokens.count { it in swedishMarkers } * 2 + swedishBonus)),
+            "fi" to ("Finnish" to (tokens.count { it in finnishMarkers } * 2)),
+            "ro" to ("Romanian" to (tokens.count { it in romanianMarkers } * 2 + romanianBonus)),
+            "sw" to ("Swahili" to (tokens.count { it in swahiliMarkers } * 2))
         )
-        val best = scores.maxByOrNull { it.second.second }
-        if (best != null && best.second.second >= 2) {
+        val enScore = tokens.count { it in englishMarkers } * 2
+        val bestNonEn = nonEnglishScores.maxByOrNull { it.second.second }
+
+        // Handle Taglish / Spanglish / bilingual code-switched songs:
+        // if a non-English language clearly appears (>= 4 weighted hits), surface it even if English words are mixed in!
+        if (bestNonEn != null && bestNonEn.second.second >= 4 && bestNonEn.second.second >= (enScore * 0.45f)) {
             return DetectedLyricLanguage(
-                isoCode = best.first,
-                displayName = best.second.first,
-                scriptName = if (best.first == "tl") "Baybayin" else "Latin",
+                isoCode = bestNonEn.first,
+                displayName = bestNonEn.second.first,
+                scriptName = if (bestNonEn.first == "tl") "Baybayin" else "Latin",
+                needsRomanization = false
+            )
+        }
+        if (enScore >= 4) {
+            return DetectedLyricLanguage("en", "English", "Latin", false)
+        }
+        if (bestNonEn != null && bestNonEn.second.second >= 2) {
+            return DetectedLyricLanguage(
+                isoCode = bestNonEn.first,
+                displayName = bestNonEn.second.first,
+                scriptName = if (bestNonEn.first == "tl") "Baybayin" else "Latin",
                 needsRomanization = false
             )
         }

@@ -2928,6 +2928,22 @@ fun AdFreeYouTubeVideoStage(
         var targetId = cleanInputId
         var matchedOfficialVideo = false
 
+        // 0. Instant Offline-First Video Check — if this videoId is already in our local Offline Vault,
+        // play it immediately with ZERO network wait or online routing!
+        if (!cleanInputId.isNullOrBlank()) {
+            val instantOffline = OfflineMediaDownloader.getLocalVideoFile(context, cleanInputId)
+            if (instantOffline != null && instantOffline.exists()) {
+                resolvedVideoId = cleanInputId
+                localOfflineFile = instantOffline
+                audioOnlyMode = false
+                resolving = false
+                if (myGen == ActiveNativePlayerCoordinator.currentGeneration()) {
+                    prepareNativeMedia(preservePosition = reloadNonce > 0)
+                }
+                return@LaunchedEffect
+            }
+        }
+
         // Strictly resolve Official Music Video (NEVER play a static "- Topic" album cover as a video!)
         if (cleanTitle.isNotBlank()) {
             val routed = withTimeoutOrNull(6_000L) {
@@ -2973,6 +2989,7 @@ fun AdFreeYouTubeVideoStage(
 
         if (!targetId.isNullOrBlank()) {
             val cachedFile = OfflineMediaDownloader.getLocalVideoFile(context, targetId)
+                ?: cleanInputId?.let { OfflineMediaDownloader.getLocalVideoFile(context, it) }
             if (cachedFile != null && cachedFile.exists()) {
                 if (myGen != ActiveNativePlayerCoordinator.currentGeneration()) return@LaunchedEffect
                 localOfflineFile = cachedFile

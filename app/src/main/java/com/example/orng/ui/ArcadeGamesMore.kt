@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -271,7 +272,10 @@ fun SimonBeatsGame(
         }
     }
 
+    var roundJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
     fun startNextRound() {
+        roundJob?.cancel()
         sequence.add(Random.nextInt(4))
         round = sequence.size
         inputStep = 0
@@ -279,7 +283,7 @@ fun SimonBeatsGame(
         val speedBoost = (1f - (round - 1) * 0.045f).coerceAtLeast(0.55f)
         val stepBeatMs = (baseBeatMs * speedBoost).toLong().coerceAtLeast(180L)
         statusText = if (round >= 6) "FEVER ROUND $round — WATCH FAST!" else "WATCH ROUND $round..."
-        scope.launch {
+        roundJob = scope.launch {
             delay(360L)
             for (pad in sequence) {
                 litPad = pad
@@ -294,6 +298,7 @@ fun SimonBeatsGame(
     }
 
     fun resetGame() {
+        roundJob?.cancel()
         sequence.clear()
         inputStep = 0
         litPad = -1
@@ -426,9 +431,11 @@ fun SimonBeatsGame(
                                                 score += 25 + round * 12
                                                 inputStep++
                                                 if (inputStep >= sequence.size) {
+                                                    showingSequence = true
                                                     score += 75
                                                     statusText = "PERFECT! LEVEL UP!"
-                                                    scope.launch {
+                                                    roundJob?.cancel()
+                                                    roundJob = scope.launch {
                                                         delay(400L)
                                                         startNextRound()
                                                     }
@@ -653,7 +660,7 @@ fun Beat2048Game(
                 ArcadeHudPill("MAX $maxTile", Color(0xFFCCFF00))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (previousBoard != null) {
+                if (previousBoard != null && !gameOver) {
                     BrutalMechanicalButton(
                         onClick = ::undoLastMove,
                         containerColor = Color(0xFF7CD4FF),
@@ -953,11 +960,23 @@ fun SynthSnakeGame(
                     val hitSelf = !hitHardWall && (next in snake.dropLast(1))
 
                     if (hitHardWall || hitSelf) {
-                        if (hasShield && !hitHardWall) {
+                        if (hasShield) {
                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             hasShield = false
-                            prevSnake = snake.take(3)
-                            snake = snake.take(3)
+                            if (hitHardWall) {
+                                // Bounce cleanly away from the wall and trim tail safely
+                                val safeR = head.first.coerceIn(0, gridSize - 1)
+                                val safeC = head.second.coerceIn(0, gridSize - 1)
+                                val revDir = (-currentDir.first) to (-currentDir.second)
+                                currentDir = revDir
+                                nextDir = revDir
+                                val rescued = listOf(safeR to safeC)
+                                prevSnake = rescued
+                                snake = rescued
+                            } else {
+                                prevSnake = snake.take(3)
+                                snake = snake.take(3)
+                            }
                             streakBanner = "SHIELD SAVED!"
                         } else {
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -1011,9 +1030,10 @@ fun SynthSnakeGame(
                                 bonusOrb?.let { add(it) }
                             }
                             food = spawnFreeCell(occupied)
-                            if (!hasShield && shieldOrb == null && score % 80 == 0) {
+                            val foodsEaten = (updated.size - 3).coerceAtLeast(1)
+                            if (!hasShield && shieldOrb == null && foodsEaten % 4 == 0) {
                                 shieldOrb = spawnFreeCell(occupied + food)
-                            } else if (bonusOrb == null && score % 60 == 0) {
+                            } else if (bonusOrb == null && foodsEaten % 3 == 0) {
                                 bonusOrb = spawnFreeCell(occupied + food)
                                 bonusTicksLeft = 24
                             }
@@ -1275,7 +1295,7 @@ fun TempoTapperGame(
     val guideBeat by guideInf.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(beatPeriodMs, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(beatPeriodMs, easing = LinearEasing), RepeatMode.Restart),
         label = "guide_ring"
     )
 
@@ -1310,7 +1330,7 @@ fun TempoTapperGame(
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (showMetronomeGuide) Color(0xFF7CD4FF) else tokens.palette.surface2)
                         .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                        .clickable { showMetronomeGuide = !showMetronomeGuide }
+                        .clickable(enabled = tapTimes.isEmpty() && !finished) { showMetronomeGuide = !showMetronomeGuide }
                         .padding(horizontal = 8.dp, vertical = 5.dp)
                 ) {
                     Text(

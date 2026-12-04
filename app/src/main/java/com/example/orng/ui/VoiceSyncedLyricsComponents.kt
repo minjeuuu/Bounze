@@ -86,8 +86,8 @@ fun rememberLiveVocalSyncState(
 
     var snapshot by remember { mutableStateOf(LiveVocalSyncSnapshot()) }
 
-    LaunchedEffect(plan, voiceSyncEnabled) {
-        if (plan == null) {
+    LaunchedEffect(plan, voiceSyncEnabled, parsedLyrics != null) {
+        if (plan == null && latestParsed == null) {
             snapshot = LiveVocalSyncSnapshot()
             return@LaunchedEffect
         }

@@ -61,11 +61,19 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.VolumeMute
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
@@ -131,13 +139,19 @@ import com.example.orng.shortcuts.BounzeShortcutAction
 import com.example.orng.ui.AudioSignalInfoDialog
 import com.example.orng.ui.AuthSignInDialog
 import com.example.orng.ui.BounzeAppIconManager
+import com.example.orng.ui.BounzeCoachMarkOverlay
+import com.example.orng.ui.BounzeCoachMarkStore
+import com.example.orng.ui.BounzeMascotCanvas
+import com.example.orng.ui.BounzeMascotNavPeek
 import com.example.orng.ui.BounzeSplashScreen
+import com.example.orng.ui.BounzyMood
 import com.example.orng.ui.BrutalSlapStampOverlay
 import com.example.orng.ui.BrutalistCommandPaletteOverlay
 import com.example.orng.ui.BrutalistCreativeStudioScreen
 import com.example.orng.ui.DspAndToolsScreen
 import com.example.orng.ui.ExploreDestination
 import com.example.orng.ui.ExploreStudioHub
+import com.example.orng.ui.GenerativeAlbumCover
 import com.example.orng.ui.LaunchWalkthroughScreen
 import com.example.orng.ui.LibraryAndShelvesScreen
 import com.example.orng.ui.MiniPlayerBar
@@ -152,6 +166,7 @@ import com.example.orng.ui.SearchTabScreen
 import com.example.orng.ui.SettingsFullScreen
 import com.example.orng.ui.SlapStampEvent
 import com.example.orng.ui.TrackTagEditorDialog
+import com.example.orng.ui.bouncyClick
 import com.example.orng.visualizer.VisualizerRegistry
 import com.example.ui.theme.ChromeStyle
 import com.example.ui.theme.FontPairing
@@ -856,11 +871,16 @@ private fun RetroMuseRootApp(
         )
     }
 
+    var mascotNavNonce by remember { mutableIntStateOf(0) }
+    var mascotNavLabel by remember { mutableStateOf("LIBRARY") }
+
     fun switchTab(idx: Int) {
         if (idx == selectedTab) return
         playClickFeedback()
         selectedTab = idx
         isNavBarVisible = true
+        mascotNavLabel = destinations.getOrNull(idx)?.label?.uppercase(Locale.US) ?: "BOUNZE!"
+        mascotNavNonce++
     }
 
     val noOverlayOpen = !isVideoTheaterVisible &&
@@ -918,6 +938,7 @@ private fun RetroMuseRootApp(
     ) {
         val tokens = LocalOrngTokens.current
         val isCompact = widthSizeClass == WindowWidthSizeClass.Compact
+        val isExpandedTablet = widthSizeClass == WindowWidthSizeClass.Expanded
         val progress = (playback.positionMs.toFloat() / playback.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
 
         OrngBackdrop {
@@ -935,39 +956,109 @@ private fun RetroMuseRootApp(
                 } else {
                     Row(modifier = Modifier.fillMaxSize()) {
                         if (!isCompact && !isInPipMode) {
-                            NavigationRail(
-                                containerColor = tokens.palette.surface,
-                                contentColor = tokens.palette.ink,
+                            Column(
                                 modifier = Modifier
+                                    .width(if (isExpandedTablet) 96.dp else 78.dp)
                                     .fillMaxHeight()
+                                    .background(tokens.palette.surface)
                                     .statusBarsPadding()
                                     .navigationBarsPadding()
+                                    .padding(vertical = 12.dp, horizontal = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Spacer(Modifier.height(12.dp))
-                                destinations.forEachIndexed { idx, dest ->
-                                    NavigationRailItem(
-                                        selected = selectedTab == idx,
-                                        onClick = {
-                                            isNowPlayingOpen = false
-                                            vm.closeNativeStreamTheater()
-                                            switchTab(idx)
+                                // Hand-crafted Bounzy Studio emblem at top of tablet rail
+                                Box(
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Color(0xFFCCFF00))
+                                        .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                                        .bouncyClick {
+                                            playClickFeedback()
+                                            showCommandPalette = true
                                         },
-                                        icon = { Icon(dest.icon, contentDescription = dest.label, modifier = Modifier.size(22.dp)) },
-                                        alwaysShowLabel = false,
-                                        colors = NavigationRailItemDefaults.colors(
-                                            selectedIconColor = tokens.palette.accent,
-                                            selectedTextColor = tokens.palette.accent,
-                                            indicatorColor = tokens.palette.accent2.copy(alpha = 0.45f),
-                                            unselectedIconColor = tokens.palette.inkMuted,
-                                            unselectedTextColor = tokens.palette.inkMuted
-                                        ),
-                                        modifier = Modifier.testTag(dest.testTag)
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    BounzeMascotCanvas(
+                                        mood = if (playback.isPlaying) BounzyMood.LISTENING_VIBE else BounzyMood.HAPPY_BOUNCE,
+                                        accentColor = Color(0xFFFFD84D),
+                                        secondaryColor = Color(0xFFFF9DE2),
+                                        modifier = Modifier.size(40.dp)
                                     )
                                 }
+
+                                Spacer(Modifier.height(4.dp))
+
+                                destinations.forEachIndexed { idx, dest ->
+                                    val sel = selectedTab == idx
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(if (sel) tokens.palette.accent else tokens.palette.surface2)
+                                            .border(
+                                                width = if (sel) 2.2.dp else 1.5.dp,
+                                                color = if (sel) Color(0xFF111111) else tokens.palette.borderColor.copy(alpha = 0.4f),
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            .bouncyClick {
+                                                isNowPlayingOpen = false
+                                                vm.closeNativeStreamTheater()
+                                                switchTab(idx)
+                                            }
+                                            .padding(vertical = 10.dp, horizontal = 4.dp)
+                                            .testTag(dest.testTag),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = dest.icon,
+                                            contentDescription = dest.label,
+                                            tint = if (sel) Color(0xFF111111) else tokens.palette.ink,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                        if (isExpandedTablet) {
+                                            Text(
+                                                text = dest.label.uppercase(Locale.US),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = tokens.monoFont,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 8.5.sp
+                                                ),
+                                                color = if (sel) Color(0xFF111111) else tokens.palette.inkMuted,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(Modifier.weight(1f))
+
+                                // Dice Roll shortcut in tablet rail
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFFFFD84D))
+                                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                                        .bouncyClick {
+                                            playClickFeedback()
+                                            val rolled = vm.playRandomDiceTrack()
+                                            if (rolled != null) {
+                                                triggerSlapStamp("DICE DROP!", Color(0xFFFFD84D))
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Casino, contentDescription = "Dice Roll", tint = Color(0xFF111111), modifier = Modifier.size(22.dp))
+                                }
                             }
+                            Box(modifier = Modifier.width(2.2.dp).fillMaxHeight().background(tokens.palette.ink))
                         }
 
                         Scaffold(
+                            modifier = Modifier.weight(1f),
                             containerColor = Color.Transparent,
                             contentWindowInsets = WindowInsets(0, 0, 0, 0),
                             snackbarHost = {
@@ -1353,14 +1444,58 @@ private fun RetroMuseRootApp(
                                 }
                             }
                         }
+
+                        // Dedicated Right-Hand Neo-Brutal Studio Deck & Queue Split Pane for Expanded / Tablet Screens!
+                        if (isExpandedTablet && !isInPipMode) {
+                            Box(modifier = Modifier.width(2.2.dp).fillMaxHeight().background(tokens.palette.ink))
+                            TabletDockedStudioDeckPane(
+                                track = playback.currentTrack,
+                                queue = playback.queue,
+                                queueIndex = playback.queueIndex,
+                                isPlaying = playback.isPlaying,
+                                progress = progress,
+                                bassEnergy = telemetry.bassEnergy,
+                                onTogglePlay = {
+                                    playClickFeedback()
+                                    vm.togglePlayPause()
+                                },
+                                onSkipPrev = {
+                                    playClickFeedback()
+                                    vm.skipPrevious()
+                                },
+                                onSkipNext = {
+                                    playClickFeedback()
+                                    vm.skipNext()
+                                },
+                                onOpenFullStage = {
+                                    playClickFeedback()
+                                    nowPlayingInitialMode = "DECK"
+                                    isNowPlayingOpen = true
+                                },
+                                onOpenLyrics = {
+                                    playClickFeedback()
+                                    nowPlayingInitialMode = "LYRICS"
+                                    isNowPlayingOpen = true
+                                },
+                                onOpenQueue = {
+                                    playClickFeedback()
+                                    showQueueManager = true
+                                },
+                                onSelectTrack = { t ->
+                                    playClickFeedback()
+                                    vm.playTrack(t, playback.queue)
+                                }
+                            )
+                        }
                     }
                 }
 
-                // Bottom MiniPlayer & Capsule Dock
+                // Bottom MiniPlayer & Capsule Dock (inset cleanly on Medium screens; hidden on Expanded where right deck is docked!)
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
+                        .padding(start = if (!isCompact && !isExpandedTablet && !isInPipMode) 82.dp else 0.dp)
                         .navigationBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -1368,6 +1503,7 @@ private fun RetroMuseRootApp(
                         visible = settings.walkthroughCompleted &&
                             !showSplash &&
                             !isInPipMode &&
+                            !isExpandedTablet &&
                             !isVideoTheaterVisible &&
                             !isNowPlayingOpen &&
                             !showSettingsDialog &&
@@ -1736,6 +1872,7 @@ private fun RetroMuseRootApp(
                         onClearCache = { vm.clearImageCache() },
                         onReplayWalkthrough = {
                             showSettingsDialog = false
+                            BounzeCoachMarkStore.resetAll(context)
                             vm.resetWalkthrough()
                         },
                         onWipeProfile = { vm.wipeProfile() },
@@ -1844,6 +1981,45 @@ private fun RetroMuseRootApp(
                     )
                 }
 
+                // Cute Neo-Brutal Bounzy Mascot peek badge when navigating between sections!
+                BounzeMascotNavPeek(
+                    destinationLabel = mascotNavLabel,
+                    triggerNonce = mascotNavNonce,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 12.dp)
+                )
+
+                // Poweramp-style first-time hand-drawn arrow coach marks per screen!
+                val coachScreenId = when {
+                    isNowPlayingOpen && !isVideoTheaterVisible -> "player"
+                    selectedTab == 0 -> "library"
+                    selectedTab == 1 -> "dsp"
+                    selectedTab == 2 -> "search"
+                    else -> "explore"
+                }
+                val coachSteps = when (coachScreenId) {
+                    "player" -> BounzeCoachMarkStore.playerSteps
+                    "library" -> BounzeCoachMarkStore.librarySteps
+                    "dsp" -> BounzeCoachMarkStore.dspSteps
+                    "search" -> BounzeCoachMarkStore.searchSteps
+                    else -> BounzeCoachMarkStore.exploreSteps
+                }
+                BounzeCoachMarkOverlay(
+                    screenId = coachScreenId,
+                    steps = coachSteps,
+                    enabled = settings.walkthroughCompleted &&
+                        !showSplash &&
+                        !isInPipMode &&
+                        !isVideoTheaterVisible &&
+                        !showSettingsDialog &&
+                        !showQueueManager &&
+                        !showCommandPalette &&
+                        !showCreativeStudio &&
+                        !showAuthDialog
+                )
+
                 BrutalSlapStampOverlay(
                     event = slapStampEvent,
                     onFinished = { slapStampEvent = null },
@@ -1917,6 +2093,292 @@ private fun RetroMuseRootApp(
                         editingTrack = null
                     }
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Dedicated Neo-Brutalist Right-Hand Studio Deck & Live Queue Split Pane for Tablets / Expanded Screens.
+ * Gives large displays a genuine dual-pane workstation layout rather than a stretched phone UI!
+ */
+@Composable
+private fun TabletDockedStudioDeckPane(
+    track: TrackEntity?,
+    queue: List<TrackEntity>,
+    queueIndex: Int,
+    isPlaying: Boolean,
+    progress: Float,
+    bassEnergy: Float,
+    onTogglePlay: () -> Unit,
+    onSkipPrev: () -> Unit,
+    onSkipNext: () -> Unit,
+    onOpenFullStage: () -> Unit,
+    onOpenLyrics: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onSelectTrack: (TrackEntity) -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val upcoming = remember(queue, queueIndex) {
+        if (queue.isEmpty()) emptyList()
+        else queue.drop((queueIndex + 1).coerceAtLeast(0)).take(5)
+    }
+
+    Column(
+        modifier = Modifier
+            .width(340.dp)
+            .fillMaxHeight()
+            .background(tokens.palette.surface)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFFCCFF00))
+                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = if (isPlaying) "● STUDIO DECK · LIVE" else "STUDIO DECK · READY",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 9.5.sp
+                    ),
+                    color = Color(0xFF111111)
+                )
+            }
+            if (track != null) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(tokens.palette.surface2)
+                        .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                        .bouncyClick { onOpenFullStage() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.OpenInFull, contentDescription = "Expand Stage", tint = tokens.palette.ink, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+
+        if (track == null) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(tokens.palette.surface2)
+                    .border(2.4.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
+                    .padding(20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    BounzeMascotCanvas(
+                        mood = BounzyMood.HAPPY_BOUNCE,
+                        accentColor = Color(0xFFCCFF00),
+                        secondaryColor = Color(0xFFFF9DE2),
+                        modifier = Modifier.size(86.dp)
+                    )
+                    Text(
+                        text = "SELECT ANY TRACK TO SPIN",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = tokens.palette.ink
+                    )
+                }
+            }
+        } else {
+            // Framed uncropped square cover card with hard Neo-Brutal ink shadow
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 5.dp, bottom = 5.dp)
+                    .bouncyClick { onOpenFullStage() }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .offset(x = 5.dp, y = 5.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(tokens.palette.ink)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
+                ) {
+                    GenerativeAlbumCover(track = track, size = 260.dp, cornerRadius = 18.dp, modifier = Modifier.fillMaxSize())
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black
+                    ),
+                    color = tokens.palette.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${track.artist} · ${track.album}",
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont),
+                    color = tokens.palette.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Crisp tactile progress ribbon
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(tokens.palette.surface2)
+                    .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(5.dp))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progress.coerceIn(0.02f, 1f))
+                        .background(Color(0xFFCCFF00))
+                )
+            }
+
+            // Tactile Neo-Brutal transport deck
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(tokens.palette.surface2)
+                        .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                        .bouncyClick { onSkipPrev() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = tokens.palette.ink)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isPlaying) Color(0xFFFF9DE2) else Color(0xFFCCFF00))
+                        .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                        .bouncyClick { onTogglePlay() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        tint = Color(0xFF111111),
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(tokens.palette.surface2)
+                        .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                        .bouncyClick { onSkipNext() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = tokens.palette.ink)
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF7CD4FF))
+                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                        .bouncyClick { onOpenLyrics() }
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Lyrics, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("LYRICS", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFFFD84D))
+                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                        .bouncyClick { onOpenQueue() }
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.QueueMusic, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("QUEUE (${queue.size})", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                }
+            }
+
+            // Upcoming queue preview
+            if (upcoming.isNotEmpty()) {
+                Text(
+                    text = "UP NEXT",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp
+                    ),
+                    color = tokens.palette.inkMuted
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    upcoming.forEach { up ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(tokens.palette.surface2)
+                                .border(1.5.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                .bouncyClick { onSelectTrack(up) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            GenerativeAlbumCover(track = up, size = 34.dp, cornerRadius = 6.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(up.title, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(up.artist, style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.orng.ui.BounzeMascotLoader
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -645,13 +646,13 @@ object YouTubeCatalogService {
             val fullSongsDef = async {
                 val ep = shell?.allSongsEndpoint
                 val fromBrowse = if (ep != null) {
-                    fetchAllSongsFromBrowseEndpoint(ep, defaultArtist = officialName, maxSongs = 2000)
+                    fetchAllSongsFromBrowseEndpoint(ep, defaultArtist = officialName, maxSongs = 5000)
                 } else emptyList()
 
-                if (fromBrowse.size >= 25) {
+                if (fromBrowse.size >= 40) {
                     fromBrowse
                 } else {
-                    val extraSearch = searchOfficialSongs(officialName, maxItems = 60)
+                    val extraSearch = searchOfficialSongs(officialName, maxItems = 80)
                         .filter { matchesArtistStrictly(it) }
                     (fromBrowse + extraSearch).distinctBy { it.videoId }
                 }
@@ -738,12 +739,33 @@ object YouTubeCatalogService {
             val allVideos = fullVideosDef.await()
             val (enrichedBio, deezerPortraitXl) = bioAndPortraitDef.await()
 
+            // Break the YouTube Music VLOLAK5uy_ ~100-song ceiling by fanning out across the
+            // artist's full album & EP catalog in parallel when the main playlist capped out.
+            val albumHarvestedSongs = if (expandedSongs.size <= 115 && (ytAlbums.isNotEmpty() || ytSingles.isNotEmpty())) {
+                val harvestReleases = (ytAlbums.filter { it.browseId.startsWith("MPREb_") }.take(16) +
+                    ytSingles.filter { it.browseId.startsWith("MPREb_") }.take(12))
+                    .distinctBy { it.browseId }
+                harvestReleases.chunked(6).flatMap { batch ->
+                    batch.map { rel ->
+                        async {
+                            runCatching { fetchAlbumDetails(rel).tracks }.getOrDefault(emptyList())
+                        }
+                    }.flatMap { it.await() }
+                }
+            } else emptyList()
+
             val mergedTopTracks = (baseDetails?.topTracks.orEmpty() + expandedSongs)
                 .distinctBy { it.videoId }
                 .take(50)
-            val mergedAllSongs = (baseDetails?.topTracks.orEmpty() + expandedSongs)
+            val primaryIds = expandedSongs.mapTo(mutableSetOf()) { it.videoId }
+            val seenTitleKeys = mutableSetOf<String>()
+            val mergedAllSongs = (baseDetails?.topTracks.orEmpty() + expandedSongs + albumHarvestedSongs)
                 .distinctBy { it.videoId }
-                .take(2000)
+                .filter { track ->
+                    val tk = "${normalizeText(track.title)}|${track.durationSec / 10L}"
+                    seenTitleKeys.add(tk) || track.videoId in primaryIds
+                }
+                .take(5000)
 
             // Prefer official YouTube Music portrait (1080px face-centered) or Deezer 1000x1000 portrait
             val ytPortraitRaw = baseDetails?.artist?.thumbnailUrl?.takeIf {
@@ -886,16 +908,22 @@ object YouTubeCatalogService {
                 val data = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data")
                     ?: return@use 0L
                 val normExpected = normalizeText(artistName)
-                var matchedId = 0L
+                var exactId = 0L
+                var fallbackId = 0L
                 for (i in 0 until data.length()) {
                     val obj = data.optJSONObject(i) ?: continue
                     val n = normalizeText(obj.optString("name"))
-                    if (n == normExpected || n.contains(normExpected) || normExpected.contains(n)) {
-                        matchedId = obj.optLong("id", 0L)
+                    val candId = obj.optLong("id", 0L)
+                    if (candId <= 0L) continue
+                    if (n == normExpected) {
+                        exactId = candId
                         break
                     }
+                    if (fallbackId == 0L && (n.contains(normExpected) || normExpected.contains(n))) {
+                        fallbackId = candId
+                    }
                 }
-                matchedId
+                if (exactId > 0L) exactId else fallbackId
             }
             if (artistId <= 0L) return@runCatching emptyPair
 
@@ -903,7 +931,7 @@ object YouTubeCatalogService {
             val singles = mutableListOf<YtAlbumItem>()
             var nextUrl: String? = "https://api.deezer.com/artist/$artistId/albums?limit=100"
             var pages = 0
-            while (!nextUrl.isNullOrBlank() && pages < 6) {
+            while (!nextUrl.isNullOrBlank() && pages < 12) {
                 pages++
                 val req = Request.Builder().url(nextUrl).header("User-Agent", WEB_REMIX_UA).get().build()
                 val body = httpClient.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
@@ -949,10 +977,11 @@ object YouTubeCatalogService {
     private fun fetchAllSongsFromBrowseEndpoint(
         endpoint: RemixBrowseEndpoint,
         defaultArtist: String,
-        maxSongs: Int = 2000
+        maxSongs: Int = 5000
     ): List<YtMusicItem> {
         val out = mutableListOf<YtMusicItem>()
         val seen = mutableSetOf<String>()
+        val usedTokens = mutableSetOf<String>()
 
         val firstPayload = JSONObject().put("browseId", endpoint.browseId).apply {
             if (endpoint.params.isNotBlank()) put("params", endpoint.params)
@@ -960,13 +989,13 @@ object YouTubeCatalogService {
         var body = postWebRemix("browse", firstPayload) ?: return emptyList()
         var pagesFetched = 0
 
-        while (pagesFetched < 25 && out.size < maxSongs) {
+        while (pagesFetched < 40 && out.size < maxSongs) {
             pagesFetched++
             val root = runCatching { JSONObject(body) }.getOrNull() ?: break
             val prevCount = out.size
             collectRemixSongRenderers(root, defaultArtist, "Official Audio", out, seen, maxSongs)
             val nextToken = extractContinuationToken(root)
-            if (nextToken.isNullOrBlank() || out.size >= maxSongs || (pagesFetched > 1 && out.size == prevCount)) break
+            if (nextToken.isNullOrBlank() || !usedTokens.add(nextToken) || out.size >= maxSongs || (pagesFetched > 1 && out.size == prevCount)) break
             body = postWebRemixContinuation(nextToken) ?: break
         }
         return out
@@ -974,16 +1003,17 @@ object YouTubeCatalogService {
 
     /**
      * Fetches ALL albums or singles from a YouTube Music `MPAD...` discography browse endpoint,
-     * following continuation tokens across up to 25 pages so the COMPLETE discography is returned.
+     * following continuation tokens across up to 40 pages so the COMPLETE discography is returned.
      */
     private fun fetchAllReleasesFromBrowseEndpoint(
         endpoint: RemixBrowseEndpoint,
         defaultArtist: String,
         defaultType: String,
-        maxReleases: Int = 1000
+        maxReleases: Int = 1500
     ): List<YtAlbumItem> {
         val out = mutableListOf<YtAlbumItem>()
         val seen = mutableSetOf<String>()
+        val usedTokens = mutableSetOf<String>()
 
         val firstPayload = JSONObject().put("browseId", endpoint.browseId).apply {
             if (endpoint.params.isNotBlank()) put("params", endpoint.params)
@@ -991,13 +1021,13 @@ object YouTubeCatalogService {
         var body = postWebRemix("browse", firstPayload) ?: return emptyList()
         var pagesFetched = 0
 
-        while (pagesFetched < 25 && out.size < maxReleases) {
+        while (pagesFetched < 40 && out.size < maxReleases) {
             pagesFetched++
             val root = runCatching { JSONObject(body) }.getOrNull() ?: break
             val prevCount = out.size
             collectDiscographyTwoRowItems(root, defaultArtist, defaultType, out, seen, maxReleases)
             val nextToken = extractContinuationToken(root)
-            if (nextToken.isNullOrBlank() || out.size >= maxReleases || (pagesFetched > 1 && out.size == prevCount)) break
+            if (nextToken.isNullOrBlank() || !usedTokens.add(nextToken) || out.size >= maxReleases || (pagesFetched > 1 && out.size == prevCount)) break
             body = postWebRemixContinuation(nextToken) ?: break
         }
         return out
@@ -1042,8 +1072,21 @@ object YouTubeCatalogService {
                         .put("gl", "US")
                 )
             )
+        val cleanReq = Request.Builder()
+            .url("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false")
+            .header("User-Agent", WEB_REMIX_UA)
+            .header("Accept", "application/json")
+            .header("Origin", "https://music.youtube.com")
+            .header("Referer", "https://music.youtube.com/")
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+        val primaryBody = httpClient.newCall(cleanReq).execute().use { resp ->
+            if (resp.isSuccessful) resp.body?.string() else null
+        }
+        if (!primaryBody.isNullOrBlank()) return@runCatching primaryBody
+
         val encoded = URLEncoder.encode(continuationToken, "UTF-8")
-        val req = Request.Builder()
+        val legacyReq = Request.Builder()
             .url("https://music.youtube.com/youtubei/v1/browse?ctoken=$encoded&continuation=$encoded&type=next&prettyPrint=false")
             .header("User-Agent", WEB_REMIX_UA)
             .header("Accept", "application/json")
@@ -1051,7 +1094,7 @@ object YouTubeCatalogService {
             .header("Referer", "https://music.youtube.com/")
             .post(payload.toString().toRequestBody(jsonMediaType))
             .build()
-        httpClient.newCall(req).execute().use { resp ->
+        httpClient.newCall(legacyReq).execute().use { resp ->
             if (resp.isSuccessful) resp.body?.string() else null
         }
     }.getOrNull()
@@ -1060,8 +1103,25 @@ object YouTubeCatalogService {
         if (node == null) return null
         when (node) {
             is JSONObject -> {
+                val modernTok = node.optJSONObject("continuationCommand")?.optString("token")
+                if (!modernTok.isNullOrBlank()) return modernTok
+                val modernNested = node.optJSONObject("continuationEndpoint")
+                    ?.optJSONObject("continuationCommand")
+                    ?.optString("token")
+                if (!modernNested.isNullOrBlank()) return modernNested
+                val execCmds = node.optJSONObject("commandExecutorCommand")?.optJSONArray("commands")
+                if (execCmds != null) {
+                    for (i in 0 until execCmds.length()) {
+                        val cmdTok = execCmds.optJSONObject(i)
+                            ?.optJSONObject("continuationCommand")
+                            ?.optString("token")
+                        if (!cmdTok.isNullOrBlank()) return cmdTok
+                    }
+                }
                 val nextCont = node.optJSONObject("nextContinuationData")?.optString("continuation")
                 if (!nextCont.isNullOrBlank()) return nextCont
+                val radioCont = node.optJSONObject("nextRadioContinuationData")?.optString("continuation")
+                if (!radioCont.isNullOrBlank()) return radioCont
                 val keys = node.keys()
                 while (keys.hasNext()) {
                     val found = extractContinuationToken(node.opt(keys.next()))
@@ -1171,6 +1231,38 @@ object YouTubeCatalogService {
                     }
                     return
                 }
+                val listItem = node.optJSONObject("musicResponsiveListItemRenderer")
+                if (listItem != null) {
+                    val browseId = listItem.optJSONObject("navigationEndpoint")
+                        ?.optJSONObject("browseEndpoint")
+                        ?.optString("browseId").orEmpty()
+                    if (browseId.startsWith("MPREb_") && seen.add(browseId)) {
+                        val cols = listItem.optJSONArray("flexColumns")
+                        val title = extractFlexColText(cols, 0).trim()
+                        val subtitle = extractFlexColText(cols, 1).trim()
+                        val thumb = extractRemixThumb(listItem)
+                        if (title.isNotBlank()) {
+                            val year = Regex("""\b(19|20)\d{2}\b""").find(subtitle)?.value.orEmpty()
+                            val relType = when {
+                                subtitle.contains("EP", ignoreCase = true) -> "EP"
+                                subtitle.contains("Single", ignoreCase = true) -> "Single"
+                                subtitle.contains("Album", ignoreCase = true) -> "Album"
+                                else -> defaultType
+                            }
+                            out.add(
+                                YtAlbumItem(
+                                    browseId = browseId,
+                                    title = title,
+                                    artist = defaultArtist,
+                                    year = year,
+                                    thumbnailUrl = upgradeArtworkUrl(thumb, 600),
+                                    releaseType = relType
+                                )
+                            )
+                        }
+                    }
+                    return
+                }
                 val keys = node.keys()
                 while (keys.hasNext() && out.size < maxItems) {
                     collectDiscographyTwoRowItems(node.opt(keys.next()), defaultArtist, defaultType, out, seen, maxItems)
@@ -1190,6 +1282,7 @@ object YouTubeCatalogService {
         defaultArtist: String,
         defaultAlbum: String
     ): YtMusicItem? {
+        val cols = item.optJSONArray("flexColumns")
         val vid = item.optJSONObject("playlistItemData")?.optString("videoId").orEmpty()
             .ifBlank {
                 item.optJSONObject("overlay")
@@ -1200,9 +1293,23 @@ object YouTubeCatalogService {
                     ?.optJSONObject("watchEndpoint")
                     ?.optString("videoId").orEmpty()
             }
+            .ifBlank {
+                cols?.optJSONObject(0)
+                    ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                    ?.optJSONObject("text")
+                    ?.optJSONArray("runs")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("navigationEndpoint")
+                    ?.optJSONObject("watchEndpoint")
+                    ?.optString("videoId").orEmpty()
+            }
+            .ifBlank {
+                item.optJSONObject("navigationEndpoint")
+                    ?.optJSONObject("watchEndpoint")
+                    ?.optString("videoId").orEmpty()
+            }
         if (vid.length != 11) return null
 
-        val cols = item.optJSONArray("flexColumns")
         val rawTitle = extractFlexColText(cols, 0).trim()
         if (rawTitle.isBlank()) return null
 
@@ -1644,14 +1751,24 @@ object YouTubeCatalogService {
         out: MutableList<YtMusicItem>,
         seen: MutableSet<String>
     ) {
-        if (out.size >= 80 || node == null) return
+        if (out.size >= 400 || node == null) return
         when (node) {
             is JSONObject -> {
                 val item = node.optJSONObject("musicResponsiveListItemRenderer")
                 if (item != null) {
+                    val cols = item.optJSONArray("flexColumns")
                     val vid = item.optJSONObject("playlistItemData")?.optString("videoId").orEmpty()
+                        .ifBlank {
+                            cols?.optJSONObject(0)
+                                ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                                ?.optJSONObject("text")
+                                ?.optJSONArray("runs")
+                                ?.optJSONObject(0)
+                                ?.optJSONObject("navigationEndpoint")
+                                ?.optJSONObject("watchEndpoint")
+                                ?.optString("videoId").orEmpty()
+                        }
                     if (vid.length == 11 && seen.add(vid)) {
-                        val cols = item.optJSONArray("flexColumns")
                         val rawTitle = extractFlexColText(cols, 0).trim()
                         val rawArtist = extractFlexColText(cols, 1).trim().ifBlank { album.artist }
                         val (cTitle, cArtist) = YouTubeMusicService.cleanTrackMetadata(rawTitle, rawArtist)
@@ -1681,13 +1798,13 @@ object YouTubeCatalogService {
                     return
                 }
                 val keys = node.keys()
-                while (keys.hasNext() && out.size < 80) {
+                while (keys.hasNext() && out.size < 400) {
                     collectAlbumTrackRenderers(node.opt(keys.next()), album, out, seen)
                 }
             }
             is JSONArray -> {
                 for (i in 0 until node.length()) {
-                    if (out.size >= 80) break
+                    if (out.size >= 400) break
                     collectAlbumTrackRenderers(node.opt(i), album, out, seen)
                 }
             }
@@ -1997,7 +2114,10 @@ fun StreamAlbumDetailScreen(
 
         if (loading && details == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Color(0xFFCCFF00))
+                BounzeMascotLoader(
+                    label = "LOADING ALBUM TRACKLIST",
+                    subLabel = album.title
+                )
             }
             return@Column
         }
@@ -2292,20 +2412,10 @@ fun StreamArtistDetailScreen(
 
         if (loading && details == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    CircularProgressIndicator(color = Color(0xFFFF9DE2))
-                    Text(
-                        text = "LOADING FULL DISCOGRAPHY...",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = tokens.palette.inkMuted
-                    )
-                }
+                BounzeMascotLoader(
+                    label = "LOADING COMPLETE DISCOGRAPHY",
+                    subLabel = currentArtist.name
+                )
             }
             return@Column
         }

@@ -1297,7 +1297,7 @@ object VocalSyncLyricsEngine {
  */
 class RadioSongPositionDetector {
     private val bucketMs = 125L
-    private val minAcquireBuckets = 24 // 3.0s at 8 Hz
+    private val minAcquireBuckets = 36 // 4.5s at 8 Hz (eliminates premature false locks on 3s repeats)
     private val maxLiveBuckets = 96    // 12.0s at 8 Hz
 
     private val liveRawVocal = FloatRingBuffer(maxLiveBuckets)
@@ -1402,10 +1402,12 @@ class RadioSongPositionDetector {
         val denom = sqrt(wVar * sVar)
         if (denom <= 0.0001f) return -1f
         val pearson = num / denom
-        val onsetBonus = (onsetAlign / wLen).coerceIn(0f, 0.28f)
-        val derivBonus = (derivAlign / wLen).coerceIn(0f, 0.22f)
-        val silenceBonus = (silenceAlign / wLen).coerceIn(0f, 0.22f)
-        return pearson * 0.66f + onsetBonus * 0.64f + derivBonus * 0.42f + silenceBonus * 0.44f
+        // Require positive vocal-contour Pearson correlation so pure noise/silence cannot clear lock threshold
+        if (pearson < 0.14f) return pearson * 0.5f
+        val onsetBonus = (onsetAlign / wLen).coerceIn(0f, 0.22f)
+        val derivBonus = (derivAlign / wLen).coerceIn(0f, 0.18f)
+        val silenceBonus = (silenceAlign / wLen).coerceIn(0f, 0.18f)
+        return pearson * 0.72f + onsetBonus * 0.45f + derivBonus * 0.34f + silenceBonus * 0.36f
     }
 
     fun feedAndDetect(

@@ -3,6 +3,9 @@ package com.example.orng.ui
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -759,43 +762,182 @@ fun DspAndToolsScreen(
                     else -> {
                         item {
                             val timerCard: @Composable () -> Unit = {
-                                OrngCard(windowTitle = "STUDY FOCUS TIMER") {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                val remaining = playback.pomodoroRemainingSec.coerceAtLeast(0)
+                                val totalRefSec = when {
+                                    remaining > 50 * 60 -> 90 * 60
+                                    remaining > 25 * 60 -> 50 * 60
+                                    remaining > 15 * 60 -> 25 * 60
+                                    else -> 25 * 60
+                                }
+                                val timerFrac = (remaining.toFloat() / totalRefSec.toFloat()).coerceIn(0f, 1f)
+                                val timerRingAnim by animateFloatAsState(
+                                    targetValue = timerFrac,
+                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
+                                    label = "study_ring"
+                                )
+                                OrngCard(windowTitle = "STUDIO FOCUS DESK TIMER") {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Column {
-                                                Text(
-                                                    text = if (playback.pomodoroRunning) "Focus Session Active" else "Study & Focus Timer",
-                                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                                    color = tokens.palette.ink
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                BounzeMascotCanvas(
+                                                    mood = if (playback.pomodoroRunning) BounzyMood.LISTENING_VIBE else BounzyMood.HAPPY_BOUNCE,
+                                                    accentColor = if (playback.pomodoroRunning) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
+                                                    secondaryColor = Color(0xFFFF9DE2),
+                                                    modifier = Modifier.size(46.dp)
                                                 )
-                                                Text(
-                                                    text = "Completed sessions: ${playback.pomodoroSessionsCompleted}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = tokens.palette.inkMuted
-                                                )
+                                                Column {
+                                                    Text(
+                                                        text = if (playback.pomodoroRunning) "DEEP FOCUS LIVE" else "STUDY & FOCUS TIMER",
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                                        color = tokens.palette.ink
+                                                    )
+                                                    Text(
+                                                        text = "Streak: ${playback.pomodoroSessionsCompleted} completed sessions",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                                        color = tokens.palette.inkMuted
+                                                    )
+                                                }
                                             }
                                             OrngPillBadge(
-                                                text = if (playback.pomodoroRunning) "RUNNING" else "READY",
+                                                text = if (playback.pomodoroRunning) "● LIVE" else "READY",
                                                 useMono = true,
-                                                bgColor = tokens.palette.cardHighlight
+                                                bgColor = if (playback.pomodoroRunning) Color(0xFFCCFF00) else tokens.palette.surface2
                                             )
                                         }
-                                        Text(
-                                            text = String.format(Locale.US, "%02d:%02d", playback.pomodoroRemainingSec / 60, playback.pomodoroRemainingSec % 60),
-                                            style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp, fontFamily = tokens.monoFont),
-                                            color = tokens.palette.ink,
-                                            modifier = Modifier.testTag("pomodoro_clock")
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Button(onClick = onTogglePomodoro, modifier = Modifier.weight(1f).testTag("pomodoro_toggle")) {
-                                                Text(if (playback.pomodoroRunning) "Pause Focus" else "Start Focus")
+
+                                        // Circular Neo-Brutal Desk Clock Dial
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 4.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.size(184.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                                    val strokePx = 12.dp.toPx()
+                                                    val inset = strokePx * 0.7f
+                                                    val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                                                    val topLeft = Offset(inset, inset)
+                                                    drawCircle(
+                                                        color = if (tokens.palette.isDark) Color(0xFF141724) else Color(0xFFFAF8F0),
+                                                        radius = size.minDimension * 0.44f
+                                                    )
+                                                    drawArc(
+                                                        color = tokens.palette.ink.copy(alpha = 0.14f),
+                                                        startAngle = -90f,
+                                                        sweepAngle = 360f,
+                                                        useCenter = false,
+                                                        topLeft = topLeft,
+                                                        size = arcSize,
+                                                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                                                    )
+                                                    drawArc(
+                                                        color = if (playback.pomodoroRunning) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
+                                                        startAngle = -90f,
+                                                        sweepAngle = 360f * timerRingAnim,
+                                                        useCenter = false,
+                                                        topLeft = topLeft,
+                                                        size = arcSize,
+                                                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                                                    )
+                                                    drawCircle(
+                                                        color = tokens.palette.borderColor,
+                                                        radius = size.minDimension * 0.49f,
+                                                        style = Stroke(width = 2.2.dp.toPx())
+                                                    )
+                                                }
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text(
+                                                        text = String.format(Locale.US, "%02d:%02d", remaining / 60, remaining % 60),
+                                                        style = MaterialTheme.typography.displaySmall.copy(
+                                                            fontSize = 38.sp,
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black
+                                                        ),
+                                                        color = tokens.palette.ink,
+                                                        modifier = Modifier.testTag("pomodoro_clock")
+                                                    )
+                                                    Text(
+                                                        text = if (playback.pomodoroRunning) "STAY IN FLOW" else "TAP START",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black,
+                                                            fontSize = 9.5.sp
+                                                        ),
+                                                        color = tokens.palette.inkMuted
+                                                    )
+                                                }
                                             }
-                                            OutlinedButton(onClick = { onResetPomodoro(25) }) { Text("25m") }
-                                            OutlinedButton(onClick = { onResetPomodoro(50) }) { Text("50m") }
+                                        }
+
+                                        // 4 Quick Focus Duration Presets
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf(
+                                                15 to "15m SPRINT",
+                                                25 to "25m CLASSIC",
+                                                50 to "50m DEEP",
+                                                90 to "90m FLOW"
+                                            ).forEach { (mins, lbl) ->
+                                                val isSel = (remaining / 60) == mins && !playback.pomodoroRunning
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(if (isSel) Color(0xFFFFD84D) else tokens.palette.surface2)
+                                                        .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                                        .bouncyClick { onResetPomodoro(mins) }
+                                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = lbl,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black,
+                                                            fontSize = 9.sp
+                                                        ),
+                                                        color = if (isSel) Color(0xFF111111) else tokens.palette.ink,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Primary Tactile Start / Pause Focus Button
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(if (playback.pomodoroRunning) Color(0xFFFF9DE2) else Color(0xFFCCFF00))
+                                                .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                                                .bouncyClick { onTogglePomodoro() }
+                                                .padding(vertical = 13.dp)
+                                                .testTag("pomodoro_toggle"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (playback.pomodoroRunning) "❚❚  PAUSE FOCUS SESSION" else "▸  START FOCUS SESSION",
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontFamily = tokens.monoFont,
+                                                    fontWeight = FontWeight.Black,
+                                                    letterSpacing = 0.8.sp
+                                                ),
+                                                color = Color(0xFF111111)
+                                            )
                                         }
                                     }
                                 }
@@ -1017,57 +1159,71 @@ private fun DspPrecisionToneKnob(
             modifier = Modifier
                 .size(124.dp)
                 .pointerInput(Unit) {
-                    detectTapGestures(
-                        onDoubleTap = {
-                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            onReset()
-                        }
-                    )
-                }
-                .pointerInput(Unit) {
+                    var lastTapMs = 0L
+                    val sweepPx = 148.dp.toPx()
+                    val touchSlopPx = 5.dp.toPx()
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        down.consume()
+                        val down = awaitFirstDown(requireUnconsumed = false)
                         val cx = size.width * 0.5f
                         val cy = size.height * 0.5f
-                        var prevPos = down.position
+                        val startPos = down.position
+                        var prevPos = startPos
                         var prevAngleDeg = Math.toDegrees(
-                            atan2((prevPos.y - cy).toDouble(), (prevPos.x - cx).toDouble())
+                            atan2((startPos.y - cy).toDouble(), (startPos.x - cx).toDouble())
                         ).toFloat()
+                        val startDist = hypot((startPos.x - cx).toDouble(), (startPos.y - cy).toDouble()).toFloat()
+                        // Lock into circular rim-orbit ONLY if finger begins on the outer dial ring;
+                        // otherwise use ultra-accurate density-independent vertical/horizontal console drag!
+                        val useCircularOrbit = startDist > size.width * 0.34f
                         var currentVal = latestValue
+                        var moved = false
                         isSpinning = true
 
                         while (true) {
-                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                            val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) break
+                            val pos = change.position
+                            val totalMoved = hypot((pos.x - startPos.x).toDouble(), (pos.y - startPos.y).toDouble()).toFloat()
+                            if (!moved && totalMoved < touchSlopPx) continue
+                            moved = true
                             change.consume()
 
-                            val pos = change.position
                             val dx = pos.x - prevPos.x
                             val dy = pos.y - prevPos.y
-                            if (abs(dx) > 0.2f || abs(dy) > 0.2f) {
-                                val dist = hypot((pos.x - cx).toDouble(), (pos.y - cy).toDouble()).toFloat()
-                                val curAngleDeg = Math.toDegrees(
-                                    atan2((pos.y - cy).toDouble(), (pos.x - cx).toDouble())
-                                ).toFloat()
+                            val curDist = hypot((pos.x - cx).toDouble(), (pos.y - cy).toDouble()).toFloat()
+                            val curAngleDeg = Math.toDegrees(
+                                atan2((pos.y - cy).toDouble(), (pos.x - cx).toDouble())
+                            ).toFloat()
 
-                                val deltaFraction = if (dist > size.width * 0.12f) {
-                                    var dAngle = curAngleDeg - prevAngleDeg
-                                    if (dAngle > 180f) dAngle -= 360f
-                                    if (dAngle < -180f) dAngle += 360f
-                                    dAngle / 270f
-                                } else {
-                                    (-dy + dx * 0.65f) / 160f
-                                }
+                            val deltaFraction = if (useCircularOrbit && curDist > size.width * 0.24f) {
+                                var dAngle = curAngleDeg - prevAngleDeg
+                                if (dAngle > 180f) dAngle -= 360f
+                                if (dAngle < -180f) dAngle += 360f
+                                (dAngle / 270f).coerceIn(-0.08f, 0.08f)
+                            } else {
+                                ((-dy + dx * 0.45f) / sweepPx).coerceIn(-0.08f, 0.08f)
+                            }
 
+                            if (abs(deltaFraction) > 0.001f) {
                                 currentVal = (currentVal + deltaFraction).coerceIn(0f, 1f)
                                 applyValue(currentVal)
                                 prevPos = pos
                                 prevAngleDeg = curAngleDeg
                             }
                         }
+
                         isSpinning = false
+                        if (!moved) {
+                            val nowMs = System.currentTimeMillis()
+                            if (nowMs - lastTapMs < 320L) {
+                                lastTapMs = 0L
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                onReset()
+                            } else {
+                                lastTapMs = nowMs
+                            }
+                        }
                     }
                 },
             contentAlignment = Alignment.Center

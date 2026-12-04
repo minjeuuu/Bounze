@@ -69,7 +69,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import com.example.orng.data.AlbumFolderCoverRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -897,9 +899,52 @@ fun AlbumMultiCoverArtwork(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
+    val context = LocalContext.current
+
+    // 1. Prefer an explicit folder cover file (cover.jpg / folder.jpg / front.jpg) as the Album / CD cover,
+    //    while keeping every individual track's own embedded artUri untouched in Songs & Now Playing!
+    val folderCoverUri by produceState<String?>(initialValue = null, key1 = albumTracks.firstOrNull()?.album, key2 = albumTracks.firstOrNull()?.folderLabel) {
+        value = AlbumFolderCoverRegistry.resolveForAlbum(context, albumTracks)
+    }
+
+    if (!folderCoverUri.isNullOrBlank()) {
+        val leadWithFolderCover = remember(albumTracks, folderCoverUri) {
+            (albumTracks.firstOrNull() ?: TrackEntity(
+                id = "folder_cover",
+                uriString = "",
+                title = "",
+                artist = "",
+                album = "",
+                genre = "",
+                durationMs = 0L,
+                codec = "",
+                sampleRateHz = 44100,
+                bitDepth = 16,
+                bitrateKbps = 320
+            )).copy(artUri = folderCoverUri)
+        }
+        GenerativeAlbumCover(track = leadWithFolderCover, size = size, cornerRadius = cornerRadius, modifier = modifier)
+        return
+    }
+
+    // 2. Deduplicate covers by URI + file byte size so tracks with identical embedded album covers
+    //    never turn into a redundant 2x2 grid of 4 identical thumbnails!
     val distinctCovers = remember(albumTracks) {
-        val withArt = albumTracks.filter { !it.artUri.isNullOrBlank() }.distinctBy { it.artUri }
-        if (withArt.size > 1) withArt.take(4) else emptyList()
+        val withArt = albumTracks.filter { !it.artUri.isNullOrBlank() }
+        val unique = mutableListOf<TrackEntity>()
+        val seenKeys = mutableSetOf<String>()
+        for (t in withArt) {
+            val uriStr = t.artUri ?: continue
+            val key = if (uriStr.startsWith("file://")) {
+                val f = java.io.File(android.net.Uri.parse(uriStr).path.orEmpty())
+                if (f.exists()) "len_${f.length()}" else uriStr
+            } else uriStr
+            if (seenKeys.add(key)) {
+                unique.add(t)
+                if (unique.size >= 4) break
+            }
+        }
+        if (unique.size > 1) unique else emptyList()
     }
 
     if (distinctCovers.size <= 1) {
@@ -2219,11 +2264,14 @@ fun NeoBrutalOptionPill(
         if (selected) tokens.palette.onAccent else tokens.palette.ink,
         bg
     )
+    // Keep constant layout dimensions between selected & unselected states so FlowRow pills
+    // (like Search scope filters) NEVER shift or push "Lyrics" onto a new line when tapped!
     val shape = RoundedCornerShape(if (tokens.isIosGlass) 999.dp else 14.dp)
-    val shadow = if (selected && !tokens.isIosGlass) 3.dp else if (!tokens.isIosGlass) 2.dp else 0.dp
+    val shadow = if (!tokens.isIosGlass) 2.5.dp else 0.dp
+    val shadowColor = if (tokens.palette.isDark) Color(0x99000000) else tokens.palette.ink
     val shift by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessHigh),
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
         label = "pill_keycap_press"
     )
     val pillBorderColor = if (tokens.isIosGlass) Color.White.copy(alpha = if (selected) 0.45f else 0.22f) else tokens.palette.borderColor
@@ -2236,7 +2284,7 @@ fun NeoBrutalOptionPill(
                 modifier = Modifier
                     .matchParentSize()
                     .offset(x = shadow, y = shadow)
-                    .background(tokens.palette.ink, shape)
+                    .background(shadowColor, shape)
             )
         }
         Box(
@@ -2248,7 +2296,7 @@ fun NeoBrutalOptionPill(
                 }
                 .clip(shape)
                 .background(bg, shape)
-                .border(if (tokens.isIosGlass) 1.dp else if (selected) 2.2.dp else 1.8.dp, pillBorderColor, shape)
+                .border(if (tokens.isIosGlass) 1.dp else 2.dp, pillBorderColor, shape)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = androidx.compose.material3.ripple(),
@@ -2272,7 +2320,7 @@ fun NeoBrutalOptionPill(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (selected) FontWeight.Black else FontWeight.Bold
+                        fontWeight = FontWeight.Black
                     ),
                     color = fg,
                     maxLines = 1,

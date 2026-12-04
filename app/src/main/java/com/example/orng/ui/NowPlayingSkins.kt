@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -976,6 +977,47 @@ private fun VerticalMiniVuColumn(level: Float, accent: Color) {
 // 4. 3D COVERFLOW VINYL RACK (PEEKING SPINNING LP BEHIND CENTER SLEEVE)
 // =========================================================================
 
+/**
+ * Persistent frame-clock rotary platter integrator with realistic turntable coast-down inertia:
+ * When playback pauses, the vinyl/disc/reel smoothly coasts to a stop and STAYS at its exact
+ * current rotation angle instead of snapping back to 0°! Resuming accelerates cleanly from
+ * that exact angle.
+ */
+@Composable
+internal fun rememberPersistentSpinAngle(
+    isSpinning: Boolean,
+    reducedMotion: Boolean,
+    degreesPerSecond: Float
+): Float {
+    var angle by remember { mutableFloatStateOf(0f) }
+    var currentVelocity by remember { mutableFloatStateOf(0f) }
+    val latestSpinning by rememberUpdatedState(isSpinning && !reducedMotion)
+    val latestTargetSpeed by rememberUpdatedState(degreesPerSecond)
+
+    LaunchedEffect(Unit) {
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (lastNanos != 0L) {
+                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    val targetVel = if (latestSpinning) latestTargetSpeed else 0f
+                    // Smooth motor spin-up & turntable coast-down inertia
+                    val accelRate = if (targetVel > currentVelocity) 6.5f else 4.2f
+                    currentVelocity += (targetVel - currentVelocity) * (accelRate * dt).coerceAtMost(1f)
+                    if (kotlin.math.abs(currentVelocity) < 0.35f && !latestSpinning) {
+                        currentVelocity = 0f
+                    }
+                    if (currentVelocity != 0f) {
+                        angle = (angle + currentVelocity * dt) % 360f
+                    }
+                }
+                lastNanos = now
+            }
+        }
+    }
+    return angle
+}
+
 @Composable
 private fun CoverflowVinylSkin(
     track: TrackEntity?,
@@ -993,12 +1035,10 @@ private fun CoverflowVinylSkin(
     val currentIdx = remember(safeQueue, track?.id) {
         safeQueue.indexOfFirst { it.id == track?.id }.coerceAtLeast(0)
     }
-    val inf = rememberInfiniteTransition(label = "cf_vinyl_peek")
-    val discSpin by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing)),
-        label = "cf_spin_deg"
+    val discSpin = rememberPersistentSpinAngle(
+        isSpinning = isPlaying,
+        reducedMotion = reducedMotion,
+        degreesPerSecond = 112f
     )
     val vinylPeekOffset by animateFloatAsState(
         targetValue = if (isPlaying) 38f else 10f,
@@ -1085,7 +1125,7 @@ private fun CoverflowVinylSkin(
                                 ) {
                                     val c = Offset(size.width * 0.5f, size.height * 0.5f)
                                     val r = size.minDimension * 0.48f
-                                    rotate(if (isPlaying && !reducedMotion) discSpin else 0f, c) {
+                                    rotate(discSpin, c) {
                                         drawCircle(Color(0xFF16171E), r, c)
                                         drawCircle(Color.White.copy(alpha = 0.22f), r * 0.78f, c, style = Stroke(1.5f))
                                         drawCircle(Color.White.copy(alpha = 0.16f), r * 0.62f, c, style = Stroke(1.5f))
@@ -1698,12 +1738,10 @@ private fun VinylTurntableSkin(
     onSpeedChange: (Float) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    val inf = rememberInfiniteTransition(label = "vinyl_spin")
-    val spin by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween((3000 / playbackSpeed.coerceIn(0.5f, 2f)).toInt(), easing = LinearEasing)),
-        label = "vinyl_deg"
+    val activeSpin = rememberPersistentSpinAngle(
+        isSpinning = isPlaying,
+        reducedMotion = reducedMotion,
+        degreesPerSecond = 120f * playbackSpeed.coerceIn(0.5f, 2f)
     )
     val playFrac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val tonearmAngle by animateFloatAsState(
@@ -1772,7 +1810,7 @@ private fun VinylTurntableSkin(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(216.dp)
+                    .height(228.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(if (tokens.palette.isDark) Color(0xFF181A22) else Color(0xFFEBE6D8))
                     .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
@@ -1780,14 +1818,21 @@ private fun VinylTurntableSkin(
                     .bouncyClick { onTogglePlay() },
                 contentAlignment = Alignment.Center
             ) {
-                val discSize = minOf(maxWidth * 0.60f, maxHeight * 0.88f)
+                // Keep sleeve + vinyl locked inside a centered fixed-proportion assembly so on
+                // tablets & wide screens the vinyl NEVER drifts away from the album cover!
+                val discSize = minOf(maxWidth * 0.56f, maxHeight * 0.88f)
                 val sleeveSize = discSize * 0.94f
-                val activeSpin = if (isPlaying && !reducedMotion) spin else 0f
+                val assemblyWidth = minOf(maxWidth, discSize * 1.56f)
 
                 Box(
                     modifier = Modifier
+                        .width(assemblyWidth)
+                        .height(discSize),
+                    contentAlignment = Alignment.Center
+                ) {
+                Box(
+                    modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(end = 6.dp)
                         .size(discSize),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1896,6 +1941,7 @@ private fun VinylTurntableSkin(
                         )
                     }
                 }
+                }
             }
 
             BrutalMillimeterFader(
@@ -1933,12 +1979,10 @@ private fun CassetteDeckSkin(
     val safeDur = durationMs.coerceAtLeast(1L)
     val frac = (positionMs.toFloat() / safeDur).coerceIn(0f, 1f)
     val tapeCounter = String.format(Locale.US, "%03d", ((positionMs / 1000L) % 1000L).toInt())
-    val inf = rememberInfiniteTransition(label = "cassette_spin")
-    val reelAngle by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing)),
-        label = "reel_deg"
+    val reelAngle = rememberPersistentSpinAngle(
+        isSpinning = isPlaying,
+        reducedMotion = reducedMotion,
+        degreesPerSecond = 210f
     )
     val seed = AlbumArtPastelExtractor.hexToColor(track?.artSeedColorHex ?: "#C7B8FF", tokens.palette.accent2)
     val shellGradients = remember(seed) {
@@ -2067,7 +2111,7 @@ private fun CassetteDeckSkin(
                             listOf(leftC, rightC).forEachIndexed { i, c ->
                                 drawCircle(Color(0xFFF4F1E8), radius = 12.dp.toPx(), center = c)
                                 drawCircle(Color(0xFF111111), radius = 12.dp.toPx(), center = c, style = Stroke(1.8.dp.toPx()))
-                                val deg = if (isPlaying && !reducedMotion) reelAngle * (1f + i * 0.14f) else 0f
+                                val deg = (reelAngle * (1f + i * 0.14f)) % 360f
                                 rotate(deg, pivot = c) {
                                     for (s in 0 until 6) {
                                         val a = s * (2f * PI.toFloat() / 6f)
@@ -2161,14 +2205,11 @@ private fun CdDiscmanSkin(
     val view = LocalView.current
     var lidOpen by remember { mutableStateOf(false) }
     var espEnabled by remember { mutableStateOf(true) }
-    val inf = rememberInfiniteTransition(label = "cd_spin")
-    val deg by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing)),
-        label = "cd_deg"
+    val activeDeg = rememberPersistentSpinAngle(
+        isSpinning = isPlaying && !lidOpen,
+        reducedMotion = reducedMotion,
+        degreesPerSecond = 150f
     )
-    val activeDeg = if (isPlaying && !lidOpen && !reducedMotion) deg else 0f
     val playFrac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val lidRotationX by animateFloatAsState(
         targetValue = if (lidOpen) -112f else 0f,
@@ -2405,19 +2446,16 @@ private fun MiniDiscSkin(
     val tokens = LocalOrngTokens.current
     val view = LocalView.current
     var shutterOpen by remember { mutableStateOf(true) }
-    val inf = rememberInfiniteTransition(label = "md_disc_spin")
-    val discDeg by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing)),
-        label = "md_deg"
+    val activeDeg = rememberPersistentSpinAngle(
+        isSpinning = isPlaying,
+        reducedMotion = false,
+        degreesPerSecond = 165f
     )
     val shutterSlide by animateFloatAsState(
         targetValue = if (shutterOpen) 0.56f else 0f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
         label = "md_shutter_slide"
     )
-    val activeDeg = if (isPlaying) discDeg else 0f
     val safeDur = durationMs.coerceAtLeast(1L)
     val progressFrac = (positionMs.toFloat() / safeDur).coerceIn(0f, 1f)
 

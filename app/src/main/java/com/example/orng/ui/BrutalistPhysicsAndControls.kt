@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -299,7 +300,10 @@ fun BrutalRotaryKnob(
         label = "knob_angle"
     )
     var lastDetent by remember { mutableIntStateOf((normalized * notches).roundToInt()) }
-    var dragNormalized by remember(value) { mutableFloatStateOf(normalized) }
+    val latestNormalized by rememberUpdatedState(normalized)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestOnReset by rememberUpdatedState(onReset)
+    var dragNormalized by remember { mutableFloatStateOf(normalized) }
 
     Column(
         modifier = modifier
@@ -327,22 +331,23 @@ fun BrutalRotaryKnob(
                 .pointerInput(valueRange) {
                     detectTapGestures(onDoubleTap = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onReset()
+                        latestOnReset()
                     })
                 }
                 .pointerInput(valueRange) {
+                    val dragSpanPx = 136.dp.toPx()
                     detectVerticalDragGestures(
-                        onDragStart = { dragNormalized = normalized },
+                        onDragStart = { dragNormalized = latestNormalized },
                         onVerticalDrag = { change, dragAmount ->
                             change.consume()
-                            dragNormalized = (dragNormalized - dragAmount / 180f).coerceIn(0f, 1f)
+                            dragNormalized = (dragNormalized - dragAmount / dragSpanPx).coerceIn(0f, 1f)
                             val detent = (dragNormalized * notches).roundToInt()
                             if (detent != lastDetent) {
                                 lastDetent = detent
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                             val mapped = valueRange.start + dragNormalized * (valueRange.endInclusive - valueRange.start)
-                            onValueChange(mapped)
+                            latestOnValueChange(mapped)
                         }
                     )
                 },

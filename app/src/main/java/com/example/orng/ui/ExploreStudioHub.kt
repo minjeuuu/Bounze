@@ -2063,7 +2063,10 @@ private fun LiveWebRadioScreen(
                     modifier = Modifier.fillMaxWidth().padding(28.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = tokens.palette.accent, strokeWidth = 3.dp)
+                    BounzeMascotLoader(
+                        label = "TUNING WORLD RADIO…",
+                        subLabel = "Scanning global stations"
+                    )
                 }
             }
         } else if (displayedStations.isEmpty()) {
@@ -2888,7 +2891,10 @@ private fun AestheticLiveTvScreen(
         if (isLoading) {
             item {
                 Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = tokens.palette.accent, strokeWidth = 3.dp)
+                    BounzeMascotLoader(
+                        label = "LOADING LIVE TV…",
+                        subLabel = "Syncing IPTV channels"
+                    )
                 }
             }
         } else if (displayedChannels.isEmpty()) {

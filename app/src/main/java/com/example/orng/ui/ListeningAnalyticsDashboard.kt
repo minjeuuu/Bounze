@@ -198,14 +198,78 @@ fun ListeningAnalyticsDashboard(
         }
     }
 
+    var showReplayStory by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .brutalElasticOverscroll()
             .testTag("listening_analytics_dashboard"),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 156.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 0. Spotify-Wrapped-Style BOUNZE! Replay Launcher Card
+        item {
+            Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .offset(x = 4.dp, y = 4.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xFF111111))
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xFFCCFF00))
+                        .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(18.dp))
+                        .bouncyClick { showReplayStory = true }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    BounzeMascotCanvas(
+                        mood = BounzyMood.CELEBRATE,
+                        accentColor = Color(0xFFFFD84D),
+                        secondaryColor = Color(0xFFFF9DE2),
+                        modifier = Modifier.size(54.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "YOUR BOUNZE! REPLAY",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFF111111)
+                        )
+                        Text(
+                            text = "8 animated story slides · Top Songs, Artists, Audio DNA & Poster",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color(0xFF1E293B)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF111111))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "PLAY ▸",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFFCCFF00)
+                        )
+                    }
+                }
+            }
+        }
+
         // 1. Hero Sound DNA & Range Switcher
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
@@ -763,6 +827,15 @@ fun ListeningAnalyticsDashboard(
                 }
             }
         }
+    }
+
+    if (showReplayStory) {
+        BounzeReplayStoryOverlay(
+            tracks = tracks,
+            history = listeningEvents,
+            onDismiss = { showReplayStory = false }
+        )
+    }
     }
 }
 

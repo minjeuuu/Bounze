@@ -490,12 +490,14 @@ fun TriLineKaraokeLyricsStage(
         nextLineStartMs = activeNextStartMs,
         positionMs = (positionMs + latencyPreset.leadMs + offsetMs).coerceAtLeast(0L),
         isPlaying = isPlaying,
-        voiceSyncEnabled = voiceSyncEnabled
+        voiceSyncEnabled = voiceSyncEnabled,
+        parsedLyrics = bundle.parsed
     )
 
-    LaunchedEffect(vocalSnap.autoDriftMs, voiceSyncEnabled) {
+    LaunchedEffect(vocalSnap.recommendedGlobalOffsetMs, vocalSnap.autoDriftMs, voiceSyncEnabled) {
         if (voiceSyncEnabled) {
-            autoDriftCarryMs = vocalSnap.autoDriftMs
+            autoDriftCarryMs = (vocalSnap.recommendedGlobalOffsetMs + vocalSnap.autoDriftMs)
+                .coerceIn(-15_000L, 15_000L)
         } else {
             autoDriftCarryMs = 0L
         }
@@ -1331,7 +1333,7 @@ fun RadioTriLineLyricsCard(
         radioAutoScrollOn = true
     }
 
-    LaunchedEffect(radioAutoScrollOn, radioSyncAnchorSongMs, radioSyncAnchorWallMs, radioDriftOffsetMs, bundle, hasAutoLockedRadio, userManuallyAnchored) {
+    LaunchedEffect(radioAutoScrollOn, bundle, userManuallyAnchored) {
         while (isActive && radioAutoScrollOn) {
             if (bundle.parsed.isSynced && !userManuallyAnchored) {
                 val lock = radioDetector.feedAndDetect(
@@ -1340,10 +1342,19 @@ fun RadioTriLineLyricsCard(
                     isPlaying = true
                 )
                 radioPositionLock = lock
-                if (!hasAutoLockedRadio && lock.isLocked && lock.estimatedSongMs > 0L) {
-                    hasAutoLockedRadio = true
-                    radioSyncAnchorSongMs = lock.estimatedSongMs
-                    radioSyncAnchorWallMs = System.currentTimeMillis()
+                if (lock.isLocked && lock.estimatedSongMs > 0L) {
+                    val nowWall = System.currentTimeMillis()
+                    val currentProjected = if (hasAutoLockedRadio) {
+                        (radioSyncAnchorSongMs + (nowWall - radioSyncAnchorWallMs)).coerceAtLeast(0L)
+                    } else -1L
+                    // Continuously apply verified lock updates & smooth drift refinements instead of freezing!
+                    if (!hasAutoLockedRadio || kotlin.math.abs(lock.estimatedSongMs - currentProjected) >= 240L) {
+                        hasAutoLockedRadio = true
+                        radioSyncAnchorSongMs = lock.estimatedSongMs
+                        radioSyncAnchorWallMs = nowWall
+                    }
+                } else if (hasAutoLockedRadio && !lock.isLocked && lock.confidence < 0.15f) {
+                    hasAutoLockedRadio = false
                 }
             }
             if (hasAutoLockedRadio || userManuallyAnchored) {

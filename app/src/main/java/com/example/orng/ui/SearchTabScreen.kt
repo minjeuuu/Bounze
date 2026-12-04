@@ -1959,18 +1959,12 @@ fun SearchTabScreen(
                 if (onlineLoading) {
                     item {
                         OrngCard {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = tokens.palette.accent)
-                                Text(
-                                    text = if (detectedPlaylistId != null) "Loading playlist..." else "Searching tracks, albums & artists...",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont),
-                                    color = tokens.palette.inkMuted
-                                )
-                            }
+                            BounzeMascotLoader(
+                                label = if (detectedPlaylistId != null) "LOADING PLAYLIST…" else "SEARCHING CATALOG…",
+                                mascotSize = 44.dp,
+                                compact = true,
+                                modifier = Modifier.fillMaxWidth().padding(10.dp)
+                            )
                         }
                     }
                 } else {
@@ -2512,17 +2506,11 @@ fun SearchTabScreen(
                     .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(14.dp))
                     .padding(horizontal = 18.dp, vertical = 12.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.4.dp, color = Color(0xFFCCFF00))
-                    Text(
-                        text = resolvingNavigationLabel.orEmpty(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = Color(0xFFCCFF00)
-                    )
-                }
+                BounzeMascotLoader(
+                    label = resolvingNavigationLabel.orEmpty().ifBlank { "LOADING…" },
+                    mascotSize = 40.dp,
+                    compact = true
+                )
             }
         }
     }

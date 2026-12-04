@@ -236,8 +236,12 @@ object OfflineMediaDownloader {
 
     fun getLocalAudioFile(context: Context, videoId: String): File? {
         val dir = File(File(context.filesDir, "bounze_downloads"), "audio")
-        val m4a = File(dir, "$videoId.m4a")
-        if (m4a.exists() && m4a.length() > MIN_VALID_MEDIA_BYTES) return m4a
+        for (ext in listOf("m4a", "mp3", "webm", "opus", "ogg")) {
+            val f = File(dir, "$videoId.$ext")
+            if (f.exists() && f.length() > MIN_VALID_MEDIA_BYTES) return f
+        }
+        return null
+    }
         val webm = File(dir, "$videoId.webm")
         if (webm.exists() && webm.length() > MIN_VALID_MEDIA_BYTES) return webm
         val mp3 = File(dir, "$videoId.mp3")
@@ -308,6 +312,15 @@ object OfflineMediaDownloader {
             File(f.parentFile, "$base.meta.json").delete()
             File(f.parentFile, "$base.lrc").delete()
             File(f.parentFile, "$base.tr.lrc").delete()
+            val stillHasOther = if (item.isVideo) {
+                getLocalAudioFile(context, item.videoId) != null
+            } else {
+                getLocalVideoFile(context, item.videoId) != null
+            }
+            if (!stillHasOther) {
+                val coverFile = File(File(File(context.filesDir, "bounze_downloads"), "covers"), "${item.videoId}.jpg")
+                if (coverFile.exists()) coverFile.delete()
+            }
         }
         refreshDownloads(context)
     }
@@ -745,9 +758,9 @@ object OfflineMediaDownloader {
                         resolvedQualityLabel = bestMuxed?.label ?: "MP4"
                     }
                 } else {
-                    val audioUrl = resolved.audioStreamUrl
-                        ?: resolved.videoVariants.firstOrNull { it.isMuxed && !it.isHls }?.videoUrl
-                        ?: resolved.videoStreamUrl
+                    val audioUrl = resolved.audioStreamUrl?.takeIf { !it.contains(".m3u8", ignoreCase = true) }
+                        ?: resolved.videoVariants.firstOrNull { it.isMuxed && !it.isHls && !it.videoUrl.contains(".m3u8", ignoreCase = true) }?.videoUrl
+                        ?: resolved.videoStreamUrl?.takeIf { !it.contains(".m3u8", ignoreCase = true) }
                     if (audioUrl.isNullOrBlank()) {
                         return@withPermit Result.failure(IllegalStateException("No downloadable audio stream available"))
                     }
@@ -763,9 +776,9 @@ object OfflineMediaDownloader {
                         phaseLabel = "Official HQ audio",
                         onRefreshUrl = {
                             val fresh = YouTubeMusicService.resolveStreams(effectiveVideoId, forceRefresh = true)
-                            fresh?.audioStreamUrl
-                                ?: fresh?.videoVariants?.firstOrNull { it.isMuxed && !it.isHls }?.videoUrl
-                                ?: fresh?.videoStreamUrl
+                            fresh?.audioStreamUrl?.takeIf { !it.contains(".m3u8", ignoreCase = true) }
+                                ?: fresh?.videoVariants?.firstOrNull { it.isMuxed && !it.isHls && !it.videoUrl.contains(".m3u8", ignoreCase = true) }?.videoUrl
+                                ?: fresh?.videoStreamUrl?.takeIf { !it.contains(".m3u8", ignoreCase = true) }
                         },
                         onProgress = ::updateTask
                     )
@@ -800,7 +813,7 @@ object OfflineMediaDownloader {
                     }
                 }
 
-                val dur = (resolved.durationSec.takeIf { it > 0L } ?: item.durationSec).coerceAtLeast(180L)
+                val dur = (resolved.durationSec.takeIf { it > 0L } ?: item.durationSec).coerceAtLeast(0L)
                 writeMetadata(
                     dir = subDir,
                     baseName = rawVideoId,
@@ -886,7 +899,7 @@ object OfflineMediaDownloader {
             }
             if (expectVideo) hasAudio && hasVideo else hasAudio
         } catch (_: Throwable) {
-            file.length() > 64L * 1024L
+            false
         } finally {
             runCatching { extractor.release() }
         }
@@ -1058,6 +1071,14 @@ object OfflineMediaDownloader {
                             }
                             if (resp.code != 200 && resp.code != 206) {
                                 throw IllegalStateException("HTTP ${resp.code} on chunk $offset-$endByte")
+                            }
+                            // If server ignored HTTP Range header and sent 200 OK from byte 0 while we
+                            // already wrote partial bytes, truncate & rewind so we never corrupt the container!
+                            if (!useQueryRange && resp.code == 200 && offset > 0L) {
+                                output.flush()
+                                output.channel.truncate(0L)
+                                output.channel.position(0L)
+                                offset = 0L
                             }
                             val body = resp.body ?: throw IllegalStateException("Empty chunk body")
                             body.byteStream().use { input ->

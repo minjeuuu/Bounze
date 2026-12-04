@@ -489,19 +489,32 @@ fun BlockBlastGame(
             triggerBoardShake(if (cleared >= 2) 10f else 5f)
         }
 
+        val nextTray = tray.toMutableList()
+        nextTray[slotIdx] = null
+        val trayWasEmptied = nextTray.all { it == null }
+
         val remainingFilled = workingBoard.sumOf { row -> row.count { it != 0 } }
         if (remainingFilled == 0) {
             wave++
             score += 500
-            workingBoard = generateBlockBlastWaveBoard()
+            val candidateWave = generateBlockBlastWaveBoard()
+            workingBoard = candidateWave
             blastBanner = "ALL CLEAR! +500 · WAVE $wave"
             statusText = "Board cleared! Fresh Wave $wave blocks dropped!"
             triggerBoardShake(14f)
         } else if (cleared > 0 && remainingFilled <= 6) {
-            wave++
-            workingBoard = generateBlockBlastWaveBoard(workingBoard)
-            blastBanner = "WAVE $wave DROP! +$pts"
-            statusText = "Cleared $cleared line(s)! Fresh blocks spawned!"
+            val candidateWave = generateBlockBlastWaveBoard(workingBoard)
+            // Only drop new wave blocks if remaining tray pieces (or fresh tray) can still fit!
+            val canFitAfterWave = trayWasEmptied || anyBlockBlastMovePossible(candidateWave, nextTray)
+            if (canFitAfterWave) {
+                wave++
+                workingBoard = candidateWave
+                blastBanner = "WAVE $wave DROP! +$pts"
+                statusText = "Cleared $cleared line(s)! Fresh blocks spawned!"
+            } else {
+                blastBanner = "LINE CLEAR! +$pts"
+                statusText = "Cleared $cleared line(s)! Combo ${combo}x (+$pts pts)"
+            }
         } else if (cleared > 0) {
             blastBanner = when {
                 cleared >= 3 -> "BOUNZE! BLAST x$cleared"
@@ -516,9 +529,7 @@ fun BlockBlastGame(
 
         board = workingBoard
 
-        val nextTray = tray.toMutableList()
-        nextTray[slotIdx] = null
-        if (nextTray.all { it == null }) {
+        if (trayWasEmptied) {
             tray = generateSmartBlockBlastTray(workingBoard)
             selectedSlot = 0
         } else {
@@ -1152,6 +1163,11 @@ fun PastelTetrisGame(
 
     fun swapHoldPiece() {
         if (gameOver || paused || !canHoldThisTurn) return
+        val candidatePiece = heldPiece ?: nextPiece
+        if (!canPlaceTetrisPiece(board, candidatePiece.cells, 0, 3)) {
+            clearBanner = "NO ROOM TO HOLD!"
+            return
+        }
         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         val baseCurrent = tetrisTetrominoes[currentPiece.id]
         val existingHold = heldPiece
@@ -1159,10 +1175,9 @@ fun PastelTetrisGame(
         canHoldThisTurn = false
         isGrounded = false
         if (existingHold == null) {
-            val candidate = nextPiece
             nextPiece = secondNextPiece
             secondNextPiece = drawFromBag()
-            currentPiece = candidate
+            currentPiece = candidatePiece
         } else {
             currentPiece = existingHold
         }
@@ -1192,15 +1207,23 @@ fun PastelTetrisGame(
         gameOver = false
     }
 
-    // Smooth gravity loop with generous 520ms lock-delay grace when grounded
+    // Smooth gravity loop with piece-identity guarded lock-delay so hard-drop / swaps never lock the NEXT piece!
     LaunchedEffect(paused, gameOver, level) {
         while (!paused && !gameOver) {
             val tickMs = (620L - (level - 1) * 52L).coerceAtLeast(155L)
             delay(tickMs)
             val moved = stepDown()
             if (!moved) {
+                val pieceBeforeDelay = currentPiece
+                val rowBeforeDelay = pieceRow
+                val colBeforeDelay = pieceCol
                 delay(520L)
-                if (!paused && !gameOver && !canPlaceTetrisPiece(board, currentPiece.cells, pieceRow + 1, pieceCol)) {
+                if (!paused && !gameOver &&
+                    currentPiece === pieceBeforeDelay &&
+                    pieceRow == rowBeforeDelay &&
+                    pieceCol == colBeforeDelay &&
+                    !canPlaceTetrisPiece(board, currentPiece.cells, pieceRow + 1, pieceCol)
+                ) {
                     lockCurrentPiece()
                 }
             }
@@ -1787,7 +1810,13 @@ fun BeatBrickBreakerGame(
                         val br = bricks[hitIdx]
                         val isFire = fireballSecLeft > 0f
                         br.hp -= if (isFire) 2 else 1
-                        if (!isFire) b.vy = -b.vy
+                        if (!isFire) {
+                            val bxCenter = (br.col + 0.5f) * brickW
+                            val byCenter = topOffset + (br.row + 0.5f) * brickH
+                            val dxNorm = abs(b.x - bxCenter) / (brickW * 0.5f)
+                            val dyNorm = abs(b.y - byCenter) / (brickH * 0.5f)
+                            if (dxNorm > dyNorm) b.vx = -b.vx else b.vy = -b.vy
+                        }
                         combo++
                         score += 35 + combo * 10
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -1840,9 +1869,10 @@ fun BeatBrickBreakerGame(
                 // Endless Wave Escalation when all bricks are smashed!
                 if (bricks.isEmpty() && !ended) {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    val clearedWave = wave
                     wave++
                     score += 300
-                    bannerText = "WAVE $wave CLEAR! +300"
+                    bannerText = "WAVE $clearedWave CLEAR! +300"
                     bricks.addAll(buildWaveBricks(wave))
                     if (balls.size == 1) {
                         balls[0].x = paddleX

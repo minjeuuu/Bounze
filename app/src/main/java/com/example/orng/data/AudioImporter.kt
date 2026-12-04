@@ -28,9 +28,11 @@ import java.io.FileOutputStream
 import java.nio.charset.Charset
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.sin
+import org.json.JSONObject
 
 data class ImportProgress(
     val current: Int,
@@ -933,12 +935,19 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         }
         runCatching { retriever.release() }
 
-        // Folder artwork fallback (cover.jpg / folder.jpg / front.jpg) when track has no embedded picture
-        if (artPath == null) {
-            val rawPath = hints["path"]
-            if (!rawPath.isNullOrBlank()) {
-                findFolderCoverArt(File(rawPath).parentFile)?.let { coverFile ->
-                    artPath = Uri.fromFile(coverFile).toString()
+        // Folder artwork detection (cover.jpg / folder.jpg / front.jpg / album.jpg, case-insensitive).
+        // Always register the folder cover for Album/CD views while keeping each track's individual embedded artUri!
+        val rawPath = hints["path"]
+        if (!rawPath.isNullOrBlank()) {
+            findFolderCoverArt(File(rawPath).parentFile)?.let { coverFile ->
+                val cachedFolderUri = AlbumFolderCoverRegistry.registerFolderCoverFile(
+                    context = context,
+                    folderLabel = folderLabel,
+                    albumName = album,
+                    sourceFile = coverFile
+                )
+                if (artPath == null && !cachedFolderUri.isNullOrBlank()) {
+                    artPath = cachedFolderUri
                 }
             }
         }
@@ -1060,13 +1069,28 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
 
     private fun findFolderCoverArt(folder: File?): File? {
         if (folder == null || !folder.exists() || !folder.isDirectory) return null
-        for (name in FOLDER_COVER_NAMES) {
-            val f = File(folder, name)
-            if (f.exists() && f.isFile && f.canRead() && f.length() in 1024L..12_000_000L) {
-                return f
-            }
+        val files = folder.listFiles() ?: return null
+        val preferredNames = setOf(
+            "cover.jpg", "cover.jpeg", "cover.png", "cover.webp",
+            "folder.jpg", "folder.jpeg", "folder.png", "folder.webp",
+            "front.jpg", "front.jpeg", "front.png", "front.webp",
+            "album.jpg", "album.jpeg", "album.png", "album.webp",
+            "albumart.jpg", "albumart.jpeg", "albumart.png", "albumartsmall.jpg",
+            "artwork.jpg", "artwork.jpeg", "artwork.png", "artwork.webp"
+        )
+        // Exact priority match (case-insensitive)
+        val byLower = files.filter { it.isFile && it.canRead() && it.length() in 1024L..16_000_000L }
+            .associateBy { it.name.lowercase(Locale.US) }
+        for (target in preferredNames) {
+            byLower[target]?.let { return it }
         }
-        return null
+        // Fuzzy fallback: any image whose filename starts with cover / folder / front / album
+        return files.firstOrNull { f ->
+            if (!f.isFile || !f.canRead() || f.length() !in 1024L..16_000_000L) return@firstOrNull false
+            val low = f.name.lowercase(Locale.US)
+            val isImg = low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".webp")
+            isImg && (low.startsWith("cover") || low.startsWith("folder") || low.startsWith("front") || low.startsWith("album"))
+        }
     }
 
     /**
@@ -1404,5 +1428,127 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             }
         }
         return uri.lastPathSegment?.substringAfterLast('/') ?: "Audio"
+    }
+}
+
+/**
+ * Persistent registry mapping album folders (e.g. `cover.jpg`, `folder.jpg`, `front.png`) to
+ * app-private cached artwork URIs. Used by Album/CD/Bookshelf views to display the folder cover
+ * as the album cover while keeping every individual track's own embedded `track.artUri` intact!
+ */
+object AlbumFolderCoverRegistry {
+    private val map = ConcurrentHashMap<String, String>()
+    private val probedMisses = ConcurrentHashMap<String, Boolean>()
+    @Volatile
+    private var loadedFromDisk = false
+
+    private fun ensureLoaded(context: Context) {
+        if (loadedFromDisk) return
+        loadedFromDisk = true
+        runCatching {
+            val file = File(File(context.filesDir, "covers"), "folder_covers_map.json")
+            if (!file.exists()) return
+            val obj = JSONObject(file.readText())
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.optString(k)
+                if (k.isNotBlank() && v.isNotBlank()) {
+                    val f = File(Uri.parse(v).path.orEmpty())
+                    if (f.exists()) map[k] = v
+                }
+            }
+        }
+    }
+
+    private fun persist(context: Context) {
+        runCatching {
+            val dir = File(context.filesDir, "covers").apply { mkdirs() }
+            val obj = JSONObject()
+            map.forEach { (k, v) -> obj.put(k, v) }
+            File(dir, "folder_covers_map.json").writeText(obj.toString())
+        }
+    }
+
+    fun registerFolderCoverFile(
+        context: Context,
+        folderLabel: String,
+        albumName: String,
+        sourceFile: File
+    ): String? {
+        ensureLoaded(context)
+        if (!sourceFile.exists() || !sourceFile.canRead()) return null
+        val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
+        val hash = abs(sourceFile.absolutePath.lowercase(Locale.US).hashCode())
+        val cached = File(coversDir, "folder_$hash.jpg")
+        if (!cached.exists() || cached.length() < 1024L) {
+            runCatching {
+                val bmp = BitmapFactory.decodeFile(sourceFile.absolutePath)
+                if (bmp != null) {
+                    FileOutputStream(cached).use { fos ->
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+                    }
+                    bmp.recycle()
+                } else {
+                    sourceFile.copyTo(cached, overwrite = true)
+                }
+            }.onFailure { return null }
+        }
+        val uriStr = Uri.fromFile(cached).toString()
+        val fKey = "f:${folderLabel.trim().lowercase(Locale.US)}"
+        val aKey = "a:${albumName.trim().lowercase(Locale.US)}"
+        if (folderLabel.isNotBlank() && folderLabel != "Local") map[fKey] = uriStr
+        if (albumName.isNotBlank() && albumName != "Unknown Album") map[aKey] = uriStr
+        probedMisses.remove(fKey)
+        probedMisses.remove(aKey)
+        persist(context)
+        return uriStr
+    }
+
+    suspend fun resolveForAlbum(context: Context, albumTracks: List<TrackEntity>): String? = withContext(Dispatchers.IO) {
+        if (albumTracks.isEmpty()) return@withContext null
+        ensureLoaded(context)
+        val lead = albumTracks.first()
+        val fKey = "f:${lead.folderLabel.trim().lowercase(Locale.US)}"
+        val aKey = "a:${lead.album.trim().lowercase(Locale.US)}"
+        map[fKey]?.let { return@withContext it }
+        map[aKey]?.let { return@withContext it }
+        if (probedMisses.containsKey(aKey)) return@withContext null
+
+        // Probe MediaStore _DATA path for tracks imported before registry existed
+        for (trk in albumTracks.take(2)) {
+            val uri = runCatching { Uri.parse(trk.uriString) }.getOrNull() ?: continue
+            val parentDir: File? = when (uri.scheme) {
+                "file" -> File(uri.path.orEmpty()).parentFile
+                "content" -> runCatching {
+                    context.contentResolver.query(uri, arrayOf(MediaStore.Audio.Media.DATA), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            val p = c.getString(0)
+                            if (!p.isNullOrBlank()) File(p).parentFile else null
+                        } else null
+                    }
+                }.getOrNull()
+                else -> null
+            }
+            if (parentDir != null && parentDir.exists() && parentDir.isDirectory) {
+                val files = parentDir.listFiles().orEmpty()
+                val preferred = setOf(
+                    "cover.jpg", "cover.jpeg", "cover.png", "cover.webp",
+                    "folder.jpg", "folder.jpeg", "folder.png", "folder.webp",
+                    "front.jpg", "front.jpeg", "front.png", "front.webp",
+                    "album.jpg", "album.jpeg", "album.png", "album.webp",
+                    "artwork.jpg", "artwork.jpeg", "artwork.png", "artwork.webp"
+                )
+                val found = files.firstOrNull { f ->
+                    f.isFile && f.canRead() && f.length() in 1024L..16_000_000L &&
+                        f.name.lowercase(Locale.US) in preferred
+                }
+                if (found != null) {
+                    return@withContext registerFolderCoverFile(context, trk.folderLabel, trk.album, found)
+                }
+            }
+        }
+        probedMisses[aKey] = true
+        null
     }
 }

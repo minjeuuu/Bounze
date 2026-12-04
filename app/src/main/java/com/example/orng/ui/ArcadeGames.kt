@@ -745,7 +745,11 @@ fun RhythmTapGame(
                             val dtStart = n.targetMs - simMs
                             val dtEnd = (n.targetMs + n.holdDurationMs) - simMs
                             if (dtEnd >= -260L && dtStart <= lookAheadMs.toLong()) {
-                                val headY = (hitY - (dtStart / lookAheadMs) * (hitY - noteH)).coerceAtMost(hitY)
+                                val headY = if (n.holding) {
+                                    hitY
+                                } else {
+                                    (hitY - (dtStart / lookAheadMs) * (hitY - noteH)).coerceAtMost(size.height + noteH)
+                                }
                                 val x = n.lane * laneW + laneW * 0.09f
                                 val noteColor = laneColors[n.lane % 4]
 
@@ -853,8 +857,18 @@ fun GuessTheTrackGame(
         label = "mystery_vinyl_spin"
     )
 
+    var usedTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var replayCountThisRound by remember { mutableIntStateOf(0) }
+
     fun nextRound() {
-        val target = tracks.randomOrNull() ?: return
+        val unseen = tracks.filter { it.id !in usedTrackIds }
+        val pool = unseen.ifEmpty {
+            usedTrackIds = emptySet()
+            tracks
+        }
+        val target = pool.randomOrNull() ?: return
+        usedTrackIds = usedTrackIds + target.id
+        replayCountThisRound = 0
         val others = tracks.filter { it.id != target.id }.shuffled().take(3)
         currentTarget = target
         options = (others + target).shuffled()
@@ -872,6 +886,8 @@ fun GuessTheTrackGame(
         bestStreak = 0
         correctCount = 0
         fiftyFiftyUsed = false
+        usedTrackIds = emptySet()
+        replayCountThisRound = 0
         finished = false
         nextRound()
     }
@@ -947,11 +963,11 @@ fun GuessTheTrackGame(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFCCFF00))
+                            .background(if (replayCountThisRound < 2) Color(0xFFCCFF00) else tokens.palette.surface2)
                             .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                            .clickable {
+                            .clickable(enabled = replayCountThisRound < 2) {
                                 currentTarget?.let { t ->
-                                    timeLeft = snippetSec
+                                    replayCountThisRound++
                                     onPlaySnippet(t)
                                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 }
@@ -960,7 +976,11 @@ fun GuessTheTrackGame(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             Icon(Icons.Rounded.Replay, contentDescription = "Replay", tint = Color(0xFF111111), modifier = Modifier.size(13.dp))
-                            Text("REPLAY", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
+                            Text(
+                                "REPLAY (${(2 - replayCountThisRound).coerceAtLeast(0)})",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                color = Color(0xFF111111)
+                            )
                         }
                     }
                 }
@@ -1230,7 +1250,7 @@ fun LyricFillBlankGame(
                         .map { it.trim(',', '.', '!', '?', '"', '\'', '(', ')') }
                         .filter { it.length in 4..12 && it.all(Char::isLetter) }
                     val answer = cleanWords.maxByOrNull { it.length }?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
-                    val blanked = line.text.replaceFirst(answer, "________")
+                    val blanked = Regex("\\b${Regex.escape(answer)}\\b", RegexOption.IGNORE_CASE).replaceFirst(line.text, "________")
                     val pool = (wordBank + fallbackBank)
                         .filter { !it.equals(answer, ignoreCase = true) }
                         .distinctBy { it.lowercase(Locale.US) }
@@ -1515,8 +1535,8 @@ fun LyricFillBlankGame(
                     modifier = Modifier.weight(1f)
                 )
                 BrutalMechanicalButton(
-                    onClick = { submitAnswer(typed, isTypedBonus = true) },
-                    containerColor = Color(0xFFCCFF00),
+                    onClick = { if (typed.trim().isNotEmpty()) submitAnswer(typed, isTypedBonus = true) },
+                    containerColor = if (typed.trim().isNotEmpty()) Color(0xFFCCFF00) else tokens.palette.surface2,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
                 ) {
                     Text("GO", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, softWrap = false)
@@ -1969,10 +1989,11 @@ fun AlbumMemoryMatchGame(
         val fallbackTracks = tracks.distinctBy { it.id }.shuffled()
         val pool = (uniqueCoverTracks + fallbackTracks).distinctBy { it.artUri?.takeIf { u -> u.isNotBlank() } ?: it.id }
 
+        val paletteHexes = listOf("#D7C5F9", "#C4E2C1", "#FAD4E1", "#B9D8F4", "#FAD1B5", "#F5E4B8", "#CCFF00", "#FF9DE2", "#7CD4FF", "#FFD84D", "#A8F5D4", "#C7B8FF")
         val base = List(pairCount) { idx ->
-            val t = if (pool.isNotEmpty()) pool[idx % pool.size] else null
-            val key = t?.artUri?.takeIf { it.isNotBlank() } ?: t?.id ?: "card_$idx"
-            val hex = t?.artSeedColorHex ?: listOf("#D7C5F9", "#C4E2C1", "#FAD4E1", "#B9D8F4", "#FAD1B5", "#F5E4B8")[idx % 6]
+            val t = if (idx < pool.size) pool[idx] else null
+            val key = if (t != null) (t.artUri?.takeIf { it.isNotBlank() } ?: t.id) else "synth_pair_$idx"
+            val hex = t?.artSeedColorHex ?: paletteHexes[idx % paletteHexes.size]
             Triple(key, hex, t)
         }
         return (base + base).shuffled().mapIndexed { uid, (key, hex, trk) ->

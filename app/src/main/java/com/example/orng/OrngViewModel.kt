@@ -1737,6 +1737,35 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
         ytPlayJob = viewModelScope.launch {
             val initialVideoId = item.videoId.takeIf { it.isNotBlank() && !it.startsWith("search_") }
+            // Instant Offline-First Playback: if this track/video is already saved in the Offline Vault,
+            // play the verified local file & offline synced lyrics immediately without touching the network!
+            if (!initialVideoId.isNullOrBlank()) {
+                val localFile = if (openVideo) {
+                    OfflineMediaDownloader.getLocalVideoFile(context, initialVideoId)
+                } else {
+                    OfflineMediaDownloader.getLocalAudioFile(context, initialVideoId)
+                }
+                if (localFile != null && localFile.exists()) {
+                    val existingMeta = OfflineMediaDownloader.downloads.value.firstOrNull {
+                        it.videoId == initialVideoId && it.isVideo == openVideo
+                    }
+                    val dlItem = existingMeta ?: OfflineDownloadItem(
+                        id = "${if (openVideo) "vid" else "aud"}_$initialVideoId",
+                        videoId = initialVideoId,
+                        title = item.title.ifBlank { "Offline Track" },
+                        artist = item.artist.ifBlank { "BOUNZE! Vault" },
+                        localPath = localFile.absolutePath,
+                        coverLocalPath = item.thumbnailUrl.takeIf { it.isNotBlank() },
+                        isVideo = openVideo,
+                        sizeBytes = localFile.length(),
+                        durationSec = item.durationSec,
+                        downloadedAt = localFile.lastModified(),
+                        album = item.album.ifBlank { "Offline Downloads" }
+                    )
+                    playOfflineDownload(dlItem, onReadyOpenPlayer)
+                    return@launch
+                }
+            }
             val (ytCleanTitle, ytCleanArtist) = YouTubeMusicService.cleanTrackMetadata(
                 item.title.ifBlank { "YouTube Music" },
                 item.artist.ifBlank { "YouTube Music" }
@@ -2127,7 +2156,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             artist = dl.artist,
             album = dl.album.ifBlank { "Offline Downloads" },
             genre = if (dl.isVideo) "Offline Video" else "Offline Audio",
-            durationMs = dl.durationSec.coerceAtLeast(180L) * 1000L,
+            durationMs = dl.durationSec.coerceAtLeast(1L) * 1000L,
             codec = if (dl.isVideo) "MP4 OFFLINE" else "M4A OFFLINE",
             sampleRateHz = 48000,
             bitDepth = 24,
@@ -2135,6 +2164,23 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             artUri = dl.coverLocalPath?.takeIf { it.isNotBlank() },
             folderLabel = "Offline Downloads"
         )
+        // Hydrate saved offline .lrc & translation sidecars immediately so synced lyrics work 100% offline!
+        viewModelScope.launch(Dispatchers.IO) {
+            val (offlineLrc, offlineTr) = OfflineMediaDownloader.readOfflineLyrics(context, dl.videoId)
+            if (offlineLrc.isNotBlank()) {
+                runCatching {
+                    db.lyricsDao().upsertLyrics(
+                        LyricsEntity(
+                            trackId = trk.id,
+                            lrcText = offlineLrc,
+                            isEnhanced = offlineLrc.contains("<") && offlineLrc.contains(">"),
+                            offsetMs = 0L,
+                            translationText = offlineTr
+                        )
+                    )
+                }
+            }
+        }
         if (dl.isVideo) {
             StreamPlaybackModeController.openVideoTheater(mediaController)
             stopBackgroundPlaybackForVideo()

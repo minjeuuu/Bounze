@@ -524,37 +524,139 @@ fun PlayerTabScreen(
         isHealingMissingLines = false
     }
 
-    // Radio Tap-to-Sync Clock (for live radio streams where ExoPlayer currentPosition is broadcast uptime)
+    // Radio Auto-Sync + Tap-to-Sync Clock (uses RadioSongPositionDetector live vocal fingerprinting!)
+    val playerRadioDetector = remember(track?.id, lyricsEntity?.lrcText) { com.example.orng.lyrics.RadioSongPositionDetector() }
     var radioAnchorSongMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(0L) }
     var radioAnchorWallMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(System.currentTimeMillis()) }
-    var radioAutoSyncOn by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf(false) }
+    var radioAutoSyncOn by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf(isRadioStream && triLineBundle.parsed.isSynced) }
     var radioDriftMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(220L) }
     var radioLiveClockMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(0L) }
+    var radioLockedByAudio by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf(false) }
 
-    LaunchedEffect(isRadioStream, radioAutoSyncOn, radioAnchorSongMs, radioAnchorWallMs, radioDriftMs) {
-        while (isActive && isRadioStream && radioAutoSyncOn) {
-            val elapsed = (System.currentTimeMillis() - radioAnchorWallMs).coerceAtLeast(0L)
-            radioLiveClockMs = (radioAnchorSongMs + elapsed + radioDriftMs).coerceAtLeast(0L)
+    LaunchedEffect(isRadioStream, radioAutoSyncOn, triLineBundle, playback.isPlaying) {
+        while (isActive && isRadioStream && radioAutoSyncOn && playback.isPlaying) {
+            if (triLineBundle.parsed.isSynced) {
+                val lock = playerRadioDetector.feedAndDetect(
+                    parsed = triLineBundle.parsed,
+                    telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
+                    isPlaying = true
+                )
+                if (lock.isLocked && lock.estimatedSongMs > 0L) {
+                    val nowWall = System.currentTimeMillis()
+                    val proj = if (radioLockedByAudio) (radioAnchorSongMs + (nowWall - radioAnchorWallMs)) else -1L
+                    if (!radioLockedByAudio || kotlin.math.abs(lock.estimatedSongMs - proj) >= 260L) {
+                        radioLockedByAudio = true
+                        radioAnchorSongMs = lock.estimatedSongMs
+                        radioAnchorWallMs = nowWall
+                    }
+                }
+            }
+            if (radioLockedByAudio || radioAnchorSongMs > 0L) {
+                val elapsed = (System.currentTimeMillis() - radioAnchorWallMs).coerceAtLeast(0L)
+                radioLiveClockMs = (radioAnchorSongMs + elapsed + radioDriftMs).coerceAtLeast(0L)
+            }
             delay(45L)
         }
     }
 
+    // Real-Time Local/Stream Vocal Formant Offset Calibrator (overrides inaccurate LRC timestamps!)
+    val playerVocalTracker = remember(track?.id, lyricsEntity?.lrcText) { com.example.orng.lyrics.LiveVocalSyncTracker() }
+    var playerAutoVocalOffsetMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(0L) }
     val offsetMs = lyricsEntity?.offsetMs ?: 0L
-    val effectiveLyricsPosMs = if (isRadioStream) {
-        if (radioAutoSyncOn) radioLiveClockMs else -1L
-    } else {
-        (playback.positionMs + lyricsLatencyPreset.leadMs + offsetMs).coerceAtLeast(0L)
+
+    LaunchedEffect(track?.id, triLineBundle, isRadioStream, playback.isPlaying, offsetMs) {
+        if (isRadioStream || !triLineBundle.parsed.isSynced) {
+            playerAutoVocalOffsetMs = 0L
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            if (playback.isPlaying) {
+                val pos = playback.positionMs
+                val basePos = (pos + lyricsLatencyPreset.leadMs + offsetMs).coerceAtLeast(0L)
+                val curIdx = LrcParser.activeLineIndex(
+                    parsed = triLineBundle.parsed,
+                    positionMs = basePos,
+                    userOffsetMs = 0L,
+                    autoOffsetMs = playerAutoVocalOffsetMs
+                )
+                val curLine = triLineBundle.parsed.lines.getOrNull(curIdx)
+                val nextStart = triLineBundle.parsed.lines.getOrNull(curIdx + 1)?.timestampMs ?: (basePos + 4_000L)
+                val plan = if (curLine != null && curIdx >= 0) {
+                    com.example.orng.lyrics.VocalSyncLyricsEngine.buildLinePlan(curIdx, curLine, nextStart)
+                } else null
+                val snap = playerVocalTracker.step(
+                    plan = plan,
+                    positionMs = basePos,
+                    telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
+                    isPlaying = true,
+                    voiceSyncEnabled = true,
+                    parsedLyrics = triLineBundle.parsed,
+                    isRadioMode = false
+                )
+                val combinedOff = (snap.recommendedGlobalOffsetMs + snap.autoDriftMs).coerceIn(-15_000L, 15_000L)
+                if (combinedOff != playerAutoVocalOffsetMs) {
+                    playerAutoVocalOffsetMs = combinedOff
+                }
+            }
+            delay(30L)
+        }
     }
 
-    val activeLyricIdx = remember(triLineBundle, playback.positionMs, offsetMs, lyricsLatencyPreset, isRadioStream, radioAutoSyncOn, radioLiveClockMs) {
+    // Real Audio-Structure Waveform Peak Extractor (decodes true RMS structure from local/offline audio
+    // and dynamically sculpts live envelope from AudioAnalysisBus for streams!)
+    var extractedWaveformJson by remember(track?.id) { mutableStateOf(track?.waveformPeaksJson?.takeIf { it.length > 10 } ?: "[]") }
+    LaunchedEffect(track?.id, track?.uriString) {
+        val t = track ?: return@LaunchedEffect
+        val existing = t.waveformPeaksJson
+        if (existing.length > 20 && existing != "[]") {
+            extractedWaveformJson = existing
+        }
+        val decoded = com.example.orng.audio.AudioWaveformExtractor.extractOrLoad(
+            context = context,
+            trackId = t.id,
+            uriString = t.uriString,
+            bucketCount = 96
+        )
+        if (!decoded.isNullOrEmpty()) {
+            extractedWaveformJson = decoded.joinToString(prefix = "[", postfix = "]") {
+                String.format(Locale.US, "%.3f", it)
+            }
+        }
+    }
+    LaunchedEffect(track?.id, playback.isPlaying, playback.positionMs / 500L) {
+        val t = track ?: return@LaunchedEffect
+        if (playback.isPlaying && playback.durationMs > 1_000L && (extractedWaveformJson == "[]" || extractedWaveformJson.length < 20)) {
+            val frac = (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
+            val live = com.example.orng.audio.AudioAnalysisBus.telemetry.value
+            com.example.orng.audio.AudioWaveformExtractor.recordLiveStreamSample(
+                trackId = t.id,
+                progressFraction = frac,
+                rmsLevel = live.rmsLevel.coerceAtLeast(live.overallEnergy),
+                bassEnergy = live.bassEnergy
+            )
+            com.example.orng.audio.AudioWaveformExtractor.getBestWaveformForUi(t.id, t.title, 72)?.let { livePeaks ->
+                extractedWaveformJson = livePeaks.joinToString(prefix = "[", postfix = "]") {
+                    String.format(Locale.US, "%.3f", it)
+                }
+            }
+        }
+    }
+
+    val effectiveLyricsPosMs = if (isRadioStream) {
+        if (radioAutoSyncOn && (radioLockedByAudio || radioAnchorSongMs > 0L)) radioLiveClockMs else -1L
+    } else {
+        (playback.positionMs + lyricsLatencyPreset.leadMs + offsetMs + playerAutoVocalOffsetMs).coerceAtLeast(0L)
+    }
+
+    val activeLyricIdx = remember(triLineBundle, playback.positionMs, offsetMs, playerAutoVocalOffsetMs, lyricsLatencyPreset, isRadioStream, radioAutoSyncOn, radioLiveClockMs, radioLockedByAudio) {
         if (isRadioStream) {
-            if (!radioAutoSyncOn || !triLineBundle.parsed.isSynced) -1
+            if (!radioAutoSyncOn || !triLineBundle.parsed.isSynced || (!radioLockedByAudio && radioAnchorSongMs <= 0L)) -1
             else LrcParser.activeLineIndex(triLineBundle.parsed, radioLiveClockMs, 0L)
         } else {
             TriLineLyricsResolver.resolveActiveIndex(
                 bundle = triLineBundle,
                 positionMs = playback.positionMs,
-                offsetMs = offsetMs,
+                offsetMs = offsetMs + playerAutoVocalOffsetMs,
                 latencyLeadMs = lyricsLatencyPreset.leadMs
             )
         }
@@ -586,7 +688,7 @@ fun PlayerTabScreen(
     )
     val isDominantHeroStage = mode == "DECK" && (
         isDominantIpodMode ||
-            settings.nowPlayingStageMode in setOf("HOLO_CARD", "POLAROID", "SWISS_POSTER", "ZINE_POSTER", "NEON_JUKEBOX") ||
+            settings.nowPlayingStageMode in setOf("HOLO_CARD", "POLAROID", "SWISS_POSTER", "ZINE_POSTER", "NEON_JUKEBOX", "BAUHAUS_GRID", "RISO_PRINT") ||
             (settings.nowPlayingStageMode == "SKIN" && activeSkin in setOf(
                 NowPlayingSkin.VINYL_TURNTABLE,
                 NowPlayingSkin.CD_DISCMAN,
@@ -777,6 +879,8 @@ fun PlayerTabScreen(
                         "VU_CONSOLE" -> "VU CONSOLE"
                         "CLEAR_WALKMAN" -> "WALKMAN"
                         "SWISS_POSTER" -> "SWISS POSTER"
+                        "BAUHAUS_GRID" -> "BAUHAUS GRID"
+                        "RISO_PRINT" -> "RISO HALFTONE"
                         "DUAL_DJ" -> "DUAL DJ DECK"
                         "NEON_JUKEBOX" -> "NEON JUKEBOX"
                         else -> if (activeSkin == NowPlayingSkin.CASSETTE_DECK) "CASSETTE" else activeSkin.label.uppercase()
@@ -1257,34 +1361,52 @@ fun PlayerTabScreen(
                                                 activeColor = Color(0xFF7CD4FF),
                                                 onClick = { showLyricsSourceDialog = true }
                                             )
-                                            LyricsActionChip(
-                                                icon = Icons.Rounded.Translate,
-                                                label = if (isHealingMissingLines) "Translating..." else "Translate",
-                                                active = showTranslation,
-                                                activeColor = Color(0xFFFFD84D),
-                                                onClick = {
-                                                    val next = !showTranslation
-                                                    showTranslation = next
-                                                    if (next && !hasAnyLine3Translation) {
-                                                        lastRequestedTranslationTrackId = track?.id
-                                                        onTranslateLyrics(targetLangCode)
-                                                    }
-                                                }
-                                            )
-                                            LyricsActionChip(
-                                                icon = Icons.Rounded.RecordVoiceOver,
-                                                label = if (lyricRule == LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE) "Baybayin" else "Pronounce",
-                                                active = showPronunciation,
-                                                activeColor = Color(0xFFC7B8FF),
-                                                onClick = {
-                                                    val next = !showPronunciation
-                                                    showPronunciation = next
-                                                    onTogglePronunciation(next)
-                                                    if (next && pronunciationLrc.isBlank()) {
-                                                        onGeneratePronunciation()
-                                                    }
-                                                }
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(if (showTranslation) Color(0xFFFFD84D) else tokens.palette.surface)
+                                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                                    .bouncyClick {
+                                                        val next = !showTranslation
+                                                        showTranslation = next
+                                                        if (next && !hasAnyLine3Translation) {
+                                                            lastRequestedTranslationTrackId = track?.id
+                                                            onTranslateLyrics(targetLangCode)
+                                                        }
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Translate,
+                                                    contentDescription = "Translate",
+                                                    tint = if (showTranslation) Color(0xFF111111) else tokens.palette.ink,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(if (showPronunciation) Color(0xFFC7B8FF) else tokens.palette.surface)
+                                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                                    .bouncyClick {
+                                                        val next = !showPronunciation
+                                                        showPronunciation = next
+                                                        onTogglePronunciation(next)
+                                                        if (next && pronunciationLrc.isBlank()) {
+                                                            onGeneratePronunciation()
+                                                        }
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.RecordVoiceOver,
+                                                    contentDescription = "Pronunciation",
+                                                    tint = if (showPronunciation) Color(0xFF111111) else tokens.palette.ink,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                             LyricsActionChip(
                                                 icon = Icons.Rounded.MicOff,
                                                 label = if (settings.karaokeStrength > 0.05f) "Karaoke ${(settings.karaokeStrength * 100).toInt()}%" else "Karaoke",
@@ -2510,6 +2632,24 @@ fun PlayerTabScreen(
                                             )
                                         }
 
+                                        settings.nowPlayingStageMode == "BAUHAUS_GRID" -> {
+                                            BauhausKineticGridStage(
+                                                track = track,
+                                                telemetry = telemetry,
+                                                isPlaying = playback.isPlaying,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+
+                                        settings.nowPlayingStageMode == "RISO_PRINT" -> {
+                                            RisographHalftoneDeckStage(
+                                                track = track,
+                                                telemetry = telemetry,
+                                                isPlaying = playback.isPlaying,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+
                                         settings.nowPlayingStageMode == "DUAL_DJ" -> {
                                             DualDjDeckStage(
                                                 track = track,
@@ -2898,7 +3038,7 @@ fun PlayerTabScreen(
                     if (!hideExternalProgressBar) {
                         BounzeMultiStyleScrubber(
                             seekbarStyle = activeSeekbar,
-                            peaksJson = track?.waveformPeaksJson ?: "[]",
+                            peaksJson = extractedWaveformJson,
                             positionMs = playback.positionMs,
                             durationMs = playback.durationMs,
                             abStartFrac = playback.abLoopStartMs?.let { it.toFloat() / playback.durationMs.coerceAtLeast(1L) },
@@ -3420,7 +3560,7 @@ fun PlayerTabScreen(
                                     }
                                     BounzeMultiStyleScrubber(
                                         seekbarStyle = activeSeekbar,
-                                        peaksJson = track?.waveformPeaksJson ?: "[]",
+                                        peaksJson = extractedWaveformJson,
                                         positionMs = playback.positionMs,
                                         durationMs = playback.durationMs.coerceAtLeast(180_000L),
                                         abStartFrac = null,
@@ -3506,6 +3646,8 @@ fun PlayerTabScreen(
                 "CORE & EDITORIAL" to listOf(
                     StageGridItem("cover", "Brutal Cover", "SQUARE ART", "COVER", null, Color(0xFFCCFF00)),
                     StageGridItem("swiss_poster", "Swiss Poster", "TYPE + DISC", "SWISS_POSTER", null, Color(0xFFCCFF00)),
+                    StageGridItem("bauhaus_grid", "Bauhaus Grid", "CONSTRUCTIVIST", "BAUHAUS_GRID", null, Color(0xFF2563EB)),
+                    StageGridItem("riso_print", "Riso Halftone", "2-INK ZINE", "RISO_PRINT", null, Color(0xFFFF48B0)),
                     StageGridItem("zine_poster", "Zine Poster", "RISOGRAPH", "ZINE_POSTER", null, Color(0xFFFF9DE2)),
                     StageGridItem("poster", "Editorial Poster", "ZINE PRINT", "SKIN", NowPlayingSkin.EDITORIAL.id, Color(0xFFFDA4AF)),
                     StageGridItem("book", "Photobook", "SPREAD VIEW", "SKIN", NowPlayingSkin.BOOK_SPREAD.id, Color(0xFFFDE68A)),
