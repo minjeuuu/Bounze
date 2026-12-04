@@ -73,6 +73,8 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -2261,15 +2263,26 @@ fun AdFreeYouTubeVideoStage(
     trackArtist: String,
     onCloseVideo: () -> Unit,
     onDownloadVideo: ((resolvedId: String) -> Unit)? = null,
+    onPreviousTrack: (() -> Unit)? = null,
+    onNextTrack: (() -> Unit)? = null,
+    onTrackEnded: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
     val hostActivity = remember(context) { context.findHostActivity() }
 
-    val cleanInputId = videoId?.takeIf { it.isNotBlank() && !it.startsWith("search_") }
-    val (cleanTitle, cleanArtist) = remember(trackTitle, trackArtist) {
-        YouTubeMusicService.cleanTrackMetadata(trackTitle, trackArtist)
+    var overrideItem by remember(videoId, directVideoUrl, trackTitle, trackArtist) { mutableStateOf<YtMusicItem?>(null) }
+    var playedHistory by remember(videoId, directVideoUrl, trackTitle, trackArtist) { mutableStateOf<List<YtMusicItem>>(emptyList()) }
+    var upNextQueue by remember(videoId, directVideoUrl, trackTitle, trackArtist) { mutableStateOf<List<YtMusicItem>>(emptyList()) }
+
+    val effectiveVideoId = overrideItem?.videoId ?: videoId
+    val effectiveTitle = overrideItem?.title ?: trackTitle
+    val effectiveArtist = overrideItem?.artist ?: trackArtist
+
+    val cleanInputId = effectiveVideoId?.takeIf { it.isNotBlank() && !it.startsWith("search_") }
+    val (cleanTitle, cleanArtist) = remember(effectiveTitle, effectiveArtist) {
+        YouTubeMusicService.cleanTrackMetadata(effectiveTitle, effectiveArtist)
     }
     val streamKey = "${cleanInputId.orEmpty()}|${directVideoUrl.orEmpty()}|$cleanTitle|$cleanArtist"
 
@@ -2302,7 +2315,7 @@ fun AdFreeYouTubeVideoStage(
     var scaleMode by remember { mutableStateOf(NativeScaleMode.FIT) }
     var isHudVisible by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
-    var isLooping by remember { mutableStateOf(true) }
+    var isLooping by remember { mutableStateOf(false) }
     var isMuted by remember(streamKey) { mutableStateOf(false) }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
     var isTempBoost2x by remember { mutableStateOf(false) }
@@ -2409,6 +2422,57 @@ fun AdFreeYouTubeVideoStage(
     fun touchHud() {
         isHudVisible = true
         hudInteractionNonce++
+    }
+
+    fun triggerNextTrack(fromAutoEnd: Boolean = false) {
+        if (fromAutoEnd && onTrackEnded != null) {
+            onTrackEnded()
+            return
+        }
+        if (onNextTrack != null) {
+            onNextTrack()
+            return
+        }
+        val nextItem = upNextQueue.firstOrNull()
+        if (nextItem != null) {
+            val currentItem = YtMusicItem(
+                videoId = resolvedVideoId.orEmpty(),
+                title = cleanTitle,
+                artist = cleanArtist,
+                isVideo = !audioOnlyMode
+            )
+            if (currentItem.videoId.isNotBlank()) {
+                playedHistory = (playedHistory + currentItem).takeLast(25)
+            }
+            upNextQueue = upNextQueue.drop(1)
+            overrideItem = nextItem
+            showGestureFeedback("NEXT: ${nextItem.title.take(22)}", Icons.Rounded.SkipNext)
+        } else {
+            showGestureFeedback("LOADING NEXT TRACK...", Icons.Rounded.SkipNext)
+        }
+    }
+
+    fun triggerPreviousTrack() {
+        if (exoPlayer.currentPosition > 3_500L) {
+            exoPlayer.seekTo(0L)
+            positionMs = 0L
+            showGestureFeedback("RESTART TRACK", Icons.Rounded.SkipPrevious)
+            return
+        }
+        if (onPreviousTrack != null) {
+            onPreviousTrack()
+            return
+        }
+        val prevItem = playedHistory.lastOrNull()
+        if (prevItem != null) {
+            playedHistory = playedHistory.dropLast(1)
+            overrideItem = prevItem
+            showGestureFeedback("PREV: ${prevItem.title.take(22)}", Icons.Rounded.SkipPrevious)
+        } else {
+            exoPlayer.seekTo(0L)
+            positionMs = 0L
+            showGestureFeedback("RESTART TRACK", Icons.Rounded.SkipPrevious)
+        }
     }
 
     fun buildChunkedOkHttpFactory(ua: String, forceUa: Boolean = false): DataSource.Factory {
@@ -2655,6 +2719,22 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
+    LaunchedEffect(resolvedVideoId) {
+        val vid = resolvedVideoId
+        if (!vid.isNullOrBlank() && vid.length == 11 && upNextQueue.size < 3) {
+            val related = withTimeoutOrNull(6_000L) {
+                YouTubeMusicService.fetchRelatedTracks(vid)
+            }.orEmpty()
+            if (related.isNotEmpty()) {
+                val existingIds = (playedHistory.map { it.videoId } + vid + upNextQueue.map { it.videoId }).toSet()
+                val fresh = related.filterNot { it.videoId in existingIds }
+                if (fresh.isNotEmpty()) {
+                    upNextQueue = upNextQueue + fresh
+                }
+            }
+        }
+    }
+
     LaunchedEffect(isPlaying, streamKey) {
         if (isPlaying) {
             delay(12_000L)
@@ -2711,6 +2791,8 @@ fun AdFreeYouTubeVideoStage(
                             showGestureFeedback("REFRESHING STREAM AT ${formatNativeClock(pos)}...", Icons.Rounded.Refresh)
                             reloadNonce += 1
                         }
+                    } else if (!isLooping) {
+                        triggerNextTrack(fromAutoEnd = true)
                     }
                 }
             }
@@ -3534,9 +3616,23 @@ fun AdFreeYouTubeVideoStage(
                         if (!resolving && errorMessage == null) {
                             Row(
                                 modifier = Modifier.align(Alignment.Center),
-                                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xCC14151F))
+                                        .border(2.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            triggerPreviousTrack()
+                                            touchHud()
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous Track", tint = Color.White, modifier = Modifier.size(22.dp))
+                                }
                                 Box(
                                     modifier = Modifier
                                         .size(44.dp)
@@ -3610,6 +3706,21 @@ fun AdFreeYouTubeVideoStage(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(24.dp))
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xCC14151F))
+                                        .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            triggerNextTrack(fromAutoEnd = false)
+                                            touchHud()
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next Track", tint = Color(0xFFCCFF00), modifier = Modifier.size(22.dp))
                                 }
                             }
                         }
