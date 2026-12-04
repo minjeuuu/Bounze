@@ -11,7 +11,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -135,6 +138,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.text.Normalizer
 import java.util.Locale
 
 private enum class SearchScope(val label: String, val chipColor: Color) {
@@ -162,10 +166,249 @@ private enum class OfflineVaultFilter(val label: String) {
     VIDEO("MP4")
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.searchMarquee(): Modifier = this.basicMarquee(
+    iterations = Int.MAX_VALUE,
+    initialDelayMillis = 850,
+    repeatDelayMillis = 1200,
+    spacing = MarqueeSpacing(28.dp),
+    velocity = 34.dp
+)
+
 private fun formatEtaLabel(etaSec: Int): String = when {
     etaSec <= 0 -> ""
     etaSec < 60 -> "${etaSec}s left"
     else -> "${etaSec / 60}m ${etaSec % 60}s left"
+}
+
+/**
+ * High-Precision Search Relevance & Noise Filter Engine:
+ * - Filters out reaction videos, interviews, 1-hour loops, tutorials, shorts, and unofficial spam
+ *   uploads from Online Tracks unless the user explicitly searched for them.
+ * - Strictly separates official audio tracks from music videos and live/compilation uploads.
+ * - Deduplicates & ranks Online Albums and Online Artists by exact/prefix/token match.
+ */
+private object SearchRelevanceRanker {
+
+    private val nonSongNoiseTerms = listOf(
+        "reaction", "reacts to", "review", "interview", "podcast", "unboxing",
+        "1 hour", "10 hours", "looped", "slowed", "sped up", "nightcore", "8d audio",
+        "karaoke", "instrumental", "tutorial", "guitar lesson", "piano cover",
+        "drum cover", "vocal coach", "explained", "meaning", "behind the scenes",
+        "making of", "teaser", "trailer", "#shorts", "shorts", "fancam",
+        "lyric prank", "mashup", "full album", "megamix", "nonstop"
+    )
+
+    private val spamArtistChannelTerms = listOf(
+        "lyrics", "lyric", "karaoke", "covers", "nightcore", "8d", "slowed",
+        "playlist", "compilation", "top hits", "music box", "reaction", "fancam"
+    )
+
+    private val videoIndicatorTerms = listOf(
+        "official music video", "official video", "music video", "m/v", " mv",
+        "live performance", "concert", "dance practice", "performance video",
+        "stage mix", "music bank", "inkigayo", "m countdown", "tiny desk", "vevo live"
+    )
+
+    fun normalize(raw: String): String {
+        val nfd = Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
+        return nfd
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase(Locale.US)
+            .replace(Regex("[^a-z0-9\\s\\u3040-\\u30ff\\u4e00-\\u9fff\\uac00-\\ud7af]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    private fun tokensOf(norm: String): List<String> =
+        norm.split(' ').filter { it.length >= 2 }
+
+    private fun upgradeThumbUrl(url: String, videoId: String): String {
+        val trimmed = url.trim()
+        if (trimmed.isBlank()) {
+            return if (videoId.length == 11) "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" else ""
+        }
+        return when {
+            trimmed.contains("/default.jpg") -> trimmed.replace("/default.jpg", "/hqdefault.jpg")
+            trimmed.contains("/mqdefault.jpg") -> trimmed.replace("/mqdefault.jpg", "/hqdefault.jpg")
+            else -> trimmed
+        }
+    }
+
+    fun rankOnlineMedia(
+        rawItems: List<YtMusicItem>,
+        rawQuery: String,
+        videosOnly: Boolean
+    ): Pair<List<YtMusicItem>, List<YtMusicItem>> {
+        if (rawItems.isEmpty()) return emptyList<YtMusicItem>() to emptyList()
+        val normQuery = normalize(rawQuery)
+        val qTokens = tokensOf(normQuery)
+        val queryLow = rawQuery.trim().lowercase(Locale.US)
+
+        val seenVideoIds = mutableSetOf<String>()
+        val seenTrackKeys = mutableSetOf<String>()
+
+        val scored = rawItems.mapNotNull { rawItem ->
+            if (rawItem.videoId.isBlank() || !seenVideoIds.add(rawItem.videoId)) return@mapNotNull null
+            val upgradedItem = rawItem.copy(
+                thumbnailUrl = upgradeThumbUrl(rawItem.thumbnailUrl, rawItem.videoId)
+            )
+            val normTitle = normalize(upgradedItem.title)
+            val normArtist = normalize(upgradedItem.artist)
+            val normAlbum = normalize(upgradedItem.album)
+            val combined = "$normTitle $normArtist $normAlbum"
+            val rawLower = "${upgradedItem.title} ${upgradedItem.artist} ${upgradedItem.album}".lowercase(Locale.US)
+
+            // Detect noise terms not explicitly requested by the user
+            var noisePenalty = 0
+            for (term in nonSongNoiseTerms) {
+                if (rawLower.contains(term) && !queryLow.contains(term)) {
+                    noisePenalty += 75
+                }
+            }
+
+            // Reject extreme junk (> 25 min compilation or < 25s clip) when searching for songs
+            val dur = upgradedItem.durationSec
+            if (!videosOnly && dur > 0L) {
+                if (dur < 28L) noisePenalty += 90
+                if (dur > 1_200L) noisePenalty += 95
+            }
+
+            var score = 100 - noisePenalty
+            if (normQuery.isNotBlank()) {
+                when {
+                    normTitle == normQuery -> score += 160
+                    normTitle.startsWith(normQuery) -> score += 105
+                    normTitle.contains(normQuery) -> score += 75
+                }
+                when {
+                    normArtist == normQuery -> score += 120
+                    normArtist.startsWith(normQuery) -> score += 80
+                    normArtist.contains(normQuery) -> score += 55
+                }
+                if (qTokens.isNotEmpty()) {
+                    val matchedTokens = qTokens.count { tok -> combined.contains(tok) }
+                    score += matchedTokens * 28
+                    if (matchedTokens == qTokens.size) score += 45
+                    if (matchedTokens == 0) score -= 85
+                }
+            }
+
+            // Song-like duration sweet spot (1m 15s .. 7m 30s)
+            if (dur in 75L..450L) score += 28
+
+            // Official audio & verified artist signals
+            if (upgradedItem.album.equals("Official Audio", ignoreCase = true) ||
+                upgradedItem.artist.endsWith("- Topic", ignoreCase = true)
+            ) {
+                score += 40
+            }
+
+            val looksLikeVideo = videosOnly ||
+                upgradedItem.isVideo ||
+                videoIndicatorTerms.any { kw -> rawLower.contains(kw) }
+
+            val normalizedKey = "${normArtist.take(24)}|${normTitle.take(36)}|$looksLikeVideo"
+            if (!seenTrackKeys.add(normalizedKey)) return@mapNotNull null
+
+            Triple(upgradedItem.copy(isVideo = looksLikeVideo), score, looksLikeVideo)
+        }
+
+        if (videosOnly) {
+            val vids = scored
+                .sortedByDescending { it.second }
+                .map { it.first }
+            return emptyList<YtMusicItem>() to vids
+        }
+
+        val tracks = scored
+            .filter { !it.third && it.second > 0 }
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .ifEmpty {
+                scored.filter { !it.third }.sortedByDescending { it.second }.map { it.first }
+            }
+
+        val videos = scored
+            .filter { it.third }
+            .sortedByDescending { it.second }
+            .map { it.first }
+
+        return tracks to videos
+    }
+
+    fun rankOnlineAlbums(rawAlbums: List<YtAlbumItem>, rawQuery: String): List<YtAlbumItem> {
+        if (rawAlbums.isEmpty()) return emptyList()
+        val normQuery = normalize(rawQuery)
+        val qTokens = tokensOf(normQuery)
+        val seenIds = mutableSetOf<String>()
+        val seenTitles = mutableSetOf<String>()
+
+        return rawAlbums
+            .filter { alb ->
+                alb.title.isNotBlank() &&
+                    seenIds.add(alb.browseId.ifBlank { alb.title }) &&
+                    seenTitles.add(normalize(alb.title))
+            }
+            .sortedByDescending { alb ->
+                val nt = normalize(alb.title)
+                var score = 50
+                if (normQuery.isNotBlank()) {
+                    when {
+                        nt == normQuery -> score += 150
+                        nt.startsWith(normQuery) -> score += 95
+                        nt.contains(normQuery) -> score += 65
+                    }
+                    if (qTokens.isNotEmpty()) {
+                        val hits = qTokens.count { nt.contains(it) }
+                        score += hits * 30
+                        if (hits == qTokens.size) score += 40
+                    }
+                }
+                score
+            }
+            .take(16)
+    }
+
+    fun rankOnlineArtists(rawArtists: List<YtArtistItem>, rawQuery: String): List<YtArtistItem> {
+        if (rawArtists.isEmpty()) return emptyList()
+        val normQuery = normalize(rawQuery)
+        val qTokens = tokensOf(normQuery)
+        val queryLow = rawQuery.trim().lowercase(Locale.US)
+        val seenIds = mutableSetOf<String>()
+        val seenNames = mutableSetOf<String>()
+
+        return rawArtists
+            .filter { art ->
+                val cleanName = art.name.trim()
+                val lowName = cleanName.lowercase(Locale.US)
+                val isSpamChannel = spamArtistChannelTerms.any { term ->
+                    lowName.contains(term) && !queryLow.contains(term)
+                }
+                cleanName.isNotBlank() &&
+                    !isSpamChannel &&
+                    seenIds.add(art.browseId.ifBlank { cleanName }) &&
+                    seenNames.add(normalize(cleanName))
+            }
+            .sortedByDescending { art ->
+                val nn = normalize(art.name)
+                var score = 60
+                if (normQuery.isNotBlank()) {
+                    when {
+                        nn == normQuery -> score += 180
+                        nn.startsWith(normQuery) -> score += 110
+                        nn.contains(normQuery) -> score += 75
+                    }
+                    if (qTokens.isNotEmpty()) {
+                        val hits = qTokens.count { nn.contains(it) }
+                        score += hits * 32
+                        if (hits == qTokens.size) score += 45
+                    }
+                }
+                score
+            }
+            .take(14)
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -394,8 +637,8 @@ fun SearchTabScreen(
                 }
 
                 onlineResults = mediaDef.await()
-                onlineAlbums = albumsDef.await()
-                onlineArtists = artistsDef.await()
+                onlineAlbums = SearchRelevanceRanker.rankOnlineAlbums(albumsDef.await(), clean)
+                onlineArtists = SearchRelevanceRanker.rankOnlineArtists(artistsDef.await(), clean)
             }
         }
         onlineLoading = false
@@ -489,21 +732,19 @@ fun SearchTabScreen(
         }
     }
 
-    // Tracks-first, Videos-after partitioning
-    val onlineTracks = remember(onlineResults, activeScope) {
-        if (activeScope == SearchScope.VIDEOS) emptyList()
-        else onlineResults.filter { !it.isVideo }
-    }
-    val onlineVideos = remember(onlineResults, activeScope) {
-        if (activeScope == SearchScope.VIDEOS) onlineResults
-        else onlineResults.filter { it.isVideo }
+    // Precision relevance-ranked partitioning: Official Audio Tracks strictly before Music Videos
+    val (onlineTracks, onlineVideos) = remember(onlineResults, query, activeScope) {
+        SearchRelevanceRanker.rankOnlineMedia(
+            rawItems = onlineResults,
+            rawQuery = query,
+            videosOnly = activeScope == SearchScope.VIDEOS
+        )
     }
 
     val lyricsByTrack = remember(lyrics) { lyrics.associateBy { it.trackId } }
     val q = query.trim().lowercase(Locale.US)
     val qTokens = remember(q) { q.split(Regex("\\s+")).filter { it.length >= 2 } }
 
-    // Instant autocomplete suggestions from local library artists, albums, genres, and recent searches
     val quickSuggestions = remember(q, cleanTracks, recentSearches) {
         if (q.length !in 1..24) emptyList()
         else {
@@ -524,7 +765,6 @@ fun SearchTabScreen(
         }
     }
 
-    // Multi-token relevance-ranked local track search
     val matchingSongs = remember(cleanTracks, q, qTokens, lyricsByTrack, localSort, hiResLocalOnly, syncedLyricsLocalOnly) {
         if (q.isEmpty()) emptyList()
         else {
@@ -617,13 +857,20 @@ fun SearchTabScreen(
         val isTablet = maxWidth >= 680.dp
         val horizPad = if (isTablet) 24.dp else 14.dp
         val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 980.dp)
                 .brutalElasticOverscroll(),
-            contentPadding = PaddingValues(start = horizPad, end = horizPad, top = statusBarTop + 10.dp, bottom = 160.dp),
+            // Generous bottom inset so Music Videos & bottom rows NEVER get covered by Now Playing bar
+            contentPadding = PaddingValues(
+                start = horizPad,
+                end = horizPad,
+                top = statusBarTop + 10.dp,
+                bottom = navBarBottom + 220.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. HEADER WITH ACCOUNT & VAULT BADGE
@@ -633,7 +880,7 @@ fun SearchTabScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
                             text = "TRACKS · ALBUMS · ARTISTS · VIDEO",
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -642,7 +889,8 @@ fun SearchTabScreen(
                             ),
                             color = tokens.palette.inkMuted,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false,
+                            modifier = Modifier.fillMaxWidth().searchMarquee()
                         )
                         Text(
                             text = "SEARCH",
@@ -696,14 +944,14 @@ fun SearchTabScreen(
                                 fontWeight = FontWeight.Black
                             ),
                             color = Color(0xFFCCFF00),
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
 
-            // 1C. ACTIVE DOWNLOADS MONITOR STRIP (LIVE PROGRESS + ETA + CANCEL)
+            // 1C. ACTIVE DOWNLOADS MONITOR STRIP
             if (activeDownloads.isNotEmpty()) {
                 item {
                     Column(
@@ -754,7 +1002,7 @@ fun SearchTabScreen(
                                             text = task.title,
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
                                             color = Color.White,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
@@ -1100,7 +1348,7 @@ fun SearchTabScreen(
                 }
             }
 
-            // 3A. LIVE RESULT COUNT TELEMETRY TICKER WHEN SEARCHING
+            // 3A. LIVE RESULT COUNT TELEMETRY TICKER + QUICK REFINERS WHEN SEARCHING
             if (q.length >= 2 && !onlineLoading && hasAnyResults) {
                 item {
                     NeoBrutalTickerBar(
@@ -1113,6 +1361,30 @@ fun SearchTabScreen(
                             if (matchingLyricTracks.isNotEmpty()) add("${matchingLyricTracks.size} LYRIC HITS")
                         }
                     )
+                }
+                item {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("official audio", "acoustic", "live", "remix").forEach { modifierTag ->
+                            if (!q.contains(modifierTag)) {
+                                OrngPillBadge(
+                                    text = "+ ${modifierTag.uppercase(Locale.US)}",
+                                    bgColor = tokens.palette.surface2,
+                                    contentColor = tokens.palette.ink,
+                                    useMono = true,
+                                    modifier = Modifier.bouncyClick {
+                                        val refined = "${query.trim()} $modifierTag"
+                                        query = refined
+                                        recordRecent(refined)
+                                        runOnlineSearch(refined)
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1142,7 +1414,7 @@ fun SearchTabScreen(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.AccountCircle,
@@ -1159,7 +1431,8 @@ fun SearchTabScreen(
                                     ),
                                     color = Color.White,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = false,
+                                    modifier = Modifier.fillMaxWidth().searchMarquee()
                                 )
                             }
                             Box(
@@ -1220,7 +1493,6 @@ fun SearchTabScreen(
                     }
                 }
 
-                // TOP LOCAL GENRES FROM USER LIBRARY
                 if (topLocalGenres.isNotEmpty()) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1233,8 +1505,12 @@ fun SearchTabScreen(
                                 ),
                                 color = tokens.palette.inkMuted
                             )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(topLocalGenres, key = { "tgen_$it" }) { genre ->
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                topLocalGenres.forEach { genre ->
                                     OrngPillBadge(
                                         text = genre.uppercase(Locale.US),
                                         bgColor = tokens.palette.surface,
@@ -1252,7 +1528,6 @@ fun SearchTabScreen(
                     }
                 }
 
-                // JUMP BACK IN — TOP PLAYED & FAVORITE LOCAL TRACKS
                 if (topPlayedLocal.isNotEmpty()) {
                     item {
                         Row(
@@ -1288,7 +1563,7 @@ fun SearchTabScreen(
                                 OrngCard(
                                     containerColor = if (trk.id == currentTrackId) Color(0xFFCCFF00) else tokens.palette.surface,
                                     onClick = { onPlayTrack(trk, topPlayedLocal) },
-                                    modifier = Modifier.width(152.dp)
+                                    modifier = Modifier.width(156.dp)
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(8.dp),
@@ -1296,7 +1571,7 @@ fun SearchTabScreen(
                                     ) {
                                         GenerativeAlbumCover(
                                             track = trk,
-                                            size = 136.dp,
+                                            size = 140.dp,
                                             cornerRadius = 8.dp,
                                             modifier = Modifier.fillMaxWidth().height(98.dp)
                                         )
@@ -1304,7 +1579,7 @@ fun SearchTabScreen(
                                             text = trk.title,
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
                                             color = if (trk.id == currentTrackId) Color(0xFF111111) else tokens.palette.ink,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
@@ -1368,7 +1643,7 @@ fun SearchTabScreen(
                                 OrngCard(
                                     containerColor = tokens.palette.surface,
                                     modifier = Modifier
-                                        .width(178.dp)
+                                        .width(182.dp)
                                         .combinedClickable(
                                             onClick = {
                                                 if (saved.isVideo) onWatchYouTubeVideo(ytStub)
@@ -1433,7 +1708,7 @@ fun SearchTabScreen(
                                             text = saved.title,
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
                                             color = tokens.palette.ink,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Row(
@@ -1447,7 +1722,7 @@ fun SearchTabScreen(
                                                 color = tokens.palette.inkMuted,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
+                                                modifier = Modifier.weight(1f).padding(end = 6.dp)
                                             )
                                             OrngPillBadge(
                                                 text = if (saved.isVideo) "MP4" else "M4A",
@@ -1531,7 +1806,7 @@ fun SearchTabScreen(
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
                                     color = tokens.palette.ink,
                                     modifier = Modifier.weight(1f),
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Icon(
@@ -1619,7 +1894,7 @@ fun SearchTabScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         ) {
                             Icon(
                                 imageVector = if (activeScope == SearchScope.VIDEOS) Icons.Rounded.OndemandVideo else Icons.Rounded.Headphones,
@@ -1630,10 +1905,10 @@ fun SearchTabScreen(
                             Text(
                                 text = onlinePlaylistTitle?.uppercase(Locale.US)
                                     ?: when (activeScope) {
-                                        SearchScope.VIDEOS -> "MUSIC VIDEOS"
-                                        SearchScope.ALBUMS -> "ONLINE ALBUMS"
-                                        SearchScope.ARTISTS -> "ONLINE ARTISTS"
-                                        else -> "ONLINE TRACKS"
+                                        SearchScope.VIDEOS -> "MUSIC VIDEOS (${onlineVideos.size})"
+                                        SearchScope.ALBUMS -> "ONLINE ALBUMS (${onlineAlbums.size})"
+                                        SearchScope.ARTISTS -> "ONLINE ARTISTS (${onlineArtists.size})"
+                                        else -> "ONLINE TRACKS (${onlineTracks.size})"
                                     },
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = tokens.displayFont,
@@ -1641,7 +1916,8 @@ fun SearchTabScreen(
                                 ),
                                 color = tokens.palette.ink,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false,
+                                modifier = Modifier.fillMaxWidth().searchMarquee()
                             )
                         }
                         Row(
@@ -1742,7 +2018,41 @@ fun SearchTabScreen(
                         }
                     }
 
-                    // 5B. ONLINE ALBUMS CAROUSEL
+                    // 5B. ONLINE ARTISTS CAROUSEL (CLEAN & RANKED)
+                    if (onlineArtists.isNotEmpty() && (activeScope == SearchScope.ALL || activeScope == SearchScope.ONLINE || activeScope == SearchScope.ARTISTS)) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "ONLINE ARTISTS (${onlineArtists.size})",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink
+                                )
+                                OrngPillBadge(text = "DISCOGRAPHY", bgColor = Color(0xFFC7B8FF), contentColor = Color(0xFF111111), useMono = true)
+                            }
+                        }
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(onlineArtists, key = { "on_art_${it.browseId}_${it.name}" }) { art ->
+                                    CatalogArtistChipCard(
+                                        artist = art,
+                                        onClick = {
+                                            recordRecent(query)
+                                            activeOnlineArtist = art
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 5C. ONLINE ALBUMS CAROUSEL (CLEAN & RANKED)
                     if (onlineAlbums.isNotEmpty() && (activeScope == SearchScope.ALL || activeScope == SearchScope.ONLINE || activeScope == SearchScope.ALBUMS)) {
                         item {
                             Row(
@@ -1777,41 +2087,7 @@ fun SearchTabScreen(
                         }
                     }
 
-                    // 5C. ONLINE ARTISTS CAROUSEL
-                    if (onlineArtists.isNotEmpty() && (activeScope == SearchScope.ALL || activeScope == SearchScope.ONLINE || activeScope == SearchScope.ARTISTS)) {
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "ONLINE ARTISTS (${onlineArtists.size})",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = tokens.displayFont,
-                                        fontWeight = FontWeight.Black
-                                    ),
-                                    color = tokens.palette.ink
-                                )
-                                OrngPillBadge(text = "DISCOGRAPHY", bgColor = Color(0xFFC7B8FF), contentColor = Color(0xFF111111), useMono = true)
-                            }
-                        }
-                        item {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(onlineArtists, key = { "on_art_${it.browseId}_${it.name}" }) { art ->
-                                    CatalogArtistChipCard(
-                                        artist = art,
-                                        onClick = {
-                                            recordRecent(query)
-                                            activeOnlineArtist = art
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 5D. MUSIC VIDEOS (STRICTLY AFTER TRACKS)
+                    // 5D. MUSIC VIDEOS (STRICTLY AFTER TRACKS, FULL BOTTOM CLEARANCE)
                     if (onlineVideos.isNotEmpty() && activeScope != SearchScope.ALBUMS && activeScope != SearchScope.ARTISTS) {
                         if (activeScope == SearchScope.VIDEOS) {
                             itemsIndexed(onlineVideos.take(16), key = { idx, item -> "yt_vid_row_${item.videoId}_$idx" }) { _, item ->
@@ -1850,7 +2126,10 @@ fun SearchTabScreen(
                                 }
                             }
                             item {
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(bottom = 12.dp)
+                                ) {
                                     items(onlineVideos.take(10), key = { "on_vid_card_${it.videoId}" }) { video ->
                                         CatalogVideoCard(
                                             video = video,
@@ -1990,8 +2269,8 @@ fun SearchTabScreen(
                                 ) {
                                     AlbumMultiCoverArtwork(albumTracks = list, size = 48.dp, cornerRadius = 8.dp)
                                     Column(Modifier.weight(1f)) {
-                                        Text(album, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${list.first().artist} · ${list.size} tracks", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                                        Text(album, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text("${list.first().artist} · ${list.size} tracks", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     }
                                     OrngPillBadge(text = "PLAY", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
                                 }
@@ -2014,7 +2293,7 @@ fun SearchTabScreen(
                                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(Icons.Rounded.Person, contentDescription = null, tint = tokens.palette.accent)
                                     Column(Modifier.weight(1f)) {
-                                        Text(artist, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(artist, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Text("${list.map { it.album }.distinct().size} albums · ${list.size} songs", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
                                     }
                                     OrngPillBadge(text = "PLAY", bgColor = Color(0xFFC7B8FF), contentColor = Color(0xFF111111), useMono = true)
@@ -2038,7 +2317,7 @@ fun SearchTabScreen(
                                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(Icons.Rounded.Folder, contentDescription = null, tint = tokens.palette.accent)
                                     Column(Modifier.weight(1f)) {
-                                        Text(folder, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(folder, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Text("${list.size} files", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
                                     }
                                     OrngPillBadge(text = "PLAY", bgColor = Color(0xFF8CFF9B), contentColor = Color(0xFF111111), useMono = true)
@@ -2064,7 +2343,7 @@ fun SearchTabScreen(
                                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(Icons.Rounded.QueueMusic, contentDescription = null, tint = tokens.palette.accent)
                                     Column(Modifier.weight(1f)) {
-                                        Text(pl.name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink)
+                                        Text(pl.name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Text("${list.size} tracks", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
                                     }
                                     OrngPillBadge(text = "PLAY", bgColor = Color(0xFFFF9F68), contentColor = Color(0xFF111111), useMono = true)
@@ -2088,7 +2367,7 @@ fun SearchTabScreen(
                                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(Icons.Rounded.Lyrics, contentDescription = null, tint = tokens.palette.accent)
                                     Column(Modifier.weight(1f)) {
-                                        Text(track.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 1)
+                                        Text(track.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = tokens.palette.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         SearchHighlightedSnippet(
                                             snippet = "\"$snippet\"",
                                             query = query,
@@ -2164,7 +2443,7 @@ fun SearchTabScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(12.dp)) }
+            item { Spacer(Modifier.height(28.dp)) }
         }
 
         // FULL-BLEED ONLINE ALBUM DETAIL OVERLAY
@@ -2294,7 +2573,7 @@ fun SearchTabScreen(
                             text = "${item.artist} · ${item.album}",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                             color = tokens.palette.inkMuted,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -2345,7 +2624,6 @@ fun SearchTabScreen(
                     }
                 }
 
-                // GO TO ALBUM & GO TO ARTIST
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2627,7 +2905,7 @@ private fun OnlineTrackResultRow(
                         text = item.title,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
                         color = tokens.palette.ink,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
@@ -2638,7 +2916,7 @@ private fun OnlineTrackResultRow(
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = tokens.palette.inkMuted,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (item.viewsText.isNotBlank()) {
@@ -2797,7 +3075,7 @@ private fun SearchTopStreamSpotlightCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(142.dp)
+                    .height(148.dp)
             ) {
                 if (item.thumbnailUrl.isNotBlank()) {
                     AsyncImage(
@@ -2813,7 +3091,7 @@ private fun SearchTopStreamSpotlightCard(
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color(0x550A0B10),
-                                0.55f to Color(0x280A0B10),
+                                0.50f to Color(0x280A0B10),
                                 1.0f to Color(0xF013151F)
                             )
                         )
@@ -2862,7 +3140,8 @@ private fun SearchTopStreamSpotlightCard(
                         ),
                         color = Color.White,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false,
+                        modifier = Modifier.fillMaxWidth().searchMarquee()
                     )
                     Text(
                         text = buildString {
@@ -2878,7 +3157,8 @@ private fun SearchTopStreamSpotlightCard(
                         ),
                         color = Color(0xFFCCFF00),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false,
+                        modifier = Modifier.fillMaxWidth().searchMarquee()
                     )
                 }
             }
