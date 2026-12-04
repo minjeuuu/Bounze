@@ -1,6 +1,7 @@
 package com.example.orng.online
 
 import android.content.Context
+import com.example.orng.auth.GoogleAuthManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -82,11 +83,13 @@ object YouTubePersonalLibraryClient {
     }
 
     fun getSavedGoogleProviderToken(context: Context): String {
-        return context.applicationContext
+        val fromPrefs = context.applicationContext
             .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getString(KEY_GOOGLE_PROVIDER_TOKEN, "")
             .orEmpty()
             .trim()
+        if (fromPrefs.isNotBlank()) return fromPrefs
+        return GoogleAuthManager.currentYouTubeAccessToken(context).orEmpty().trim()
     }
 
     fun hasGoogleYouTubeToken(context: Context): Boolean =
@@ -101,18 +104,17 @@ object YouTubePersonalLibraryClient {
     }
 
     /**
-     * Builds the Supabase Google OAuth URL requesting `youtube.readonly` so Supabase returns
-     * `provider_token` in the callback fragment/session.
+     * Builds the verified Supabase Google OAuth URL requesting `youtube.readonly` so Supabase
+     * returns `provider_token` in the callback fragment/session.
      */
     fun buildSupabaseYouTubeOAuthUrl(
-        supabaseUrl: String,
-        redirectUri: String = "com.anmnso.bounze://login-callback"
+        supabaseUrl: String = GoogleAuthManager.DEFAULT_CLOUD_URL,
+        redirectUri: String = "bounze://auth/callback"
     ): String {
-        val base = supabaseUrl.trimEnd('/')
+        val base = GoogleAuthManager.normalizeSupabaseBaseUrl(supabaseUrl).trimEnd('/')
         val encodedRedirect = URLEncoder.encode(redirectUri, "UTF-8")
         val encodedScopes = URLEncoder.encode("email profile $YOUTUBE_READONLY_SCOPE", "UTF-8")
-        val extraParams = URLEncoder.encode("access_type=offline&prompt=consent", "UTF-8")
-        return "$base/auth/v1/authorize?provider=google&redirect_to=$encodedRedirect&scopes=$encodedScopes&query_params=$extraParams"
+        return "$base/auth/v1/authorize?provider=google&redirect_to=$encodedRedirect&scopes=$encodedScopes&access_type=offline&prompt=consent"
     }
 
     /**
@@ -206,10 +208,6 @@ object YouTubePersonalLibraryClient {
         }
     }
 
-    /**
-     * Fetches YouTube Music Liked Songs (`LM`), automatically falling back to YouTube Liked Videos (`LL`)
-     * or `videos?myRating=like` if `LM` is empty on the account.
-     */
     suspend fun fetchLikedMusicTracks(
         googleAccessToken: String,
         maxResults: Int = 50
