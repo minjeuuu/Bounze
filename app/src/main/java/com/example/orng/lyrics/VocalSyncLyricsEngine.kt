@@ -27,6 +27,12 @@ enum class SyllableOnsetClass {
     VOWEL_ONSET    // a, e, i, o, u — pure F1/F2 vocal swell
 }
 
+enum class VowelFormantClass {
+    FRONT_BRIGHT,  // i, e, y — high F2/F1 ratio
+    OPEN_CENTRAL,  // a — balanced strong F1 + F2
+    BACK_ROUND     // o, u — strong F1, lower F2
+}
+
 enum class VocalFrameState {
     SILENCE,
     INSTRUMENTAL_ONLY,
@@ -52,6 +58,8 @@ data class VocalAcousticFeatures(
     val spectralCentroidNorm: Float = 0.5f,
     val vocalBandRatio: Float = 0f,
     val harmonicClarity: Float = 0f,
+    val f2ToF1Ratio: Float = 1.0f,
+    val formantShiftFlux: Float = 0f,
     val isolatedVocalEnergy: Float = 0f,
     val agcNormalizedVocal: Float = 0f,
     val vocalOnsetFlux: Float = 0f,
@@ -72,6 +80,8 @@ data class TimedLyricSyllable(
     val syllableIndexInWord: Int,
     val isLastInWord: Boolean,
     val onsetClass: SyllableOnsetClass = SyllableOnsetClass.VOWEL_ONSET,
+    val vowelClass: VowelFormantClass = VowelFormantClass.OPEN_CENTRAL,
+    val hasSibilantCoda: Boolean = false,
     val isSustainedTarget: Boolean = false,
     val hasTrailingPause: Boolean = false
 )
@@ -289,8 +299,7 @@ private class IntRingBuffer(private val capacity: Int) {
 
 /**
  * 1D Alpha-Beta Drift Filter:
- * Tracks both the static offset (ms) and slow drift velocity (ms/sec) of an unreliable LRC
- * without oscillation or ping-ponging.
+ * Smoothly tracks static offset (ms) and slow drift velocity (ms/sec) without oscillation.
  */
 private class AlphaBetaDriftFilter(
     private val alpha: Float = 0.34f,
@@ -326,9 +335,9 @@ private class AlphaBetaDriftFilter(
 }
 
 /**
- * Acoustic-Phonetic Likelihood Scorer:
- * Matches real-time vocal formant features against the expected phonetic onset class of
- * a target syllable (`PLOSIVE`, `SIBILANT`, `NASAL_LIQUID`, `VOWEL_ONSET`).
+ * Acoustic-Phonetic Word & Syllable Matcher:
+ * Scores how closely the current live vocal frame's formant signature (`F1`, `F2`, `F2/F1`,
+ * sibilance, plosive flux, and harmonic clarity) matches a target syllable's phonetic profile.
  */
 private object PhoneticAcousticMatcher {
     fun scoreFrameForSyllable(
@@ -338,27 +347,43 @@ private object PhoneticAcousticMatcher {
     ): Float {
         if (!features.hasValidSignal || features.isPercussionDominant) return 0f
 
-        val baseMatch = when (syllable.onsetClass) {
-            SyllableOnsetClass.SIBILANT -> {
-                val sibScore = (features.sibilantFlux * 6.5f + features.sibilantEnergy * 1.4f + features.spectralCentroidNorm * 0.45f)
-                sibScore.coerceIn(0f, 1f)
-            }
-            SyllableOnsetClass.PLOSIVE -> {
-                val burstScore = (features.vocalOnsetFlux * 7.2f + features.energyDerivative.coerceAtLeast(0f) * 5.0f + features.f2PresenceEnergy * 0.55f)
-                burstScore.coerceIn(0f, 1f)
-            }
-            SyllableOnsetClass.NASAL_LIQUID -> {
-                val resScore = (features.f1VowelEnergy * 1.1f + features.harmonicClarity * 0.50f + features.vocalOnsetFlux * 4.5f)
-                resScore.coerceIn(0f, 1f)
-            }
-            SyllableOnsetClass.VOWEL_ONSET -> {
-                val vowScore = (features.f1VowelEnergy * 0.75f + features.f2PresenceEnergy * 0.75f + features.spectralTonality * 0.45f + features.energyDerivative.coerceAtLeast(0f) * 3.5f)
-                vowScore.coerceIn(0f, 1f)
-            }
+        val onsetMatch = when (syllable.onsetClass) {
+            SyllableOnsetClass.SIBILANT ->
+                (features.sibilantFlux * 6.8f + features.sibilantEnergy * 1.45f + features.spectralCentroidNorm * 0.42f).coerceIn(0f, 1f)
+            SyllableOnsetClass.PLOSIVE ->
+                (features.vocalOnsetFlux * 7.4f + features.energyDerivative.coerceAtLeast(0f) * 5.2f + features.f2PresenceEnergy * 0.50f).coerceIn(0f, 1f)
+            SyllableOnsetClass.NASAL_LIQUID ->
+                (features.f1VowelEnergy * 1.15f + features.harmonicClarity * 0.52f + features.vocalOnsetFlux * 4.2f).coerceIn(0f, 1f)
+            SyllableOnsetClass.VOWEL_ONSET ->
+                (features.f1VowelEnergy * 0.72f + features.f2PresenceEnergy * 0.72f + features.spectralTonality * 0.48f + features.energyDerivative.coerceAtLeast(0f) * 3.5f).coerceIn(0f, 1f)
         }
 
-        val wordBoundaryBonus = if (syllable.syllableIndexInWord == 0 && hadRecentMicroDip) 0.20f else 0f
-        return (baseMatch + wordBoundaryBonus).coerceIn(0f, 1f)
+        // Vowel formant color match (distinguishes bright i/e from open a and round o/u)
+        val vowelMatch = when (syllable.vowelClass) {
+            VowelFormantClass.FRONT_BRIGHT ->
+                if (features.f2ToF1Ratio >= 1.12f) 0.22f else 0.05f
+            VowelFormantClass.OPEN_CENTRAL ->
+                if (features.f2ToF1Ratio in 0.78f..1.25f) 0.20f else 0.06f
+            VowelFormantClass.BACK_ROUND ->
+                if (features.f2ToF1Ratio <= 0.88f) 0.22f else 0.05f
+        }
+
+        val wordBoundaryBonus = if (syllable.syllableIndexInWord == 0 && hadRecentMicroDip) 0.22f else 0f
+        return (onsetMatch * 0.72f + vowelMatch + wordBoundaryBonus).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Detects a legato vowel-to-vowel formant transition between adjacent syllables
+     * when the singer glides smoothly without a hard consonant break.
+     */
+    fun isLegatoFormantTransition(
+        features: VocalAcousticFeatures,
+        currentSyl: TimedLyricSyllable,
+        nextSyl: TimedLyricSyllable
+    ): Boolean {
+        if (!features.hasValidSignal || features.isPercussionDominant) return false
+        if (currentSyl.vowelClass == nextSyl.vowelClass) return false
+        return features.formantShiftFlux > 0.26f && features.agcNormalizedVocal > 0.22f
     }
 }
 
@@ -429,7 +454,7 @@ internal data class SongVocalFingerprint(
 }
 
 /**
- * Multi-Band Vocal Formant, Harmonic Prominence & Spectral Centroid Analyzer with Dynamic AGC.
+ * Multi-Band Vocal Formant, Harmonic Prominence, F2/F1 Ratio & Spectral Centroid Analyzer.
  */
 object VocalFormantAnalyzer {
 
@@ -439,7 +464,8 @@ object VocalFormantAnalyzer {
         prevF2: Float,
         prevSibilant: Float,
         prevIsolated: Float,
-        agcPeakRef: Float = 0.35f
+        agcPeakRef: Float = 0.35f,
+        prevF2ToF1: Float = 1.0f
     ): VocalAcousticFeatures {
         val bins = telemetry.fftBins
         val n = bins.size
@@ -548,6 +574,8 @@ object VocalFormantAnalyzer {
         val sibFlux = (sibilant - prevSibilant).coerceAtLeast(0f)
         val combinedVocalFlux = (f1Flux * 0.38f + f2Flux * 0.62f) * if (isPercussionDominant) 0.55f else 1.0f
         val derivative = isolated - prevIsolated
+        val f2ToF1 = ((f2Presence + 0.015f) / (f1Vowel + 0.015f)).coerceIn(0.35f, 2.8f)
+        val formantShiftFlux = abs(f2ToF1 - prevF2ToF1)
         val hasValidSignal = isolated > 0.0025f || telemetry.rms > 0.0025f || hasBins
 
         return VocalAcousticFeatures(
@@ -560,6 +588,8 @@ object VocalFormantAnalyzer {
             spectralCentroidNorm = centroidNorm,
             vocalBandRatio = vocalBandRatio,
             harmonicClarity = harmonicClarity,
+            f2ToF1Ratio = f2ToF1,
+            formantShiftFlux = formantShiftFlux,
             isolatedVocalEnergy = isolated,
             agcNormalizedVocal = agcNorm,
             vocalOnsetFlux = combinedVocalFlux.coerceIn(0f, 1f),
@@ -572,8 +602,7 @@ object VocalFormantAnalyzer {
 }
 
 /**
- * Bidirectional High-Resolution Automatic Global LRC Offset Calibrator (-15,000 ms .. +20,000 ms):
- * Locks within 80 ms of the singer's first vocal entry and refines smoothly via 8 Hz cross-correlation.
+ * Bidirectional High-Resolution Automatic Global LRC Offset Calibrator (-15,000 ms .. +20,000 ms).
  */
 class AutoLrcOffsetCalibrator {
     private val bucketMs = 125L
@@ -893,9 +922,9 @@ class SyllableOnsetDetector {
             return false
         }
 
-        val adaptiveThresh = (medianFlux * 1.42f + 0.012f).coerceIn(0.013f, 0.12f)
-        val sibilantThresh = (medianFlux * 1.30f + 0.016f).coerceIn(0.017f, 0.16f)
-        val risingEdge = flux > prevFlux * 1.03f || features.energyDerivative > 0.013f
+        val adaptiveThresh = (medianFlux * 1.38f + 0.011f).coerceIn(0.012f, 0.12f)
+        val sibilantThresh = (medianFlux * 1.28f + 0.015f).coerceIn(0.016f, 0.16f)
+        val risingEdge = flux > prevFlux * 1.02f || features.energyDerivative > 0.012f
 
         val triggered = when (expectedClass) {
             SyllableOnsetClass.SIBILANT ->
@@ -903,12 +932,12 @@ class SyllableOnsetDetector {
             SyllableOnsetClass.PLOSIVE ->
                 flux > adaptiveThresh && risingEdge
             SyllableOnsetClass.NASAL_LIQUID, SyllableOnsetClass.VOWEL_ONSET ->
-                (flux > adaptiveThresh * 0.70f || features.energyDerivative > 0.017f) &&
+                (flux > adaptiveThresh * 0.68f || features.energyDerivative > 0.016f) &&
                     features.agcNormalizedVocal > 0.14f
         }
 
         prevFlux = flux
-        if (triggered && (armedAfterDip || elapsed >= 120L)) {
+        if (triggered && (armedAfterDip || elapsed >= 115L)) {
             lastTriggerWallMs = nowWallMs
             armedAfterDip = false
             return true
@@ -925,6 +954,9 @@ object VocalSyncLyricsEngine {
         'â', 'ê', 'î', 'ô', 'û', 'ä', 'ë', 'ï', 'ö', 'ü',
         'ã', 'õ', 'å', 'ø', 'æ', 'œ', 'ą', 'ę', 'ő', 'ű', 'ă', 'ơ', 'ư'
     )
+
+    private val frontVowels = setOf('i', 'e', 'y', 'í', 'é', 'ì', 'è', 'î', 'ê', 'ï', 'ë', 'и', 'е', 'ё', 'і', 'ї', 'ι', 'ε', 'η')
+    private val backVowels = setOf('o', 'u', 'ó', 'ú', 'ò', 'ù', 'ô', 'û', 'ö', 'ü', 'õ', 'ø', 'о', 'у', 'ю', 'ο', 'υ', 'ω')
 
     private val cyrillicVowelChars = setOf(
         'а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я',
@@ -981,6 +1013,21 @@ object VocalSyncLyricsEngine {
             nasalLiquidStarts.contains(first) -> SyllableOnsetClass.NASAL_LIQUID
             else -> SyllableOnsetClass.PLOSIVE
         }
+    }
+
+    fun classifyVowelFormant(syllable: String): VowelFormantClass {
+        val low = syllable.lowercase(Locale.US)
+        for (ch in low) {
+            if (frontVowels.contains(ch)) return VowelFormantClass.FRONT_BRIGHT
+            if (backVowels.contains(ch)) return VowelFormantClass.BACK_ROUND
+        }
+        return VowelFormantClass.OPEN_CENTRAL
+    }
+
+    private fun hasSibilantCoda(syllable: String): Boolean {
+        val clean = syllable.trimEnd { !it.isLetter() }.lowercase(Locale.US)
+        return clean.endsWith("s") || clean.endsWith("z") || clean.endsWith("sh") ||
+            clean.endsWith("ch") || clean.endsWith("x") || clean.endsWith("ce")
     }
 
     fun splitWordIntoSyllables(word: String): List<String> {
@@ -1169,6 +1216,8 @@ object VocalSyncLyricsEngine {
                         syllableIndexInWord = sIdx,
                         isLastInWord = isLastInWord,
                         onsetClass = classifySyllableOnset(st),
+                        vowelClass = classifyVowelFormant(st),
+                        hasSibilantCoda = hasSibilantCoda(st),
                         isSustainedTarget = isLastInLine || sylWeights[sIdx] >= 1.45f,
                         hasTrailingPause = isLastInWord && hasTrailingPausePunctuation(st)
                     )
@@ -1240,6 +1289,8 @@ object VocalSyncLyricsEngine {
                     syllableIndexInWord = sIdx,
                     isLastInWord = isLastInWord,
                     onsetClass = classifySyllableOnset(st),
+                    vowelClass = classifyVowelFormant(st),
+                    hasSibilantCoda = hasSibilantCoda(st),
                     isSustainedTarget = isLastInLine || weight >= 1.45f,
                     hasTrailingPause = isLastInWord && hasTrailingPausePunctuation(st)
                 )
@@ -1272,14 +1323,15 @@ object VocalSyncLyricsEngine {
 }
 
 /**
- * Fast, Forward-Only, Non-Glitchy Real-Time Radio Mid-Song Position Detector:
- * - Acquires lock in ~2.5 seconds (`minAcquireBuckets = 20`) instead of 10+ seconds.
- * - Once locked, NEVER jumps backward in time; applies only gentle ±600 ms phase nudges
- *   and requires 5 consecutive mismatch scans (~11s) before unlocking for a new track.
+ * Multi-Hypothesis, Forward-Only Real-Time Radio Mid-Song Position Detector:
+ * - Acquires lock in ~2.0 seconds (`minAcquireBuckets = 16`).
+ * - Tracks top-3 candidate timestamps across scans and locks onto the hypothesis
+ *   advancing in lockstep with real wall-clock time (defeats repeated-chorus false locks).
+ * - Strictly monotonic forward clock once locked (±350 ms max phase nudge, zero backward jumps).
  */
 class RadioSongPositionDetector {
     private val bucketMs = 125L
-    private val minAcquireBuckets = 20 // 2.5s at 8 Hz
+    private val minAcquireBuckets = 16 // 2.0s at 8 Hz
     private val maxLiveBuckets = 96    // 12.0s at 8 Hz
 
     private val liveRawVocal = FloatRingBuffer(maxLiveBuckets)
@@ -1297,9 +1349,10 @@ class RadioSongPositionDetector {
     private var lastSearchWallMs: Long = 0L
     private var prevVocalSample: Float = 0f
 
-    private var pendingCandidateMs: Long = -1L
-    private var pendingCandidateWallMs: Long = 0L
-    private var consensusCount: Int = 0
+    // Multi-hypothesis tracker (top-3 candidates tracked across scans)
+    private val hypMs = LongArray(3) { -1L }
+    private val hypWallMs = LongArray(3) { 0L }
+    private val hypHits = IntArray(3) { 0 }
 
     private var isTrackingLocked: Boolean = false
     private var trackedSongMs: Long = 0L
@@ -1314,9 +1367,9 @@ class RadioSongPositionDetector {
         lastSampleWallMs = 0L
         lastSearchWallMs = 0L
         prevVocalSample = 0f
-        pendingCandidateMs = -1L
-        pendingCandidateWallMs = 0L
-        consensusCount = 0
+        hypMs.fill(-1L)
+        hypWallMs.fill(0L)
+        hypHits.fill(0)
         isTrackingLocked = false
         trackedSongMs = 0L
         lockedConfidence = 0f
@@ -1352,8 +1405,8 @@ class RadioSongPositionDetector {
             return existing
         }
         isTrackingLocked = false
-        pendingCandidateMs = -1L
-        consensusCount = 0
+        hypMs.fill(-1L)
+        hypHits.fill(0)
         consecutiveLowLocalCorr = 0
         return SongVocalFingerprint.build(parsed, bucketMs).also { fingerprint = it }
     }
@@ -1384,10 +1437,10 @@ class RadioSongPositionDetector {
         val denom = sqrt(wVar * sVar)
         if (denom <= 0.0001f) return -1f
         val pearson = num / denom
-        val onsetBonus = (onsetAlign / wLen).coerceIn(0f, 0.26f)
-        val derivBonus = (derivAlign / wLen).coerceIn(0f, 0.20f)
-        val silenceBonus = (silenceAlign / wLen).coerceIn(0f, 0.20f)
-        return pearson * 0.68f + onsetBonus * 0.62f + derivBonus * 0.40f + silenceBonus * 0.42f
+        val onsetBonus = (onsetAlign / wLen).coerceIn(0f, 0.28f)
+        val derivBonus = (derivAlign / wLen).coerceIn(0f, 0.22f)
+        val silenceBonus = (silenceAlign / wLen).coerceIn(0f, 0.22f)
+        return pearson * 0.66f + onsetBonus * 0.64f + derivBonus * 0.42f + silenceBonus * 0.44f
     }
 
     fun feedAndDetect(
@@ -1430,18 +1483,18 @@ class RadioSongPositionDetector {
                 analyzedSeconds = analyzedSec,
                 statusLabel = "AUTO-LOCKED AT ${LrcParser.formatTimestamp(trackedSongMs)} (${(lockedConfidence * 100).toInt()}%)"
             )
-            if (now - lastSearchWallMs < 2_400L || liveRawVocal.size < minAcquireBuckets) {
+            if (now - lastSearchWallMs < 2_500L || liveRawVocal.size < minAcquireBuckets) {
                 return currentLock
             }
         } else {
             if (liveRawVocal.size < minAcquireBuckets) {
                 currentLock = currentLock.copy(
                     analyzedSeconds = analyzedSec,
-                    statusLabel = "DETECTING SONG POSITION (${String.format(Locale.US, "%.1f", analyzedSec)}s / 2.5s)..."
+                    statusLabel = "DETECTING SONG POSITION (${String.format(Locale.US, "%.1f", analyzedSec)}s / 2.0s)..."
                 )
                 return currentLock
             }
-            if (now - lastSearchWallMs < 500L) return currentLock
+            if (now - lastSearchWallMs < 450L) return currentLock
         }
 
         lastSearchWallMs = now
@@ -1458,7 +1511,7 @@ class RadioSongPositionDetector {
         val spanV = maxV - minV
 
         if (spanV < 0.002f) {
-            if (!isTrackingLocked && analyzedSec >= 5.5f) {
+            if (!isTrackingLocked && analyzedSec >= 4.5f) {
                 val firstStart = parsed.lines.firstOrNull()?.timestampMs ?: 0L
                 anchorToSongMs(firstStart, parsed)
             }
@@ -1485,100 +1538,155 @@ class RadioSongPositionDetector {
         val maxOffset = fp.activityProfile.size - wLen
         if (maxOffset <= 0) return currentLock
 
-        val searchStart: Int
-        val searchEnd: Int
-        val stride: Int
         if (isTrackingLocked) {
-            // Only search a tight local window (±2.0s) so a locked radio stream NEVER jumps backward
+            // Tight local phase check (±1.5s) so a locked radio stream NEVER jumps backward
             val expectedOffset = ((trackedSongMs / bucketMs).toInt() - wLen).coerceIn(0, maxOffset)
-            searchStart = (expectedOffset - 16).coerceIn(0, maxOffset)
-            searchEnd = (expectedOffset + 16).coerceIn(searchStart, maxOffset)
-            stride = 1
-        } else {
-            searchStart = 0
-            searchEnd = maxOffset
-            stride = 2
-        }
+            val searchStart = (expectedOffset - 12).coerceIn(0, maxOffset)
+            val searchEnd = (expectedOffset + 12).coerceIn(searchStart, maxOffset)
 
-        var bestOffset = searchStart
-        var bestScore = -1f
-        var secondBestScore = -1f
-
-        var offset = searchStart
-        while (offset <= searchEnd) {
-            val score = scoreOffset(fp, wLen, wMean, wVar, offset)
-            if (score > bestScore) {
-                if (abs(offset - bestOffset) >= 24) {
-                    secondBestScore = max(secondBestScore, bestScore)
-                }
-                bestScore = score
-                bestOffset = offset
-            } else if (abs(offset - bestOffset) >= 24 && score > secondBestScore) {
-                secondBestScore = score
-            }
-            offset += stride
-        }
-
-        if (stride > 1) {
-            val fStart = (bestOffset - 4).coerceAtLeast(searchStart)
-            val fEnd = (bestOffset + 4).coerceAtMost(searchEnd)
-            for (fOff in fStart..fEnd) {
-                val score = scoreOffset(fp, wLen, wMean, wVar, fOff)
-                if (score > bestScore) {
-                    bestScore = score
-                    bestOffset = fOff
+            var bestOffset = expectedOffset
+            var bestScore = -1f
+            for (off in searchStart..searchEnd) {
+                val s = scoreOffset(fp, wLen, wMean, wVar, off)
+                if (s > bestScore) {
+                    bestScore = s
+                    bestOffset = off
                 }
             }
-        }
+            val candidateMs = (bestOffset + wLen) * bucketMs
+            val confidence = ((bestScore * 0.85f + 0.20f) / 0.95f).coerceIn(0.55f, 0.99f)
 
-        val candidateMs = (bestOffset + wLen) * bucketMs
-        val ambiguityMargin = (bestScore - secondBestScore).coerceAtLeast(0f)
-        val confidence = ((bestScore * 0.75f + ambiguityMargin * 0.90f + 0.15f) / 0.95f).coerceIn(0f, 1f)
-
-        if (isTrackingLocked) {
-            if (bestScore >= 0.24f) {
+            if (bestScore >= 0.22f) {
                 consecutiveLowLocalCorr = 0
-                // Gentle phase nudge only (±600 ms max); never jump backward
-                val delta = (candidateMs - trackedSongMs).coerceIn(-600L, 800L)
-                if (abs(delta) >= 250L) {
-                    trackedSongMs = (trackedSongMs + (delta * 0.25f).toLong()).coerceIn(0L, fp.maxMs)
+                val delta = (candidateMs - trackedSongMs).coerceIn(-350L, 450L)
+                if (abs(delta) >= 220L) {
+                    trackedSongMs = (trackedSongMs + (delta * 0.22f).toLong()).coerceIn(0L, fp.maxMs)
                 }
-                lockedConfidence = (lockedConfidence * 0.78f + confidence * 0.22f).coerceIn(0.60f, 0.99f)
+                lockedConfidence = (lockedConfidence * 0.80f + confidence * 0.20f).coerceIn(0.60f, 0.99f)
             } else {
                 consecutiveLowLocalCorr++
-                // Require 5 consecutive low scans (~12s) before breaking lock
-                if (consecutiveLowLocalCorr >= 5) {
+                // Require 6 consecutive low scans (~15s) before breaking lock
+                if (consecutiveLowLocalCorr >= 6) {
                     isTrackingLocked = false
-                    pendingCandidateMs = -1L
-                    consensusCount = 0
+                    hypMs.fill(-1L)
+                    hypHits.fill(0)
                     consecutiveLowLocalCorr = 0
                 }
             }
-        } else {
-            val expectedFromPending = if (pendingCandidateMs >= 0L) {
-                pendingCandidateMs + (now - pendingCandidateWallMs)
-            } else -1L
 
-            if (expectedFromPending >= 0L && abs(candidateMs - expectedFromPending) <= 1_400L) {
-                consensusCount++
-            } else {
-                consensusCount = 1
+            val matchedLineIdx = LrcParser.activeLineIndex(parsed, trackedSongMs, 0L).coerceAtLeast(0)
+            currentLock = RadioPositionLockResult(
+                isLocked = isTrackingLocked,
+                estimatedSongMs = trackedSongMs,
+                matchedLineIndex = matchedLineIdx,
+                confidence = lockedConfidence,
+                analyzedSeconds = analyzedSec,
+                statusLabel = "AUTO-LOCKED AT ${LrcParser.formatTimestamp(trackedSongMs)} (${(lockedConfidence * 100).toInt()}%)"
+            )
+            return currentLock
+        }
+
+        // Full-song coarse-to-fine search tracking top-3 distinct peaks
+        val topOffsets = IntArray(3) { -1 }
+        val topScores = FloatArray(3) { -1f }
+
+        var offset = 0
+        while (offset <= maxOffset) {
+            val score = scoreOffset(fp, wLen, wMean, wVar, offset)
+            if (score > topScores[2]) {
+                var replacedExisting = false
+                for (k in 0..2) {
+                    if (topOffsets[k] >= 0 && abs(offset - topOffsets[k]) < 24) {
+                        if (score > topScores[k]) {
+                            topScores[k] = score
+                            topOffsets[k] = offset
+                        }
+                        replacedExisting = true
+                        break
+                    }
+                }
+                if (!replacedExisting) {
+                    topScores[2] = score
+                    topOffsets[2] = offset
+                }
+                // Sort top 3 descending
+                for (a in 0..1) {
+                    for (b in a + 1..2) {
+                        if (topScores[b] > topScores[a]) {
+                            val ts = topScores[a]; topScores[a] = topScores[b]; topScores[b] = ts
+                            val to = topOffsets[a]; topOffsets[a] = topOffsets[b]; topOffsets[b] = to
+                        }
+                    }
+                }
             }
-            pendingCandidateMs = candidateMs
-            pendingCandidateWallMs = now
+            offset += 2
+        }
 
-            val strongInstantLock = bestScore >= 0.42f && ambiguityMargin >= 0.06f
-            val verifiedConsensusLock = bestScore >= 0.28f && consensusCount >= 2
-            val fastTimeoutLock = analyzedSec >= 5.0f && bestScore >= 0.18f
-            if (strongInstantLock || verifiedConsensusLock || fastTimeoutLock) {
-                isTrackingLocked = true
-                trackedSongMs = candidateMs.coerceIn(0L, fp.maxMs)
-                lockedConfidence = confidence.coerceIn(0.55f, 0.99f)
-                consecutiveLowLocalCorr = 0
+        // Fine refine top-1 peak
+        if (topOffsets[0] >= 0) {
+            val fStart = (topOffsets[0] - 3).coerceAtLeast(0)
+            val fEnd = (topOffsets[0] + 3).coerceAtMost(maxOffset)
+            for (fOff in fStart..fEnd) {
+                val s = scoreOffset(fp, wLen, wMean, wVar, fOff)
+                if (s > topScores[0]) {
+                    topScores[0] = s
+                    topOffsets[0] = fOff
+                }
             }
         }
 
-        val finalMs = if (isTrackingLocked) trackedSongMs else candidateMs
+        val bestScore = topScores[0]
+        val secondScore = topScores[1].coerceAtLeast(0f)
+        val bestCandidateMs = if (topOffsets[0] >= 0) (topOffsets[0] + wLen) * bucketMs else 0L
+        val ambiguityMargin = (bestScore - secondScore).coerceAtLeast(0f)
+        val confidence = ((bestScore * 0.75f + ambiguityMargin * 0.90f + 0.15f) / 0.95f).coerceIn(0f, 1f)
+
+        // Update multi-hypothesis temporal consistency tracker
+        var winningHypMs = -1L
+        var winningHits = 0
+        for (k in 0..2) {
+            if (topOffsets[k] < 0) continue
+            val candMs = (topOffsets[k] + wLen) * bucketMs
+            var matchedSlot = -1
+            for (h in 0..2) {
+                if (hypMs[h] >= 0L) {
+                    val expected = hypMs[h] + (now - hypWallMs[h])
+                    if (abs(candMs - expected) <= 1_300L) {
+                        matchedSlot = h
+                        break
+                    }
+                }
+            }
+            if (matchedSlot >= 0) {
+                hypMs[matchedSlot] = candMs
+                hypWallMs[matchedSlot] = now
+                hypHits[matchedSlot]++
+                if (hypHits[matchedSlot] > winningHits) {
+                    winningHits = hypHits[matchedSlot]
+                    winningHypMs = candMs
+                }
+            } else {
+                // Insert into weakest slot
+                var minSlot = 0
+                for (h in 1..2) if (hypHits[h] < hypHits[minSlot]) minSlot = h
+                hypMs[minSlot] = candMs
+                hypWallMs[minSlot] = now
+                hypHits[minSlot] = 1
+            }
+        }
+
+        val strongInstantLock = bestScore >= 0.42f && ambiguityMargin >= 0.06f
+        val verifiedHypLock = winningHypMs >= 0L && winningHits >= 2 && bestScore >= 0.24f
+        val fastTimeoutLock = analyzedSec >= 4.5f && bestScore >= 0.16f
+
+        if (strongInstantLock || verifiedHypLock || fastTimeoutLock) {
+            isTrackingLocked = true
+            trackedSongMs = (if (verifiedHypLock) winningHypMs else bestCandidateMs).coerceIn(0L, fp.maxMs)
+            lockedConfidence = confidence.coerceIn(0.55f, 0.99f)
+            consecutiveLowLocalCorr = 0
+        }
+
+        val finalMs = if (isTrackingLocked) trackedSongMs else bestCandidateMs
         val matchedLineIdx = LrcParser.activeLineIndex(parsed, finalMs, 0L).coerceAtLeast(0)
         currentLock = RadioPositionLockResult(
             isLocked = isTrackingLocked,
@@ -1597,11 +1705,11 @@ class RadioSongPositionDetector {
 }
 
 /**
- * Voice-First, Phonetic-Aware, Zero-Ping-Pong Syllable & Word Alignment Tracker:
- * - Overrides bad/unreliable LRC timings by holding at syllable 0 until the singer actually
- *   enters, then advancing syllable-by-syllable on real vocal attacks and sustain energy.
- * - When `isRadioMode = true`, disables `AutoLrcOffsetCalibrator` so radio lock never
- *   double-shifts or drifts.
+ * Pure Voice-First, Phonetic-Aware Syllable & Word Alignment Tracker:
+ * - Decouples syllable/word highlighting from rigid LRC timestamps whenever live voice
+ *   telemetry is active: holds cleanly during silence/breaths and advances ONLY on
+ *   real vocal attacks, word-boundary micro-dips, legato vowel-formant shifts, and
+ *   active vocal sustain energy.
  */
 class LiveVocalSyncTracker {
     private val onsetDetector = SyllableOnsetDetector()
@@ -1618,6 +1726,7 @@ class LiveVocalSyncTracker {
     private var prevF2: Float = 0f
     private var prevSibilant: Float = 0f
     private var prevIsolated: Float = 0f
+    private var prevF2ToF1: Float = 1.0f
     private var smoothedVocalEnergy: Float = 0f
     private var adaptiveNoiseFloor: Float = 0.020f
     private var agcPeakEnergy: Float = 0.22f
@@ -1650,6 +1759,7 @@ class LiveVocalSyncTracker {
         prevF2 = 0f
         prevSibilant = 0f
         prevIsolated = 0f
+        prevF2ToF1 = 1.0f
         smoothedVocalEnergy = 0f
         adaptiveNoiseFloor = 0.020f
         agcPeakEnergy = 0.22f
@@ -1691,12 +1801,14 @@ class LiveVocalSyncTracker {
             prevF2 = prevF2,
             prevSibilant = prevSibilant,
             prevIsolated = prevIsolated,
-            agcPeakRef = agcPeakEnergy
+            agcPeakRef = agcPeakEnergy,
+            prevF2ToF1 = prevF2ToF1
         )
         prevF1 = features.f1VowelEnergy
         prevF2 = features.f2PresenceEnergy
         prevSibilant = features.sibilantEnergy
         prevIsolated = features.isolatedVocalEnergy
+        prevF2ToF1 = features.f2ToF1Ratio
 
         smoothedVocalEnergy = smoothedVocalEnergy * 0.50f + features.isolatedVocalEnergy * 0.50f
 
@@ -1711,23 +1823,22 @@ class LiveVocalSyncTracker {
                 .coerceIn(0.007f, agcPeakEnergy * 0.50f)
         }
 
-        // Never run AutoLrcOffsetCalibrator during Radio mode (RadioSongPositionDetector owns the offset)
         val autoGlobalOffsetMs = if (voiceSyncEnabled && !isRadioMode && parsedLyrics != null) {
             globalOffsetCalibrator.update(parsedLyrics, positionMs, features, isPlaying)
         } else {
             0L
         }
 
-        val vocalThreshold = (adaptiveNoiseFloor + (agcPeakEnergy - adaptiveNoiseFloor) * 0.16f)
+        val vocalThreshold = (adaptiveNoiseFloor + (agcPeakEnergy - adaptiveNoiseFloor) * 0.15f)
             .coerceIn(0.012f, 0.32f)
         val isVoiceActive = isPlaying && features.hasValidSignal && !features.isPercussionDominant &&
-            (smoothedVocalEnergy > vocalThreshold || features.vocalOnsetFlux > 0.019f)
+            (smoothedVocalEnergy > vocalThreshold || features.vocalOnsetFlux > 0.018f)
 
-        val hadRecentMicroDip = microDipDurationMs in 35L..260L
+        val hadRecentMicroDip = microDipDurationMs in 30L..260L
 
         if (isVoiceActive) {
             silenceHoldMs = 0L
-            if (features.vocalOnsetFlux < 0.019f && features.agcNormalizedVocal > 0.25f) {
+            if (features.vocalOnsetFlux < 0.018f && features.agcNormalizedVocal > 0.25f) {
                 sustainHoldMs = (sustainHoldMs + dtMs).coerceAtMost(4_000L)
             } else {
                 sustainHoldMs = 0L
@@ -1760,19 +1871,14 @@ class LiveVocalSyncTracker {
             )
         }
 
-        val predictiveVisualLeadMs = when (plan.deliveryStyle) {
-            VocalDeliveryStyle.SOFT_BALLAD -> 60L
-            VocalDeliveryStyle.STANDARD_POP -> 85L
-            VocalDeliveryStyle.FAST_RAP_EDM -> 115L
-        }
         val minRefractoryMs = when (plan.deliveryStyle) {
             VocalDeliveryStyle.SOFT_BALLAD -> 82L
-            VocalDeliveryStyle.STANDARD_POP -> 62L
-            VocalDeliveryStyle.FAST_RAP_EDM -> 46L
+            VocalDeliveryStyle.STANDARD_POP -> 60L
+            VocalDeliveryStyle.FAST_RAP_EDM -> 44L
         }
 
         val spanMs = (plan.endMs - plan.startMs).coerceAtLeast(500L)
-        val effectivePosMs = positionMs + if (voiceSyncEnabled) (totalAutoDriftMs + predictiveVisualLeadMs) else 0L
+        val effectivePosMs = positionMs + if (voiceSyncEnabled) totalAutoDriftMs else 0L
         val linearFrac = ((effectivePosMs - plan.startMs).toFloat() / spanMs.toFloat()).coerceIn(0f, 1f)
 
         if (plan.lineIndex != lastLineIndex || userSeekedBackward) {
@@ -1781,21 +1887,21 @@ class LiveVocalSyncTracker {
             syllableSnapCount = 0
             sustainHoldMs = 0L
             microDipDurationMs = 0L
-            val initIdx = if (voiceSyncEnabled && isPlaying && features.hasValidSignal && !isVoiceActive && linearFrac < 0.35f) {
-                0
+            if (voiceSyncEnabled && isPlaying && features.hasValidSignal) {
+                // Pure voice-first line start: begin at syllable 0 and wait for actual vocal entry
+                lockedSyllableIdx = 0
+                syllableInternalFill = if (isVoiceActive) 0.08f else 0f
+                voiceCursorFrac = 0f
+                lineVocalEntered = isVoiceActive
             } else {
-                plan.syllables.indexOfLast { linearFrac >= it.startFrac }.coerceIn(0, plan.syllables.lastIndex)
+                val initIdx = plan.syllables.indexOfLast { linearFrac >= it.startFrac }.coerceIn(0, plan.syllables.lastIndex)
+                lockedSyllableIdx = initIdx
+                val syl = plan.syllables[initIdx]
+                val sylSpan = (syl.endFrac - syl.startFrac).coerceAtLeast(0.005f)
+                syllableInternalFill = ((linearFrac - syl.startFrac) / sylSpan).coerceIn(0f, 1f)
+                voiceCursorFrac = linearFrac
+                lineVocalEntered = true
             }
-            lockedSyllableIdx = initIdx
-            val syl = plan.syllables[initIdx]
-            val sylSpan = (syl.endFrac - syl.startFrac).coerceAtLeast(0.005f)
-            syllableInternalFill = if (voiceSyncEnabled && !isVoiceActive && initIdx == 0) {
-                0f
-            } else {
-                ((linearFrac - syl.startFrac) / sylSpan).coerceIn(0f, 1f)
-            }
-            voiceCursorFrac = if (voiceSyncEnabled && !isVoiceActive && initIdx == 0) 0f else linearFrac
-            lineVocalEntered = isVoiceActive || !features.hasValidSignal || linearFrac > 0.38f
         }
 
         var frameState = VocalFrameState.SILENCE
@@ -1811,8 +1917,8 @@ class LiveVocalSyncTracker {
             voiceCursorFrac = max(voiceCursorFrac, linearFrac)
             frameState = if (isPlaying) VocalFrameState.VOCAL_SUSTAIN else VocalFrameState.SILENCE
         } else {
-            // Voice-First Pre-Entry Hold: wait cleanly at syllable 0 until singer enters
-            if (!lineVocalEntered && !isVoiceActive && linearFrac < 0.42f) {
+            // Pure Voice-First Entry Gate: stay at syllable 0 until the singer actually starts
+            if (!lineVocalEntered && !isVoiceActive) {
                 frameState = VocalFrameState.INSTRUMENTAL_ONLY
                 syllableInternalFill = 0f
                 voiceCursorFrac = 0f
@@ -1838,6 +1944,7 @@ class LiveVocalSyncTracker {
                 } else 0f
                 lastPhoneticScore = phoneticScore
 
+                val elapsedSinceAttack = nowWall - lastSyllableAttackWallMs
                 val onsetFired = nextSyl != null && onsetDetector.detectSyllableAttack(
                     features = features,
                     expectedClass = nextSyl.onsetClass,
@@ -1848,88 +1955,72 @@ class LiveVocalSyncTracker {
                     nextSyl.syllableIndexInWord == 0 &&
                     hadRecentMicroDip &&
                     isVoiceActive &&
-                    phoneticScore >= 0.44f &&
-                    (nowWall - lastSyllableAttackWallMs >= minRefractoryMs + 15L)
+                    phoneticScore >= 0.42f &&
+                    elapsedSinceAttack >= minRefractoryMs + 12L
+                val legatoShiftSnap = nextSyl != null &&
+                    syllableInternalFill >= 0.45f &&
+                    elapsedSinceAttack >= minRefractoryMs + 35L &&
+                    PhoneticAcousticMatcher.isLegatoFormantTransition(features, activeSyl, nextSyl)
 
-                val nextAttack = onsetFired || strongPhoneticWordSnap
+                val nextAttack = onsetFired || strongPhoneticWordSnap || legatoShiftSnap
 
-                // Voice-first lead window: allow real vocal attacks to lead bad LRCs by up to 55% of the line
-                val maxVoiceLeadFrac = if (syllableSnapCount >= 2) 0.55f else 0.40f
-
-                if (nextAttack && nextSyl != null && (syllableInternalFill >= 0.14f || nowWall - lastSyllableAttackWallMs >= minRefractoryMs + 12L)) {
-                    if (nextSyl.startFrac <= linearFrac + maxVoiceLeadFrac) {
-                        val gapMs = nowWall - lastSyllableAttackWallMs
-                        if (gapMs in 50L..1_500L) {
-                            recentAttackIntervalsMs.add(gapMs)
-                            val avgGapSec = (recentAttackIntervalsMs.average() / 1000.0).toFloat().coerceAtLeast(0.070f)
-                            val liveRate = 1f / avgGapSec
-                            val ratio = (liveRate / plan.expectedSyllablesPerSec.coerceAtLeast(0.8f)).coerceIn(0.65f, 1.90f)
-                            localTempoRatio = localTempoRatio * 0.60f + ratio * 0.40f
-                        }
-
-                        if (!isRadioMode) {
-                            val sylDriftMs = (nextSyl.startMs - (positionMs + autoGlobalOffsetMs)).toFloat()
-                            if (abs(sylDriftMs) <= 4_500f && phoneticScore >= 0.35f) {
-                                recentEntryDrifts.add(sylDriftMs)
-                                val dtDriftSec = if (lastDriftUpdateWallMs == 0L) 0.5f else ((nowWall - lastDriftUpdateWallMs) / 1000f)
-                                lastDriftUpdateWallMs = nowWall
-                                calibratedDriftMs = lineDriftFilter.update(recentEntryDrifts.median(), dtDriftSec)
-                            }
-                        }
-
-                        lockedSyllableIdx = (lockedSyllableIdx + 1).coerceAtMost(plan.syllables.lastIndex)
-                        syllableInternalFill = 0.10f
-                        lastSyllableAttackWallMs = nowWall
-                        microDipDurationMs = 0L
-                        syllableSnapCount++
-                        frameState = VocalFrameState.VOCAL_ATTACK
+                if (nextAttack && nextSyl != null && (syllableInternalFill >= 0.14f || elapsedSinceAttack >= minRefractoryMs + 10L)) {
+                    val gapMs = elapsedSinceAttack
+                    if (gapMs in 45L..1_500L) {
+                        recentAttackIntervalsMs.add(gapMs)
+                        val avgGapSec = (recentAttackIntervalsMs.average() / 1000.0).toFloat().coerceAtLeast(0.068f)
+                        val liveRate = 1f / avgGapSec
+                        val ratio = (liveRate / plan.expectedSyllablesPerSec.coerceAtLeast(0.8f)).coerceIn(0.60f, 2.0f)
+                        localTempoRatio = localTempoRatio * 0.58f + ratio * 0.42f
                     }
+
+                    if (!isRadioMode) {
+                        val sylDriftMs = (nextSyl.startMs - (positionMs + autoGlobalOffsetMs)).toFloat()
+                        if (abs(sylDriftMs) <= 4_500f && phoneticScore >= 0.35f) {
+                            recentEntryDrifts.add(sylDriftMs)
+                            val dtDriftSec = if (lastDriftUpdateWallMs == 0L) 0.5f else ((nowWall - lastDriftUpdateWallMs) / 1000f)
+                            lastDriftUpdateWallMs = nowWall
+                            calibratedDriftMs = lineDriftFilter.update(recentEntryDrifts.median(), dtDriftSec)
+                        }
+                    }
+
+                    lockedSyllableIdx = (lockedSyllableIdx + 1).coerceAtMost(plan.syllables.lastIndex)
+                    syllableInternalFill = 0.10f
+                    lastSyllableAttackWallMs = nowWall
+                    microDipDurationMs = 0L
+                    syllableSnapCount++
+                    frameState = VocalFrameState.VOCAL_ATTACK
                 } else {
                     val expectedSylSec = ((activeSyl.endMs - activeSyl.startMs).coerceAtLeast(70L) / 1000f) / localTempoRatio
                     val melismaMinMs = if (plan.deliveryStyle == VocalDeliveryStyle.SOFT_BALLAD) 220L else 300L
 
                     when {
-                        activeSyl.hasTrailingPause && !isVoiceActive && silenceHoldMs in 70L..850L && syllableInternalFill >= 0.80f -> {
+                        activeSyl.hasTrailingPause && !isVoiceActive && silenceHoldMs in 70L..900L && syllableInternalFill >= 0.78f -> {
                             frameState = VocalFrameState.BREATH_PAUSE
                             syllableInternalFill = 0.96f
                         }
-                        activeSyl.isSustainedTarget && isVoiceActive && sustainHoldMs >= melismaMinMs && features.vocalOnsetFlux < 0.022f && linearFrac < activeSyl.endFrac + 0.18f -> {
+                        activeSyl.isSustainedTarget && isVoiceActive && sustainHoldMs >= melismaMinMs && features.vocalOnsetFlux < 0.022f -> {
                             isMelismaHolding = true
                             frameState = VocalFrameState.MELISMA_HOLD
-                            syllableInternalFill = (syllableInternalFill + (dtSec / expectedSylSec) * 0.26f).coerceIn(0f, 0.96f)
+                            syllableInternalFill = (syllableInternalFill + (dtSec / expectedSylSec) * 0.24f).coerceIn(0f, 0.96f)
                         }
                         isVoiceActive -> {
                             frameState = VocalFrameState.VOCAL_SUSTAIN
-                            val speedBoost = 0.96f + features.agcNormalizedVocal * 0.28f
+                            val speedBoost = 0.92f + features.agcNormalizedVocal * 0.30f
                             syllableInternalFill += (dtSec / expectedSylSec) * speedBoost
                             if (syllableInternalFill >= 1.0f && lockedSyllableIdx < plan.syllables.lastIndex) {
-                                if (plan.syllables[lockedSyllableIdx + 1].startFrac <= linearFrac + maxVoiceLeadFrac) {
-                                    lockedSyllableIdx++
-                                    syllableInternalFill = 0.06f
-                                    lastSyllableAttackWallMs = nowWall
-                                } else {
-                                    syllableInternalFill = 0.98f
-                                }
+                                lockedSyllableIdx++
+                                syllableInternalFill = 0.06f
+                                lastSyllableAttackWallMs = nowWall
                             } else {
                                 syllableInternalFill = syllableInternalFill.coerceIn(0f, 1f)
                             }
                         }
                         else -> {
-                            // Genuine silence: hold position instead of marching through unsung words
+                            // Genuine silence: hold position cleanly instead of marching on LRC time
                             frameState = VocalFrameState.INSTRUMENTAL_ONLY
                         }
                     }
-                }
-
-                // Soft LRC Safety Net (only pulls forward if LRC is >45% ahead, never overrides active voice)
-                val lrcSylIdx = plan.syllables.indexOfLast { linearFrac >= it.startFrac }.coerceIn(0, plan.syllables.lastIndex)
-                val currentSylFrac = plan.syllables[lockedSyllableIdx].startFrac
-                val lrcFarAhead = (linearFrac - currentSylFrac) > 0.45f
-                if (lrcSylIdx > lockedSyllableIdx && lrcFarAhead) {
-                    lockedSyllableIdx = lrcSylIdx
-                    val syl = plan.syllables[lrcSylIdx]
-                    val sylSpan = (syl.endFrac - syl.startFrac).coerceAtLeast(0.005f)
-                    syllableInternalFill = ((linearFrac - syl.startFrac) / sylSpan).coerceIn(0f, 1f)
                 }
 
                 val finalSyl = plan.syllables[lockedSyllableIdx.coerceIn(0, plan.syllables.lastIndex)]
