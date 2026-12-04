@@ -1797,6 +1797,29 @@ class LiveVocalSyncTracker {
                 .coerceIn(0.008f, agcPeakEnergy * 0.52f)
         }
 
+        // Strict vocal activity gate: requires real F2 vocal presence + tonality above instrumental floor
+        val vocalThreshold = (adaptiveNoiseFloor + (agcPeakEnergy - adaptiveNoiseFloor) * 0.26f)
+            .coerceIn(0.018f, 0.36f)
+        val isVoiceActive = isPlaying && features.hasValidSignal && !features.isPercussionDominant &&
+            features.f2PresenceEnergy > 0.020f &&
+            features.spectralTonality > 0.14f &&
+            (smoothedVocalEnergy > vocalThreshold || features.vocalOnsetFlux > 0.022f)
+
+        val hadRecentMicroDip = microDipDurationMs in 30L..260L
+
+        if (isVoiceActive) {
+            silenceHoldMs = 0L
+            if (features.vocalOnsetFlux < 0.018f && features.agcNormalizedVocal > 0.26f) {
+                sustainHoldMs = (sustainHoldMs + dtMs).coerceAtMost(4_000L)
+            } else {
+                sustainHoldMs = 0L
+            }
+        } else if (isPlaying) {
+            silenceHoldMs = (silenceHoldMs + dtMs).coerceAtMost(5_000L)
+            microDipDurationMs = silenceHoldMs
+            sustainHoldMs = 0L
+        }
+
         // Keep global auto-offset tightly bounded (±380ms max) for synced local/stream LRC so
         // loud instrumental intros NEVER hijack or shift accurate lyrics by multiple seconds!
         val totalAutoDriftMs = if (isRadioMode) 0L else calibratedDriftMs.toLong().coerceIn(-380L, 380L)
