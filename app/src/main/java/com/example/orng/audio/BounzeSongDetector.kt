@@ -16,6 +16,7 @@ import com.example.orng.lyrics.OnlineLyricsRepository
 import com.example.orng.lyrics.OnlineLyricsResult
 import com.example.orng.online.BounzeOnlineService
 import com.example.orng.online.TrackCreditsInfo
+import com.example.orng.online.YouTubeMusicService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -39,6 +40,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.log10
 import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
@@ -57,7 +59,7 @@ enum class DetectorPhase(val label: String) {
     CAPTURING_AUDIO("LISTENING TO AUDIO..."),
     FINGERPRINTING("EXTRACTING SPECTRAL LANDMARKS..."),
     MATCHING("IDENTIFYING EXACT SONG..."),
-    ENRICHING("FETCHING ARTWORK & LYRICS..."),
+    ENRICHING("FETCHING ARTWORK, CREDITS & LYRICS..."),
     MATCHED("SONG IDENTIFIED"),
     NO_MATCH("NO EXACT MATCH FOUND"),
     ERROR("DETECTOR ERROR")
@@ -74,7 +76,8 @@ data class AcousticFingerprint(
     val estimatedBpm: Int,
     val peakRms: Float,
     val durationMs: Long,
-    val estimatedKey: String = "C Major"
+    val estimatedKey: String = "C Major",
+    val estimatedSnrDb: Float = 20f
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -108,6 +111,9 @@ data class DetectedSongResult(
     val confidencePercent: Int = 95,
     val matchSource: String = "Acoustic Fingerprint",
     val matchedLocalTrackId: String? = null,
+    val youtubeVideoId: String? = null,
+    val songLink: String = "",
+    val isUnpublishedOrIndie: Boolean = false,
     val syncedLyrics: OnlineLyricsResult? = null,
     val fingerprint: AcousticFingerprint? = null,
     val detectedAtMs: Long = System.currentTimeMillis()
@@ -116,7 +122,8 @@ data class DetectedSongResult(
 data class PcmAudioClip(
     val samples: FloatArray,
     val sampleRate: Int,
-    val rmsLevel: Float
+    val rmsLevel: Float,
+    val snrDb: Float = 20f
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -127,7 +134,7 @@ data class PcmAudioClip(
     }
 
     override fun hashCode(): Int {
-        var result = samples.contentHashCode()
+        var result = samples.hashCode()
         result = 31 * result + sampleRate
         result = 31 * result + rmsLevel.hashCode()
         return result
@@ -135,12 +142,13 @@ data class PcmAudioClip(
 }
 
 /**
- * Signal conditioning helpers for acoustic recognition:
+ * Studio-grade signal conditioning for acoustic recognition:
  * - DC-offset removal
+ * - 85 Hz 1st-order high-pass rumble filter (removes mic handling, wind & AC hum)
  * - 1st-order vocal/melodic pre-emphasis
  * - Catmull-Rom cubic interpolation resampling
  * - Peak-energy window extraction (skips silence/speech intros)
- * - RMS Auto-Gain Control (AGC) normalization
+ * - RMS Auto-Gain Control (AGC) normalization & SNR estimation
  */
 object AcousticSignalConditioner {
 
@@ -153,6 +161,19 @@ object AcousticSignalConditioner {
         return FloatArray(samples.size) { i -> (samples[i] - mean).coerceIn(-1f, 1f) }
     }
 
+    fun applyHighPassRumbleFilter(samples: FloatArray, sampleRate: Int, cutoffHz: Float = 85f): FloatArray {
+        if (samples.size < 2) return samples
+        val rc = (1.0 / (2.0 * PI * cutoffHz.coerceIn(20f, 300f))).toFloat()
+        val dt = 1f / sampleRate.coerceAtLeast(8000).toFloat()
+        val alpha = rc / (rc + dt)
+        val out = FloatArray(samples.size)
+        out[0] = samples[0]
+        for (i in 1 until samples.size) {
+            out[i] = (alpha * (out[i - 1] + samples[i] - samples[i - 1])).coerceIn(-1f, 1f)
+        }
+        return out
+    }
+
     fun applyPreEmphasis(samples: FloatArray, coeff: Float = 0.93f): FloatArray {
         if (samples.size < 2) return samples
         val out = FloatArray(samples.size)
@@ -163,7 +184,7 @@ object AcousticSignalConditioner {
         return out
     }
 
-    fun normalizeRmsAgc(samples: FloatArray, targetRms: Float = 0.18f, maxGain: Float = 12f): FloatArray {
+    fun normalizeRmsAgc(samples: FloatArray, targetRms: Float = 0.19f, maxGain: Float = 14f): FloatArray {
         if (samples.isEmpty()) return samples
         var sumSq = 0.0
         for (s in samples) sumSq += s * s
@@ -178,9 +199,28 @@ object AcousticSignalConditioner {
     }
 
     /**
-     * Selects the highest-energy contiguous window of [windowSamples] from [samples]
-     * so silent pauses or DJ talk-overs do not degrade recognition accuracy.
+     * Estimates Signal-to-Noise Ratio (dB) by comparing the 90th-percentile frame RMS
+     * against the 15th-percentile noise-floor frame RMS.
      */
+    fun estimateSnrDb(samples: FloatArray, frameSize: Int = 512): Float {
+        if (samples.size < frameSize * 4) return 18f
+        val frameCount = samples.size / frameSize
+        val rmsValues = FloatArray(frameCount)
+        for (f in 0 until frameCount) {
+            val base = f * frameSize
+            var sq = 0.0
+            for (i in 0 until frameSize) {
+                val v = samples[base + i].toDouble()
+                sq += v * v
+            }
+            rmsValues[f] = sqrt(sq / frameSize).toFloat()
+        }
+        rmsValues.sort()
+        val noiseFloor = rmsValues[(frameCount * 0.15f).toInt().coerceIn(0, frameCount - 1)].coerceAtLeast(1e-5f)
+        val signalPeak = rmsValues[(frameCount * 0.90f).toInt().coerceIn(0, frameCount - 1)].coerceAtLeast(noiseFloor)
+        return (20.0 * log10((signalPeak / noiseFloor).toDouble())).toFloat().coerceIn(0f, 60f)
+    }
+
     fun extractHighestEnergyWindow(samples: FloatArray, windowSamples: Int): FloatArray {
         if (samples.size <= windowSamples || windowSamples <= 0) return samples
         val step = (windowSamples / 8).coerceAtLeast(256)
@@ -202,9 +242,6 @@ object AcousticSignalConditioner {
         return samples.copyOfRange(bestStart, bestStart + windowSamples)
     }
 
-    /**
-     * Catmull-Rom cubic interpolation resampler for clean downsampling to 16 kHz.
-     */
     fun resampleCubic(input: FloatArray, srcRate: Int, dstRate: Int): FloatArray {
         if (srcRate == dstRate || input.isEmpty()) return input
         if (input.size < 4) return resampleLinear(input, srcRate, dstRate)
@@ -266,7 +303,6 @@ object AudioPcmTapBus {
         private set
 
     init {
-        // Automatically bind to OrngDspAudioProcessor so internal stream capture works out of the box
         OrngDspAudioProcessor.pcmTapConsumer = ::pushMono
     }
 
@@ -292,17 +328,13 @@ object AudioPcmTapBus {
         return rms >= minRms
     }
 
-    /**
-     * Captures [durationMs] of live internal playback audio (plus up to 1.5s of immediate pre-roll
-     * buffer if already playing), conditions the waveform, and resamples cleanly to [targetRate].
-     */
     suspend fun captureInternalClip(
         durationMs: Long = 6_000L,
         targetRate: Int = 16_000,
         onLevelUpdate: (Float, Float) -> Unit = { _, _ -> }
     ): PcmAudioClip? = withContext(Dispatchers.Default) {
         val srcRate = currentSampleRate.coerceIn(8_000, 192_000)
-        val preRollSamples = min(writeCursor, (srcRate * 1.2).toLong())
+        val preRollSamples = min(writeCursor, (srcRate * 1.5).toLong())
         val startCursor = (writeCursor - preRollSamples).coerceAtLeast(0L)
 
         val steps = (durationMs / 100L).toInt().coerceAtLeast(10)
@@ -325,7 +357,7 @@ object AudioPcmTapBus {
             sumSq += v * v
         }
         val rms = sqrt(sumSq / capturedCount).toFloat()
-        if (rms < 0.0020f) return@withContext null
+        if (rms < 0.0018f) return@withContext null
 
         val dcClean = AcousticSignalConditioner.removeDcOffset(raw)
         val resampled = AcousticSignalConditioner.resampleCubic(dcClean, srcRate, targetRate)
@@ -333,15 +365,16 @@ object AudioPcmTapBus {
             samples = resampled,
             windowSamples = targetRate * 6
         )
+        val snrDb = AcousticSignalConditioner.estimateSnrDb(bestWindow)
         val normalized = AcousticSignalConditioner.normalizeRmsAgc(bestWindow, targetRms = 0.19f)
-        PcmAudioClip(samples = normalized, sampleRate = targetRate, rmsLevel = rms)
+        PcmAudioClip(samples = normalized, sampleRate = targetRate, rmsLevel = rms, snrDb = snrDb)
     }
 }
 
 /**
- * Shazam-style Spectral Constellation, Musical Key & Pitch-Class Chromagram Fingerprinter.
- * Extracts time-frequency peak pairs (anchor_freq, target_freq, delta_time), 12-semitone chromagram,
- * Krumhansl-Schmuckler musical key, and spectral-flux BPM.
+ * Adaptive Shazam-style Spectral Constellation, Musical Key & Pitch-Class Chromagram Fingerprinter.
+ * Uses per-band adaptive thresholding (relative to band mean) so quiet, lo-fi, or noisy room
+ * recordings produce dense, reliable time-frequency peak constellations.
  */
 object AcousticFingerprinter {
 
@@ -353,7 +386,6 @@ object AcousticFingerprinter {
         "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
     )
 
-    // Krumhansl-Schmuckler tonal key profiles
     private val majorProfile = floatArrayOf(6.35f, 2.23f, 3.48f, 2.33f, 4.38f, 4.09f, 2.52f, 5.19f, 2.39f, 3.66f, 2.29f, 2.88f)
     private val minorProfile = floatArrayOf(6.33f, 2.68f, 3.52f, 5.38f, 2.60f, 3.53f, 2.54f, 4.75f, 3.98f, 2.69f, 3.34f, 3.17f)
 
@@ -368,7 +400,7 @@ object AcousticFingerprinter {
         )
         val sr = clip.sampleRate.toFloat().coerceAtLeast(8000f)
         if (conditioned.size < FFT_SIZE * 2) {
-            return AcousticFingerprint(emptyList(), FloatArray(12), 120, clip.rmsLevel, 0L, "C Major")
+            return AcousticFingerprint(emptyList(), FloatArray(12), 120, clip.rmsLevel, 0L, "C Major", clip.snrDb)
         }
 
         val numFrames = ((conditioned.size - FFT_SIZE) / HOP_SIZE).coerceIn(1, 700)
@@ -414,19 +446,23 @@ object AcousticFingerprinter {
             prevMag = mag
             fluxEnvelope[f] = spectralFlux
 
-            // Extract strongest spectral peak bin in each of the 6 logarithmic bands
+            // Adaptive per-band local-maximum peak extraction
             val peaksInFrame = mutableListOf<Int>()
             for (b in 0 until bandBoundsHz.size - 1) {
                 val binStart = ((bandBoundsHz[b] * FFT_SIZE) / sr).toInt().coerceIn(3, half - 3)
                 val binEnd = ((bandBoundsHz[b + 1] * FFT_SIZE) / sr).toInt().coerceIn(binStart + 1, half - 2)
+                var bandSum = 0f
+                for (k in binStart until binEnd) bandSum += mag[k]
+                val adaptiveFloor = max(0.025f, (bandSum / (binEnd - binStart).coerceAtLeast(1)) * 1.35f)
+
                 var bestBin = -1
-                var bestMag = 0.04f
+                var bestMag = adaptiveFloor
                 for (k in binStart until binEnd) {
                     if (mag[k] > bestMag &&
                         mag[k] >= mag[k - 1] &&
                         mag[k] >= mag[k + 1] &&
-                        mag[k] >= mag[k - 2] * 0.92f &&
-                        mag[k] >= mag[k + 2] * 0.92f
+                        mag[k] >= mag[k - 2] * 0.90f &&
+                        mag[k] >= mag[k + 2] * 0.90f
                     ) {
                         bestMag = mag[k]
                         bestBin = k
@@ -437,7 +473,6 @@ object AcousticFingerprinter {
             framePeaks.add(peaksInFrame)
         }
 
-        // Normalize 12-semitone chromagram
         val maxChroma = chroma.maxOrNull()?.takeIf { it > 0f } ?: 1f
         for (i in 0 until 12) chroma[i] /= maxChroma
 
@@ -466,14 +501,11 @@ object AcousticFingerprinter {
             estimatedBpm = bpm,
             peakRms = peakRms,
             durationMs = durMs,
-            estimatedKey = key
+            estimatedKey = key,
+            estimatedSnrDb = clip.snrDb
         )
     }
 
-    /**
-     * Compares two fingerprints using time-offset histogram alignment (exact Shazam algorithm),
-     * cosine similarity on their 12-semitone chromagrams, and tempo compatibility.
-     */
     fun computeSimilarity(query: AcousticFingerprint, candidate: AcousticFingerprint): Float {
         if (query.landmarks.isEmpty() || candidate.landmarks.isEmpty()) return 0f
         val candByHash = HashMap<Int, MutableList<Int>>(candidate.landmarks.size)
@@ -493,7 +525,7 @@ object AcousticFingerprinter {
             }
         }
 
-        val landmarkScore = (bestAlignedCount.toFloat() / max(12, query.landmarks.size / 4).toFloat()).coerceIn(0f, 1f)
+        val landmarkScore = (bestAlignedCount.toFloat() / max(10, query.landmarks.size / 4).toFloat()).coerceIn(0f, 1f)
 
         var dot = 0f
         var normA = 0f
@@ -607,55 +639,64 @@ object AcousticFingerprinter {
 }
 
 /**
- * Offline Acoustic Fingerprint Cache for local library tracks.
- * Decodes a 6-second representative mid-track PCM snippet via MediaExtractor + MediaCodec
- * so BounzeSongDetector can identify local songs offline in milliseconds.
+ * Multi-Window Offline Acoustic Fingerprint Cache for local library & unpublished demo tracks.
+ * Extracts 3 representative windows (15%, 40%, 70%) per track so ANY part of an unpublished
+ * or local song is recognized offline with high accuracy.
  */
 object LocalLibraryFingerprintCache {
 
-    private val trackFingerprints = ConcurrentHashMap<String, AcousticFingerprint>()
+    private val trackFingerprints = ConcurrentHashMap<String, List<AcousticFingerprint>>()
+    private val sampleOffsets = floatArrayOf(0.15f, 0.40f, 0.70f)
 
     fun clear() {
         trackFingerprints.clear()
     }
 
-    fun getOrExtractFingerprint(context: Context, track: TrackEntity): AcousticFingerprint? {
+    fun getOrExtractFingerprints(context: Context, track: TrackEntity): List<AcousticFingerprint> {
         trackFingerprints[track.id]?.let { return it }
-        if (track.isDemo || track.uriString.isBlank()) return null
+        if (track.isDemo || track.uriString.isBlank()) return emptyList()
 
-        val clip = decodeSnippetFromUri(context, Uri.parse(track.uriString), track.durationMs) ?: return null
-        val fp = AcousticFingerprinter.computeFingerprint(clip)
-        if (fp.landmarks.isNotEmpty()) {
-            trackFingerprints[track.id] = fp
-            return fp
+        val uri = Uri.parse(track.uriString)
+        val extracted = sampleOffsets.mapNotNull { frac ->
+            val clip = decodeSnippetFromUri(context, uri, track.durationMs, frac) ?: return@mapNotNull null
+            AcousticFingerprinter.computeFingerprint(clip).takeIf { it.landmarks.isNotEmpty() }
         }
-        return null
+        if (extracted.isNotEmpty()) {
+            trackFingerprints[track.id] = extracted
+        }
+        return extracted
     }
 
     fun matchAgainstLocalLibrary(
         context: Context,
         queryFingerprint: AcousticFingerprint,
         localTracks: List<TrackEntity>,
-        minSimilarity: Float = 0.42f
+        minSimilarity: Float = 0.40f
     ): Pair<TrackEntity, Float>? {
         if (queryFingerprint.landmarks.isEmpty() || localTracks.isEmpty()) return null
         var bestTrack: TrackEntity? = null
         var bestScore = minSimilarity
 
-        // Scan up to 40 real library tracks per recognition pass to keep latency under ~400ms
-        val candidates = localTracks.filter { !it.isDemo && it.uriString.isNotBlank() }.take(40)
+        val candidates = localTracks.filter { !it.isDemo && it.uriString.isNotBlank() }.take(50)
         for (track in candidates) {
-            val candFp = getOrExtractFingerprint(context, track) ?: continue
-            val sim = AcousticFingerprinter.computeSimilarity(queryFingerprint, candFp)
-            if (sim > bestScore) {
-                bestScore = sim
-                bestTrack = track
+            val candFps = getOrExtractFingerprints(context, track)
+            for (candFp in candFps) {
+                val sim = AcousticFingerprinter.computeSimilarity(queryFingerprint, candFp)
+                if (sim > bestScore) {
+                    bestScore = sim
+                    bestTrack = track
+                }
             }
         }
         return bestTrack?.let { it to bestScore }
     }
 
-    private fun decodeSnippetFromUri(context: Context, uri: Uri, durationMs: Long): PcmAudioClip? = runCatching {
+    private fun decodeSnippetFromUri(
+        context: Context,
+        uri: Uri,
+        durationMs: Long,
+        positionFraction: Float
+    ): PcmAudioClip? = runCatching {
         val extractor = MediaExtractor()
         extractor.setDataSource(context, uri, null)
 
@@ -681,13 +722,12 @@ object LocalLibraryFingerprintCache {
         codec.configure(format, null, null, 0)
         codec.start()
 
-        // Seek to ~32% into the track (chorus/hook zone)
-        val seekUs = ((durationMs.coerceAtLeast(15_000L) * 0.32).toLong() * 1000L)
+        val seekUs = ((durationMs.coerceAtLeast(15_000L) * positionFraction).toLong() * 1000L)
         extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
 
         var outSampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var outChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 8)
-        val maxMonoSamples = outSampleRate * 6
+        val maxMonoSamples = outSampleRate * 5
         val monoAccum = FloatArray(maxMonoSamples)
         var monoWrite = 0
 
@@ -697,7 +737,7 @@ object LocalLibraryFingerprintCache {
         var iterations = 0
 
         try {
-            while (!outputDone && monoWrite < maxMonoSamples && iterations < 400) {
+            while (!outputDone && monoWrite < maxMonoSamples && iterations < 350) {
                 iterations++
                 if (!inputDone) {
                     val inIdx = codec.dequeueInputBuffer(5_000L)
@@ -763,11 +803,12 @@ object LocalLibraryFingerprintCache {
 
 /**
  * Full Shazam-style Song Identification Orchestrator for BOUNZE!
+ * Supports published releases, radio broadcasts, local/unpublished demos, and lyric-snippet search.
  */
 object BounzeSongDetector {
 
-    private const val UA = "BounzeAudioStudio/2.7 (Android; AcousticRecognizer)"
-    private const val MAX_HISTORY_ITEMS = 30
+    private const val UA = "BounzeAudioStudio/3.3 (Android; AcousticRecognizer)"
+    private const val MAX_HISTORY_ITEMS = 40
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -775,7 +816,7 @@ object BounzeSongDetector {
             .readTimeout(14, TimeUnit.SECONDS)
             .callTimeout(18, TimeUnit.SECONDS)
             .followRedirects(true)
-            .connectionPool(ConnectionPool(4, 3, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(6, 3, TimeUnit.MINUTES))
             .build()
     }
 
@@ -804,8 +845,7 @@ object BounzeSongDetector {
 
     /**
      * Records a 6-second clip from the device microphone (16 kHz 16-bit mono PCM)
-     * with DC removal, energy-window selection, and RMS auto-gain normalization
-     * while streaming real-time progress and normalized amplitude levels to the radar UI.
+     * with DC removal, 85 Hz rumble filter, and RMS auto-gain normalization.
      */
     suspend fun captureMicrophoneClip(
         context: Context,
@@ -875,17 +915,74 @@ object BounzeSongDetector {
         val trimmed = if (totalRead == outSamples.size) outSamples else outSamples.copyOf(totalRead)
         val rms = sqrt(sumSq / totalRead).toFloat()
         val dcClean = AcousticSignalConditioner.removeDcOffset(trimmed)
-        val normalized = AcousticSignalConditioner.normalizeRmsAgc(dcClean, targetRms = 0.19f)
-        PcmAudioClip(samples = normalized, sampleRate = sampleRate, rmsLevel = rms)
+        val rumbleClean = AcousticSignalConditioner.applyHighPassRumbleFilter(dcClean, sampleRate, 85f)
+        val snrDb = AcousticSignalConditioner.estimateSnrDb(rumbleClean)
+        val normalized = AcousticSignalConditioner.normalizeRmsAgc(rumbleClean, targetRms = 0.19f)
+        PcmAudioClip(samples = normalized, sampleRate = sampleRate, rmsLevel = rms, snrDb = snrDb)
+    }
+
+    /**
+     * Identifies an unpublished, live, or cover song from a few heard lyric words or title fragments
+     * by racing YouTube Music (catches unreleased/indie uploads) + Apple/Deezer metadata in parallel.
+     */
+    suspend fun identifyByLyricSnippet(
+        heardWords: String,
+        localTracks: List<TrackEntity> = emptyList()
+    ): List<DetectedSongResult> = withContext(Dispatchers.IO) {
+        val clean = heardWords.trim()
+        if (clean.length < 3) return@withContext emptyList()
+
+        val (ytHits, metaHits) = coroutineScope {
+            val ytDef = async(Dispatchers.IO) {
+                runCatching { YouTubeMusicService.searchMusic("$clean lyrics", videosOnly = false) }.getOrDefault(emptyList())
+            }
+            val metaDef = async(Dispatchers.IO) {
+                runCatching { BounzeOnlineService.searchOnlineArtworkAndTags(clean, "") }.getOrDefault(emptyList())
+            }
+            ytDef.await() to metaDef.await()
+        }
+
+        val combined = buildList {
+            metaHits.take(4).forEach { m ->
+                add(
+                    DetectedSongResult(
+                        title = m.title,
+                        artist = m.artist,
+                        album = m.album,
+                        releaseYear = m.year,
+                        genre = m.genre,
+                        artworkUrl = m.artworkUrl,
+                        confidencePercent = 90,
+                        matchSource = "Lyric / Catalog Match (${m.sourceProvider})"
+                    )
+                )
+            }
+            ytHits.take(6).forEach { yt ->
+                add(
+                    DetectedSongResult(
+                        title = yt.title,
+                        artist = yt.artist,
+                        album = yt.album,
+                        artworkUrl = yt.thumbnailUrl,
+                        youtubeVideoId = yt.videoId,
+                        isUnpublishedOrIndie = true,
+                        confidencePercent = 86,
+                        matchSource = "YouTube / Unreleased Match"
+                    )
+                )
+            }
+        }
+        combined.distinctBy { "${it.title.lowercase(Locale.US)}|${it.artist.lowercase(Locale.US)}" }
     }
 
     /**
      * Runs the complete Shazam-like identification pipeline:
-     * 1. Inspects active radio ICY metadata if streaming a live radio URL (filtering out station jingles).
-     * 2. Captures 6s of PCM audio from Internal Playback or Microphone and builds a Spectral Constellation Fingerprint.
-     * 3. Checks offline local library constellation fingerprints for instant local match.
+     * 1. Inspects active radio ICY metadata if streaming a live radio URL.
+     * 2. Captures 6s of PCM audio and builds an Adaptive Spectral Constellation Fingerprint.
+     * 3. Checks 3-window Offline Local Library Constellation Match (finds unpublished/local tracks).
      * 4. Queries online audio recognition (AudD) using the conditioned WAV audio clip.
-     * 5. Concurrently enriches the identified song with 3000x3000 cover art, ISRC/Credits, and exact synced lyrics.
+     * 5. Concurrently enriches with 3000x3000 cover art, ISRC/Credits, Synced Lyrics, AND a
+     *    playable YouTube Music video ID (so even unreleased/indie matches play immediately).
      */
     suspend fun identifySong(
         context: Context,
@@ -899,7 +996,6 @@ object BounzeSongDetector {
     ): DetectedSongResult? = withContext(Dispatchers.IO) {
         onPhaseChange(DetectorPhase.CAPTURING_AUDIO)
 
-        // Step A: If listening to Internal Audio and a live Radio URL is active, check ICY StreamTitle
         var icyParsedTitle = ""
         var icyParsedArtist = ""
         if (source == DetectorAudioSource.INTERNAL_STREAM && !activeStreamUrl.isNullOrBlank()) {
@@ -917,7 +1013,6 @@ object BounzeSongDetector {
             }
         }
 
-        // Step B: Capture & condition real PCM audio clip
         val clip = when (source) {
             DetectorAudioSource.INTERNAL_STREAM ->
                 AudioPcmTapBus.captureInternalClip(durationMs = 6_000L, targetRate = 16_000, onLevelUpdate = onLevelUpdate)
@@ -939,17 +1034,19 @@ object BounzeSongDetector {
         var recognizedIsrc = ""
         var recognizedLabel = ""
         var recognizedArt = ""
+        var recognizedSongLink = ""
+        var isUnpublished = false
         var matchSource = if (icyParsedTitle.isNotBlank()) "Live ICY + Acoustic" else "Acoustic Fingerprint"
         var confidence = if (icyParsedTitle.isNotBlank()) 98 else 92
         var matchedLocalId: String? = null
 
-        // Step C: Check Offline Local Library Constellation Match first (zero latency, works offline)
+        // Offline 3-window local library constellation match (catches unpublished demos & local files)
         if (fingerprint != null && localTracks.isNotEmpty()) {
             val localHit = LocalLibraryFingerprintCache.matchAgainstLocalLibrary(
                 context = context,
                 queryFingerprint = fingerprint,
                 localTracks = localTracks,
-                minSimilarity = 0.44f
+                minSimilarity = 0.40f
             )
             if (localHit != null) {
                 val (trk, sim) = localHit
@@ -959,13 +1056,14 @@ object BounzeSongDetector {
                     recognizedArtist = trk.artist
                     recognizedAlbum = trk.album
                     recognizedYear = trk.year
+                    isUnpublished = true
                     matchSource = "Offline Constellation Match"
                     confidence = (85 + (sim * 14f).roundToInt()).coerceIn(85, 99)
                 }
             }
         }
 
-        // Step D: Query online acoustic audio recognition using the WAV clip
+        // Online acoustic audio recognition via AudD
         if (clip != null) {
             val wavBytes = encodeMonoPcmToWav(clip.samples, clip.sampleRate)
             val auddMatch = recognizeViaAudD(wavBytes, auddApiToken)
@@ -977,6 +1075,8 @@ object BounzeSongDetector {
                 recognizedIsrc = auddMatch.isrc
                 recognizedLabel = auddMatch.label
                 recognizedArt = auddMatch.artworkUrl
+                recognizedSongLink = auddMatch.songLink
+                isUnpublished = auddMatch.isUnpublishedOrIndie
                 matchSource = "Acoustic Audio Recognition"
                 confidence = 99
             }
@@ -987,7 +1087,6 @@ object BounzeSongDetector {
             return@withContext null
         }
 
-        // Re-check local library by exact title/artist if online recognition found the song
         if (matchedLocalId == null) {
             matchedLocalId = localTracks.firstOrNull { tr ->
                 tr.title.equals(recognizedTitle, ignoreCase = true) &&
@@ -995,10 +1094,10 @@ object BounzeSongDetector {
             }?.id
         }
 
-        // Step E: Enrich concurrently with 3000x3000 Cover Art, Extended Credits, and Exact Synced Lyrics
+        // Enrich concurrently with 3000x3000 Cover Art, Credits, Synced Lyrics & YouTube Music Video ID
         onPhaseChange(DetectorPhase.ENRICHING)
 
-        val (artMatches, credits, lyrics) = coroutineScope {
+        val (artMatches, credits, lyrics, ytMatch) = coroutineScope {
             val artDeferred = async(Dispatchers.IO) {
                 runCatching {
                     BounzeOnlineService.searchOnlineArtworkAndTags(recognizedTitle, recognizedArtist)
@@ -1018,21 +1117,26 @@ object BounzeSongDetector {
                     )
                 }.getOrNull()
             }
-            Triple(artDeferred.await(), creditsDeferred.await(), lyricsDeferred.await())
+            val ytDeferred = async(Dispatchers.IO) {
+                runCatching {
+                    YouTubeMusicService.findVideoIdForTrack(recognizedTitle, recognizedArtist)
+                }.getOrNull()
+            }
+            Quadruple(artDeferred.await(), creditsDeferred.await(), lyricsDeferred.await(), ytDeferred.await())
         }
 
         val bestMeta = artMatches.firstOrNull()
         val finalArtwork = bestMeta?.artworkUrl
             ?.takeIf { it.startsWith("http") }
             ?.let { BounzeOnlineService.upgradeToMaxResArtwork(it) }
-            ?: recognizedArt
+            ?: recognizedArt.ifBlank { ytMatch?.thumbnailUrl.orEmpty() }
 
         val result = DetectedSongResult(
             title = recognizedTitle,
             artist = recognizedArtist,
             album = recognizedAlbum.ifBlank { bestMeta?.album ?: "Single" },
             releaseYear = bestMeta?.year ?: recognizedYear,
-            genre = bestMeta?.genre ?: "Music",
+            genre = bestMeta?.genre ?: credits.genre.ifBlank { "Music" },
             artworkUrl = finalArtwork,
             isrc = recognizedIsrc.ifBlank { credits.isrc },
             label = recognizedLabel.ifBlank { credits.distributor },
@@ -1041,6 +1145,9 @@ object BounzeSongDetector {
             confidencePercent = confidence,
             matchSource = matchSource,
             matchedLocalTrackId = matchedLocalId,
+            youtubeVideoId = ytMatch?.videoId,
+            songLink = recognizedSongLink,
+            isUnpublishedOrIndie = isUnpublished || (bestMeta == null && ytMatch != null),
             syncedLyrics = lyrics,
             fingerprint = fingerprint
         )
@@ -1050,11 +1157,13 @@ object BounzeSongDetector {
         result
     }
 
+    private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
     private fun recognizeViaAudD(wavBytes: ByteArray, apiToken: String): DetectedSongResult? = runCatching {
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("api_token", apiToken.ifBlank { "test" })
-            .addFormDataPart("return", "apple_music,spotify")
+            .addFormDataPart("return", "apple_music,spotify,deezer")
             .addFormDataPart(
                 "file",
                 "bounze_sample.wav",
@@ -1083,18 +1192,27 @@ object BounzeSongDetector {
             val year = releaseDate.take(4).toIntOrNull() ?: 2026
             val label = res.optString("label").trim()
             val isrc = res.optString("isrc").trim()
+            val songLink = res.optString("song_link").trim()
 
-            val appleArt = res.optJSONObject("apple_music")
+            val appleObj = res.optJSONObject("apple_music")
+            val spotifyObj = res.optJSONObject("spotify")
+            val deezerObj = res.optJSONObject("deezer")
+
+            val appleArt = appleObj
                 ?.optJSONObject("artwork")
                 ?.optString("url")
                 ?.replace("{w}", "3000")
                 ?.replace("{h}", "3000")
                 .orEmpty()
-            val spotifyArt = res.optJSONObject("spotify")
+            val spotifyArt = spotifyObj
                 ?.optJSONObject("album")
                 ?.optJSONArray("images")
                 ?.optJSONObject(0)
                 ?.optString("url")
+                .orEmpty()
+            val deezerArt = deezerObj
+                ?.optJSONObject("album")
+                ?.optString("cover_xl")
                 .orEmpty()
 
             DetectedSongResult(
@@ -1102,9 +1220,11 @@ object BounzeSongDetector {
                 artist = artist,
                 album = album.ifBlank { "Single" },
                 releaseYear = year,
-                artworkUrl = appleArt.ifBlank { spotifyArt },
+                artworkUrl = appleArt.ifBlank { spotifyArt }.ifBlank { deezerArt },
                 isrc = isrc,
-                label = label
+                label = label,
+                songLink = songLink,
+                isUnpublishedOrIndie = appleObj == null && spotifyObj == null
             )
         }
     }.getOrNull()
@@ -1120,13 +1240,13 @@ object BounzeSongDetector {
         header.putInt(totalSize)
         header.put("WAVE".toByteArray(Charsets.US_ASCII))
         header.put("fmt ".toByteArray(Charsets.US_ASCII))
-        header.putInt(16) // PCM chunk size
-        header.putShort(1) // AudioFormat = 1 (PCM)
-        header.putShort(1) // NumChannels = 1 (Mono)
+        header.putInt(16)
+        header.putShort(1)
+        header.putShort(1)
         header.putInt(sampleRate)
-        header.putInt(sampleRate * 2) // ByteRate
-        header.putShort(2) // BlockAlign
-        header.putShort(16) // BitsPerSample
+        header.putInt(sampleRate * 2)
+        header.putShort(2)
+        header.putShort(16)
         header.put("data".toByteArray(Charsets.US_ASCII))
         header.putInt(dataSize)
         baos.write(header.array())
