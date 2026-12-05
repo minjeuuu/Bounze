@@ -4416,7 +4416,12 @@ private fun PlayerPersistentVideoSlot(
     LaunchedEffect(trackId, keepVideoAlive) {
         val t = track ?: return@LaunchedEffect
         if (!keepVideoAlive) return@LaunchedEffect
-        if ((t.album.equals("Music Video", ignoreCase = true) || t.genre.equals("Music Video", ignoreCase = true)) && !baseAudioVid.isNullOrBlank()) {
+        val isUserChosenVideo = !baseAudioVid.isNullOrBlank() && (
+            com.example.orng.online.ExactVideoSelectionLock.isLocked(baseAudioVid) ||
+            t.album.contains("Video", ignoreCase = true) ||
+            t.genre.contains("Video", ignoreCase = true)
+        )
+        if (isUserChosenVideo) {
             resolvedOfficialVideoId = baseAudioVid
             return@LaunchedEffect
         }

@@ -649,7 +649,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         album = trk.album,
                         durationSec = (trk.durationMs / 1000L).coerceAtLeast(180L),
                         thumbnailUrl = trk.artUri.orEmpty(),
-                        isVideo = true
+                        isVideo = com.example.orng.online.ExactVideoSelectionLock.isLocked(trk.id.removePrefix("yt_")) ||
+                            trk.album.contains("Video", ignoreCase = true) ||
+                            trk.genre.contains("Video", ignoreCase = true)
                     )
                 }
 
@@ -657,6 +659,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             stopBackgroundPlaybackForVideo()
 
             if (currentItem != null) {
+                if (currentItem.isVideo && currentItem.videoId.length == 11) {
+                    com.example.orng.online.ExactVideoSelectionLock.lock(currentItem.videoId)
+                }
                 _nativeStreamSession.value = _nativeStreamSession.value.copy(
                     isTheaterOpen = true,
                     isVideoMode = true,
