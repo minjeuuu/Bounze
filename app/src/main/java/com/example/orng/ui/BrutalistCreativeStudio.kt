@@ -69,6 +69,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -2065,6 +2066,75 @@ private fun CdBookletStudioTab(
     var selectedTrack by remember(initialTrack) { mutableStateOf(initialTrack) }
     var showBackCover by remember { mutableStateOf(false) }
     var ultraHd by remember { mutableStateOf(true) }
+    var onlineAlbumTracks by remember(selectedTrack?.id) { mutableStateOf<List<Pair<String, Long>>>(emptyList()) }
+    var isLoadingAlbumTracks by remember(selectedTrack?.id) { mutableStateOf(false) }
+
+    val localAlbumTracks = remember(tracks, selectedTrack) {
+        val sel = selectedTrack ?: return@remember tracks
+        val alb = sel.album.trim()
+        val art = sel.artist.trim()
+        val albArt = sel.albumArtist.trim().ifBlank { art }
+        val genericAlbums = setOf("", "single", "device library", "unknown album", "youtube music", "offline downloads", "music video")
+        val byAlbum = if (alb.lowercase(Locale.US) !in genericAlbums) {
+            tracks.filter { cand ->
+                cand.album.trim().equals(alb, ignoreCase = true) && (
+                    art.isBlank() ||
+                        cand.artist.trim().equals(art, ignoreCase = true) ||
+                        cand.albumArtist.trim().equals(albArt, ignoreCase = true) ||
+                        cand.artist.contains(art, ignoreCase = true) ||
+                        art.contains(cand.artist.trim(), ignoreCase = true)
+                    )
+            }
+        } else emptyList()
+        val matched = if (byAlbum.isNotEmpty()) {
+            byAlbum
+        } else if (art.isNotBlank()) {
+            tracks.filter { it.artist.trim().equals(art, ignoreCase = true) }
+        } else {
+            listOf(sel)
+        }
+        matched
+            .distinctBy { it.id }
+            .sortedWith(
+                compareBy<TrackEntity>(
+                    { it.discNumber.filter { ch -> ch.isDigit() }.toIntOrNull() ?: 1 },
+                    { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE },
+                    { it.title.lowercase(Locale.US) }
+                )
+            )
+    }
+
+    // Auto-fetch the complete official album tracklist online if the local library only has a partial album!
+    LaunchedEffect(selectedTrack?.id, showBackCover, localAlbumTracks.size) {
+        val sel = selectedTrack ?: return@LaunchedEffect
+        val alb = sel.album.trim()
+        val art = sel.artist.trim()
+        val genericAlbums = setOf("", "single", "device library", "unknown album", "youtube music", "offline downloads", "music video")
+        if (showBackCover && onlineAlbumTracks.isEmpty() && localAlbumTracks.size <= 3 && alb.lowercase(Locale.US) !in genericAlbums) {
+            isLoadingAlbumTracks = true
+            val fetched = runCatching {
+                val query = "$art $alb".trim()
+                val albums = com.example.orng.online.YouTubeCatalogService.searchAlbums(query, maxItems = 6)
+                val best = albums.firstOrNull {
+                    it.title.equals(alb, ignoreCase = true) || it.title.contains(alb, ignoreCase = true)
+                } ?: albums.firstOrNull()
+                if (best != null) {
+                    val details = com.example.orng.online.YouTubeCatalogService.fetchAlbumDetails(best)
+                    details.tracks.map { it.title to (it.durationSec.coerceAtLeast(0L) * 1000L) }
+                } else emptyList()
+            }.getOrDefault(emptyList())
+            if (fetched.size > localAlbumTracks.size) {
+                onlineAlbumTracks = fetched
+            }
+            isLoadingAlbumTracks = false
+        }
+    }
+
+    val fullTracklist: List<Pair<String, Long>> = remember(localAlbumTracks, onlineAlbumTracks) {
+        if (onlineAlbumTracks.size > localAlbumTracks.size) onlineAlbumTracks
+        else localAlbumTracks.map { it.title to it.durationMs }
+    }
+    val totalAlbumRuntimeMs = remember(fullTracklist) { fullTracklist.sumOf { it.second.coerceAtLeast(0L) } }
 
     ResponsiveStudioViewport(
         bottomInset = bottomInset,
@@ -2119,42 +2189,156 @@ private fun CdBookletStudioTab(
                                     Text("COMPACT DISC", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
                                 }
                             } else {
+                                val useTwoCols = fullTracklist.size > 11
+                                val rowFontSp = when {
+                                    fullTracklist.size > 20 -> 7.5.sp
+                                    fullTracklist.size > 14 -> 8.5.sp
+                                    fullTracklist.size > 9 -> 9.5.sp
+                                    else -> 11.sp
+                                }
+                                val rowGap = if (fullTracklist.size > 14) 2.5.dp else 4.dp
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .background(Color(0xFF16161C))
-                                        .padding(16.dp),
+                                        .padding(14.dp),
                                     verticalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("BACK INSERT · TRACKLIST", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFFCCFF00))
-                                        Text((selectedTrack?.album?.ifBlank { selectedTrack?.title } ?: "ALBUM").uppercase(Locale.US), style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        val backTracklist = remember(tracks, selectedTrack) {
-                                            val sel = selectedTrack
-                                            if (sel == null) tracks.take(7)
-                                            else {
-                                                val alb = sel.album.trim()
-                                                val art = sel.artist.trim()
-                                                val byAlbum = if (alb.isNotBlank() && !alb.equals("Single", ignoreCase = true) && !alb.equals("Device Library", ignoreCase = true)) {
-                                                    tracks.filter {
-                                                        it.album.trim().equals(alb, ignoreCase = true) &&
-                                                            (art.isBlank() || it.artist.trim().equals(art, ignoreCase = true))
-                                                    }
-                                                } else emptyList()
-                                                val byArtist = if (byAlbum.isEmpty() && art.isNotBlank()) {
-                                                    tracks.filter { it.artist.trim().equals(art, ignoreCase = true) }
-                                                } else byAlbum
-                                                byArtist.ifEmpty { listOf(sel) }.take(7)
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = if (isLoadingAlbumTracks) "SYNCING FULL ALBUM..." else "BACK INSERT · ${fullTracklist.size} TRACKS",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                                color = Color(0xFFCCFF00)
+                                            )
+                                            if (totalAlbumRuntimeMs > 0L) {
+                                                Text(
+                                                    text = formatDurationMs(totalAlbumRuntimeMs),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold, fontSize = 9.sp),
+                                                    color = Color(0xFFFFD84D)
+                                                )
                                             }
                                         }
-                                        backTracklist.forEachIndexed { i, t ->
-                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text("${i + 1}. ${t.title}", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.88f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                                Text(formatDurationMs(t.durationMs), style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFFFD84D))
+                                        Text(
+                                            text = (selectedTrack?.album?.ifBlank { selectedTrack?.title } ?: "ALBUM").uppercase(Locale.US),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (useTwoCols) {
+                                            val mid = (fullTracklist.size + 1) / 2
+                                            val leftCol = fullTracklist.take(mid)
+                                            val rightCol = fullTracklist.drop(mid)
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(rowGap)
+                                                ) {
+                                                    leftCol.forEachIndexed { i, (tTitle, tDur) ->
+                                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                            Text(
+                                                                text = String.format(Locale.US, "%02d", i + 1),
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = rowFontSp, fontWeight = FontWeight.Black),
+                                                                color = Color(0xFFCCFF00)
+                                                            )
+                                                            Text(
+                                                                text = tTitle,
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = rowFontSp),
+                                                                color = Color.White.copy(alpha = 0.90f),
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            if (tDur > 0L) {
+                                                                Text(
+                                                                    text = formatDurationMs(tDur),
+                                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = rowFontSp),
+                                                                    color = Color(0xFFFFD84D)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(rowGap)
+                                                ) {
+                                                    rightCol.forEachIndexed { i, (tTitle, tDur) ->
+                                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                            Text(
+                                                                text = String.format(Locale.US, "%02d", mid + i + 1),
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = rowFontSp, fontWeight = FontWeight.Black),
+                                                                color = Color(0xFFCCFF00)
+                                                            )
+                                                            Text(
+                                                                text = tTitle,
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = rowFontSp),
+                                                                color = Color.White.copy(alpha = 0.90f),
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            if (tDur > 0L) {
+                                                                Text(
+                                                                    text = formatDurationMs(tDur),
+                                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = rowFontSp),
+                                                                    color = Color(0xFFFFD84D)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(rowGap)
+                                            ) {
+                                                fullTracklist.forEachIndexed { i, (tTitle, tDur) ->
+                                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        Text(
+                                                            text = String.format(Locale.US, "%02d", i + 1),
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = rowFontSp, fontWeight = FontWeight.Black),
+                                                            color = Color(0xFFCCFF00)
+                                                        )
+                                                        Text(
+                                                            text = tTitle,
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = rowFontSp),
+                                                            color = Color.White.copy(alpha = 0.90f),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        if (tDur > 0L) {
+                                                            Text(
+                                                                text = formatDurationMs(tDur),
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = rowFontSp),
+                                                                color = Color(0xFFFFD84D)
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
-                                    Text("DIGITAL AUDIO · ${selectedTrack?.codec ?: "FLAC"} ${selectedTrack?.bitDepth ?: 24}-BIT", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color.White.copy(alpha = 0.65f))
+                                    Text(
+                                        text = "DIGITAL AUDIO · ${selectedTrack?.codec ?: "FLAC"} ${selectedTrack?.bitDepth ?: 24}-BIT · ${selectedTrack?.artist?.uppercase(Locale.US).orEmpty()}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.5.sp),
+                                        color = Color.White.copy(alpha = 0.68f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
