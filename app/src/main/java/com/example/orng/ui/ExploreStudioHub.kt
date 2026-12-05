@@ -1294,16 +1294,19 @@ private fun LiveWebRadioScreen(
         onPlayRadioStream(station.name, station.streamUrl, station.genre.ifBlank { selectedGenre })
     }
 
+    var remoteExhausted by remember { mutableStateOf(false) }
+
     fun loadStations(tag: String, query: String = "", countryCode: String = selectedCountry.code) {
         scope.launch {
             isLoading = true
             apiOffset = 0
-            visibleCount = 160
+            visibleCount = 60
+            remoteExhausted = false
             stations = BounzeOnlineService.fetchLiveRadioStations(
                 tag = tag,
                 query = query,
                 countryCode = countryCode,
-                limit = 1500,
+                limit = 300,
                 offset = 0
             )
             isLoading = false
@@ -1314,8 +1317,9 @@ private fun LiveWebRadioScreen(
         scope.launch {
             isLoading = true
             apiOffset = 0
-            visibleCount = 160
-            stations = BounzeOnlineService.fetchTopVotedRadioStations(limit = 250)
+            visibleCount = 60
+            remoteExhausted = false
+            stations = BounzeOnlineService.fetchTopVotedRadioStations(limit = 300)
             isLoading = false
         }
     }
@@ -1324,20 +1328,70 @@ private fun LiveWebRadioScreen(
         if (isLoadingMore) return
         scope.launch {
             isLoadingMore = true
-            val nextOffset = apiOffset + 1500
-            val extra = BounzeOnlineService.fetchLiveRadioStations(
+            val existingUrls = stations.map { it.streamUrl }.toHashSet()
+            val pageStep = 300
+            val nextOffset = apiOffset + pageStep
+            var fetched = BounzeOnlineService.fetchLiveRadioStations(
                 tag = selectedGenre,
                 query = searchQuery,
                 countryCode = selectedCountry.code,
-                limit = 1500,
+                limit = pageStep,
                 offset = nextOffset
-            )
-            if (extra.isNotEmpty()) {
+            ).filter { it.streamUrl !in existingUrls }
+
+            // Fallback expansion if this narrow filter/country reached its end or timed out:
+            // pull broader matching stations from Top Voted / SomaFM / global directory!
+            if (fetched.isEmpty()) {
+                val fallbackPool = buildList {
+                    if (selectedCountry.code != "ALL" && selectedGenre != "all") {
+                        addAll(
+                            BounzeOnlineService.fetchLiveRadioStations(
+                                tag = "all",
+                                query = "",
+                                countryCode = selectedCountry.code,
+                                limit = 300,
+                                offset = apiOffset
+                            )
+                        )
+                    }
+                    addAll(BounzeOnlineService.fetchTopVotedRadioStations(limit = 500))
+                    addAll(BounzeOnlineService.fetchSomaFmDirectory())
+                    addAll(
+                        BounzeOnlineService.fetchLiveRadioStations(
+                            tag = "all",
+                            query = "",
+                            countryCode = "ALL",
+                            limit = 300,
+                            offset = nextOffset
+                        )
+                    )
+                }.distinctBy { it.streamUrl }.filter { it.streamUrl !in existingUrls }
+                fetched = fallbackPool.take(200)
+            }
+
+            if (fetched.isNotEmpty()) {
                 apiOffset = nextOffset
-                stations = (stations + extra).distinctBy { it.streamUrl }
-                visibleCount += 160
+                stations = (stations + fetched).distinctBy { it.streamUrl }
+                visibleCount += 80
+                onShowToast("Loaded +${fetched.size} more stations (${stations.size} total)")
+            } else {
+                remoteExhausted = true
+                onShowToast("All ${filteredStations.size} stations loaded!")
             }
             isLoadingMore = false
+        }
+    }
+
+    fun publishRadioLyricsToPlayer(bundle: CompleteBroadcastLyricsBundle) {
+        if (bundle.lrcText.isNotBlank() && currentStreamUrl.startsWith("http")) {
+            com.example.orng.lyrics.LiveRadioLyricsBus.publish(
+                streamUrl = currentStreamUrl,
+                songTitle = bundle.songTitle,
+                songArtist = bundle.songArtist,
+                lrcText = bundle.lrcText,
+                translationText = bundle.translationLrc,
+                pronunciationText = bundle.pronunciationLrc
+            )
         }
     }
 
@@ -1357,12 +1411,14 @@ private fun LiveWebRadioScreen(
                 preferredProvider = LyricsProvider.AUTO
             )
             if (fetched != null && fetched.lrcText.isNotBlank()) {
-                radioLyricsBundle = buildCompleteBroadcastLyrics(
+                val built = buildCompleteBroadcastLyrics(
                     songTitle = qTitle,
                     songArtist = qArtist.ifBlank { currentStreamTitle.ifBlank { "Live Radio" } },
                     lrcText = fetched.lrcText,
                     targetLangCode = targetLangCode
                 )
+                radioLyricsBundle = built
+                publishRadioLyricsToPlayer(built)
             } else {
                 onShowToast("No lyrics matched \"$clean\" — try Artist - Title")
             }
@@ -1404,12 +1460,14 @@ private fun LiveWebRadioScreen(
                             stationName = currentStreamTitle.ifBlank { icy.stationName }
                         )
                         if (fetched != null && fetched.lrcText.isNotBlank()) {
-                            radioLyricsBundle = buildCompleteBroadcastLyrics(
+                            val built = buildCompleteBroadcastLyrics(
                                 songTitle = exactSong.title,
                                 songArtist = exactSong.artist,
                                 lrcText = fetched.lrcText,
                                 targetLangCode = targetLangCode
                             )
+                            radioLyricsBundle = built
+                            publishRadioLyricsToPlayer(built)
                         } else if (radioLyricsBundle.songTitle != exactSong.title) {
                             radioLyricsBundle = CompleteBroadcastLyricsBundle(
                                 songTitle = exactSong.title,
@@ -2311,12 +2369,12 @@ private fun LiveWebRadioScreen(
                 }
             }
 
-            if (visibleCount < filteredStations.size || !showFavoritesOnly) {
+            if (visibleCount < filteredStations.size || (!showFavoritesOnly && !remoteExhausted)) {
                 item {
                     BrutalMechanicalButton(
                         onClick = {
                             if (visibleCount < filteredStations.size) {
-                                visibleCount += 180
+                                visibleCount += 80
                             } else {
                                 loadMoreRemoteStations()
                             }
@@ -2326,7 +2384,11 @@ private fun LiveWebRadioScreen(
                         contentPadding = PaddingValues(vertical = 12.dp)
                     ) {
                         Text(
-                            text = if (isLoadingMore) "LOADING MORE STATIONS..." else "LOAD MORE STATIONS",
+                            text = when {
+                                isLoadingMore -> "LOADING MORE STATIONS..."
+                                visibleCount < filteredStations.size -> "LOAD MORE STATIONS (${displayedStations.size}/${filteredStations.size})"
+                                else -> "LOAD MORE STATIONS (${displayedStations.size}+)"
+                            },
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black
@@ -2378,12 +2440,14 @@ private fun LiveWebRadioScreen(
                         durationMs = 0L,
                         preferredProvider = LyricsProvider.AUTO
                     )?.lrcText.orEmpty()
-                radioLyricsBundle = buildCompleteBroadcastLyrics(
+                val built = buildCompleteBroadcastLyrics(
                     songTitle = detected.title,
                     songArtist = detected.artist,
                     lrcText = rawLrc,
                     targetLangCode = targetLangCode
                 )
+                radioLyricsBundle = built
+                publishRadioLyricsToPlayer(built)
                 isFetchingRadioLyrics = false
             }
         },

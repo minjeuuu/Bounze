@@ -1377,6 +1377,15 @@ fun RadioTriLineLyricsCard(
                         hasAutoLockedRadio = true
                         radioSyncAnchorSongMs = lock.estimatedSongMs
                         radioSyncAnchorWallMs = nowWall
+                        val curUrl = com.example.orng.lyrics.LiveRadioLyricsBus.state.value.streamUrl
+                        if (curUrl.isNotBlank()) {
+                            com.example.orng.lyrics.LiveRadioLyricsBus.updateClock(
+                                streamUrl = curUrl,
+                                anchorSongMs = lock.estimatedSongMs,
+                                anchorWallMs = nowWall,
+                                isAudioLocked = true
+                            )
+                        }
                     }
                 } else if (hasAutoLockedRadio && !lock.isLocked && lock.confidence < 0.15f) {
                     hasAutoLockedRadio = false

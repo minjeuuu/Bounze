@@ -2,6 +2,9 @@ package com.example.orng.lyrics
 
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -69,6 +72,71 @@ data class ParsedRadioSong(
     val artist: String,
     val title: String
 )
+
+data class LiveRadioSyncedLyricsState(
+    val streamUrl: String = "",
+    val songTitle: String = "",
+    val songArtist: String = "",
+    val lrcText: String = "",
+    val translationText: String = "",
+    val pronunciationText: String = "",
+    val anchorSongMs: Long = 0L,
+    val anchorWallMs: Long = 0L,
+    val isAudioLocked: Boolean = false,
+    val updatedAtMs: Long = 0L
+)
+
+/**
+ * Shared real-time bridge so synced lyrics fetched in Live Web Radio (auto ICY, manual search,
+ * or Song Detector) appear immediately and stay synced inside the Player Tab Lyrics screen!
+ */
+object LiveRadioLyricsBus {
+    private val _state = MutableStateFlow(LiveRadioSyncedLyricsState())
+    val state: StateFlow<LiveRadioSyncedLyricsState> = _state.asStateFlow()
+
+    fun publish(
+        streamUrl: String,
+        songTitle: String,
+        songArtist: String,
+        lrcText: String,
+        translationText: String = "",
+        pronunciationText: String = ""
+    ) {
+        if (lrcText.isBlank()) return
+        val prev = _state.value
+        val sameSong = prev.streamUrl == streamUrl &&
+            prev.songTitle.equals(songTitle, ignoreCase = true) &&
+            prev.lrcText == lrcText
+        _state.value = LiveRadioSyncedLyricsState(
+            streamUrl = streamUrl,
+            songTitle = songTitle,
+            songArtist = songArtist,
+            lrcText = lrcText,
+            translationText = translationText.ifBlank { if (sameSong) prev.translationText else "" },
+            pronunciationText = pronunciationText.ifBlank { if (sameSong) prev.pronunciationText else "" },
+            anchorSongMs = if (sameSong) prev.anchorSongMs else 0L,
+            anchorWallMs = if (sameSong) prev.anchorWallMs else System.currentTimeMillis(),
+            isAudioLocked = if (sameSong) prev.isAudioLocked else false,
+            updatedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    fun updateClock(streamUrl: String, anchorSongMs: Long, anchorWallMs: Long, isAudioLocked: Boolean) {
+        val cur = _state.value
+        if (cur.streamUrl != streamUrl || cur.lrcText.isBlank()) return
+        _state.value = cur.copy(
+            anchorSongMs = anchorSongMs,
+            anchorWallMs = anchorWallMs,
+            isAudioLocked = isAudioLocked
+        )
+    }
+
+    fun clearIfDifferentStream(newStreamUrl: String) {
+        if (_state.value.streamUrl != newStreamUrl) {
+            _state.value = LiveRadioSyncedLyricsState(streamUrl = newStreamUrl)
+        }
+    }
+}
 
 object OnlineLyricsRepository {
 

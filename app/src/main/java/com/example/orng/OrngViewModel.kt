@@ -704,6 +704,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun startIcyMetadataPolling(streamUrl: String) {
+        com.example.orng.lyrics.LiveRadioLyricsBus.clearIfDifferentStream(streamUrl)
         icyPollJob?.cancel()
         icyPollJob = viewModelScope.launch {
             val probe = BounzeOnlineService.probeStreamHealth(streamUrl)
@@ -740,20 +741,17 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                     existingOffsetMs = 0L,
                                     forceReTranslate = true
                                 )
+                                com.example.orng.lyrics.LiveRadioLyricsBus.publish(
+                                    streamUrl = streamUrl,
+                                    songTitle = exactSong.title,
+                                    songArtist = exactSong.artist,
+                                    lrcText = lyricRes.lrcText,
+                                    translationText = lyricRes.translationText
+                                )
                             }
                         }
-                    } else {
-                        lastMatchedSongKey = ""
-                        db.lyricsDao().upsertLyrics(
-                            LyricsEntity(
-                                trackId = curTrack.id,
-                                lrcText = "",
-                                isEnhanced = false,
-                                offsetMs = 0L,
-                                translationText = ""
-                            )
-                        )
                     }
+                    // Never wipe existing radio lyrics on a transient station jingle or empty ICY frame!
                 }
                 delay(12_000L)
             }

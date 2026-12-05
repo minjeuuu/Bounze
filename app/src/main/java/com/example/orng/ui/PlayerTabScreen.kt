@@ -134,6 +134,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -453,29 +454,51 @@ fun PlayerTabScreen(
         }
     }
 
+    // Live Radio Synced Lyrics Bridge: instantly mirrors synced lyrics found in Radio (ICY / manual / Song Detector)
+    val liveRadioLyrics by com.example.orng.lyrics.LiveRadioLyricsBus.state.collectAsState()
+    val effectiveLyricsEntity = remember(lyricsEntity, liveRadioLyrics, isRadioStream, track?.id, track?.uriString) {
+        val radioMatch = isRadioStream &&
+            liveRadioLyrics.lrcText.isNotBlank() &&
+            (liveRadioLyrics.streamUrl.isBlank() || liveRadioLyrics.streamUrl == track?.uriString)
+        when {
+            radioMatch && (lyricsEntity == null || lyricsEntity.lrcText.isBlank() || liveRadioLyrics.lrcText != lyricsEntity.lrcText) ->
+                LyricsEntity(
+                    trackId = track?.id ?: "stream_radio",
+                    lrcText = liveRadioLyrics.lrcText,
+                    isEnhanced = liveRadioLyrics.lrcText.contains("<") && liveRadioLyrics.lrcText.contains(">"),
+                    offsetMs = lyricsEntity?.offsetMs ?: 0L,
+                    translationText = liveRadioLyrics.translationText.ifBlank { lyricsEntity?.translationText.orEmpty() }
+                )
+            else -> lyricsEntity
+        }
+    }
+
     // Unified 3-Line Resolver (handles atomic `Line2 ||| Line3` + fallback pronunciation/Baybayin)
     val targetLangCode = settings.lyricsTranslationTargetLang.ifBlank { "en" }
-    val trackLanguageContext = remember(track?.id, track?.artist, track?.title, track?.album, track?.genre, track?.isrc) {
+    val trackLanguageContext = remember(track?.id, track?.artist, track?.title, track?.album, track?.genre, track?.isrc, liveRadioLyrics.songTitle, liveRadioLyrics.songArtist) {
+        val effectiveArtist = if (isRadioStream && liveRadioLyrics.songArtist.isNotBlank()) liveRadioLyrics.songArtist else track?.artist.orEmpty()
+        val effectiveTitle = if (isRadioStream && liveRadioLyrics.songTitle.isNotBlank()) liveRadioLyrics.songTitle else track?.title.orEmpty()
         com.example.orng.lyrics.TrackLanguageContext(
-            artist = track?.artist.orEmpty(),
-            title = track?.title.orEmpty(),
+            artist = effectiveArtist,
+            title = effectiveTitle,
             album = track?.album.orEmpty(),
             genre = track?.genre.orEmpty(),
             isrc = track?.isrc.orEmpty()
         )
     }
     val triLineBundle = remember(
-        lyricsEntity?.lrcText,
-        lyricsEntity?.translationText,
+        effectiveLyricsEntity?.lrcText,
+        effectiveLyricsEntity?.translationText,
+        liveRadioLyrics.pronunciationText,
         pronunciationLrc,
         targetLangCode,
         playback.durationMs,
         trackLanguageContext
     ) {
         TriLineLyricsResolver.buildBundle(
-            lrcText = lyricsEntity?.lrcText.orEmpty(),
-            translationLrc = lyricsEntity?.translationText.orEmpty(),
-            pronunciationLrc = pronunciationLrc,
+            lrcText = effectiveLyricsEntity?.lrcText.orEmpty(),
+            translationLrc = effectiveLyricsEntity?.translationText.orEmpty(),
+            pronunciationLrc = pronunciationLrc.ifBlank { if (isRadioStream) liveRadioLyrics.pronunciationText else "" },
             targetLangCode = targetLangCode,
             trackDurationMs = playback.durationMs,
             trackContext = trackLanguageContext
@@ -556,15 +579,24 @@ fun PlayerTabScreen(
     }
 
     // Radio Auto-Sync + Tap-to-Sync Clock (immediately advances on radio song load & snaps to live vocal lock!)
-    val playerRadioDetector = remember(track?.id, lyricsEntity?.lrcText) { com.example.orng.lyrics.RadioSongPositionDetector() }
-    var radioAnchorSongMs by remember(track?.id, lyricsEntity?.lrcText) {
-        mutableLongStateOf(if (isRadioStream && playback.positionMs in 1L..240_000L) playback.positionMs else 1L)
+    val playerRadioDetector = remember(track?.id, effectiveLyricsEntity?.lrcText) { com.example.orng.lyrics.RadioSongPositionDetector() }
+    var radioAnchorSongMs by remember(track?.id, effectiveLyricsEntity?.lrcText) {
+        val busAnchor = if (isRadioStream && liveRadioLyrics.anchorSongMs > 0L) liveRadioLyrics.anchorSongMs else 0L
+        mutableLongStateOf(
+            when {
+                busAnchor > 0L -> busAnchor
+                isRadioStream && playback.positionMs in 1L..240_000L -> playback.positionMs
+                else -> 1L
+            }
+        )
     }
-    var radioAnchorWallMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(System.currentTimeMillis()) }
-    var radioAutoSyncOn by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf(isRadioStream && triLineBundle.parsed.isSynced) }
-    var radioDriftMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(180L) }
-    var radioLiveClockMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(0L) }
-    var radioLockedByAudio by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf(false) }
+    var radioAnchorWallMs by remember(track?.id, effectiveLyricsEntity?.lrcText) {
+        mutableLongStateOf(if (isRadioStream && liveRadioLyrics.anchorWallMs > 0L) liveRadioLyrics.anchorWallMs else System.currentTimeMillis())
+    }
+    var radioAutoSyncOn by remember(track?.id, effectiveLyricsEntity?.lrcText) { mutableStateOf(isRadioStream && triLineBundle.parsed.isSynced) }
+    var radioDriftMs by remember(track?.id, effectiveLyricsEntity?.lrcText) { mutableLongStateOf(180L) }
+    var radioLiveClockMs by remember(track?.id, effectiveLyricsEntity?.lrcText) { mutableLongStateOf(0L) }
+    var radioLockedByAudio by remember(track?.id, effectiveLyricsEntity?.lrcText) { mutableStateOf(isRadioStream && liveRadioLyrics.isAudioLocked) }
 
     // Live Video Playback Position & Persistent Video Session (keeps Video playing while viewing FULL Lyrics screen!)
     var videoLivePosMs by remember(track?.id) { mutableLongStateOf(playback.positionMs.coerceAtLeast(0L)) }
@@ -2361,7 +2393,7 @@ private fun PlayerLyricsModePanel(
                     val line2Secondary = item.line2Secondary
                     val line3English = item.line3Translation.ifBlank { healedTranslations[idx].orEmpty() }
                     val lineProgress = if (isCurrent && parsedLyrics.isSynced && effectiveLyricsPosMs >= 0L) {
-                        if (!isRadioStream && playerActiveLinePlan?.lineIndex == idx) {
+                        if (playerActiveLinePlan?.lineIndex == idx) {
                             playerVocalSnap.voiceAdjustedProgress.coerceIn(0f, 1f)
                         } else {
                             TriLineLyricsResolver.computeLineProgress(item, effectiveLyricsPosMs)
@@ -2397,7 +2429,7 @@ private fun PlayerLyricsModePanel(
                                     }
                                 }
                             }
-                            if (isCurrent && playerActiveLinePlan != null && playerActiveLinePlan.lineIndex == idx && !isRadioStream) {
+                            if (isCurrent && playerActiveLinePlan != null && playerActiveLinePlan.lineIndex == idx) {
                                 VoiceSyncedSyllableLine(
                                     plan = playerActiveLinePlan,
                                     fallbackText = line1Primary,
