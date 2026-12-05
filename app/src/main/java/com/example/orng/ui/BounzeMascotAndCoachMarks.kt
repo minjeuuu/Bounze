@@ -223,8 +223,12 @@ object BounzyMusicReactor {
         reverbWet: Float = 0f,
         playbackSpeed: Float = 1.0f,
         isBuffering: Boolean = false,
-        isRadioStream: Boolean = false
+        isRadioStream: Boolean = false,
+        fullLyricsContext: String = "",
+        sustainedEnergy: Float = telemetry.overallEnergy,
+        vocalPresence: Float = telemetry.midEnergy
     ): BounzyMood {
+
         if (track == null) return BounzyMood.WINK_GUIDE
         if (isBuffering) return BounzyMood.LOADING_SPIN
         if (!isPlaying) return BounzyMood.SLEEPY_ZZZ
@@ -233,134 +237,420 @@ object BounzyMusicReactor {
         val lyric = activeLyricLine.trim()
         val combined = "$meta $lyric"
         val bpm = track.bpm
-        val bass = telemetry.bassEnergy
-        val mid = telemetry.midEnergy
-        val treble = telemetry.trebleEnergy
-        val energy = telemetry.overallEnergy
-        val beat = telemetry.beatPulse
+        val bass = telemetry.bassEnergy.coerceIn(0f, 1f)
+        val mid = vocalPresence.coerceIn(0f, 1f)
+        val treble = telemetry.trebleEnergy.coerceIn(0f, 1f)
+        val energy = sustainedEnergy.coerceIn(0f, 1f)
 
-        // 1. Live DSP & Playback Mode Awareness (Karaoke, Slowed+Reverb, Sped-Up)
+        // 1. Explicit DSP & Playback Modes (clear, intentional states)
         if (karaokeStrength >= 0.30f) {
-            return if (energy >= 0.52f) BounzyMood.KARAOKE_STAR else BounzyMood.SINGING_KARAOKE
+            return if (energy >= 0.56f) {
+                BounzyMood.KARAOKE_STAR
+            } else {
+                BounzyMood.SINGING_KARAOKE
+            }
         }
         if (playbackSpeed <= 0.88f && reverbWet >= 0.14f) {
             return BounzyMood.SLOWED_REVERB_FLOAT
         }
-        if (playbackSpeed >= 1.15f) {
+        if (playbackSpeed >= 1.18f) {
             return BounzyMood.SPEED_DEMON_HYPER
         }
 
-        // 2. REAL-TIME LIVE LYRICS EMOTION & IMAGERY AWARENESS (Highest musical priority!)
+        // 2. Analyze whole-song narrative & emotional DNA from full lyrics + meta
+        val narrative = analyzeSongMessage(
+            meta = meta,
+            fullLyrics = fullLyricsContext.ifBlank { lyric },
+            bpm = bpm,
+            isFavorite = track.isFavorite
+        )
+        val songIsEmotional = narrative.primary == SongNarrativeTheme.HEARTBREAK ||
+            narrative.primary == SongNarrativeTheme.ROMANTIC ||
+            narrative.primary == SongNarrativeTheme.DREAMY_NIGHT ||
+            narrative.primary == SongNarrativeTheme.CHILL_COZY
+
+        // 3. Real-time active lyric meaning & emotional cue awareness
         if (lyric.length >= 2) {
             when {
-                heartbreakKeywords.containsMatchIn(lyric) ->
-                    return if (energy < 0.45f) BounzyMood.HEARTBROKEN_RAIN else BounzyMood.EMOTIONAL_TEARS
+                heartbreakKeywords.containsMatchIn(lyric) ||
+                    deepLossLyricKeywords.containsMatchIn(lyric) ->
+                    return if (energy < 0.48f) {
+                        BounzyMood.HEARTBROKEN_RAIN
+                    } else {
+                        BounzyMood.EMOTIONAL_TEARS
+                    }
                 sadKeywords.containsMatchIn(lyric) ->
-                    return if (energy < 0.34f) BounzyMood.SAD_CRYING else BounzyMood.EMOTIONAL_TEARS
+                    return if (energy < 0.38f) {
+                        BounzyMood.SAD_CRYING
+                    } else {
+                        BounzyMood.EMOTIONAL_TEARS
+                    }
+                empowerLyricKeywords.containsMatchIn(lyric) ->
+                    return when {
+                        energy >= 0.58f -> BounzyMood.FIREWORKS_FINALE
+                        else -> BounzyMood.CROWN_CHAMPION
+                    }
                 fireRageLyricKeywords.containsMatchIn(lyric) ->
                     return when {
-                        bass >= 0.58f -> BounzyMood.HEADBANG_METAL
+                        narrative.primary == SongNarrativeTheme.HEARTBREAK ->
+                            BounzyMood.EMOTIONAL_TEARS
+                        bass >= 0.62f && energy >= 0.58f -> BounzyMood.HEADBANG_METAL
                         energy >= 0.50f -> BounzyMood.FIRE_FLAME_HYPE
                         else -> BounzyMood.ANGRY_STOMP
                     }
                 finaleKeywords.containsMatchIn(lyric) ->
-                    return if (energy >= 0.45f) BounzyMood.FIREWORKS_FINALE else BounzyMood.CROWN_CHAMPION
-                loveKeywords.containsMatchIn(lyric) ->
-                    return if (energy < 0.44f) BounzyMood.ROMANTIC_SWAY else BounzyMood.HEART_EYES_LOVE
-                danceKeywords.containsMatchIn(lyric) ->
-                    return when {
-                        bass >= 0.64f && beat >= 0.46f -> BounzyMood.RAVE_BASS_DROP
-                        energy >= 0.62f -> BounzyMood.BREAKDANCE_SPIN
-                        energy >= 0.46f -> BounzyMood.UPBEAT_PARTY_JUMP
-                        else -> BounzyMood.DANCING_GROOVE
+                    return if (energy >= 0.50f) {
+                        BounzyMood.FIREWORKS_FINALE
+                    } else {
+                        BounzyMood.CROWN_CHAMPION
                     }
-                rainLofiKeywords.containsMatchIn(lyric) && lyric.contains("rain", true) ->
+                loveKeywords.containsMatchIn(lyric) ||
+                    devotionLyricKeywords.containsMatchIn(lyric) ->
+                    return when {
+                        narrative.primary == SongNarrativeTheme.HEARTBREAK ->
+                            BounzyMood.EMOTIONAL_TEARS
+                        energy < 0.48f -> BounzyMood.ROMANTIC_SWAY
+                        else -> BounzyMood.HEART_EYES_LOVE
+                    }
+                rainLofiKeywords.containsMatchIn(lyric) &&
+                    (lyric.contains("rain", true) ||
+                        lyric.contains("ulan", true) ||
+                        lyric.contains("lluvia", true)) ->
                     return BounzyMood.RAINY_LOFI
                 coffeeMorningLyricKeywords.containsMatchIn(lyric) ->
                     return BounzyMood.COFFEE_MORNING_VIBE
-                spaceKeywords.containsMatchIn(lyric) ->
-                    return if (energy >= 0.42f) BounzyMood.ASTRONAUT_ZERO_G else BounzyMood.STAR_GAZER
+                spaceKeywords.containsMatchIn(lyric) ||
+                    nostalgiaNightLyricKeywords.containsMatchIn(lyric) ->
+                    return if (energy >= 0.50f && !songIsEmotional) {
+                        BounzyMood.ASTRONAUT_ZERO_G
+                    } else {
+                        BounzyMood.STAR_GAZER
+                    }
                 beachKeywords.containsMatchIn(lyric) ->
                     return BounzyMood.SUNSET_BEACH_SWAY
                 sleepyNightLyricKeywords.containsMatchIn(lyric) ->
                     return BounzyMood.SLEEPY_CLOUD_DRIFT
-                happySmileLyricKeywords.containsMatchIn(lyric) ->
-                    return if (beat >= 0.42f || energy >= 0.52f) BounzyMood.CELEBRATE else BounzyMood.HAPPY_BOUNCE
-                singMusicLyricKeywords.containsMatchIn(lyric) ->
-                    return if (energy >= 0.54f) BounzyMood.KARAOKE_STAR else BounzyMood.SINGING_KARAOKE
+                happySmileLyricKeywords.containsMatchIn(lyric) &&
+                    narrative.primary != SongNarrativeTheme.HEARTBREAK ->
+                    return if (energy >= 0.58f) {
+                        BounzyMood.CELEBRATE
+                    } else {
+                        BounzyMood.HAPPY_BOUNCE
+                    }
+                danceKeywords.containsMatchIn(lyric) && !songIsEmotional ->
+                    return when {
+                        bass >= 0.68f && energy >= 0.68f -> BounzyMood.RAVE_BASS_DROP
+                        energy >= 0.62f -> BounzyMood.UPBEAT_PARTY_JUMP
+                        else -> BounzyMood.DANCING_GROOVE
+                    }
+                singMusicLyricKeywords.containsMatchIn(lyric) &&
+                    narrative.primary != SongNarrativeTheme.HEARTBREAK ->
+                    return if (energy >= 0.56f) {
+                        BounzyMood.KARAOKE_STAR
+                    } else {
+                        BounzyMood.SINGING_KARAOKE
+                    }
             }
         }
 
-        // 3. Track-Level Emotional Metadata Awareness (Sad / Heartbreak)
-        if (heartbreakKeywords.containsMatchIn(meta)) {
-            return if (energy < 0.48f) BounzyMood.HEARTBROKEN_RAIN else BounzyMood.EMOTIONAL_TEARS
-        }
-        if (sadKeywords.containsMatchIn(meta) || (bpm in 45..76 && energy < 0.30f)) {
-            return when {
-                energy < 0.24f -> BounzyMood.HEARTBROKEN_RAIN
-                else -> BounzyMood.SAD_CRYING
+        // 4. Whole-song message & emotional DNA (stays truthful across verses/chorus)
+        if (narrative.confidence >= 2) {
+            when (narrative.primary) {
+                SongNarrativeTheme.HEARTBREAK -> return when {
+                    energy < 0.30f -> BounzyMood.HEARTBROKEN_RAIN
+                    energy < 0.50f -> BounzyMood.SAD_CRYING
+                    else -> BounzyMood.EMOTIONAL_TEARS
+                }
+                SongNarrativeTheme.ROMANTIC -> return when {
+                    energy < 0.48f -> BounzyMood.ROMANTIC_SWAY
+                    else -> BounzyMood.HEART_EYES_LOVE
+                }
+                SongNarrativeTheme.EMPOWERING -> return when {
+                    energy >= 0.60f -> BounzyMood.FIREWORKS_FINALE
+                    mid >= 0.46f -> BounzyMood.CROWN_CHAMPION
+                    else -> BounzyMood.KARAOKE_STAR
+                }
+                SongNarrativeTheme.FIERY_REBEL -> return when {
+                    metalKeywords.containsMatchIn(meta) && energy >= 0.56f ->
+                        BounzyMood.HEADBANG_METAL
+                    energy >= 0.56f -> BounzyMood.FIRE_FLAME_HYPE
+                    else -> BounzyMood.AIR_GUITAR_SOLO
+                }
+                SongNarrativeTheme.DREAMY_NIGHT -> return when {
+                    energy < 0.34f -> BounzyMood.SLEEPY_CLOUD_DRIFT
+                    spaceKeywords.containsMatchIn(combined) && energy >= 0.46f ->
+                        BounzyMood.ASTRONAUT_ZERO_G
+                    else -> BounzyMood.STAR_GAZER
+                }
+                SongNarrativeTheme.CHILL_COZY -> return when {
+                    beachKeywords.containsMatchIn(combined) ->
+                        BounzyMood.SUNSET_BEACH_SWAY
+                    meta.contains("rain", true) -> BounzyMood.RAINY_LOFI
+                    meta.contains("coffee", true) || meta.contains("cafe", true) ->
+                        BounzyMood.COFFEE_MORNING_VIBE
+                    else -> BounzyMood.CHILL_LOFI_SIP
+                }
+                SongNarrativeTheme.JOY_PARTY -> return when {
+                    bass >= 0.72f && energy >= 0.72f && bpm >= 122 ->
+                        BounzyMood.RAVE_BASS_DROP
+                    energy >= 0.62f -> BounzyMood.UPBEAT_PARTY_JUMP
+                    mid >= 0.45f -> BounzyMood.HAPPY_BOUNCE
+                    else -> BounzyMood.DANCING_GROOVE
+                }
+                SongNarrativeTheme.NEUTRAL -> Unit
             }
         }
 
-        // 4. Real-Time Audio Spectrum & Bass Drop Awareness!
-        if (bass >= 0.68f && (beat >= 0.46f || energy >= 0.62f)) {
-            return BounzyMood.RAVE_BASS_DROP
-        }
-        if (treble >= 0.62f && energy >= 0.58f && cyberKeywords.containsMatchIn(meta)) {
-            return BounzyMood.CYBER_GLITCH_PULSE
-        }
-        if (bpm >= 148 || (bass >= 0.66f && energy >= 0.68f)) {
-            return BounzyMood.SPEED_DEMON_HYPER
-        }
-
-        // 5. Genre, Instrumentation & Live Beat Energy Reactivity (60 Expressive Moods!)
+        // 5. Genre, instrumentation & sustained musical energy (no beat-spike jitter)
         return when {
-            finaleKeywords.containsMatchIn(combined) && energy >= 0.52f -> BounzyMood.FIREWORKS_FINALE
-            metalKeywords.containsMatchIn(meta) -> if (energy >= 0.55f) BounzyMood.HEADBANG_METAL else BounzyMood.AIR_GUITAR_SOLO
+            heartbreakKeywords.containsMatchIn(meta) ->
+                if (energy < 0.48f) BounzyMood.HEARTBROKEN_RAIN else BounzyMood.EMOTIONAL_TEARS
+            sadKeywords.containsMatchIn(meta) || (bpm in 45..76 && energy < 0.36f) ->
+                if (energy < 0.26f) BounzyMood.HEARTBROKEN_RAIN else BounzyMood.SAD_CRYING
+            finaleKeywords.containsMatchIn(combined) ->
+                if (energy >= 0.54f) BounzyMood.FIREWORKS_FINALE else BounzyMood.CROWN_CHAMPION
+            metalKeywords.containsMatchIn(meta) ->
+                if (energy >= 0.58f) BounzyMood.HEADBANG_METAL else BounzyMood.AIR_GUITAR_SOLO
             breakdanceKeywords.containsMatchIn(meta) -> BounzyMood.BREAKDANCE_SPIN
-            cyberKeywords.containsMatchIn(meta) -> if (energy >= 0.52f) BounzyMood.CYBER_GLITCH_PULSE else BounzyMood.GAMER_COMBO
-            spaceKeywords.containsMatchIn(combined) -> BounzyMood.ASTRONAUT_ZERO_G
+            cyberKeywords.containsMatchIn(meta) ->
+                if (treble >= 0.58f && energy >= 0.56f) {
+                    BounzyMood.CYBER_GLITCH_PULSE
+                } else {
+                    BounzyMood.GAMER_COMBO
+                }
+            spaceKeywords.containsMatchIn(combined) -> BounzyMood.STAR_GAZER
             jazzKeywords.containsMatchIn(meta) -> BounzyMood.SAX_JAZZ_GROOVE
             violinKeywords.containsMatchIn(meta) -> BounzyMood.VIOLIN_EMOTE
-            pianoKeywords.containsMatchIn(meta) && energy < 0.48f -> BounzyMood.PIANO_VIRTUOSO
+            pianoKeywords.containsMatchIn(meta) && energy < 0.52f ->
+                BounzyMood.PIANO_VIRTUOSO
             beachKeywords.containsMatchIn(combined) -> BounzyMood.SUNSET_BEACH_SWAY
             skateKeywords.containsMatchIn(meta) -> BounzyMood.SKATEBOARD_CRUISE
-            loveKeywords.containsMatchIn(meta) && (track.isFavorite || energy < 0.52f) ->
-                if (energy < 0.42f) BounzyMood.ROMANTIC_SWAY else BounzyMood.HEART_EYES_LOVE
+            loveKeywords.containsMatchIn(meta) ->
+                if (energy < 0.46f) BounzyMood.ROMANTIC_SWAY else BounzyMood.HEART_EYES_LOVE
             rockKeywords.containsMatchIn(meta) -> when {
                 energy >= 0.70f -> BounzyMood.FIRE_FLAME_HYPE
-                energy >= 0.56f -> BounzyMood.AIR_GUITAR_SOLO
-                energy >= 0.44f -> BounzyMood.GUITAR_SHRED
-                else -> BounzyMood.DRUMMER_BEAT
+                energy >= 0.54f -> BounzyMood.AIR_GUITAR_SOLO
+                else -> BounzyMood.GUITAR_SHRED
             }
-            discoKeywords.containsMatchIn(meta) -> if (energy >= 0.54f) BounzyMood.SYNTH_KEYTAR else BounzyMood.DISCO_FEVER
-            rainLofiKeywords.containsMatchIn(meta) && energy < 0.46f -> when {
-                meta.contains("rain", true) -> BounzyMood.RAINY_LOFI
-                meta.contains("coffee", true) || meta.contains("cafe", true) -> BounzyMood.COFFEE_MORNING_VIBE
-                else -> BounzyMood.CHILL_LOFI_SIP
-            }
-            danceKeywords.containsMatchIn(combined) || bpm in 110..146 || beat >= 0.46f -> when {
-                beat >= 0.60f && energy >= 0.64f -> BounzyMood.BREAKDANCE_SPIN
-                beat >= 0.50f || energy >= 0.58f -> BounzyMood.UPBEAT_PARTY_JUMP
+            discoKeywords.containsMatchIn(meta) ->
+                if (energy >= 0.58f) BounzyMood.SYNTH_KEYTAR else BounzyMood.DISCO_FEVER
+            rainLofiKeywords.containsMatchIn(meta) -> BounzyMood.CHILL_LOFI_SIP
+            bass >= 0.74f && energy >= 0.72f && bpm >= 120 -> BounzyMood.RAVE_BASS_DROP
+            danceKeywords.containsMatchIn(meta) || bpm in 112..144 -> when {
+                energy >= 0.66f -> BounzyMood.UPBEAT_PARTY_JUMP
                 bpm in 116..126 -> BounzyMood.MOONWALK_SLIDE
                 else -> BounzyMood.DANCING_GROOVE
             }
-            chillKeywords.containsMatchIn(meta) -> when {
-                reverbWet >= 0.22f -> BounzyMood.SLOWED_REVERB_FLOAT
-                energy < 0.24f -> BounzyMood.SLEEPY_CLOUD_DRIFT
-                energy < 0.34f -> BounzyMood.STAR_GAZER
-                else -> BounzyMood.CHILL_LOFI_SIP
-            }
             isRadioStream -> BounzyMood.RADIO_TUNER
-            track.playCount >= 25 && energy >= 0.50f -> BounzyMood.CROWN_CHAMPION
-            else -> when {
-                energy >= 0.60f && beat >= 0.45f -> BounzyMood.UPBEAT_PARTY_JUMP
-                energy >= 0.42f && mid >= 0.40f -> BounzyMood.DANCING_GROOVE
-                energy < 0.22f -> BounzyMood.VIOLIN_EMOTE
-                else -> BounzyMood.LISTENING_VIBE
-            }
+            track.playCount >= 25 && energy >= 0.56f -> BounzyMood.CROWN_CHAMPION
+            energy < 0.28f -> BounzyMood.PIANO_VIRTUOSO
+            mid >= 0.48f && energy >= 0.44f -> BounzyMood.SINGING_KARAOKE
+            energy >= 0.56f -> BounzyMood.DANCING_GROOVE
+            else -> BounzyMood.LISTENING_VIBE
         }
     }
+
+    enum class SongNarrativeTheme {
+        HEARTBREAK,
+        ROMANTIC,
+        EMPOWERING,
+        FIERY_REBEL,
+        DREAMY_NIGHT,
+        CHILL_COZY,
+        JOY_PARTY,
+        NEUTRAL
+    }
+
+    data class SongNarrativeDNA(
+        val primary: SongNarrativeTheme,
+        val confidence: Int
+    )
+
+    data class BounzyMotionProfile(
+        val breathAmp: Float,
+        val breathPeriodMs: Int,
+        val swayDeg: Float,
+        val swayPeriodMs: Int,
+        val maxLiftPx: Float,
+        val energyWeight: Float,
+        val springDamping: Float,
+        val springStiffness: Float
+    )
+
+    private val deepLossLyricKeywords = Regex(
+        "(\\b(without you|miss you|missing you|let you go|someone you loved|guard down|pulled the rug|all alone|empty|bleeds|hurt|hurting|broken|goodbye|far away|fade away|never coming back|still love you|wish you were|cry|crying|tears|lonely|regret|sorry|gone)\\b|보고 ?싶|그리워|이별|눈물|아파|혼자|떠나|さよなら|涙|寂しい|会いたい|paalam|luha|sakit|iniwan|mag-isa|miss na kita|sin ti|te extraño|adiós|lágrimas|dolor|corazón roto|sola|solo)",
+        RegexOption.IGNORE_CASE
+    )
+    private val devotionLyricKeywords = Regex(
+        "(\\b(fall in love|my heart|hold me|kiss me|forever|always yours|darling|sweetheart|belong together|you and me|in your arms|adore|soulmate|cherish|tender)\\b|사랑해|좋아해|내 마음|영원히|愛してる|好き|mahal kita|puso ko|ikaw lang|habambuhay|te amo|te quiero|mi amor|contigo|je t'aime)",
+        RegexOption.IGNORE_CASE
+    )
+    private val empowerLyricKeywords = Regex(
+        "(\\b(unstoppable|stronger|rise up|never give up|believe in|shine bright|take the crown|we are the|stand tall|fearless|conquer|born to|spotlight|fly high|break free|alive)\\b|빛나|이겨|멈추지|포기|輝け|強い|laban|tagumpay|kaya ko|liwanag|invencible|brillar|fuerte|sin miedo)",
+        RegexOption.IGNORE_CASE
+    )
+    private val nostalgiaNightLyricKeywords = Regex(
+        "(\\b(memories|yesterday|remember when|midnight|starlight|moonlight|constellation|nightfall|horizon|shadows|glowing|drifting|floating|whisper)\\b|추억|기억|밤하늘|별빛|달빛|思い出|夜空|星空|alaala|gabi|bituin|buwan|recuerdos|medianoche|estrellas|luna)",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun countHits(rx: Regex, text: String, cap: Int = 8): Int {
+        if (text.isBlank()) return 0
+        var n = 0
+        for (_m in rx.findAll(text)) {
+            n++
+            if (n >= cap) break
+        }
+        return n
+    }
+
+    fun analyzeSongMessage(
+        meta: String,
+        fullLyrics: String,
+        bpm: Int,
+        isFavorite: Boolean
+    ): SongNarrativeDNA {
+        val sample = fullLyrics.take(2600)
+        val metaNorm = meta.take(400)
+
+        var heartbreak = countHits(heartbreakKeywords, sample) * 2 +
+            countHits(deepLossLyricKeywords, sample) * 2 +
+            countHits(sadKeywords, sample) +
+            countHits(heartbreakKeywords, metaNorm, 3) * 3 +
+            countHits(sadKeywords, metaNorm, 3) * 2
+
+        var romantic = countHits(loveKeywords, sample) * 2 +
+            countHits(devotionLyricKeywords, sample) * 2 +
+            countHits(loveKeywords, metaNorm, 3) * 2
+
+        var empowering = countHits(empowerLyricKeywords, sample) * 2 +
+            countHits(finaleKeywords, sample) * 2 +
+            countHits(finaleKeywords, metaNorm, 3) * 3
+
+        var fiery = countHits(fireRageLyricKeywords, sample) * 2 +
+            countHits(metalKeywords, metaNorm, 3) * 3 +
+            countHits(rockKeywords, metaNorm, 3) * 2
+
+        var dreamy = countHits(nostalgiaNightLyricKeywords, sample) * 2 +
+            countHits(spaceKeywords, sample) * 2 +
+            countHits(sleepyNightLyricKeywords, sample) * 2 +
+            countHits(spaceKeywords, metaNorm, 3) * 2
+
+        var chill = countHits(rainLofiKeywords, sample) * 2 +
+            countHits(coffeeMorningLyricKeywords, sample) * 2 +
+            countHits(beachKeywords, sample) * 2 +
+            countHits(rainLofiKeywords, metaNorm, 3) * 3
+
+        var joy = countHits(danceKeywords, sample) * 2 +
+            countHits(happySmileLyricKeywords, sample) * 2 +
+            countHits(danceKeywords, metaNorm, 3) * 2
+
+        if (bpm in 45..86) {
+            heartbreak += 2
+            romantic += 1
+            dreamy += 1
+            joy = (joy - 2).coerceAtLeast(0)
+        } else if (bpm in 118..146 && heartbreak < 4) {
+            joy += 1
+            empowering += 1
+        }
+        if (isFavorite && romantic >= 2 && heartbreak < 3) {
+            romantic += 1
+        }
+
+        val ranked = listOf(
+            SongNarrativeTheme.HEARTBREAK to heartbreak,
+            SongNarrativeTheme.ROMANTIC to romantic,
+            SongNarrativeTheme.EMPOWERING to empowering,
+            SongNarrativeTheme.FIERY_REBEL to fiery,
+            SongNarrativeTheme.DREAMY_NIGHT to dreamy,
+            SongNarrativeTheme.CHILL_COZY to chill,
+            SongNarrativeTheme.JOY_PARTY to joy
+        ).maxByOrNull { it.second }
+
+        val bestTheme = ranked?.first ?: SongNarrativeTheme.NEUTRAL
+        val bestScore = ranked?.second ?: 0
+        return if (bestScore >= 2) {
+            SongNarrativeDNA(bestTheme, bestScore)
+        } else {
+            SongNarrativeDNA(SongNarrativeTheme.NEUTRAL, 0)
+        }
+    }
+
+    fun motionProfileFor(mood: BounzyMood): BounzyMotionProfile {
+        val name = mood.name
+        return when {
+            name.contains("SAD") ||
+                name.contains("HEARTBROKEN") ||
+                name.contains("TEARS") ||
+                name.contains("SLEEP") ||
+                name.contains("SLOWED") ||
+                name.contains("LOFI") ||
+                name.contains("COFFEE") ||
+                name.contains("PIANO") ||
+                name.contains("VIOLIN") ||
+                name.contains("IDLE") ||
+                name.contains("PAUSE") -> BounzyMotionProfile(
+                breathAmp = 0.024f,
+                breathPeriodMs = 3600,
+                swayDeg = 2.4f,
+                swayPeriodMs = 4600,
+                maxLiftPx = 0.0f,
+                energyWeight = 0.04f,
+                springDamping = 0.88f,
+                springStiffness = 105f
+            )
+
+            name.contains("ROMANTIC") ||
+                name.contains("LOVE") ||
+                name.contains("STAR") ||
+                name.contains("ASTRONAUT") ||
+                name.contains("BEACH") ||
+                name.contains("JAZZ") ||
+                name.contains("SKATE") ||
+                name.contains("RADIO") ||
+                name.contains("LISTENING") -> BounzyMotionProfile(
+                breathAmp = 0.028f,
+                breathPeriodMs = 3000,
+                swayDeg = 3.8f,
+                swayPeriodMs = 3600,
+                maxLiftPx = 1.4f,
+                energyWeight = 0.10f,
+                springDamping = 0.82f,
+                springStiffness = 135f
+            )
+
+            name.contains("RAVE") ||
+                name.contains("BREAKDANCE") ||
+                name.contains("PARTY") ||
+                name.contains("FIRE") ||
+                name.contains("HEADBANG") ||
+                name.contains("ANGRY") ||
+                name.contains("SPEED") ||
+                name.contains("GLITCH") -> BounzyMotionProfile(
+                breathAmp = 0.038f,
+                breathPeriodMs = 1750,
+                swayDeg = 5.4f,
+                swayPeriodMs = 2100,
+                maxLiftPx = 5.5f,
+                energyWeight = 0.30f,
+                springDamping = 0.68f,
+                springStiffness = 220f
+            )
+
+            else -> BounzyMotionProfile(
+                breathAmp = 0.032f,
+                breathPeriodMs = 2400,
+                swayDeg = 4.4f,
+                swayPeriodMs = 2800,
+                maxLiftPx = 3.0f,
+                energyWeight = 0.20f,
+                springDamping = 0.76f,
+                springStiffness = 175f
+            )
+        }
+    }
+
 
     fun reactionCallout(mood: BounzyMood): String = when (mood) {
         BounzyMood.HEARTBROKEN_RAIN -> "SO SAD..."

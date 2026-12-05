@@ -1520,26 +1520,61 @@ fun PlayerTabScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val fullSongLyricsContext = remember(safeTrackId, triLineBundle.items.size, healedTranslations.size) {
+                                buildString(2048) {
+                                    triLineBundle.items.take(80).forEach { item ->
+                                        if (item.line1Original.isNotBlank()) {
+                                            append(item.line1Original)
+                                            append(' ')
+                                        }
+                                        val tr = item.line3Translation.ifBlank {
+                                            healedTranslations[item.index].orEmpty()
+                                        }
+                                        if (tr.isNotBlank()) {
+                                            append(tr)
+                                            append(' ')
+                                        }
+                                    }
+                                }
+                            }
                             val activeLyricTranslation = remember(triLineBundle, activeLyricIdx, healedTranslations.size) {
                                 val item = triLineBundle.items.getOrNull(activeLyricIdx)
                                 item?.line3Translation?.ifBlank { healedTranslations[item.index].orEmpty() }.orEmpty()
                             }
-                            val combinedActiveLyric = if (activeLyricTranslation.isNotBlank()) {
-                                "$activeLyricLine $activeLyricTranslation"
-                            } else {
-                                activeLyricLine
+                            val combinedActiveLyric = remember(activeLyricLine, activeLyricTranslation) {
+                                if (activeLyricTranslation.isNotBlank()) {
+                                    "$activeLyricLine $activeLyricTranslation"
+                                } else {
+                                    activeLyricLine
+                                }
                             }
-                            val reactiveMood = remember(
+                            // Smooth rolling audio envelope (ignores twitchy per-beat spikes)
+                            var smoothEnergy by remember(safeTrackId) { mutableStateOf(telemetry.overallEnergy) }
+                            var smoothVocalMid by remember(safeTrackId) { mutableStateOf(telemetry.midEnergy) }
+                            LaunchedEffect(telemetry.overallEnergy, telemetry.midEnergy, playback.isPlaying) {
+                                if (!playback.isPlaying) {
+                                    smoothEnergy *= 0.85f
+                                    smoothVocalMid *= 0.85f
+                                } else {
+                                    smoothEnergy = (smoothEnergy * 0.84f) + (telemetry.overallEnergy * 0.16f)
+                                    smoothVocalMid = (smoothVocalMid * 0.82f) + (telemetry.midEnergy * 0.18f)
+                                }
+                            }
+                            val macroEnergyTier = when {
+                                smoothEnergy < 0.34f -> 0
+                                smoothEnergy < 0.60f -> 1
+                                else -> 2
+                            }
+                            val candidateMood = remember(
                                 safeTrackId,
                                 playback.isPlaying,
                                 combinedActiveLyric,
+                                fullSongLyricsContext,
                                 settings.karaokeStrength,
                                 settings.reverbWet,
                                 settings.playbackSpeed,
                                 isRadioStream,
-                                (telemetry.bassEnergy * 6f).toInt(),
-                                (telemetry.overallEnergy * 6f).toInt(),
-                                (telemetry.beatPulse * 5f).toInt()
+                                macroEnergyTier
                             ) {
                                 BounzyMusicReactor.resolveMoodForTrack(
                                     track = track,
@@ -1549,29 +1584,131 @@ fun PlayerTabScreen(
                                     karaokeStrength = settings.karaokeStrength,
                                     reverbWet = settings.reverbWet,
                                     playbackSpeed = settings.playbackSpeed,
-                                    isBuffering = false,
-                                    isRadioStream = isRadioStream
+                                    isRadioStream = isRadioStream,
+                                    fullLyricsContext = fullSongLyricsContext,
+                                    sustainedEnergy = smoothEnergy,
+                                    vocalPresence = smoothVocalMid
                                 )
                             }
+                            // Hysteresis mood hold: keeps each expression clear & stable (zero flickering)
+                            var stableMood by remember(safeTrackId) { mutableStateOf(candidateMood) }
+                            var lastMoodSwitchMs by remember(safeTrackId) { mutableStateOf(0L) }
+                            var lastMoodLyric by remember(safeTrackId) { mutableStateOf(combinedActiveLyric) }
+                            LaunchedEffect(
+                                safeTrackId,
+                                playback.isPlaying,
+                                candidateMood,
+                                settings.karaokeStrength,
+                                settings.reverbWet,
+                                settings.playbackSpeed
+                            ) {
+                                val now = android.os.SystemClock.uptimeMillis()
+                                val isImmediateEvent = !playback.isPlaying || lastMoodSwitchMs == 0L ||
+                                    settings.karaokeStrength >= 0.30f ||
+                                    settings.playbackSpeed <= 0.88f ||
+                                    settings.playbackSpeed >= 1.18f
+                                val lyricChanged = combinedActiveLyric != lastMoodLyric && combinedActiveLyric.isNotBlank()
+                                val minHoldMs = if (lyricChanged) 1800L else 3200L
+                                if (candidateMood != stableMood) {
+                                    if (isImmediateEvent || (now - lastMoodSwitchMs) >= minHoldMs) {
+                                        stableMood = candidateMood
+                                        lastMoodSwitchMs = now
+                                        lastMoodLyric = combinedActiveLyric
+                                    } else {
+                                        val waitMs = (minHoldMs - (now - lastMoodSwitchMs)).coerceAtLeast(150L)
+                                        kotlinx.coroutines.delay(waitMs)
+                                        stableMood = candidateMood
+                                        lastMoodSwitchMs = android.os.SystemClock.uptimeMillis()
+                                        lastMoodLyric = combinedActiveLyric
+                                    }
+                                }
+                            }
+                            val reactiveMood = stableMood
+                            val motionProfile = remember(reactiveMood) {
+                                BounzyMusicReactor.motionProfileFor(reactiveMood)
+                            }
+                            val mascotCycle = androidx.compose.animation.core.rememberInfiniteTransition(
+                                label = "np_mascot_musical_cycle"
+                            )
+                            val breathWave by mascotCycle.animateFloat(
+                                initialValue = 0f,
+                                targetValue = (2.0 * kotlin.math.PI).toFloat(),
+                                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                                    animation = androidx.compose.animation.core.tween(
+                                        durationMillis = motionProfile.breathPeriodMs,
+                                        easing = androidx.compose.animation.core.LinearEasing
+                                    ),
+                                    repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+                                ),
+                                label = "np_mascot_breath"
+                            )
+                            val swayWave by mascotCycle.animateFloat(
+                                initialValue = 0f,
+                                targetValue = (2.0 * kotlin.math.PI).toFloat(),
+                                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                                    animation = androidx.compose.animation.core.tween(
+                                        durationMillis = motionProfile.swayPeriodMs,
+                                        easing = androidx.compose.animation.core.LinearEasing
+                                    ),
+                                    repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+                                ),
+                                label = "np_mascot_sway"
+                            )
+                            val breathSin = kotlin.math.sin(breathWave.toDouble()).toFloat()
+                            val swaySin = kotlin.math.sin(swayWave.toDouble()).toFloat()
+                            val energyLift = (smoothEnergy * motionProfile.energyWeight).coerceIn(0f, 0.35f)
+                            val targetScaleY = if (playback.isPlaying) {
+                                (1.0f + breathSin * motionProfile.breathAmp + energyLift * 0.14f).coerceIn(0.95f, 1.09f)
+                            } else {
+                                0.97f
+                            }
+                            val targetScaleX = if (playback.isPlaying) {
+                                (1.0f - breathSin * (motionProfile.breathAmp * 0.55f) + energyLift * 0.06f).coerceIn(0.96f, 1.06f)
+                            } else {
+                                0.98f
+                            }
+                            val targetHopPx = if (playback.isPlaying && motionProfile.maxLiftPx > 0.1f) {
+                                -((breathSin * 0.5f + 0.5f) * motionProfile.maxLiftPx * (0.45f + smoothEnergy * 0.55f))
+                                    .coerceIn(0f, motionProfile.maxLiftPx)
+                            } else {
+                                0f
+                            }
+                            val targetTilt = if (playback.isPlaying) {
+                                (swaySin * motionProfile.swayDeg).coerceIn(-6.5f, 6.5f)
+                            } else {
+                                0f
+                            }
                             val liveScaleY by animateFloatAsState(
-                                targetValue = if (playback.isPlaying) (1.0f + telemetry.beatPulse * 0.22f + telemetry.bassEnergy * 0.10f).coerceIn(1.0f, 1.28f) else 0.96f,
-                                animationSpec = spring(dampingRatio = 0.36f, stiffness = 480f),
-                                label = "np_mascot_beat_scale_y"
+                                targetValue = targetScaleY,
+                                animationSpec = spring(
+                                    dampingRatio = motionProfile.springDamping,
+                                    stiffness = motionProfile.springStiffness
+                                ),
+                                label = "np_mascot_scale_y"
                             )
                             val liveScaleX by animateFloatAsState(
-                                targetValue = if (playback.isPlaying) (1.0f - telemetry.beatPulse * 0.06f + telemetry.bassEnergy * 0.08f).coerceIn(0.92f, 1.18f) else 0.98f,
-                                animationSpec = spring(dampingRatio = 0.38f, stiffness = 460f),
-                                label = "np_mascot_beat_scale_x"
+                                targetValue = targetScaleX,
+                                animationSpec = spring(
+                                    dampingRatio = motionProfile.springDamping,
+                                    stiffness = motionProfile.springStiffness
+                                ),
+                                label = "np_mascot_scale_x"
                             )
                             val liveHopPx by animateFloatAsState(
-                                targetValue = if (playback.isPlaying) -(telemetry.beatPulse * 14f + telemetry.bassEnergy * 6f).coerceIn(0f, 18f) else 0f,
-                                animationSpec = spring(dampingRatio = 0.34f, stiffness = 500f),
-                                label = "np_mascot_beat_hop"
+                                targetValue = targetHopPx,
+                                animationSpec = spring(
+                                    dampingRatio = motionProfile.springDamping,
+                                    stiffness = motionProfile.springStiffness
+                                ),
+                                label = "np_mascot_lift"
                             )
                             val liveTilt by animateFloatAsState(
-                                targetValue = if (playback.isPlaying) ((telemetry.rightVu - telemetry.leftVu) * 20f).coerceIn(-14f, 14f) else 0f,
-                                animationSpec = spring(dampingRatio = 0.46f, stiffness = 340f),
-                                label = "np_mascot_stereo_tilt"
+                                targetValue = targetTilt,
+                                animationSpec = spring(
+                                    dampingRatio = motionProfile.springDamping,
+                                    stiffness = motionProfile.springStiffness
+                                ),
+                                label = "np_mascot_sway_tilt"
                             )
                             var mascotTapKick by remember { mutableStateOf(0) }
                             val tapPopScale by animateFloatAsState(
