@@ -2446,7 +2446,12 @@ fun StreamAlbumDetailScreen(
         val data = details
         val resolvedAlbum = data?.album ?: album
         val tracks = data?.tracks.orEmpty()
-        val videos = data?.musicVideos.orEmpty()
+        val videos = remember(data?.musicVideos, resolvedArtist.name) {
+            OfficialVideoFilter.filterOfficialVideos(
+                items = data?.musicVideos.orEmpty(),
+                expectedArtist = resolvedArtist.name
+            )
+        }
         val albumCover = YouTubeCatalogService.upgradeArtworkUrl(resolvedAlbum.thumbnailUrl, 800)
 
         val albumScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
