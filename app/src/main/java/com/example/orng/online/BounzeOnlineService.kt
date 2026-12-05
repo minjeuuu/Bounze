@@ -148,19 +148,20 @@ object BounzeOnlineService {
     private val relatedArtistsCache = ConcurrentHashMap<String, Pair<Long, List<String>>>()
     private val radioCache = ConcurrentHashMap<String, Pair<Long, List<OnlineRadioStation>>>()
     private val somaFmCache = ConcurrentHashMap<String, Pair<Long, List<OnlineRadioStation>>>()
+    private val icecastDirCache = ConcurrentHashMap<String, Pair<Long, List<OnlineRadioStation>>>()
     private val iptvCache = ConcurrentHashMap<String, Pair<Long, List<IptvChannel>>>()
     private val albumTracklistCache = ConcurrentHashMap<String, Pair<Long, List<AlbumTracklistItem>>>()
 
     private val radioBrowserHosts = listOf(
-        "https://de1.api.radio-browser.info",
-        "https://nl1.api.radio-browser.info",
-        "https://at1.api.radio-browser.info",
-        "https://fr1.api.radio-browser.info",
-        "https://fi1.api.radio-browser.info",
         "https://de2.api.radio-browser.info",
+        "https://fi1.api.radio-browser.info",
+        "https://at1.api.radio-browser.info",
+        "https://de1.api.radio-browser.info",
+        "https://all.api.radio-browser.info",
+        "https://nl1.api.radio-browser.info",
+        "https://fr1.api.radio-browser.info",
         "https://us1.api.radio-browser.info",
-        "https://gb1.api.radio-browser.info",
-        "https://all.api.radio-browser.info"
+        "https://gb1.api.radio-browser.info"
     )
 
     /**
@@ -1425,23 +1426,92 @@ object BounzeOnlineService {
     }.getOrDefault(emptyList())
 
     /**
-     * Fetches comprehensive global Radio-Browser stations (racing 5 mirrors concurrently)
-     * merged with live SomaFM channels and 115+ curated flagship broadcasters.
+     * Parses the official Xiph.org Icecast Live Directory (`https://dir.xiph.org/yp.xml` — 10,000+ live streams worldwide!)
+     * so BOUNZE Radio NEVER runs dry even if a Radio-Browser mirror is rate-limited!
+     */
+    suspend fun fetchIcecastDirectory(maxStations: Int = 3500): List<OnlineRadioStation> = withContext(Dispatchers.IO) {
+        val cacheKey = "icecast_yp_v1"
+        icecastDirCache[cacheKey]?.let { (ts, cached) ->
+            if (System.currentTimeMillis() - ts < CACHE_TTL_MS && cached.isNotEmpty()) {
+                return@withContext cached.take(maxStations)
+            }
+        }
+        val xml = httpGet("https://dir.xiph.org/yp.xml", accept = "application/xml,text/xml,*/*", readTimeoutMs = 15_000)
+            ?: return@withContext emptyList()
+        val entryRegex = Regex("""<entry>(.*?)</entry>""", RegexOption.DOT_MATCHES_ALL)
+        val nameRegex = Regex("""<server_name>(.*?)</server_name>""", RegexOption.DOT_MATCHES_ALL)
+        val urlRegex = Regex("""<listen_url>(.*?)</listen_url>""", RegexOption.DOT_MATCHES_ALL)
+        val genreRegex = Regex("""<genre>(.*?)</genre>""", RegexOption.DOT_MATCHES_ALL)
+        val bitrateRegex = Regex("""<bitrate>(\d+)</bitrate>""")
+        val typeRegex = Regex("""<server_type>(.*?)</server_type>""", RegexOption.DOT_MATCHES_ALL)
+
+        fun decodeXml(s: String): String = s
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .trim()
+
+        val seenUrls = HashSet<String>(4096)
+        val out = mutableListOf<OnlineRadioStation>()
+        var idx = 0
+        for (m in entryRegex.findAll(xml)) {
+            if (out.size >= maxStations) break
+            val block = m.groupValues[1]
+            val streamUrl = decodeXml(urlRegex.find(block)?.groupValues?.getOrNull(1).orEmpty())
+            if (!streamUrl.startsWith("http") || !seenUrls.add(streamUrl)) continue
+            val name = decodeXml(nameRegex.find(block)?.groupValues?.getOrNull(1).orEmpty())
+            if (name.length < 2) continue
+            val genre = decodeXml(genreRegex.find(block)?.groupValues?.getOrNull(1).orEmpty()).ifBlank { "radio" }
+            val bitrate = bitrateRegex.find(block)?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceIn(64, 320) ?: 128
+            val mime = typeRegex.find(block)?.groupValues?.getOrNull(1).orEmpty().lowercase(Locale.US)
+            val codec = when {
+                mime.contains("aac") -> "AAC"
+                mime.contains("ogg") -> "OGG"
+                mime.contains("flac") -> "FLAC"
+                else -> "MP3"
+            }
+            out.add(
+                OnlineRadioStation(
+                    id = "ice_${idx++}_${streamUrl.hashCode()}",
+                    name = name.take(72),
+                    streamUrl = streamUrl,
+                    country = "INTL",
+                    genre = genre.take(40),
+                    bitrateKbps = bitrate,
+                    codec = codec,
+                    votes = bitrate
+                )
+            )
+        }
+        if (out.isNotEmpty()) {
+            icecastDirCache[cacheKey] = System.currentTimeMillis() to out
+        }
+        out
+    }
+
+    /**
+     * Fetches comprehensive global Radio-Browser stations (racing ALL 9 mirrors concurrently + configurable sort order)
+     * merged with live SomaFM channels, Icecast YP global directory, and 115+ curated flagship broadcasters.
+     * Unlocks 10,000+ live global stations cleanly!
      */
     suspend fun fetchLiveRadioStations(
         tag: String = "all",
         query: String = "",
         countryCode: String = "ALL",
-        limit: Int = 2500,
-        offset: Int = 0
+        limit: Int = 1000,
+        offset: Int = 0,
+        order: String = "clickcount"
     ): List<OnlineRadioStation> = withContext(Dispatchers.IO) {
         val cleanTag = tag.trim().lowercase(Locale.US)
         val cleanQuery = query.trim()
         val cleanCountry = countryCode.trim().uppercase(Locale.US)
         val safeLimit = limit.coerceIn(100, 5000)
         val safeOffset = offset.coerceAtLeast(0)
+        val safeOrder = order.trim().ifBlank { "clickcount" }
 
-        val cacheKey = "v6|$cleanTag|$cleanQuery|$cleanCountry|$safeLimit|$safeOffset"
+        val cacheKey = "v7|$cleanTag|$cleanQuery|$cleanCountry|$safeLimit|$safeOffset|$safeOrder"
         radioCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
@@ -1466,34 +1536,34 @@ object BounzeOnlineService {
         fun buildRadioUrl(host: String): String = when {
             cleanQuery.isNotBlank() && cleanCountry != "ALL" && cleanCountry.length == 2 -> {
                 val q = URLEncoder.encode(cleanQuery, "UTF-8")
-                "$host/json/stations/search?name=$q&countrycode=$cleanCountry&limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
+                "$host/json/stations/search?name=$q&countrycode=$cleanCountry&limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=$safeOrder&reverse=true"
             }
             cleanQuery.isNotBlank() -> {
                 val q = URLEncoder.encode(cleanQuery, "UTF-8")
-                "$host/json/stations/search?name=$q&limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
+                "$host/json/stations/search?name=$q&limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=$safeOrder&reverse=true"
             }
             cleanCountry != "ALL" && cleanCountry.length == 2 && cleanTag != "all" && cleanTag.isNotBlank() -> {
                 val t = URLEncoder.encode(cleanTag, "UTF-8")
-                "$host/json/stations/search?countrycode=$cleanCountry&tag=$t&limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
+                "$host/json/stations/search?countrycode=$cleanCountry&tag=$t&limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=$safeOrder&reverse=true"
             }
             cleanCountry != "ALL" && cleanCountry.length == 2 -> {
-                "$host/json/stations/bycountrycodeexact/$cleanCountry?limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
+                "$host/json/stations/bycountrycodeexact/$cleanCountry?limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=$safeOrder&reverse=true"
             }
             cleanTag == "all" || cleanTag == "global" || cleanTag.isBlank() -> {
-                "$host/json/stations/search?limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
+                "$host/json/stations/search?limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=$safeOrder&reverse=true"
             }
             else -> {
                 val t = URLEncoder.encode(cleanTag, "UTF-8")
-                "$host/json/stations/bytag/$t?limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=clickcount&reverse=true"
+                "$host/json/stations/bytag/$t?limit=$safeLimit&offset=$safeOffset&hidebroken=true&order=$safeOrder&reverse=true"
             }
         }
 
-        val (remoteWinner, somaLive) = coroutineScope {
+        val (remoteWinner, somaLive, icecastSlice) = coroutineScope {
             val rbDeferred = async(Dispatchers.IO) {
                 withTimeoutOrNull(14_000L) {
                     coroutineScope {
                         val ch = Channel<List<OnlineRadioStation>>(capacity = Channel.UNLIMITED)
-                        val jobs = radioBrowserHosts.take(5).map { host ->
+                        val jobs = radioBrowserHosts.map { host ->
                             launch(Dispatchers.IO) {
                                 val body = httpGet(buildRadioUrl(host), readTimeoutMs = 13_000) ?: return@launch
                                 val parsed = parseRadioBrowserJson(
@@ -1529,11 +1599,25 @@ object BounzeOnlineService {
                 } else emptyList()
             }
 
-            rbDeferred.await() to somaDeferred.await()
+            val iceDeferred = async(Dispatchers.IO) {
+                if (cleanCountry == "ALL") {
+                    val allIce = fetchIcecastDirectory(3500)
+                    val filtered = allIce.filter { st ->
+                        when {
+                            cleanQuery.isNotBlank() -> st.name.contains(cleanQuery, ignoreCase = true) || st.genre.contains(cleanQuery, ignoreCase = true)
+                            cleanTag == "all" || cleanTag == "global" || cleanTag.isBlank() -> true
+                            else -> st.genre.contains(cleanTag, ignoreCase = true) || st.name.contains(cleanTag, ignoreCase = true)
+                        }
+                    }
+                    filtered.drop(safeOffset / 2).take(400)
+                } else emptyList()
+            }
+
+            Triple(rbDeferred.await(), somaDeferred.await(), iceDeferred.await())
         }
 
-        if (remoteWinner.isNotEmpty() || somaLive.isNotEmpty()) {
-            val merged = (matchingCurated + somaLive + remoteWinner).distinctBy { it.streamUrl }
+        if (remoteWinner.isNotEmpty() || somaLive.isNotEmpty() || icecastSlice.isNotEmpty()) {
+            val merged = (matchingCurated + somaLive + remoteWinner + icecastSlice).distinctBy { it.streamUrl }
             radioCache[cacheKey] = System.currentTimeMillis() to merged
             return@withContext merged
         }

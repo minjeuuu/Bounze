@@ -198,10 +198,14 @@ object TriLineLyricsResolver {
             // 4. Latin foreign line -> Original -> Translation
             // 5. Filipino/Tagalog line -> Filipino -> Baybayin -> Translation
             val lineHasNonLatin = LyricsTranslator.hasNonLatinScript(orig)
+            val lineHasFilipinoWords = !lineHasNonLatin &&
+                com.example.orng.lyrics.LyricsTranslatorProEngine.isLikelyFilipino(orig)
             val lineIsPureEnglish = !lineHasNonLatin &&
+                !lineHasFilipinoWords &&
                 (LyricsMultilingualBrain.isDefinitelyEnglishLine(orig) || LyricsTranslator.isPureEnglishLine(orig))
 
             val effectiveLineRule: LyricDisplayRule = when {
+                lineHasFilipinoWords -> LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
                 lineIsPureEnglish && targetIsEnglish -> LyricDisplayRule.ENGLISH_ONLY
                 lineHasNonLatin -> LyricDisplayRule.NON_LATIN_TRILINE
                 songRule == LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
@@ -259,10 +263,14 @@ object TriLineLyricsResolver {
                 }
 
                 LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> {
-                    val bayCandidate = atomicL2
-                        .ifBlank { pronFromCache }
-                        .ifBlank { LyricsTranslator.toBaybayin(orig) }
-                    resolvedL2 = bayCandidate
+                    val cachedBay = atomicL2.ifBlank { pronFromCache }
+                    // Guarantee ZERO unconverted Latin words (like "at", "dahil", etc.) ever slip through stale caches!
+                    val hasUnconvertedLatin = cachedBay.any { it in 'a'..'z' || it in 'A'..'Z' }
+                    resolvedL2 = if (cachedBay.isBlank() || hasUnconvertedLatin) {
+                        LyricsTranslator.toBaybayin(orig)
+                    } else {
+                        cachedBay
+                    }
                     resolvedL3 = atomicL3
                 }
             }

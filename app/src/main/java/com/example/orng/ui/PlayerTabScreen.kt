@@ -501,24 +501,61 @@ fun PlayerTabScreen(
     val safeLrcText = effectiveLyricsEntity?.lrcText.orEmpty()
     val safeTransText = effectiveLyricsEntity?.translationText.orEmpty()
 
+    // Live Video Playback Position & Persistent Video Session (keeps Video playing while viewing FULL Lyrics screen!)
+    var videoLivePosMs by remember(safeTrackId) { mutableLongStateOf(playback.positionMs.coerceAtLeast(0L)) }
+    var videoIsLivePlaying by remember(safeTrackId) { mutableStateOf(false) }
+    var showVideoLyricsPanel by remember(safeTrackId) { mutableStateOf(true) }
+    var videoSessionActive by remember(safeTrackId) { mutableStateOf(false) }
+    var activeVideoIdForLyrics by remember(safeTrackId) { mutableStateOf<String?>(null) }
+    var videoAlignedLyrics by remember(safeTrackId, safeLrcText, activeVideoIdForLyrics) {
+        mutableStateOf<com.example.orng.lyrics.YouTubeVideoTimedLyricsAligner.VideoAlignedLyricsResult?>(null)
+    }
+
+    // Music Video Lyric Aligner (Eurovision / JESC / Official MVs with custom intros, skits & cuts!):
+    // Anchors studio LRC + 3-line translations onto the EXACT YouTube Music Video timeline!
+    LaunchedEffect(videoSessionActive, activeVideoIdForLyrics, safeLrcText, safeTransText, pronunciationLrc) {
+        val vid = activeVideoIdForLyrics
+        if (!videoSessionActive || vid.isNullOrBlank()) return@LaunchedEffect
+        val aligned = com.example.orng.lyrics.YouTubeVideoTimedLyricsAligner.alignForMusicVideo(
+            videoId = vid,
+            studioLrc = safeLrcText,
+            studioTranslationLrc = safeTransText,
+            studioPronunciationLrc = pronunciationLrc,
+            studioTrackDurationMs = playback.durationMs
+        )
+        if (aligned != null) {
+            videoAlignedLyrics = aligned
+        }
+    }
+
+    val activeDisplayLrcText = if (videoSessionActive && videoAlignedLyrics != null) {
+        videoAlignedLyrics!!.alignedLrc
+    } else safeLrcText
+    val activeDisplayTransText = if (videoSessionActive && videoAlignedLyrics != null && videoAlignedLyrics!!.alignedTranslationLrc.isNotBlank()) {
+        videoAlignedLyrics!!.alignedTranslationLrc
+    } else safeTransText
+    val activeDisplayPronText = if (videoSessionActive && videoAlignedLyrics != null && videoAlignedLyrics!!.alignedPronunciationLrc.isNotBlank()) {
+        videoAlignedLyrics!!.alignedPronunciationLrc
+    } else pronunciationLrc
+
     // Unified 3-Line Resolver (handles atomic `Line2 ||| Line3` + fallback pronunciation/Baybayin)
     val targetLangCode = settings.lyricsTranslationTargetLang.ifBlank { "en" }
     val trackLanguageContext = remember(safeTrackId, isRadioStream, liveRadioLyrics.songTitle, liveRadioLyrics.songArtist) {
         buildPlayerTrackLangContext(track, isRadioStream, liveRadioLyrics)
     }
     val triLineBundle = remember(
-        safeLrcText,
-        safeTransText,
+        activeDisplayLrcText,
+        activeDisplayTransText,
+        activeDisplayPronText,
         liveRadioLyrics.pronunciationText,
-        pronunciationLrc,
         targetLangCode,
         playback.durationMs,
         trackLanguageContext
     ) {
         TriLineLyricsResolver.buildBundle(
-            lrcText = safeLrcText,
-            translationLrc = safeTransText,
-            pronunciationLrc = pronunciationLrc.ifBlank { if (isRadioStream) liveRadioLyrics.pronunciationText else "" },
+            lrcText = activeDisplayLrcText,
+            translationLrc = activeDisplayTransText,
+            pronunciationLrc = activeDisplayPronText.ifBlank { if (isRadioStream) liveRadioLyrics.pronunciationText else "" },
             targetLangCode = targetLangCode,
             trackDurationMs = playback.durationMs,
             trackContext = trackLanguageContext
@@ -615,11 +652,6 @@ fun PlayerTabScreen(
     var radioLiveClockMs by remember(safeTrackId, safeLrcText) { mutableLongStateOf(0L) }
     var radioLockedByAudio by remember(safeTrackId, safeLrcText) { mutableStateOf(isRadioStream && liveRadioLyrics.isAudioLocked) }
 
-    // Live Video Playback Position & Persistent Video Session (keeps Video playing while viewing FULL Lyrics screen!)
-    var videoLivePosMs by remember(safeTrackId) { mutableLongStateOf(playback.positionMs.coerceAtLeast(0L)) }
-    var videoIsLivePlaying by remember(safeTrackId) { mutableStateOf(false) }
-    var showVideoLyricsPanel by remember(safeTrackId) { mutableStateOf(true) }
-    var videoSessionActive by remember(safeTrackId) { mutableStateOf(false) }
     LaunchedEffect(mode) {
         if (mode == "VIDEO") {
             videoSessionActive = true
@@ -746,7 +778,7 @@ fun PlayerTabScreen(
             playerActiveLinePlan = plan
             playerVocalSnap = snap
             if (!isRadioStream) {
-                val singleOff = snap.recommendedGlobalOffsetMs.coerceIn(-15_000L, 15_000L)
+                val singleOff = snap.recommendedGlobalOffsetMs.coerceIn(-320L, 320L)
                 if (singleOff != playerAutoVocalOffsetMs) {
                     playerAutoVocalOffsetMs = singleOff
                 }
@@ -1236,6 +1268,11 @@ fun PlayerTabScreen(
                         onPositionUpdate = { vPos, vPlaying ->
                             videoLivePosMs = vPos
                             videoIsLivePlaying = vPlaying
+                        },
+                        onResolvedVideoId = { vid ->
+                            if (vid != activeVideoIdForLyrics) {
+                                activeVideoIdForLyrics = vid
+                            }
                         }
                     )
 
@@ -1500,12 +1537,23 @@ fun PlayerTabScreen(
                                 animationSpec = spring(dampingRatio = 0.55f, stiffness = 320f),
                                 label = "np_mascot_stereo_tilt"
                             )
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier.bouncyClick {
-                                    onTriggerSlapStamp(BounzyMusicReactor.reactionCallout(reactiveMood), Color(0xFFCCFF00))
+                            var mascotTapKick by remember { mutableStateOf(0) }
+                            val tapPopScale by animateFloatAsState(
+                                targetValue = if (mascotTapKick % 2 == 1) 1.18f else 1f,
+                                animationSpec = spring(dampingRatio = 0.35f, stiffness = 460f),
+                                label = "np_mascot_tap_pop"
+                            )
+                            LaunchedEffect(mascotTapKick) {
+                                if (mascotTapKick % 2 == 1) {
+                                    delay(220L)
+                                    mascotTapKick++
                                 }
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .bouncyClick { mascotTapKick++ }
                             ) {
                                 BounzeMascotCanvas(
                                     mood = reactiveMood,
@@ -1514,28 +1562,12 @@ fun PlayerTabScreen(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .graphicsLayer {
-                                            scaleX = liveScale
-                                            scaleY = liveScale
+                                            val totalScale = (liveScale * tapPopScale).coerceIn(0.95f, 1.32f)
+                                            scaleX = totalScale
+                                            scaleY = totalScale
                                             rotationZ = liveTilt
                                         }
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(Color(0xFF111111))
-                                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                                ) {
-                                    Text(
-                                        text = BounzyMusicReactor.reactionCallout(reactiveMood),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = tokens.monoFont,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 6.5.sp
-                                        ),
-                                        color = Color(0xFFCCFF00),
-                                        maxLines = 1
-                                    )
-                                }
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -4148,7 +4180,8 @@ private fun PlayerPersistentVideoSlot(
     onOpenVideoMode: () -> Unit,
     onCloseVideo: () -> Unit,
     onDownloadVideoById: (String) -> Unit,
-    onPositionUpdate: (Long, Boolean) -> Unit
+    onPositionUpdate: (Long, Boolean) -> Unit,
+    onResolvedVideoId: (String?) -> Unit = {}
 ) {
     val tokens = LocalOrngTokens.current
     var showMiniVideoInLyrics by remember { mutableStateOf(false) }
@@ -4165,7 +4198,11 @@ private fun PlayerPersistentVideoSlot(
 
     LaunchedEffect(trackId, keepVideoAlive) {
         val t = track ?: return@LaunchedEffect
-        if (!keepVideoAlive) return@LaunchedEffect
+        LaunchedEffect(resolvedOfficialVideoId) {
+        onResolvedVideoId(resolvedOfficialVideoId)
+    }
+
+    if (!keepVideoAlive) return@LaunchedEffect
         if ((t.album.equals("Music Video", ignoreCase = true) || t.genre.equals("Music Video", ignoreCase = true)) && !baseAudioVid.isNullOrBlank()) {
             resolvedOfficialVideoId = baseAudioVid
             return@LaunchedEffect
@@ -4189,6 +4226,10 @@ private fun PlayerPersistentVideoSlot(
         }
         resolvedOfficialVideoId = foundMvId ?: baseAudioVid
         resolvingOfficialMv = false
+    }
+
+    LaunchedEffect(resolvedOfficialVideoId) {
+        onResolvedVideoId(resolvedOfficialVideoId)
     }
 
     if (!keepVideoAlive) return
@@ -4306,7 +4347,10 @@ private fun PlayerPersistentVideoSlot(
                     BounzeMascotLoader(label = "FINDING OFFICIAL MUSIC VIDEO...")
                 }
             } else {
-                AdFreeYouTubeVideoStage(
+        val isExplicitMvTrack = track?.let {
+            it.album.equals("Music Video", ignoreCase = true) || it.genre.equals("Music Video", ignoreCase = true)
+        } == true
+        AdFreeYouTubeVideoStage(
                     videoId = resolvedVid,
                     directVideoUrl = if (resolvedVid.isNullOrBlank()) {
                         trackUri?.takeIf {
@@ -4323,7 +4367,7 @@ private fun PlayerPersistentVideoSlot(
                     },
                     onDownloadVideo = onDownloadVideoById,
                     onPositionUpdate = onPositionUpdate,
-                    preferExactVideoId = !resolvedVid.isNullOrBlank(),
+                    preferExactVideoId = !resolvedVid.isNullOrBlank() && (isExplicitMvTrack || resolvedVid != baseAudioVid),
                     modifier = when {
                         isHiddenBackgroundVideo -> Modifier.size(1.dp)
                         isMiniDocked -> Modifier.fillMaxWidth().height(132.dp)

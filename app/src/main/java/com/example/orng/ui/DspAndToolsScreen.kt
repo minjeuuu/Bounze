@@ -819,29 +819,21 @@ fun DspAndToolsScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                BounzeMascotCanvas(
-                                                    mood = if (playback.pomodoroRunning) BounzyMood.BUBBLE_CHILL else BounzyMood.STAR_GAZER,
-                                                    accentColor = if (playback.pomodoroRunning) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
-                                                    secondaryColor = Color(0xFFFF9DE2),
-                                                    modifier = Modifier.size(46.dp)
+                                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                Text(
+                                                    text = if (playback.pomodoroRunning) "DEEP FOCUS LIVE" else "STUDY & FOCUS TIMER",
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                                    color = tokens.palette.ink,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
-                                                Column {
-                                                    Text(
-                                                        text = if (playback.pomodoroRunning) "DEEP FOCUS LIVE" else "STUDY & FOCUS TIMER",
-                                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                                        color = tokens.palette.ink
-                                                    )
-                                                    Text(
-                                                        text = "Streak: ${playback.pomodoroSessionsCompleted} completed sessions",
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                                                        color = tokens.palette.inkMuted
-                                                    )
-                                                }
+                                                Text(
+                                                    text = "Streak: ${playback.pomodoroSessionsCompleted} completed sessions",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                                    color = tokens.palette.inkMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
                                             OrngPillBadge(
                                                 text = if (playback.pomodoroRunning) "● LIVE" else "READY",
@@ -850,13 +842,22 @@ fun DspAndToolsScreen(
                                             )
                                         }
 
-                                        // Circular Neo-Brutal Desk Clock Dial
+                                        // Circular Neo-Brutal Desk Clock Dial + Dedicated Focus Buddy Mascot
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(vertical = 4.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
+                                            BounzeMascotCanvas(
+                                                mood = if (playback.pomodoroRunning) BounzyMood.COFFEE_MORNING_VIBE else BounzyMood.STAR_GAZER,
+                                                accentColor = if (playback.pomodoroRunning) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
+                                                secondaryColor = Color(0xFFFF9DE2),
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(end = 6.dp, bottom = 2.dp)
+                                                    .size(54.dp)
+                                            )
                                             Box(
                                                 modifier = Modifier.size(184.dp),
                                                 contentAlignment = Alignment.Center

@@ -1306,7 +1306,7 @@ private fun LiveWebRadioScreen(
                 tag = tag,
                 query = query,
                 countryCode = countryCode,
-                limit = 300,
+                limit = 1000,
                 offset = 0
             )
             isLoading = false
@@ -1317,9 +1317,9 @@ private fun LiveWebRadioScreen(
         scope.launch {
             isLoading = true
             apiOffset = 0
-            visibleCount = 60
+            visibleCount = 80
             remoteExhausted = false
-            stations = BounzeOnlineService.fetchTopVotedRadioStations(limit = 300)
+            stations = BounzeOnlineService.fetchTopVotedRadioStations(limit = 1000)
             isLoading = false
         }
     }
@@ -1329,54 +1329,67 @@ private fun LiveWebRadioScreen(
         scope.launch {
             isLoadingMore = true
             val existingUrls = stations.map { it.streamUrl }.toHashSet()
-            val pageStep = 300
+            val pageStep = 1000
             val nextOffset = apiOffset + pageStep
+            val sortOrders = listOf("clickcount", "votes", "clicktrend", "bitrate", "name")
+            val pageIdx = (nextOffset / pageStep).coerceAtLeast(1)
+            val chosenOrder = sortOrders[pageIdx % sortOrders.size]
+
             var fetched = BounzeOnlineService.fetchLiveRadioStations(
                 tag = selectedGenre,
                 query = searchQuery,
                 countryCode = selectedCountry.code,
                 limit = pageStep,
-                offset = nextOffset
+                offset = nextOffset,
+                order = chosenOrder
             ).filter { it.streamUrl !in existingUrls }
 
-            // Fallback expansion if this narrow filter/country reached its end or timed out:
-            // pull broader matching stations from Top Voted / SomaFM / global directory!
-            if (fetched.isEmpty()) {
-                val fallbackPool = buildList {
-                    if (selectedCountry.code != "ALL" && selectedGenre != "all") {
-                        addAll(
-                            BounzeOnlineService.fetchLiveRadioStations(
-                                tag = "all",
-                                query = "",
-                                countryCode = selectedCountry.code,
-                                limit = 300,
-                                offset = apiOffset
-                            )
-                        )
-                    }
-                    addAll(BounzeOnlineService.fetchTopVotedRadioStations(limit = 500))
-                    addAll(BounzeOnlineService.fetchSomaFmDirectory())
+            // Multi-wave global expansion (Radio-Browser rotating orders + Icecast 10,000+ directory + global genres)
+            // so Radio scales smoothly into thousands of real live stations instead of capping at ~465!
+            if (fetched.size < 120) {
+                val extraWaves = buildList {
+                    addAll(fetched)
                     addAll(
                         BounzeOnlineService.fetchLiveRadioStations(
                             tag = "all",
                             query = "",
-                            countryCode = "ALL",
-                            limit = 300,
-                            offset = nextOffset
+                            countryCode = if (selectedCountry.code != "ALL") selectedCountry.code else "ALL",
+                            limit = 1000,
+                            offset = nextOffset,
+                            order = sortOrders[(pageIdx + 1) % sortOrders.size]
                         )
                     )
+                    addAll(
+                        BounzeOnlineService.fetchIcecastDirectory(3500)
+                            .drop((pageIdx * 400).coerceAtMost(3000))
+                            .take(600)
+                    )
+                    if (selectedCountry.code == "ALL") {
+                        val globalWaveTags = listOf("pop", "rock", "jazz", "electronic", "hiphop", "classical", "news", "chill", "hits", "dance", "lofi", "indie", "ambient", "rnb", "metal", "latin", "kpop", "country", "soul", "house")
+                        val waveTag = globalWaveTags[pageIdx % globalWaveTags.size]
+                        addAll(
+                            BounzeOnlineService.fetchLiveRadioStations(
+                                tag = waveTag,
+                                query = "",
+                                countryCode = "ALL",
+                                limit = 800,
+                                offset = 0,
+                                order = "votes"
+                            )
+                        )
+                    }
                 }.distinctBy { it.streamUrl }.filter { it.streamUrl !in existingUrls }
-                fetched = fallbackPool.take(200)
+                fetched = extraWaves.take(1000)
             }
 
             if (fetched.isNotEmpty()) {
                 apiOffset = nextOffset
                 stations = (stations + fetched).distinctBy { it.streamUrl }
-                visibleCount += 80
-                onShowToast("Loaded +${fetched.size} more stations (${stations.size} total)")
+                visibleCount += 120
+                onShowToast("Loaded +${fetched.size} more stations (${stations.size} live total)")
             } else {
                 remoteExhausted = true
-                onShowToast("All ${stations.size} stations loaded!")
+                onShowToast("All ${stations.size} live stations loaded!")
             }
             isLoadingMore = false
         }

@@ -631,16 +631,24 @@ object YouTubeCatalogService {
         val officialName = baseDetails?.artist?.name?.takeIf { it.isNotBlank() } ?: artist.name
         val normArtist = normalizeText(officialName)
 
+        fun isExactArtistNameMatch(candidateArtist: String): Boolean {
+            if (normArtist.isBlank()) return true
+            val cleaned = candidateArtist
+                .replace(" - Topic", "", ignoreCase = true)
+                .replace("VEVO", "", ignoreCase = true)
+            val normFull = normalizeText(cleaned)
+            if (normFull == normArtist) return true
+            // Split multi-artist credits cleanly ("Artist A, Artist B", "Artist A & Artist B", "Artist A feat. Artist B")
+            val parts = cleaned
+                .split(Regex("""\s*(?:,|&|•|·|/|\bx\b|\bfeat\.?\b|\bft\.?\b|\bwith\b)\s*""", RegexOption.IGNORE_CASE))
+                .map { normalizeText(it) }
+                .filter { it.isNotBlank() }
+            return parts.any { it == normArtist }
+        }
+
         fun matchesArtistStrictly(item: YtMusicItem): Boolean {
             if (isNoiseVideo(item.title, item.artist, item.durationSec, officialName)) return false
-            if (normArtist.isBlank()) return true
-            val na = normalizeText(item.artist)
-            val nt = normalizeText(item.title)
-            val artistTokens = normArtist.split(' ').filter { it.length >= 2 }
-            return na.contains(normArtist) ||
-                (normArtist.contains(na) && na.length >= 3) ||
-                nt.contains(normArtist) ||
-                (artistTokens.isNotEmpty() && artistTokens.all { tok -> na.contains(tok) })
+            return isExactArtistNameMatch(item.artist)
         }
 
         val finalDetails = coroutineScope {
@@ -677,10 +685,9 @@ object YouTubeCatalogService {
                     fetchAllReleasesFromBrowseEndpoint(ep, defaultArtist = officialName, defaultType = "Album", maxReleases = 1000)
                 } else emptyList()
 
-                val extraSearch = if (fromBrowse.isEmpty() && baseDetails?.albums.orEmpty().size < 3) {
-                    searchAlbums(officialName, maxItems = 40).filter { alb ->
-                        val na = normalizeText(alb.artist)
-                        normArtist.isBlank() || na.contains(normArtist) || normArtist.contains(na)
+                val extraSearch = if (fromBrowse.isEmpty() && baseDetails?.albums.orEmpty().isEmpty()) {
+                    searchAlbums(officialName, maxItems = 30).filter { alb ->
+                        isExactArtistNameMatch(alb.artist)
                     }
                 } else emptyList()
 
@@ -741,84 +748,109 @@ object YouTubeCatalogService {
                 title.replace(Regex("""\s*[\(\[](?:deluxe|remaster(?:ed)?|expanded|special|edition|explicit|clean|bonus|anniversary)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE), "")
                     .replace(Regex("""\s*-\s*(Single|EP)$""", RegexOption.IGNORE_CASE), "")
             )
-            // Strict Spotify/YouTube-Music-grade Album vs Single/EP Classifier:
-            // Ensures Full Albums go strictly into Albums, and Singles / EPs / Mini Albums / OST Singles go strictly into Singles & EPs!
-            fun isStrictSingleOrEp(rel: YtAlbumItem): Boolean {
-                val rt = rel.releaseType.lowercase(Locale.US)
-                val tLow = rel.title.lowercase(Locale.US)
-                if (rt == "single" || rt == "ep") return true
-                if (tLow.contains(" - single") || tLow.contains(" - ep") ||
-                    Regex("""\b(single album|mini[- ]?album|digital single|maxi[- ]?single|1st single|2nd single|3rd single|ep)\b""").containsMatchIn(tLow)
-                ) return true
-                if (rel.trackCountHint in 1..6) return true
-                return false
-            }
 
-            // Build exact full-date (YYYY-MM-DD) & trackCount lookup from verified Deezer/iTunes entity catalog
-            // so even YouTube Music releases in the SAME year sort strictly Newest -> Oldest down to exact day!
+            // Harvest album tracklists FIRST so we know the REAL exact track count of every release
+            // before deciding Album (7+ tracks) vs EP (4-6 tracks) vs Single (1-3 tracks)!
+            val harvestedByBrowseId = mutableMapOf<String, List<YtMusicItem>>()
+            if (ytAlbums.isNotEmpty() || ytSingles.isNotEmpty()) {
+                val harvestReleases = (ytAlbums.filter { it.browseId.startsWith("MPREb_") }.take(40) +
+                    ytSingles.filter { it.browseId.startsWith("MPREb_") }.take(35))
+                    .distinctBy { it.browseId }
+                harvestReleases.chunked(8).forEach { batch ->
+                    batch.map { rel ->
+                        async {
+                            rel.browseId to runCatching { fetchAlbumTracksOnly(rel) }.getOrDefault(emptyList())
+                        }
+                    }.forEach { def ->
+                        val (bid, trks) = def.await()
+                        if (trks.isNotEmpty()) harvestedByBrowseId[bid] = trks
+                    }
+                }
+            }
+            val albumHarvestedSongs = harvestedByBrowseId.values.flatten()
+
+            // Build exact full-date (YYYY-MM-DD) & trackCount lookup from Deezer/iTunes ONLY to enrich
+            // metadata of releases ALREADY confirmed on this artist's verified YouTube channel!
             val dateAndCountMeta = (dzAlbums + dzSingles)
                 .associateBy { baseReleaseKey(it.title) }
 
-            fun enrichWithExactDate(item: YtAlbumItem): YtAlbumItem {
+            fun enrichWithExactDateAndCount(item: YtAlbumItem): YtAlbumItem {
                 val meta = dateAndCountMeta[baseReleaseKey(item.title)]
                 val iso = item.releaseDateIso.ifBlank { meta?.releaseDateIso.orEmpty() }
                     .ifBlank { item.year.take(4).takeIf { it.length == 4 }?.let { "$it-00-00" }.orEmpty() }
                 val yr = item.year.ifBlank { iso.take(4) }
-                val tc = if (item.trackCountHint > 0) item.trackCountHint else (meta?.trackCountHint ?: 0)
+                val harvestedCount = harvestedByBrowseId[item.browseId]?.size ?: 0
+                val tc = maxOf(item.trackCountHint, harvestedCount, meta?.trackCountHint ?: 0)
                 return item.copy(year = yr, trackCountHint = tc, releaseDateIso = iso)
             }
 
-            // Combine YT + Entity-locked Deezer/iTunes releases, deduplicate cleanly, and enforce strict Album vs Single/EP buckets!
+            // ENTITY-LOCKED DISCOGRAPHY:
+            // Strictly trust ONLY the artist's verified YouTube Music UC channel discography (`ytAlbums` + `ytSingles`)
+            // so namesake artists with identical names NEVER contaminate this artist's catalog!
+            // Only fall back to Deezer releases if YT returned zero releases AND Deezer overlapped with a known seed track.
+            val ytHasVerifiedDiscog = ytAlbums.isNotEmpty() || ytSingles.isNotEmpty()
+            val ytKeys = (ytAlbums + ytSingles).mapTo(mutableSetOf()) { baseReleaseKey(it.title) }
+            val dzCrossVerified = !ytHasVerifiedDiscog &&
+                seedReleaseTitles.isNotEmpty() &&
+                (dzAlbums + dzSingles).any { rel ->
+                    val k = baseReleaseKey(rel.title)
+                    k.length >= 3 && seedReleaseTitles.any { st -> st == k }
+                }
+
             val combinedReleases = buildList {
                 val seenKeys = mutableSetOf<String>()
-                fun addIfNew(rawItem: YtAlbumItem) {
-                    val item = enrichWithExactDate(rawItem)
+                fun addIfNew(rawItem: YtAlbumItem, fromYtAlbumsShelf: Boolean) {
+                    val item = enrichWithExactDateAndCount(rawItem)
                     val key = baseReleaseKey(item.title)
                     if (key.isBlank()) return
-                    if (seenKeys.add(key)) add(item)
+                    if (!seenKeys.add(key)) return
+
+                    // Strict music-industry Album vs EP vs Single classification by REAL track count:
+                    // - Single: 1–3 tracks (or explicit Single with ≤3 tracks)
+                    // - EP: 4–6 tracks (or explicit EP / Mini-Album with ≤6 tracks)
+                    // - Album: 7+ tracks (or from YT Albums shelf when track count unavailable and not labeled EP/Single)
+                    val tLow = item.title.lowercase(Locale.US)
+                    val rtLow = item.releaseType.lowercase(Locale.US)
+                    val explicitEp = rtLow == "ep" ||
+                        tLow.contains(" - ep") ||
+                        Regex("""\b(mini[- ]?album|ep)\b""").containsMatchIn(tLow)
+                    val explicitSingle = rtLow == "single" ||
+                        tLow.contains(" - single") ||
+                        Regex("""\b(digital single|maxi[- ]?single|1st single|2nd single|3rd single|single album)\b""").containsMatchIn(tLow)
+
+                    val classifiedType = when {
+                        item.trackCountHint >= 7 -> "Album"
+                        item.trackCountHint in 4..6 -> "EP"
+                        item.trackCountHint in 1..3 -> "Single"
+                        explicitEp -> "EP"
+                        explicitSingle -> "Single"
+                        fromYtAlbumsShelf -> "Album"
+                        else -> "Single"
+                    }
+                    add(item.copy(releaseType = classifiedType))
                 }
-                ytAlbums.forEach(::addIfNew)
-                ytSingles.forEach(::addIfNew)
-                dzAlbums.forEach(::addIfNew)
-                dzSingles.forEach(::addIfNew)
+                ytAlbums.forEach { addIfNew(it, fromYtAlbumsShelf = true) }
+                ytSingles.forEach { addIfNew(it, fromYtAlbumsShelf = false) }
+                if (dzCrossVerified) {
+                    dzAlbums.forEach { addIfNew(it, fromYtAlbumsShelf = true) }
+                    dzSingles.forEach { addIfNew(it, fromYtAlbumsShelf = false) }
+                }
             }
             val newestFirstComparator = compareByDescending<YtAlbumItem> { it.releaseDateIso.ifBlank { "${it.year.padStart(4, '0')}-00-00" } }
                 .thenByDescending { it.year.toIntOrNull() ?: 0 }
                 .thenByDescending { it.trackCountHint }
 
             val allAlbums = combinedReleases
-                .filterNot(::isStrictSingleOrEp)
-                .map { if (it.releaseType.equals("Single", true) || it.releaseType.equals("EP", true)) it.copy(releaseType = "Album") else it }
+                .filter { it.releaseType.equals("Album", ignoreCase = true) }
                 .sortedWith(newestFirstComparator)
             val allSingles = combinedReleases
-                .filter(::isStrictSingleOrEp)
-                .map {
-                    val cleanType = when {
-                        it.title.contains("ep", true) || it.title.contains("mini", true) || it.trackCountHint in 4..6 -> "EP"
-                        else -> "Single"
-                    }
-                    it.copy(releaseType = cleanType)
-                }
+                .filter { it.releaseType.equals("EP", ignoreCase = true) || it.releaseType.equals("Single", ignoreCase = true) }
                 .sortedWith(newestFirstComparator)
             val allVideos = fullVideosDef.await()
             val (enrichedBio, deezerPortraitXl) = bioAndPortraitDef.await()
 
-            // Break the YouTube Music VLOLAK5uy_ ~100-song ceiling using lightweight single-POST
-            // album track fetches across BOTH albums & singles for complete Spotify-grade song coverage!
-            val albumHarvestedSongs = if (expandedSongs.size <= 220 && (ytAlbums.isNotEmpty() || ytSingles.isNotEmpty())) {
-                val harvestReleases = (ytAlbums.filter { it.browseId.startsWith("MPREb_") }.take(40) +
-                    ytSingles.filter { it.browseId.startsWith("MPREb_") }.take(35))
-                    .distinctBy { it.browseId }
-                harvestReleases.chunked(8).flatMap { batch ->
-                    batch.map { rel ->
-                        async {
-                            runCatching { fetchAlbumTracksOnly(rel) }.getOrDefault(emptyList())
-                        }
-                    }.flatMap { it.await() }
-                }
-            } else emptyList()
-
             val mergedTopTracks = (baseDetails?.topTracks.orEmpty() + expandedSongs)
+                .filter { track -> track.videoId.isNotBlank() && (expandedSongs.isNotEmpty() || matchesArtistStrictly(track)) }
                 .distinctBy { it.videoId }
                 .take(50)
             val primaryIds = expandedSongs.mapTo(mutableSetOf()) { it.videoId }
@@ -826,6 +858,10 @@ object YouTubeCatalogService {
             val mergedAllSongs = (baseDetails?.topTracks.orEmpty() + expandedSongs + albumHarvestedSongs)
                 .distinctBy { it.videoId }
                 .filter { track ->
+                    val belongsToArtist = track.videoId in primaryIds ||
+                        track.videoId in baseDetails?.topTracks.orEmpty().map { it.videoId } ||
+                        isExactArtistNameMatch(track.artist)
+                    if (!belongsToArtist) return@filter false
                     val tk = "${normalizeText(track.title)}|${track.durationSec / 10L}"
                     seenTitleKeys.add(tk) || track.videoId in primaryIds
                 }
@@ -2862,8 +2898,16 @@ fun StreamArtistDetailScreen(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val epCount = singles.count { it.releaseType.equals("EP", ignoreCase = true) }
+                                val pureSingleCount = singles.size - epCount
                                 Text(
-                                    text = "${allSongs.size} SONGS · ${albums.size} ALBUMS · ${singles.size} SINGLES · ${videos.size} VIDEOS",
+                                    text = buildString {
+                                        append("${allSongs.size} SONGS")
+                                        append(" · ${albums.size} ALBUMS")
+                                        if (epCount > 0) append(" · $epCount EPs")
+                                        append(" · $pureSingleCount SINGLES")
+                                        append(" · ${videos.size} VIDEOS")
+                                    },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.monoFont,
                                         fontSize = 9.5.sp
@@ -3191,7 +3235,10 @@ fun StreamArtistDetailScreen(
                         }
                     }
 
-                    if (singles.isNotEmpty()) {
+                    val pureEps = singles.filter { it.releaseType.equals("EP", ignoreCase = true) }
+                    val pureSingles = singles.filterNot { it.releaseType.equals("EP", ignoreCase = true) }
+
+                    if (pureEps.isNotEmpty()) {
                         item {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -3199,7 +3246,50 @@ fun StreamArtistDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "SINGLES & EPS (${singles.size})",
+                                    text = "EPs & MINI-ALBUMS (${pureEps.size})",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFC7B8FF))
+                                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                        .clickable { activeTab = ArtistProfileTab.DISCOGRAPHY }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "SEE ALL ▸",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = Color(0xFF111111)
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(pureEps, key = { "art_ep_${it.browseId}_${it.title}_${it.year}" }) { ep ->
+                                    CatalogAlbumCard(album = ep, onClick = { onOpenAlbum(ep) })
+                                }
+                            }
+                        }
+                    }
+
+                    if (pureSingles.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "SINGLES (${pureSingles.size})",
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black
@@ -3227,7 +3317,7 @@ fun StreamArtistDetailScreen(
                         }
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(singles, key = { "art_sng_${it.browseId}_${it.title}_${it.year}" }) { single ->
+                                items(pureSingles, key = { "art_sng_${it.browseId}_${it.title}_${it.year}" }) { single ->
                                     CatalogAlbumCard(album = single, onClick = { onOpenAlbum(single) })
                                 }
                             }
@@ -3560,20 +3650,20 @@ private fun CatalogAlbumGridCard(
 @Composable
 fun CatalogAlbumCard(
     album: YtAlbumItem,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(150.dp)
 ) {
     val tokens = LocalOrngTokens.current
     val coverUrl = remember(album.thumbnailUrl) {
         YouTubeCatalogService.upgradeArtworkUrl(album.thumbnailUrl, 500)
     }
     Column(
-        modifier = Modifier
-            .width(146.dp)
-            .clip(RoundedCornerShape(12.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
             .background(tokens.palette.surface2)
-            .border(2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+            .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(8.dp),
+            .padding(9.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         AsyncImage(
@@ -3583,9 +3673,9 @@ fun CatalogAlbumCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(9.dp))
                 .background(Color(0xFF14151C))
-                .border(1.5.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
+                .border(1.6.dp, tokens.palette.ink, RoundedCornerShape(9.dp))
         )
         Text(
             text = album.title,
@@ -3596,9 +3686,10 @@ fun CatalogAlbumCard(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = if (album.year.isNotBlank()) "${album.releaseType} · ${album.year}" else album.artist,
+            text = if (album.year.isNotBlank()) "${album.releaseType} · ${album.year}" else album.artist.ifBlank { album.releaseType },
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.5.sp),
             color = tokens.palette.inkMuted,
+            minLines = 1,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -3608,29 +3699,29 @@ fun CatalogAlbumCard(
 @Composable
 fun CatalogArtistChipCard(
     artist: YtArtistItem,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(126.dp)
 ) {
     val tokens = LocalOrngTokens.current
     val avatarUrl = remember(artist.thumbnailUrl) {
         YouTubeCatalogService.upgradeArtworkUrl(artist.thumbnailUrl, 480, portraitFocus = true)
     }
     Column(
-        modifier = Modifier
-            .width(118.dp)
+        modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(tokens.palette.surface2)
-            .border(2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
+            .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(10.dp),
+            .padding(horizontal = 10.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(68.dp)
+                .size(72.dp)
                 .clip(CircleShape)
                 .background(Color(0xFF14151C))
-                .border(2.dp, tokens.palette.ink, CircleShape),
+                .border(2.2.dp, tokens.palette.ink, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             if (avatarUrl.isNotBlank()) {
@@ -3648,9 +3739,21 @@ fun CatalogArtistChipCard(
             text = artist.name,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
             color = tokens.palette.ink,
+            minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
+        )
+        Text(
+            text = "ARTIST",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = tokens.monoFont,
+                fontWeight = FontWeight.Black,
+                fontSize = 8.5.sp,
+                letterSpacing = 0.8.sp
+            ),
+            color = tokens.palette.inkMuted,
+            maxLines = 1
         )
     }
 }

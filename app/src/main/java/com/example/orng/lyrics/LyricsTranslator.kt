@@ -3886,7 +3886,7 @@ object LyricsTranslator {
                     translateSingleLine(entry.englishGloss, "en", targetLang).ifBlank { entry.englishGloss }
                 }
                 line3Parts.add(tr)
-            } else if (isPureEnglishLine(seg)) {
+            } else if (!isFilipinoLanguage(songDefaultLang) && isPureEnglishLine(seg)) {
                 line2Parts.add(seg)
                 val tr = if (targetLang.equals("en", ignoreCase = true)) {
                     seg
@@ -3895,7 +3895,13 @@ object LyricsTranslator {
                 }
                 line3Parts.add(tr)
             } else {
-                val segLang = detectSingleLineLanguage(seg, songDefaultLang)
+                val segLang = if (isFilipinoLanguage(songDefaultLang) &&
+                    (LyricsTranslatorProEngine.isLikelyFilipino(seg) || seg.trim().equals("at", ignoreCase = true))
+                ) {
+                    "tl"
+                } else {
+                    detectSingleLineLanguage(seg, songDefaultLang)
+                }
                 val sec = when {
                     hasNonLatinScript(seg) -> {
                         hasAnySecondary = true
@@ -4394,7 +4400,10 @@ object LyricsTranslator {
                 async(Dispatchers.IO) {
                     if (!hasNonLatinScript(orig) && isUniversalVocalOrOnomatopoeiaLine(orig)) {
                         // Universal vocal hooks stay clean 1-line
-                    } else if (!hasNonLatinScript(orig) && isPureEnglishLine(orig)) {
+                    } else if (!hasNonLatinScript(orig) &&
+                        !LyricsTranslatorProEngine.isLikelyFilipino(orig) &&
+                        isPureEnglishLine(orig)
+                    ) {
                         // Pure English lines NEVER get non-Latin native script or Baybayin attached
                         if (!effectiveTarget.equals("en", ignoreCase = true)) {
                             synchronized(linePlans) {

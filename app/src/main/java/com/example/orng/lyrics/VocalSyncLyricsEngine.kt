@@ -2416,10 +2416,10 @@ class LiveVocalSyncTracker {
             positionMs
         }
 
-        // Delay pre-buffer DSP telemetry by ~155ms to match audible speaker / headphone output
+        // Delay pre-buffer DSP telemetry by ~65ms to stay tightly locked to audible speaker/headphone output
         val alignedTelemetry = if (isPlaying) {
             telemetryDelayQueue.addLast(nowWall to telemetry)
-            val targetWall = nowWall - audibleOutputDelayMs
+            val targetWall = nowWall - 65L
             while (telemetryDelayQueue.size > 2 && telemetryDelayQueue[1].first <= targetWall) {
                 telemetryDelayQueue.removeFirst()
             }
@@ -2555,20 +2555,16 @@ class LiveVocalSyncTracker {
                     val maxOff = fp.activityProfile.size - wLen
                     if (wVar >= 0.0025f && maxOff > 0) {
                         val zeroOff = ((xcorrTailPosMs / xcorrBucketMs).toInt() - wLen).coerceIn(0, maxOff)
-                        val isDriftLocked = xcorrRecentLags.size >= 2
-                        // Anti-Duplicate-Section Guard: once locked onto the track's true LRC drift,
-                        // search ONLY within ±1.4s around the locked drift so repeated choruses or repeated hooks
-                        // in another part of the song can NEVER hijack the lyrics to the wrong section!
+                        val isDriftLocked = xcorrRecentLags.size >= 3
+                        // SAFE MICRO-ALIGNMENT WINDOW (±600ms search, ±320ms max auto-drift):
+                        // NEVER allows ±15-second false jumps to hijack synced Apple/Spotify/Musixmatch/LRCLIB lyrics!
+                        // Repeated choruses, instrumental intros, and drum breaks can NEVER drag lyrics off-beat.
                         val centerSearchOff = if (isDriftLocked) {
                             (zeroOff + (calibratedDriftMs / xcorrBucketMs).toInt()).coerceIn(0, maxOff)
                         } else {
                             zeroOff
                         }
-                        val maxLagBuckets = if (isDriftLocked) {
-                            (1_400L / xcorrBucketMs).toInt()
-                        } else {
-                            (15_000L / xcorrBucketMs).toInt()
-                        }
+                        val maxLagBuckets = (600L / xcorrBucketMs).toInt().coerceAtLeast(3)
                         val minSearch = (centerSearchOff - maxLagBuckets).coerceIn(0, maxOff)
                         val maxSearch = (centerSearchOff + maxLagBuckets).coerceIn(minSearch, maxOff)
 
@@ -2623,35 +2619,31 @@ class LiveVocalSyncTracker {
                         }
                         val isUnambiguousUniquePeak = isDriftLocked || secondDistantScore < 0f || (bestScore - secondDistantScore) >= 0.070f
 
-                        val detectedLagMs = ((bestOff - zeroOff) * xcorrBucketMs).toFloat().coerceIn(-15_000f, 15_000f)
-                        val clearlyBetterThanZero = isUnambiguousUniquePeak && bestScore >= 0.33f && (bestScore - zeroScore) >= 0.12f && zeroScore < 0.28f
-                        val refinesExisting = xcorrRecentLags.size >= 1 && bestScore >= 0.28f && abs(detectedLagMs - calibratedDriftMs) <= 650f
+                        val detectedLagMs = ((bestOff - zeroOff) * xcorrBucketMs).toFloat().coerceIn(-320f, 320f)
+                        val clearlyBetterThanZero = isUnambiguousUniquePeak && bestScore >= 0.56f && (bestScore - zeroScore) >= 0.18f && zeroScore < 0.22f
+                        val refinesExisting = xcorrRecentLags.size >= 2 && bestScore >= 0.44f && abs(detectedLagMs - calibratedDriftMs) <= 180f
 
                         if (clearlyBetterThanZero || refinesExisting) {
-                            // Two-window temporal consistency check: NEVER jump on a single noisy piano/instrument peak!
-                            val agreesWithPending = !pendingXcorrCandidateLagMs.isNaN() && abs(detectedLagMs - pendingXcorrCandidateLagMs) <= 650f
+                            // Multi-window temporal consistency check: NEVER shift on a single noisy peak!
+                            val agreesWithPending = !pendingXcorrCandidateLagMs.isNaN() && abs(detectedLagMs - pendingXcorrCandidateLagMs) <= 180f
                             if (agreesWithPending || refinesExisting) {
                                 xcorrRecentLags.add(detectedLagMs)
                                 val medLag = xcorrRecentLags.median()
-                                calibratedDriftMs = if (xcorrRecentLags.size <= 2) {
-                                    (calibratedDriftMs * 0.28f + medLag * 0.72f).coerceIn(-15_000f, 15_000f)
-                                } else {
-                                    (calibratedDriftMs * 0.62f + medLag * 0.38f).coerceIn(-15_000f, 15_000f)
-                                }
+                                calibratedDriftMs = (calibratedDriftMs * 0.65f + medLag * 0.35f).coerceIn(-320f, 320f)
                                 lastDriftUpdateWallMs = nowWall
                             }
                             pendingXcorrCandidateLagMs = detectedLagMs
-                        } else if (zeroScore >= 0.28f && abs(calibratedDriftMs) > 250f) {
-                            // If zero-lag matches cleanly, gently relax any spurious drift right back to 0!
-                            calibratedDriftMs *= 0.58f
+                        } else if (zeroScore >= 0.24f && abs(calibratedDriftMs) > 60f) {
+                            // If zero-lag matches cleanly, smoothly relax drift right back to 0!
+                            calibratedDriftMs *= 0.55f
                         }
                     }
                 }
             }
         }
 
-        // Allow up to ±15s confirmed auto-alignment so mistimed LRCs lock accurately without false early jumps!
-        val totalAutoDriftMs = if (isRadioMode) 0L else calibratedDriftMs.toLong().coerceIn(-15_000L, 15_000L)
+        // Strict ±320ms micro-polish cap: keeps synced lyrics razor-sharp on beat without EVER jumping seconds off!
+        val totalAutoDriftMs = if (isRadioMode) 0L else calibratedDriftMs.toLong().coerceIn(-320L, 320L)
         val confidence = ((recentEntryDrifts.size + xcorrRecentLags.size) / 3f).coerceIn(0f, 1f)
 
         if (plan == null || plan.syllables.isEmpty()) {
@@ -2737,7 +2729,7 @@ class LiveVocalSyncTracker {
                 lastSyllableAttackWallMs = nowWall
             }
 
-            // If we have true Enhanced-LRC word-level timestamps, follow them with razor-sharp phonetic micro-polish!
+            // If we have true Enhanced-LRC word-level timestamps, follow them with ZERO artificial freeze!
             if (plan.usesEnhancedTimestamps) {
                 val vDec = viterbiAligner.stepViterbi(
                     plan = plan,
@@ -2754,17 +2746,10 @@ class LiveVocalSyncTracker {
                 )
                 lastViterbiConfidence = vDec.confidence
                 lastPhoneticScore = vDec.matchedEmissionScore
-                if (vDec.holdPreLineStart) {
-                    lockedSyllableIdx = 0
-                    syllableInternalFill = 0.02f
-                    voiceCursorFrac = 0f
-                    frameState = VocalFrameState.BREATH_PAUSE
-                } else {
-                    lockedSyllableIdx = baselineIdx
-                    syllableInternalFill = baselineFill
-                    voiceCursorFrac = baselineFrac
-                    frameState = if (isVoiceActive) VocalFrameState.VOCAL_SUSTAIN else VocalFrameState.INSTRUMENTAL_ONLY
-                }
+                lockedSyllableIdx = baselineIdx
+                syllableInternalFill = baselineFill
+                voiceCursorFrac = baselineFrac
+                frameState = if (isVoiceActive) VocalFrameState.VOCAL_SUSTAIN else VocalFrameState.INSTRUMENTAL_ONLY
             } else {
                 val nextSyl = plan.syllables.getOrNull(lockedSyllableIdx + 1)
                 val timeToNextMs = if (nextSyl != null) nextSyl.startMs - effectivePosMs else Long.MAX_VALUE
@@ -2811,61 +2796,57 @@ class LiveVocalSyncTracker {
                     elapsedSinceAttack >= minRefractoryMs
 
                 when {
-                    // Pre-line vocal entry gate: hold cleanly at syllable 0 until singer actually begins vocalizing!
-                    vDec.holdPreLineStart -> {
+                    // Brief pre-line hold ONLY in the very first 6% of a line while singer hasn't started yet (never freezes!)
+                    vDec.holdPreLineStart && baselineFrac < 0.06f -> {
                         lockedSyllableIdx = 0
-                        syllableInternalFill = 0.02f
-                        voiceCursorFrac = 0f
+                        syllableInternalFill = (baselineFill * 0.5f).coerceIn(0f, 0.25f)
+                        voiceCursorFrac = (baselineFrac * 0.5f).coerceIn(0f, 0.04f)
                         frameState = VocalFrameState.BREATH_PAUSE
                     }
-                    // Phonetic Viterbi locked onto the exact next sung syllable / word (e.g. exact "la" pulse!)
-                    viterbiAdvance -> {
+                    // Phonetic Viterbi locked onto the exact next sung syllable / word (tight ±120ms elastic polish)
+                    viterbiAdvance && timeToNextMs in -140L..120L -> {
                         lockedSyllableIdx = vDec.targetSyllableIndex.coerceIn(0, plan.syllables.lastIndex)
-                        syllableInternalFill = 0.18f
+                        syllableInternalFill = 0.22f
                         syllableElapsedMs = 0L
                         lastSyllableAttackWallMs = nowWall
                         syllableSnapCount++
                         frameState = VocalFrameState.VOCAL_ATTACK
                     }
-                    // Timeline moved past locked syllable -> catch up crisply within 105ms (zero sluggish lag!)
-                    baselineIdx > lockedSyllableIdx && (isVoiceActive || nextSyl == null || (effectivePosMs - nextSyl.startMs) > 105L) -> {
+                    // Timeline moved past locked syllable -> catch up immediately within 45ms (zero lag behind real voice!)
+                    baselineIdx > lockedSyllableIdx && (isVoiceActive || nextSyl == null || (effectivePosMs - nextSyl.startMs) > 45L) -> {
                         lockedSyllableIdx = baselineIdx
                         syllableInternalFill = baselineFill
                         syllableElapsedMs = 0L
                         lastSyllableAttackWallMs = nowWall
                         frameState = if (isVoiceActive) VocalFrameState.VOCAL_SUSTAIN else VocalFrameState.INSTRUMENTAL_ONLY
                     }
-                    // Crisp vocal attack detected right before next syllable -> snap directly onto the sung consonant/vowel!
-                    earlyVocalSnap -> {
+                    // Crisp vocal attack detected right before next syllable (tight <= 110ms window)
+                    earlyVocalSnap && timeToNextMs <= 110L -> {
                         lockedSyllableIdx = (lockedSyllableIdx + 1).coerceAtMost(plan.syllables.lastIndex)
-                        syllableInternalFill = 0.16f
+                        syllableInternalFill = 0.18f
                         syllableElapsedMs = 0L
                         lastSyllableAttackWallMs = nowWall
                         syllableSnapCount++
                         frameState = VocalFrameState.VOCAL_ATTACK
                     }
-                    // Brief elastic hold if locked 1 syllable ahead after an early vocal snap (prevents double-jumping!)
+                    // Brief elastic hold if locked 1 syllable ahead after an early vocal snap
                     lockedSyllableIdx > baselineIdx -> {
                         val curSyl = plan.syllables[lockedSyllableIdx.coerceIn(0, plan.syllables.lastIndex)]
                         val curSpan = (curSyl.endMs - curSyl.startMs).coerceAtLeast(80L) / 1000f
-                        val pace = if (isVoiceActive) (0.55f + features.agcNormalizedVocal * 0.40f) else 0.22f
-                        syllableInternalFill = (syllableInternalFill + (dtSec / curSpan) * pace).coerceIn(0.14f, 0.94f)
+                        val pace = if (isVoiceActive) (0.68f + features.agcNormalizedVocal * 0.28f) else 0.45f
+                        syllableInternalFill = (syllableInternalFill + (dtSec / curSpan) * pace).coerceIn(0.14f, 0.96f)
                         frameState = if (isVoiceActive) VocalFrameState.VOCAL_SUSTAIN else VocalFrameState.BREATH_PAUSE
                     }
-                    // Locked directly on current syllable: pace fill by real vocal envelope (pauses naturally on breath gaps!)
+                    // Locked directly on current syllable: track real timeline tightly with crisp acoustic responsiveness
                     else -> {
                         val activeSyl = plan.syllables[lockedSyllableIdx.coerceIn(0, plan.syllables.lastIndex)]
-                        val melismaMinMs = if (plan.deliveryStyle == VocalDeliveryStyle.SOFT_BALLAD) 220L else 300L
+                        val melismaMinMs = if (plan.deliveryStyle == VocalDeliveryStyle.SOFT_BALLAD) 240L else 320L
                         if (activeSyl.isSustainedTarget && isVoiceActive && sustainHoldMs >= melismaMinMs && features.vocalOnsetFlux < 0.02f) {
                             isMelismaHolding = true
                             frameState = VocalFrameState.MELISMA_HOLD
-                            syllableInternalFill = (syllableInternalFill * 0.74f + baselineFill * 0.26f).coerceIn(0f, 0.96f)
-                        } else if (!isVoiceActive && silenceHoldMs > 180L && baselineFill < 0.85f) {
-                            // Breath pause between words: slow glide instead of racing over unspoken syllables
-                            syllableInternalFill = (syllableInternalFill + (baselineFill - syllableInternalFill) * 0.22f).coerceIn(0f, 1f)
-                            frameState = VocalFrameState.BREATH_PAUSE
+                            syllableInternalFill = (syllableInternalFill * 0.45f + baselineFill * 0.55f).coerceIn(0f, 0.98f)
                         } else {
-                            val blend = if (isVoiceActive) (0.52f + features.agcNormalizedVocal * 0.26f).coerceIn(0.52f, 0.78f) else 0.36f
+                            val blend = if (isVoiceActive) (0.72f + features.agcNormalizedVocal * 0.18f).coerceIn(0.72f, 0.90f) else 0.68f
                             syllableInternalFill = (syllableInternalFill + (baselineFill - syllableInternalFill) * blend).coerceIn(0f, 1f)
                             frameState = if (isVoiceActive) VocalFrameState.VOCAL_SUSTAIN else VocalFrameState.INSTRUMENTAL_ONLY
                         }
@@ -2874,8 +2855,10 @@ class LiveVocalSyncTracker {
 
                 val finalSyl = plan.syllables[lockedSyllableIdx.coerceIn(0, plan.syllables.lastIndex)]
                 val finalSpan = (finalSyl.endFrac - finalSyl.startFrac).coerceAtLeast(0.005f)
-                val computedFrac = (finalSyl.startFrac + finalSpan * syllableInternalFill).coerceIn(0f, 1f)
-                voiceCursorFrac = if (userSeekedBackward || computedFrac < voiceCursorFrac - 0.10f) {
+                // Clamp acoustic polish tightly around baselineFrac (±0.07) so karaoke sweep NEVER lags or races away!
+                val rawComputedFrac = (finalSyl.startFrac + finalSpan * syllableInternalFill).coerceIn(0f, 1f)
+                val computedFrac = rawComputedFrac.coerceIn((baselineFrac - 0.07f).coerceAtLeast(0f), (baselineFrac + 0.07f).coerceAtMost(1f))
+                voiceCursorFrac = if (userSeekedBackward || computedFrac < voiceCursorFrac - 0.08f) {
                     computedFrac
                 } else {
                     max(voiceCursorFrac, computedFrac).coerceIn(0f, 1f)

@@ -447,38 +447,18 @@ fun BounzeSplashScreen(
                 .background(Color(0xFFCCFF00)),
             contentAlignment = Alignment.Center
         ) {
-            // Iconic Acid-Lime Green Neo-Brutalist Splash with Rotating Sunburst + Halftone Grid + Beat Shockwaves!
+            // Crisp Iconic Acid-Lime (#CCFF00) Neo-Brutalist Poster Grid (Zero spinning clutter!)
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val center = Offset(size.width * 0.5f, size.height * 0.43f)
-                val maxDiag = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat()
-
-                // Rotating Acid-Lime Sunburst Wedges over Iconic Acid-Lime Green (#CCFF00)
-                val rayCount = 12
-                for (rIdx in 0 until rayCount) {
-                    val baseAngle = (starSpin * 0.35f + rIdx * (360f / rayCount)) * (PI / 180.0).toFloat()
-                    val halfSpan = (11f * PI / 180.0).toFloat()
-                    val rayPath = Path().apply {
-                        moveTo(center.x, center.y)
-                        lineTo(center.x + cos(baseAngle - halfSpan) * maxDiag, center.y + sin(baseAngle - halfSpan) * maxDiag)
-                        lineTo(center.x + cos(baseAngle + halfSpan) * maxDiag, center.y + sin(baseAngle + halfSpan) * maxDiag)
-                        close()
-                    }
-                    drawPath(
-                        path = rayPath,
-                        color = if (rIdx % 2 == 0) Color(0xFFB5E800) else Color(0xFFE0FF66)
-                    )
-                }
-
-                // Scrolling halftone print-zine ink dots
+                // Subtle architectural halftone dot grid
                 val step = 28.dp.toPx()
-                val shift = gridScroll * step
+                val shift = gridScroll * step * 0.35f
                 var y = -step + shift
                 while (y < size.height + step) {
                     var x = -step + shift
                     while (x < size.width + step) {
                         drawCircle(
-                            color = Color(0x2E111111),
-                            radius = 2.1.dp.toPx(),
+                            color = Color(0x1C111111),
+                            radius = 1.6.dp.toPx(),
                             center = Offset(x, y)
                         )
                         x += step
@@ -486,62 +466,16 @@ fun BounzeSplashScreen(
                     y += step
                 }
 
-                // Expanding bold ink & bright-lime beat shockwaves
-                val maxR = size.minDimension * 0.58f
-                for (i in 0..2) {
-                    val phase = (ringExpand + i * 0.33f) % 1f
-                    val radius = size.minDimension * 0.18f + phase * maxR
-                    val alpha = (1f - phase) * 0.48f
-                    drawCircle(
-                        color = (if (i % 2 == 0) Color(0xFF111111) else Color(0xFFFFFBF0)).copy(alpha = alpha),
-                        radius = radius,
-                        center = center,
-                        style = Stroke(width = 3.0.dp.toPx())
-                    )
-                }
+                // Minimalist Neo-Brutalist poster margin frame lines
+                val inset = 14.dp.toPx()
+                drawRoundRect(
+                    color = Color(0xFF111111),
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
+                    style = Stroke(width = 2.4.dp.toPx())
+                )
             }
-
-            // Orbiting Die-Cut Cartoon Stickers in the 4 Corners
-            NeoBrutalCartoonSticker(
-                kind = BrutalStickerKind.CASSETTE,
-                size = 54.dp,
-                primaryColor = Color(0xFFFF9DE2),
-                rotationDeg = -14f + stickerTilt * 0.5f,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(top = 68.dp, start = 18.dp)
-            )
-            NeoBrutalCartoonSticker(
-                kind = BrutalStickerKind.LIGHTNING,
-                size = 46.dp,
-                primaryColor = Color(0xFFFFD84D),
-                rotationDeg = 12f - stickerTilt * 0.6f,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(top = 74.dp, end = 20.dp)
-            )
-            NeoBrutalCartoonSticker(
-                kind = BrutalStickerKind.HAPPY_CLOUD,
-                size = 56.dp,
-                primaryColor = Color(0xFFFFFBF0),
-                rotationDeg = -6f + stickerTilt * 0.4f,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .navigationBarsPadding()
-                    .padding(bottom = 112.dp, start = 16.dp)
-            )
-            NeoBrutalCartoonSticker(
-                kind = BrutalStickerKind.VINYL_MINI,
-                size = 48.dp,
-                primaryColor = Color(0xFF7CD4FF),
-                rotationDeg = starSpin * 0.6f,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(bottom = 116.dp, end = 18.dp)
-            )
 
             Column(
                 modifier = Modifier
@@ -549,12 +483,12 @@ fun BounzeSplashScreen(
                     .widthIn(max = 560.dp)
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                    .padding(horizontal = 26.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Top Spec Badges + Hazard Zine Strip
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Clean Editorial Top Spec Strip
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -567,11 +501,12 @@ fun BounzeSplashScreen(
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = "NATIVE EXO // 24-BIT",
+                                text = "BOUNZE AUDIO // 24-BIT",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black,
-                                    fontSize = 10.sp
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.6.sp
                                 ),
                                 color = Color(0xFFCCFF00)
                             )
@@ -588,23 +523,25 @@ fun BounzeSplashScreen(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black,
-                                    fontSize = 10.sp
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.6.sp
                                 ),
                                 color = Color(0xFF111111)
                             )
                         }
                     }
-                    NeoBrutalDividerStrip(
-                        style = BrutalDividerStyle.HAZARD,
-                        accentColor = Color(0xFFCCFF00),
-                        height = 10.dp
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.4.dp)
+                            .background(Color(0xFF111111))
                     )
                 }
 
-                // Center Hero Mascot Arena + Staggered Kinetic Wordmark
+                // Clean Center Hero Mascot Frame (NO spinning circle behind the frame!) + Kinetic Wordmark
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
                     modifier = Modifier.graphicsLayer {
                         scaleX = heroScale.value
                         scaleY = heroScale.value
@@ -612,79 +549,58 @@ fun BounzeSplashScreen(
                     }
                 ) {
                     Box(
-                        modifier = Modifier.size(272.dp),
+                        modifier = Modifier.size(236.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        // Spinning Vinyl Record Pedestal behind official full-body Bounzy Mascot!
-                        Canvas(
-                            modifier = Modifier
-                                .size(258.dp)
-                                .graphicsLayer { rotationZ = starSpin * 1.35f }
-                        ) {
-                            val cx = size.width / 2f
-                            val cy = size.height / 2f
-                            val discR = size.minDimension * 0.49f
-                            drawCircle(Color(0xFF1A1D2B), radius = discR, center = Offset(cx, cy))
-                            drawCircle(Color(0xFFCCFF00), radius = discR, center = Offset(cx, cy), style = Stroke(3.2.dp.toPx()))
-                            for (g in 1..4) {
-                                drawCircle(
-                                    Color.White.copy(alpha = 0.13f),
-                                    radius = discR * (0.62f + g * 0.08f),
-                                    center = Offset(cx, cy),
-                                    style = Stroke(1.3.dp.toPx())
-                                )
-                            }
-                            // Spinning Acid-Lime & Gold Starburst Ring
-                            val outerR = discR * 0.87f
-                            val innerR = discR * 0.77f
-                            val path = Path()
-                            val pts = 18
-                            for (i in 0 until pts * 2) {
-                                val ang = (i * PI / pts).toFloat()
-                                val r = if (i % 2 == 0) outerR else innerR
-                                val px = cx + cos(ang) * r
-                                val py = cy + sin(ang) * r
-                                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-                            }
-                            path.close()
-                            drawPath(path, Color(0xFFCCFF00))
-                            drawPath(path, Color(0xFF111111), style = Stroke(2.4.dp.toPx()))
-                        }
-
-                        // Cream Neo-Brutal Die-Cut Frame BEHIND Bounzy (sibling, NEVER clips Bounzy's headphones!)
+                        // Crisp Neo-Brutal Hard Offset Shadow
                         Box(
                             modifier = Modifier
-                                .size(190.dp)
-                                .offset(x = 8.dp, y = 8.dp)
-                                .clip(RoundedCornerShape(42.dp))
+                                .size(204.dp)
+                                .offset(x = 9.dp, y = 9.dp)
+                                .clip(RoundedCornerShape(36.dp))
                                 .background(Color(0xFF111111))
                         )
+                        // Clean Cream Architectural Hero Frame
                         Box(
                             modifier = Modifier
-                                .size(190.dp)
-                                .clip(RoundedCornerShape(42.dp))
+                                .size(204.dp)
+                                .clip(RoundedCornerShape(36.dp))
                                 .background(Color(0xFFFFFBF0))
-                                .border(4.dp, Color(0xFF111111), RoundedCornerShape(42.dp)),
+                                .border(3.8.dp, Color(0xFF111111), RoundedCornerShape(36.dp)),
                             contentAlignment = Alignment.BottomCenter
                         ) {
+                            // Subtle editorial corner accents inside frame
+                            Canvas(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+                                val tick = 10.dp.toPx()
+                                val stroke = 2.dp.toPx()
+                                val c = Color(0x33111111)
+                                drawLine(c, Offset(0f, 0f), Offset(tick, 0f), stroke)
+                                drawLine(c, Offset(0f, 0f), Offset(0f, tick), stroke)
+                                drawLine(c, Offset(size.width, 0f), Offset(size.width - tick, 0f), stroke)
+                                drawLine(c, Offset(size.width, 0f), Offset(size.width, tick), stroke)
+                                drawLine(c, Offset(0f, size.height), Offset(tick, size.height), stroke)
+                                drawLine(c, Offset(0f, size.height), Offset(0f, size.height - tick), stroke)
+                                drawLine(c, Offset(size.width, size.height), Offset(size.width - tick, size.height), stroke)
+                                drawLine(c, Offset(size.width, size.height), Offset(size.width, size.height - tick), stroke)
+                            }
                             Box(
                                 modifier = Modifier
-                                    .padding(bottom = 16.dp)
-                                    .width(90.dp)
-                                    .height(14.dp)
+                                    .padding(bottom = 18.dp)
+                                    .width(88.dp)
+                                    .height(12.dp)
                                     .graphicsLayer {
                                         scaleX = groundShadowScale
                                         scaleY = groundShadowScale
                                     }
                                     .clip(CircleShape)
-                                    .background(Color(0xFF111111).copy(alpha = 0.22f))
+                                    .background(Color(0xFF111111).copy(alpha = 0.20f))
                             )
                         }
 
-                        // UNCLIPPED Full-Body Official Bounzy Mascot (headphones bounce freely above frame!)
+                        // UNCLIPPED Full-Body Official Bounzy Mascot
                         Box(
                             modifier = Modifier
-                                .offset(y = (mascotHopDp * 0.85f).dp)
+                                .offset(y = (mascotHopDp * 0.8f).dp)
                                 .graphicsLayer {
                                     scaleX = squashX
                                     scaleY = squashY
@@ -700,19 +616,19 @@ fun BounzeSplashScreen(
                                 accentColor = Color(0xFFCCFF00),
                                 secondaryColor = Color(0xFFFF4D9E),
                                 forceLightRim = false,
-                                modifier = Modifier.size(168.dp)
+                                modifier = Modifier.size(164.dp)
                             )
                         }
 
-                        // Floating Top-Right Tilted Stamp
+                        // Single Crisp Tilted Corner Edition Stamp
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .offset(x = (-2).dp, y = 4.dp)
-                                .graphicsLayer { rotationZ = stickerTilt }
+                                .graphicsLayer { rotationZ = 6f + stickerTilt * 0.25f }
                                 .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0xFFFF4D9E))
-                                .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                                .background(Color(0xFF111111))
+                                .border(2.2.dp, Color(0xFFFFFBF0), RoundedCornerShape(9.dp))
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
                             Text(
@@ -720,40 +636,11 @@ fun BounzeSplashScreen(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black,
-                                    fontSize = 9.5.sp
+                                    fontSize = 9.5.sp,
+                                    letterSpacing = 0.8.sp
                                 ),
-                                color = Color(0xFF111111)
+                                color = Color(0xFFCCFF00)
                             )
-                        }
-
-                        // Floating Bottom-Left Custom Vector Music Note Badge
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .offset(x = 2.dp, y = (-6).dp + (sin(beatPhase * 2 * PI) * 5.5f).toFloat().dp)
-                                .graphicsLayer { rotationZ = -stickerTilt }
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .offset(x = 3.dp, y = 3.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF111111))
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF7CD4FF))
-                                    .border(2.6.dp, Color(0xFF111111), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                NeoBrutalVectorMusicNote(
-                                    size = 24.dp,
-                                    fillColor = Color(0xFFFFD84D),
-                                    inkColor = Color(0xFF111111)
-                                )
-                            }
                         }
                     }
 

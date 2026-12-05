@@ -393,13 +393,20 @@ object LyricsTranslatorProEngine {
     // =========================================================================
 
     private val baybayinSpecialWords = mapOf(
-        "ng" to "ᜈᜅ᜔", "mga" to "ᜋᜅ", "ang" to "ᜀᜅ᜔", "at" to "ᜀᜆ᜔", "ay" to "ᜀᜌ᜔",
+        "ng" to "ᜈᜅ᜔", "nang" to "ᜈᜅ᜔", "mga" to "ᜋᜅ", "ang" to "ᜀᜅ᜔", "at" to "ᜀᜆ᜔", "ay" to "ᜀᜌ᜔",
         "sa" to "ᜐ", "na" to "ᜈ", "pa" to "ᜉ", "ba" to "ᜊ", "ka" to "ᜃ",
         "ko" to "ᜃᜓ", "mo" to "ᜋᜓ", "ni" to "ᜈᜒ", "si" to "ᜐᜒ", "niya" to "ᜈᜒᜌ",
         "siya" to "ᜐᜒᜌ", "kaya" to "ᜃᜌ", "lang" to "ᜎᜅ᜔", "lamang" to "ᜎᜋᜅ᜔",
-        "dahil" to "ᜇᜑᜒᜎ᜔", "ikaw" to "ᜁᜃᜏ᜔", "ako" to "ᜀᜃᜓ", "tayo" to "ᜆᜌᜓ",
+        "dahil" to "ᜇᜑᜒᜎ᜔", "sapagkat" to "ᜐᜉᜄ᜔ᜃᜆ᜔", "ngunit" to "ᜅᜓᜈᜒᜆ᜔", "subalit" to "ᜐᜓᜊᜎᜒᜆ᜔",
+        "upang" to "ᜂᜉᜅ᜔", "pero" to "ᜉᜒᜇᜓ", "kasi" to "ᜃᜐᜒ", "kung" to "ᜃᜓᜅ᜔", "kapag" to "ᜃᜉᜄ᜔",
+        "pag" to "ᜉᜄ᜔", "din" to "ᜇᜒᜈ᜔", "rin" to "ᜇᜒᜈ᜔", "daw" to "ᜇᜏ᜔", "raw" to "ᜇᜏ᜔",
+        "man" to "ᜋᜈ᜔", "nga" to "ᜅ", "naman" to "ᜈᜋᜈ᜔", "di" to "ᜇᜒ", "may" to "ᜋᜌ᜔",
+        "meron" to "ᜋᜒᜇᜓᜈ᜔", "mayroon" to "ᜋᜌ᜔ᜇᜓᜂᜈ᜔", "wala" to "ᜏᜎ", "lahat" to "ᜎᜑᜆ᜔",
+        "ikaw" to "ᜁᜃᜏ᜔", "ako" to "ᜀᜃᜓ", "tayo" to "ᜆᜌᜓ", "sayo" to "ᜐᜌᜓ", "sakin" to "ᜐᜃᜒᜈ᜔",
+        "akin" to "ᜀᜃᜒᜈ᜔", "aking" to "ᜀᜃᜒᜅ᜔", "iyo" to "ᜁᜌᜓ", "iyong" to "ᜁᜌᜓᜅ᜔", "yong" to "ᜌᜓᜅ᜔",
         "kami" to "ᜃᜋᜒ", "kayo" to "ᜃᜌᜓ", "sila" to "ᜐᜒᜎ", "natin" to "ᜈᜆᜒᜈ᜔",
-        "namin" to "ᜈᜋᜒᜈ᜔", "atin" to "ᜀᜆᜒᜈ᜔", "amin" to "ᜀᜋᜒᜈ᜔",
+        "namin" to "ᜈᜋᜒᜈ᜔", "atin" to "ᜀᜆᜒᜈ᜔", "ating" to "ᜀᜆᜒᜅ᜔", "amin" to "ᜀᜋᜒᜈ᜔",
+        "bakit" to "ᜊᜃᜒᜆ᜔", "paano" to "ᜉᜀᜈᜓ", "saan" to "ᜐᜀᜈ᜔", "sino" to "ᜐᜒᜈᜓ", "ano" to "ᜀᜈᜓ",
         "liwanag" to "ᜎᜒᜏᜈᜄ᜔", "ligaya" to "ᜎᜒᜄᜌ", "pag-ibig" to "ᜉᜄ᜔ᜁᜊᜒᜄ᜔",
         "mahal" to "ᜋᜑᜎ᜔", "puso" to "ᜉᜓᜐᜓ", "buhay" to "ᜊᜓᜑᜌ᜔", "pasko" to "ᜉᜐ᜔ᜃᜓ",
         "mundo" to "ᜋᜓᜈ᜔ᜇᜓ", "langit" to "ᜎᜅᜒᜆ᜔", "bituin" to "ᜊᜒᜆᜓᜏᜒᜈ᜔",
@@ -430,7 +437,15 @@ object LyricsTranslatorProEngine {
     private const val VIRAMA = "᜔"
 
     fun toCompleteBaybayin(line: String): String {
+        // Normalize Unicode curly apostrophes & typographic dashes so contractions ("ako’y", "ngayon’t", "sa’yo") ALWAYS convert!
         val trimmed = line.trim()
+            .replace('\u2019', '\'')
+            .replace('\u2018', '\'')
+            .replace('\u02BC', '\'')
+            .replace('`', '\'')
+            .replace('´', '\'')
+            .replace('\u2013', '-')
+            .replace('\u2014', '-')
         if (trimmed.isBlank()) return ""
         baybayinCache[trimmed]?.let { return it }
 
@@ -453,12 +468,14 @@ object LyricsTranslatorProEngine {
 
     private fun convertWordToBaybayin(rawWord: String): String {
         val clean = rawWord.lowercase(Locale.US)
-            .replace("á", "a").replace("à", "a").replace("â", "a")
-            .replace("é", "e").replace("è", "e").replace("ê", "e")
-            .replace("í", "i").replace("ì", "i").replace("î", "i")
-            .replace("ó", "o").replace("ò", "o").replace("ô", "o")
-            .replace("ú", "u").replace("ù", "u").replace("û", "u")
+            .replace("á", "a").replace("à", "a").replace("â", "a").replace("ä", "a")
+            .replace("é", "e").replace("è", "e").replace("ê", "e").replace("ë", "e")
+            .replace("í", "i").replace("ì", "i").replace("î", "i").replace("ï", "i")
+            .replace("ó", "o").replace("ò", "o").replace("ô", "o").replace("ö", "o")
+            .replace("ú", "u").replace("ù", "u").replace("û", "u").replace("ü", "u")
             .replace("ñ", "ny")
+            .replace("ch", "ts")
+            .replace("sh", "sy")
             .replace("'", "")
 
         baybayinSpecialWords[clean]?.let { return it }

@@ -545,94 +545,34 @@ fun YouTubeMusicHubScreen(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // Row 1: Status pills on left + Vault & Refresh controls on right
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        ) {
+                            OrngPillBadge(
+                                text = when {
+                                    personalLib.connected -> "YT MUSIC SYNCED"
+                                    googleAccount.isSignedIn -> "GOOGLE SIGNED IN"
+                                    else -> "HD STREAM"
+                                },
+                                bgColor = Color(0xFFCCFF00),
+                                contentColor = Color(0xFF111111),
+                                useMono = true
+                            )
+                            if (offlineDownloads.isNotEmpty()) {
                                 OrngPillBadge(
-                                    text = when {
-                                        personalLib.connected -> "YT MUSIC SYNCED"
-                                        googleAccount.isSignedIn -> "GOOGLE SIGNED IN"
-                                        else -> "HD STREAM"
-                                    },
-                                    bgColor = Color(0xFFCCFF00),
+                                    text = "${offlineDownloads.size} SAVED",
+                                    bgColor = Color(0xFFFF9DE2),
                                     contentColor = Color(0xFF111111),
                                     useMono = true
                                 )
-                                if (offlineDownloads.isNotEmpty()) {
-                                    OrngPillBadge(
-                                        text = "${offlineDownloads.size} SAVED",
-                                        bgColor = Color(0xFFFF9DE2),
-                                        contentColor = Color(0xFF111111),
-                                        useMono = true
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                BounzeMascotCanvas(
-                                    mood = when (section) {
-                                        "YT_HOME" -> BounzyMood.HAPPY_BOUNCE
-                                        "ALBUMS" -> BounzyMood.VINYL_CRATE
-                                        "ARTISTS" -> BounzyMood.STAR_GAZER
-                                        "PLAYLISTS" -> BounzyMood.CASSETTE_BOOGIE
-                                        "TRENDING" -> BounzyMood.ROCK_HYPE
-                                        "SEARCH" -> BounzyMood.SEARCH_DETECTIVE
-                                        "CHARTS" -> BounzyMood.CELEBRATE
-                                        else -> BounzyMood.DJ_SCRATCH
-                                    },
-                                    accentColor = Color(0xFFCCFF00),
-                                    secondaryColor = Color(0xFFFF4D9E),
-                                    forceLightRim = tokens.palette.isDark,
-                                    modifier = Modifier.size(46.dp)
-                                )
-                                Column {
-                                    Text(
-                                        text = when (section) {
-                                            "YT_HOME" -> "YT MUSIC HOME"
-                                            "ALBUMS" -> "FEATURED ALBUMS"
-                                            "ARTISTS" -> "ARTIST SHOWCASE"
-                                            "PLAYLISTS" -> "PLAYLISTS & MIXES"
-                                            "MY_YT" -> "MY YT LIBRARY"
-                                            "FOR_YOU" -> if (googleAccount.isSignedIn) "FOR ${googleAccount.displayName.uppercase(Locale.US)}" else "FOR YOU MIX"
-                                            "CHARTS" -> "TOP CHARTS"
-                                            "CURATED" -> "CURATED LAB"
-                                            "TRENDING" -> "OFFICIAL VIDEOS"
-                                            "RADIO" -> "RADIO MIXES"
-                                            "SEARCH" -> "STREAM SEARCH"
-                                            "VAULT" -> "OFFLINE VAULT"
-                                            else -> "MOOD MIXES"
-                                        },
-                                        style = MaterialTheme.typography.titleLarge.copy(
-                                            fontFamily = tokens.displayFont,
-                                            fontWeight = FontWeight.Black,
-                                            letterSpacing = 0.8.sp
-                                        ),
-                                        color = tokens.palette.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "OFFICIAL AUDIO · MUSIC VIDEOS · DISCOGRAPHIES",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = tokens.monoFont,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 8.5.sp
-                                        ),
-                                        color = tokens.palette.inkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                             }
                         }
 
@@ -643,11 +583,11 @@ fun YouTubeMusicHubScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(40.dp)
                                     .coachAnchor("coach_yt_vault")
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(11.dp))
                                     .background(if (section == "VAULT") Color(0xFFFF9DE2) else tokens.palette.surface2)
-                                    .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                    .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(11.dp))
                                     .bouncyClick { section = if (section == "VAULT") "MY_YT" else "VAULT" }
                                     .testTag("yt_tab_vault"),
                                 contentAlignment = Alignment.Center
@@ -656,7 +596,7 @@ fun YouTubeMusicHubScreen(
                                     Icons.Rounded.OfflinePin,
                                     contentDescription = "Offline Vault",
                                     tint = if (section == "VAULT") Color(0xFF111111) else tokens.palette.ink,
-                                    modifier = Modifier.size(21.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
 
@@ -669,16 +609,83 @@ fun YouTubeMusicHubScreen(
                                     }
                                 },
                                 bgColor = Color(0xFFFFD84D),
-                                size = 44.dp
+                                size = 40.dp
                             ) {
                                 Icon(
                                     Icons.Rounded.Refresh,
                                     contentDescription = "Refresh feed",
                                     tint = Color(0xFF111111),
-                                    modifier = Modifier.size(21.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
+                    }
+
+                    // Row 2: Unobstructed full-width editorial title + Bounzy buddy cleanly perched on far right
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = when (section) {
+                                    "YT_HOME" -> "YT MUSIC HOME"
+                                    "ALBUMS" -> "FEATURED ALBUMS"
+                                    "ARTISTS" -> "ARTIST SHOWCASE"
+                                    "PLAYLISTS" -> "PLAYLISTS & MIXES"
+                                    "MY_YT" -> "MY YT LIBRARY"
+                                    "FOR_YOU" -> if (googleAccount.isSignedIn) "FOR ${googleAccount.displayName.uppercase(Locale.US)}" else "FOR YOU MIX"
+                                    "CHARTS" -> "TOP CHARTS"
+                                    "CURATED" -> "CURATED LAB"
+                                    "TRENDING" -> "OFFICIAL VIDEOS"
+                                    "RADIO" -> "RADIO MIXES"
+                                    "SEARCH" -> "STREAM SEARCH"
+                                    "VAULT" -> "OFFLINE VAULT"
+                                    else -> "MOOD MIXES"
+                                },
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = tokens.palette.ink,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "OFFICIAL AUDIO · MUSIC VIDEOS · DISCOGRAPHIES",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.sp
+                                ),
+                                color = tokens.palette.inkMuted,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BounzeMascotCanvas(
+                            mood = when (section) {
+                                "YT_HOME" -> BounzyMood.HAPPY_BOUNCE
+                                "ALBUMS" -> BounzyMood.VINYL_CRATE
+                                "ARTISTS" -> BounzyMood.STAR_GAZER
+                                "PLAYLISTS" -> BounzyMood.CASSETTE_BOOGIE
+                                "TRENDING" -> BounzyMood.ROCK_HYPE
+                                "SEARCH" -> BounzyMood.SEARCH_DETECTIVE
+                                "CHARTS" -> BounzyMood.CELEBRATE
+                                else -> BounzyMood.DJ_SCRATCH
+                            },
+                            accentColor = Color(0xFFCCFF00),
+                            secondaryColor = Color(0xFFFF4D9E),
+                            forceLightRim = tokens.palette.isDark,
+                            modifier = Modifier.size(44.dp)
+                        )
                     }
 
                     val tabs = listOf(
@@ -1393,12 +1400,11 @@ fun YouTubeMusicHubScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         pair.forEach { alb ->
-                            Box(modifier = Modifier.weight(1f)) {
-                                CatalogAlbumCard(
-                                    album = alb,
-                                    onClick = { activeHubAlbum = alb }
-                                )
-                            }
+                            CatalogAlbumCard(
+                                album = alb,
+                                onClick = { activeHubAlbum = alb },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
@@ -1434,12 +1440,11 @@ fun YouTubeMusicHubScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         pair.forEach { art ->
-                            Box(modifier = Modifier.weight(1f)) {
-                                CatalogArtistChipCard(
-                                    artist = art,
-                                    onClick = { activeHubArtist = art }
-                                )
-                            }
+                            CatalogArtistChipCard(
+                                artist = art,
+                                onClick = { activeHubArtist = art },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }

@@ -299,11 +299,35 @@ private object SearchRelevanceRanker {
             // Song-like duration sweet spot (1m 15s .. 7m 30s)
             if (dur in 75L..450L) score += 28
 
-            // Official audio & verified artist signals
-            if (upgradedItem.album.equals("Official Audio", ignoreCase = true) ||
-                upgradedItem.artist.endsWith("- Topic", ignoreCase = true)
-            ) {
-                score += 40
+            // Official studio master & verified accurate metadata priority!
+            val hasCleanAlbum = upgradedItem.album.isNotBlank() &&
+                !upgradedItem.album.equals("YouTube Music", ignoreCase = true) &&
+                !upgradedItem.album.equals("Official Video", ignoreCase = true) &&
+                !upgradedItem.album.equals("Music Video", ignoreCase = true)
+            val isOfficialStudioRelease = !upgradedItem.isVideo && (
+                upgradedItem.album.equals("Official Audio", ignoreCase = true) ||
+                    upgradedItem.artist.endsWith("- Topic", ignoreCase = true) ||
+                    hasCleanAlbum
+                )
+            if (isOfficialStudioRelease) {
+                score += 110
+            }
+            if (hasCleanAlbum) {
+                score += 45
+            }
+            // Down-rank unofficial lyric/fan/cover channels when an official release exists
+            val isUnofficialChannel = spamArtistChannelTerms.any { term -> normArtist.contains(term) }
+            if (isUnofficialChannel && !queryLow.contains("lyric") && !queryLow.contains("cover") && !queryLow.contains("karaoke")) {
+                score -= 75
+            }
+            // Clean metadata reward: title does not contain messy channel spam brackets like "[Lyrics]" or "(Official MV)"
+            val hasMessyVideoBracket = rawLower.contains("lyrics") ||
+                rawLower.contains("lyric video") ||
+                rawLower.contains("color coded") ||
+                rawLower.contains("audio only") ||
+                rawLower.contains("hd audio")
+            if (hasMessyVideoBracket && !queryLow.contains("lyric")) {
+                score -= 48
             }
 
             val looksLikeVideo = videosOnly ||
@@ -619,6 +643,13 @@ fun SearchTabScreen(
             val wantArtists = scopeMode == SearchScope.ALL || scopeMode == SearchScope.ONLINE || scopeMode == SearchScope.ARTISTS
 
             coroutineScope {
+                val officialSongsDef = async<List<YtMusicItem>> {
+                    if (scopeMode != SearchScope.VIDEOS) {
+                        runCatching { YouTubeCatalogService.searchOfficialSongs(clean) }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
+                }
                 val mediaDef = async<List<YtMusicItem>> {
                     runCatching {
                         YouTubeMusicService.searchMusic(clean, videosOnly = scopeMode == SearchScope.VIDEOS)
@@ -639,7 +670,19 @@ fun SearchTabScreen(
                     }
                 }
 
-                onlineResults = mediaDef.await()
+                // Put official YouTube Music studio releases (clean Song Title + exact Artist Name + Album metadata) FIRST!
+                val officialSongs = officialSongsDef.await().map { song ->
+                    song.copy(
+                        isVideo = false,
+                        album = song.album.ifBlank { "Official Audio" }
+                    )
+                }
+                val genericMedia = mediaDef.await()
+                val merged = LinkedHashMap<String, YtMusicItem>()
+                officialSongs.forEach { if (it.videoId.isNotBlank()) merged.putIfAbsent(it.videoId, it) }
+                genericMedia.forEach { if (it.videoId.isNotBlank()) merged.putIfAbsent(it.videoId, it) }
+
+                onlineResults = merged.values.toList()
                 onlineAlbums = SearchRelevanceRanker.rankOnlineAlbums(albumsDef.await(), clean)
                 onlineArtists = SearchRelevanceRanker.rankOnlineArtists(artistsDef.await(), clean)
             }
@@ -900,64 +943,63 @@ fun SearchTabScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                BounzeMascotCanvas(
-                                    mood = if (onlineLoading || isVoiceListening) BounzyMood.RUNNING else BounzyMood.SEARCH_DETECTIVE,
-                                    accentColor = Color(0xFF7CD4FF),
-                                    secondaryColor = Color(0xFFFF9DE2),
-                                    forceLightRim = tokens.palette.isDark,
-                                    modifier = Modifier.size(48.dp)
+                                Text(
+                                    text = "UNIVERSAL AUDIO · VIDEO · CATALOG",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.5.sp,
+                                        letterSpacing = 0.7.sp
+                                    ),
+                                    color = if (tokens.palette.isDark) Color(0xFFCCFF00) else tokens.palette.inkMuted,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "UNIVERSAL AUDIO · VIDEO · CATALOG",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = tokens.monoFont,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 9.sp,
-                                            letterSpacing = 0.8.sp
-                                        ),
-                                        color = if (tokens.palette.isDark) Color(0xFFCCFF00) else tokens.palette.inkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "SEARCH",
-                                        style = MaterialTheme.typography.headlineSmall.copy(
-                                            fontFamily = tokens.displayFont,
-                                            fontWeight = FontWeight.Black,
-                                            letterSpacing = 1.6.sp
-                                        ),
-                                        color = tokens.palette.ink,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                NeoBrutalOptionPill(
-                                    label = "DETECT",
-                                    selected = true,
-                                    selectedColor = Color(0xFFCCFF00),
-                                    leadingIcon = Icons.Rounded.GraphicEq,
-                                    onClick = onOpenSongDetector,
-                                    modifier = Modifier.testTag("search_header_detect_btn")
-                                )
-                                NeoBrutalOptionPill(
-                                    label = if (googleAccount.isSignedIn) "SYNCED" else "SIGN IN",
-                                    selected = true,
-                                    selectedColor = if (googleAccount.isSignedIn) Color(0xFFFFD84D) else Color(0xFF7CD4FF),
-                                    leadingIcon = if (googleAccount.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
-                                    onClick = onSignInGoogle,
-                                    modifier = Modifier.testTag("search_header_signin_btn")
+                                Text(
+                                    text = "SEARCH",
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 1.4.sp
+                                    ),
+                                    color = tokens.palette.ink,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
+                            BounzeMascotCanvas(
+                                mood = if (onlineLoading || isVoiceListening) BounzyMood.RUNNING else BounzyMood.SEARCH_DETECTIVE,
+                                accentColor = Color(0xFF7CD4FF),
+                                secondaryColor = Color(0xFFFF9DE2),
+                                forceLightRim = tokens.palette.isDark,
+                                modifier = Modifier.size(46.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            NeoBrutalOptionPill(
+                                label = "DETECT SONG",
+                                selected = true,
+                                selectedColor = Color(0xFFCCFF00),
+                                leadingIcon = Icons.Rounded.GraphicEq,
+                                onClick = onOpenSongDetector,
+                                modifier = Modifier.testTag("search_header_detect_btn")
+                            )
+                            NeoBrutalOptionPill(
+                                label = if (googleAccount.isSignedIn) "GOOGLE SYNCED" else "SIGN IN",
+                                selected = true,
+                                selectedColor = if (googleAccount.isSignedIn) Color(0xFFFFD84D) else Color(0xFF7CD4FF),
+                                leadingIcon = if (googleAccount.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
+                                onClick = onSignInGoogle,
+                                modifier = Modifier.testTag("search_header_signin_btn")
+                            )
                         }
                     }
                 }

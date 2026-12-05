@@ -926,7 +926,7 @@ fun PowerampFullScreenVisualizerDialog(
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Top Bar: Dancing Bounzy + Preset Badge + Apply App-Wide + Uniform 40dp Close Button
+                    // Top Bar: Crisp Preset Badge + Apply App-Wide + Uniform 40dp Close Button (Zero mascot crowding!)
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -935,13 +935,6 @@ fun PowerampFullScreenVisualizerDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        BounzeMascotCanvas(
-                            mood = if (isPlaying) BounzyMood.FIRE_FLAME_HYPE else BounzyMood.BUBBLE_CHILL,
-                            accentColor = Color(0xFFCCFF00),
-                            secondaryColor = Color(0xFFFF4D9E),
-                            forceLightRim = true,
-                            modifier = Modifier.size(38.dp)
-                        )
                         Box(
                             modifier = Modifier
                                 .weight(1f, fill = false)
@@ -1007,6 +1000,18 @@ fun PowerampFullScreenVisualizerDialog(
                             )
                         }
                     }
+
+                    // Floating Bottom-Right Stage Mascot Companion (never crowds the top VIS header bar!)
+                    BounzeMascotCanvas(
+                        mood = if (isPlaying) BounzyMood.FIRE_FLAME_HYPE else BounzyMood.BUBBLE_CHILL,
+                        accentColor = Color(0xFFCCFF00),
+                        secondaryColor = Color(0xFFFF4D9E),
+                        forceLightRim = true,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(bottom = navBottom + 80.dp, end = 16.dp)
+                            .size(48.dp)
+                    )
 
                     // Bottom Transport & Preset Bar — compact 48dp square buttons + single-line PAUSE/PLAY pill
                     Row(

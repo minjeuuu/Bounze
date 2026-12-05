@@ -630,15 +630,6 @@ fun BrutalModalTopHeader(
                     modifier = Modifier.size(20.dp)
                 )
             }
-            if (mascotMood != null) {
-                BounzeMascotCanvas(
-                    mood = mascotMood,
-                    accentColor = if (isDarkHeader) Color(0xFFCCFF00) else Color(0xFFFFD84D),
-                    secondaryColor = Color(0xFFFF4D9E),
-                    forceLightRim = isDarkHeader,
-                    modifier = Modifier.size(40.dp)
-                )
-            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
@@ -664,7 +655,17 @@ fun BrutalModalTopHeader(
                     )
                 }
             }
-            trailingAction?.invoke()
+            if (trailingAction != null) {
+                trailingAction.invoke()
+            } else if (mascotMood != null) {
+                BounzeMascotCanvas(
+                    mood = mascotMood,
+                    accentColor = if (isDarkHeader) Color(0xFFCCFF00) else Color(0xFFFFD84D),
+                    secondaryColor = Color(0xFFFF4D9E),
+                    forceLightRim = isDarkHeader,
+                    modifier = Modifier.size(38.dp)
+                )
+            }
         }
         Box(
             modifier = Modifier
