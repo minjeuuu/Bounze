@@ -1277,6 +1277,25 @@ fun PlayerTabScreen(
                         .weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    val playerVideoLiveForPip =
+                        (mode == "VIDEO" && videoSessionActive && videoIsLivePlaying)
+                    androidx.compose.runtime.DisposableEffect(
+                        playerVideoLiveForPip,
+                        hostActivity
+                    ) {
+                        NativePictureInPictureHelper.isPlayerTabVideoActive = playerVideoLiveForPip
+                        NativePictureInPictureHelper.syncAutoEnterPiP(
+                            hostActivity,
+                            enabled = playerVideoLiveForPip
+                        )
+                        onDispose {
+                            NativePictureInPictureHelper.isPlayerTabVideoActive = false
+                            NativePictureInPictureHelper.syncAutoEnterPiP(
+                                hostActivity,
+                                enabled = false
+                            )
+                        }
+                    }
                     val keepVideoAlive = videoSessionActive
                     PlayerPersistentVideoSlot(
                         track = track,

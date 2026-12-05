@@ -331,6 +331,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        NativePictureInPictureHelper.syncAutoEnterPiP(this, enabled = false)
         syncDeviceVolumeFromSystem()
     }
 
@@ -346,19 +347,26 @@ class MainActivity : ComponentActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipModeState.value = isInPictureInPictureMode
+        NativePictureInPictureHelper.isActivityInPipMode = isInPictureInPictureMode
+        if (!isInPictureInPictureMode) {
+            NativePictureInPictureHelper.syncAutoEnterPiP(this, enabled = false)
+        }
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val session = runCatching { viewModel.nativeStreamSession.value }.getOrNull()
         val isPlaying = runCatching { viewModel.playback.value.isPlaying }.getOrDefault(false)
-        if (session != null &&
+        val theaterVideoLive = session != null &&
             session.isTheaterOpen &&
             session.isVideoMode &&
             StreamPlaybackModeController.isVideoTheaterActive &&
             isPlaying
-        ) {
+        val playerVideoLive = NativePictureInPictureHelper.isPlayerTabVideoActive
+        if (theaterVideoLive || playerVideoLive) {
             NativePictureInPictureHelper.enterNativePiP(this, 16, 9)
+        } else {
+            NativePictureInPictureHelper.syncAutoEnterPiP(this, enabled = false)
         }
     }
 

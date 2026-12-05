@@ -128,17 +128,50 @@ import kotlin.random.Random
  * Android 8+ / Android 12+ Native Picture-in-Picture launcher for BOUNZE! streams.
  */
 object NativePictureInPictureHelper {
-    fun enterNativePiP(activity: Activity?, aspectWidth: Int = 16, aspectHeight: Int = 9): Boolean {
+    var isActivityInPipMode by mutableStateOf(false)
+    var isPlayerTabVideoActive by mutableStateOf(false)
+
+    fun syncAutoEnterPiP(
+        activity: Activity?,
+        enabled: Boolean,
+        aspectWidth: Int = 16,
+        aspectHeight: Int = 9
+    ) {
+        if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        runCatching {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(
+                    Rational(
+                        aspectWidth.coerceAtLeast(1),
+                        aspectHeight.coerceAtLeast(1)
+                    )
+                )
+                .setAutoEnterEnabled(enabled)
+                .setSeamlessResizeEnabled(true)
+                .build()
+            activity.setPictureInPictureParams(params)
+        }
+    }
+
+    fun enterNativePiP(
+        activity: Activity?,
+        aspectWidth: Int = 16,
+        aspectHeight: Int = 9
+    ): Boolean {
         if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         return runCatching {
             val builder = PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(aspectWidth.coerceAtLeast(1), aspectHeight.coerceAtLeast(1)))
+                .setAspectRatio(
+                    Rational(
+                        aspectWidth.coerceAtLeast(1),
+                        aspectHeight.coerceAtLeast(1)
+                    )
+                )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                builder.setAutoEnterEnabled(true)
+                builder.setAutoEnterEnabled(false)
                 builder.setSeamlessResizeEnabled(true)
             }
             activity.enterPictureInPictureMode(builder.build())
-            true
         }.getOrDefault(false)
     }
 }
