@@ -244,7 +244,9 @@ object TriLineLyricsResolver {
 
                 LyricDisplayRule.LATIN_BILINGUAL -> {
                     resolvedL2 = ""
-                    resolvedL3 = atomicL3.ifBlank { atomicL2 }
+                    resolvedL3 = if (targetIsEnglish && atomicL3.isNotBlank()) {
+                        com.example.orng.lyrics.LyricsTranslatorProEngine.postProcessTranslation(orig, atomicL3)
+                    } else atomicL3.ifBlank { atomicL2 }
                         .takeIf { !it.equals(orig, ignoreCase = true) }.orEmpty()
                 }
 
@@ -253,13 +255,17 @@ object TriLineLyricsResolver {
                         .ifBlank { pronFromCache }
                         .ifBlank { LyricsTranslator.offlinePhoneticTransliterate(orig) }
                     resolvedL2 = pronCandidate.takeIf { !it.equals(orig, ignoreCase = true) }.orEmpty()
-                    resolvedL3 = atomicL3
+                    resolvedL3 = if (targetIsEnglish && atomicL3.isNotBlank()) {
+                        com.example.orng.lyrics.LyricsTranslatorProEngine.postProcessTranslation(orig, atomicL3)
+                    } else atomicL3
                 }
 
                 LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE -> {
                     val nativeCandidate = atomicL2.ifBlank { pronFromCache }
                     resolvedL2 = nativeCandidate.takeIf { !it.equals(orig, ignoreCase = true) }.orEmpty()
-                    resolvedL3 = atomicL3
+                    resolvedL3 = if (targetIsEnglish && atomicL3.isNotBlank()) {
+                        com.example.orng.lyrics.LyricsTranslatorProEngine.postProcessTranslation(orig, atomicL3)
+                    } else atomicL3
                 }
 
                 LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> {
@@ -271,7 +277,9 @@ object TriLineLyricsResolver {
                     } else {
                         cachedBay
                     }
-                    resolvedL3 = atomicL3
+                    resolvedL3 = if (targetIsEnglish && atomicL3.isNotBlank()) {
+                        com.example.orng.lyrics.LyricsTranslatorProEngine.postProcessTranslation(orig, atomicL3)
+                    } else atomicL3
                 }
             }
 

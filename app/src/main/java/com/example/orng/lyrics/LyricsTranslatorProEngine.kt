@@ -57,6 +57,32 @@ object LyricsTranslatorProEngine {
         "https://translate.plausibility.cloud"
     )
 
+    fun looksLikeWeakTranslation(
+        sourceLine: String,
+        translation: String,
+        targetLang: String = "en"
+    ): Boolean {
+        val src = sourceLine.trim()
+        val tr = translation.trim()
+        if (src.isBlank()) return false
+        if (tr.isBlank()) return true
+        if (!targetLang.startsWith("en", ignoreCase = true)) return false
+        if (tr.equals(src, ignoreCase = true) && isLikelyFilipino(src)) return true
+        if (Regex("""(?i)\b(because\s+)?(you|i|we|they)\s+the\b""").containsMatchIn(tr)) return true
+        if (isLikelyFilipino(src) &&
+            Regex("""(?i)\bat\b""").containsMatchIn(src) &&
+            Regex("""(?i)\b(light|joy|love|hope|peace|life|heart)\s+at\b""").containsMatchIn(tr)
+        ) return true
+        val words = tr.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        if (words.size >= 3) {
+            val capCount = words.count { it.first().isUpperCase() }
+            if (capCount >= words.size - 1 && !src.split(Regex("""\s+""")).all { it.firstOrNull()?.isUpperCase() == true }) {
+                return true
+            }
+        }
+        return false
+    }
+
     fun clearCaches() {
         translationCache.clear()
         baybayinCache.clear()
@@ -776,22 +802,58 @@ object LyricsTranslatorProEngine {
             .replace(Regex("""\s{2,}"""), " ")
             .trim()
 
-        // Filipino-specific grammar collision fixes
+        // Filipino-specific grammar & particle collision fixes
         if (isLikelyFilipino(cleanSource)) {
-            fixed = fixed.replace(Regex("""(?i)\b(because\s+)?you\s+the\b""")) { m ->
-                if (m.groupValues[1].isNotBlank()) "Because you are the" else "You are the"
-            }
-            if (normSource.contains(" at ")) {
-                fixed = fixed.replace(Regex("""(?i)\b(light|joy|love|hope|peace|life|heart|night|day|you|me|us)\s+at\s+""")) { m ->
-                    "${m.groupValues[1]} and "
+            fixed = fixed
+                .replace(Regex("""(?i)\b(because\s+)?you\s+the\b""")) { m ->
+                    if (m.groupValues[1].isNotBlank()) "Because you are the"
+                    else "You are the"
+                }
+                .replace(Regex("""(?i)\b(because\s+)?i\s+the\b""")) { m ->
+                    if (m.groupValues[1].isNotBlank()) "Because I am the"
+                    else "I am the"
+                }
+                .replace(Regex("""(?i)\b(because\s+)?we\s+the\b""")) { m ->
+                    if (m.groupValues[1].isNotBlank()) "Because we are the"
+                    else "We are the"
+                }
+            if (Regex("""(?i)\bat\b""").containsMatchIn(normSource)) {
+                val enBeforeAt = setOf(
+                    "look", "looks", "looked", "looking", "stare", "staring",
+                    "smile", "smiling", "laugh", "laughing", "aim", "point",
+                    "shout", "scream", "wait", "stay", "arrive", "here",
+                    "there", "back", "down", "up", "out", "right", "even",
+                    "not", "all", "good", "bad", "be", "am", "is", "are"
+                )
+                val enAfterAt = setOf(
+                    "night", "midnight", "dawn", "noon", "home", "work",
+                    "school", "once", "all", "last", "least", "first", "best",
+                    "times", "rest", "me", "you", "us", "him", "her", "them",
+                    "this", "that", "the", "a", "my", "your", "our"
+                )
+                fixed = fixed.replace(
+                    Regex("""(?i)\b([a-z]{2,})\s+at\s+([a-z]{2,})\b""")
+                ) { m ->
+                    val w1 = m.groupValues[1]
+                    val w2 = m.groupValues[2]
+                    if (w1.lowercase(Locale.US) in enBeforeAt ||
+                        w2.lowercase(Locale.US) in enAfterAt
+                    ) {
+                        m.value
+                    } else {
+                        "$w1 and $w2"
+                    }
                 }
             }
         }
 
-        // Normalize robotic ALL-TITLE-CASE ("Because You Are The Light And Joy") -> Natural sentence case
+        // Normalize robotic ALL-TITLE-CASE ("Because You Are The Light And Joy")
         val words = fixed.split(Regex("""\s+"""))
         val upperCount = words.count { w -> w.firstOrNull()?.isUpperCase() == true }
-        if (words.size >= 4 && upperCount >= words.size - 1) {
+        val nonParticleCount = words.count { w ->
+            w.lowercase(Locale.US) !in setOf("at", "and", "of", "in", "to", "a", "the")
+        }
+        if (words.size >= 3 && (upperCount >= words.size - 1 || (nonParticleCount >= 3 && upperCount >= nonParticleCount))) {
             fixed = words.mapIndexed { idx, w ->
                 val low = w.lowercase(Locale.US)
                 when {
@@ -815,9 +877,10 @@ object LyricsTranslatorProEngine {
             .replace(Regex("""\bikaw lang\b"""), "only you")
             .replace(Regex("""\bako ang\b"""), "I am the")
             .replace(Regex("""\btayo ang\b"""), "we are the")
+            .replace(Regex("""\bat\b"""), "and")
 
-        val translated = Regex("""[\p{L}'-]+""").replace(working) { m ->
-            filipinoWordLexicon[m.value] ?: m.value
+        val translated = Regex("""[\p{L}'\-]+""").replace(working) { m ->
+            (filipinoWordLexicon[m.value] ?: m.value).lowercase(Locale.US)
         }
         return translated.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
     }
@@ -861,14 +924,15 @@ object LyricsTranslatorProEngine {
             ?: translateViaMyMemory(clean, resolvedSource, targetLang)
 
         val finalResult = if (!remote.isNullOrBlank()) {
-            postProcessTranslation(clean, remote)
+            val polished = postProcessTranslation(clean, remote)
+            putBounded(translationCache, cacheKey, polished)
+            polished
         } else if (targetLang.startsWith("en", ignoreCase = true) && resolvedSource == "tl") {
-            fallbackSmartFilipinoTranslate(clean)
+            postProcessTranslation(clean, fallbackSmartFilipinoTranslate(clean))
         } else {
             clean
         }
 
-        putBounded(translationCache, cacheKey, finalResult)
         finalResult
     }
 
