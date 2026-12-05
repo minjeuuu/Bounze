@@ -5901,7 +5901,7 @@ private object BounzeFalseFriendShield {
  * across 23+ major song languages with zero hallucination and <0.2ms latency.
  */
 private object BounzeGlobalLyricIdiomBank {
-    private val cleanPunct = Regex("[.,!?;:~"'()\[\]{}…♪♫♬★☆♥♡•·—–-]+")
+    private val cleanPunct = Regex("""[.,!?;:~"'()\[\]{}…♪♫♬★☆♥♡•·—–-]+""")
 
     private val exactLookup: Map<String, String> by lazy {
         HashMap<String, String>(4096).apply {
@@ -5959,7 +5959,7 @@ private object BounzeGlobalLyricIdiomBank {
         if (!targetLang.startsWith("en", ignoreCase = true)) return null
         val norm = line.lowercase(Locale.US)
             .replace(cleanPunct, " ")
-            .replace(Regex("\s+"), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
         if (norm.length < 2) return null
         return exactLookup[norm]
