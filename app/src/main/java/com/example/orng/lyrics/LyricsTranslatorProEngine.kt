@@ -783,6 +783,26 @@ object LyricsTranslatorProEngine {
     }
 
     fun postProcessTranslation(sourceLine: String, rawTranslation: String): String {
+        val vocalizeBabbleRx = Regex(
+            """^(?:[a-z]{1,2}-[a-z]{1,2}-)+[a-z]{2,4}(?:\s+(?:[a-z]{1,2}-[a-z]{1,2}-)*[a-z]{1,4})*$""",
+            RegexOption.IGNORE_CASE
+        )
+        val stretchedVowelChainRx = Regex("""(?i)\b(?:a+h+|o+h+|e+h+|u+h+|a+a+l+|p+a+a+|l+a+l+a)(?:-(?:a+h+|o+h+|e+h+|u+h+|a+a+l+|p+a+a+))+\b""")
+        val cleanedOut = rawTranslation.replace(stretchedVowelChainRx) { m ->
+            val tok = m.value.lowercase(Locale.US)
+            when {
+                tok.startsWith("p") -> "pa"
+                tok.startsWith("a") -> "ah"
+                tok.startsWith("o") -> "oh"
+                else -> tok.substringBefore("-")
+            }
+        }
+        if (vocalizeBabbleRx.matches(cleanSource.trim()) &&
+            vocalizeBabbleRx.matches(cleanedOut.trim())
+        ) {
+            return cleanSource
+        }
+
         val cleanSource = sourceLine.trim()
         val normSource = cleanSource.lowercase(Locale.US)
             .replace(Regex("""[.!?]+$"""), "")

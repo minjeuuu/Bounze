@@ -332,7 +332,8 @@ fun VoiceSyncedSyllableLine(
                 }
             } else {
                 val styledWord = buildAnnotatedString {
-                    word.syllables.forEach { syl ->
+                    if (word.syllables.size == 1) {
+                        val syl = word.syllables.first()
                         val sylSung = progress >= syl.endFrac
                         val sylActive = progress >= syl.startFrac && progress < syl.endFrac
                         when {
