@@ -241,46 +241,48 @@ fun BounzeSongDetectorModal(
                         .widthIn(max = 680.dp)
                 ) {
                     // Zero-Crop Full-Bleed Header extending seamlessly behind status bar & display cutout
-                    BrutalModalTopHeader(
-                        title = "SONG DETECTOR",
-                        subtitle = "ACOUSTIC FINGERPRINT + LIVE ICY RECOGNIZER",
-                        headerBg = Color(0xFFCCFF00),
-                        onClose = onDismiss,
-                        trailingAction = if (historySnapshot.isNotEmpty()) {
-                            {
-                                BrutalMechanicalButton(
-                                    onClick = {
-                                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                        showHistory = !showHistory
-                                    },
-                                    containerColor = if (showHistory) Color(0xFF7CD4FF) else Color(0xFF111111),
-                                    shadowOffset = 2.dp,
-                                    cornerRadius = 9.dp,
-                                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 7.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Box(modifier = Modifier.fillMaxWidth().coachAnchor("coach_radar_header")) {
+                        BrutalModalTopHeader(
+                            title = "SONG DETECTOR",
+                            subtitle = "ACOUSTIC FINGERPRINT + LIVE ICY RECOGNIZER",
+                            headerBg = Color(0xFFCCFF00),
+                            onClose = onDismiss,
+                            trailingAction = if (historySnapshot.isNotEmpty()) {
+                                {
+                                    BrutalMechanicalButton(
+                                        onClick = {
+                                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                            showHistory = !showHistory
+                                        },
+                                        containerColor = if (showHistory) Color(0xFF7CD4FF) else Color(0xFF111111),
+                                        shadowOffset = 2.dp,
+                                        cornerRadius = 9.dp,
+                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 7.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.History,
-                                            contentDescription = "Detection History",
-                                            tint = if (showHistory) Color(0xFF111111) else Color(0xFFCCFF00),
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Text(
-                                            text = "${historySnapshot.size}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = tokens.monoFont,
-                                                fontWeight = FontWeight.Black
-                                            ),
-                                            color = if (showHistory) Color(0xFF111111) else Color(0xFFCCFF00)
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.History,
+                                                contentDescription = "Detection History",
+                                                tint = if (showHistory) Color(0xFF111111) else Color(0xFFCCFF00),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = "${historySnapshot.size}",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = tokens.monoFont,
+                                                    fontWeight = FontWeight.Black
+                                                ),
+                                                color = if (showHistory) Color(0xFF111111) else Color(0xFFCCFF00)
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                        } else null
-                    )
+                            } else null
+                        )
+                    }
 
                     Column(
                         modifier = Modifier
@@ -770,6 +772,10 @@ fun BounzeSongDetectorModal(
                         }
                     }
                 }
+                BounzeCoachMarkOverlay(
+                    screenId = "song_detector",
+                    steps = BounzeCoachMarkStore.songDetectorSteps
+                )
             }
         }
     }

@@ -338,6 +338,7 @@ fun ExploreStudioHub(
         label = "bounze_menu_transition"
     ) { currentDest ->
         if (currentDest != null) {
+            Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
@@ -378,7 +379,8 @@ fun ExploreStudioHub(
                                 text = currentDest.title.uppercase(Locale.US),
                                 bgColor = Color(0xFF111111),
                                 contentColor = Color(0xFFCCFF00),
-                                useMono = true
+                                useMono = true,
+                                modifier = Modifier.coachAnchor("coach_explore_sub_badge")
                             )
                         }
                     }
@@ -534,6 +536,11 @@ fun ExploreStudioHub(
                         }
                     }
                 }
+            }
+            BounzeCoachMarkOverlay(
+                screenId = "explore_sub_${currentDest.name.lowercase(Locale.US)}",
+                steps = BounzeCoachMarkStore.exploreSubSteps(currentDest.name, currentDest.title)
+            )
             }
         } else {
             val tiles = listOf(

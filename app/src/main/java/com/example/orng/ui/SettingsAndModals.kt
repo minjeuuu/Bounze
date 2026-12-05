@@ -1112,6 +1112,7 @@ fun SettingsFullScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .coachAnchor("coach_settings_header")
                                 .padding(horizontal = 4.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1531,6 +1532,10 @@ fun SettingsFullScreen(
                     }
                 }
             }
+            BounzeCoachMarkOverlay(
+                screenId = "settings",
+                steps = BounzeCoachMarkStore.settingsSteps
+            )
         }
     }
 }
@@ -3836,6 +3841,7 @@ fun QueueManagerFullScreen(
             .fillMaxSize()
             .testTag("queue_manager_screen")
     ) {
+        Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
@@ -3846,6 +3852,7 @@ fun QueueManagerFullScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .coachAnchor("coach_queue_header")
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -4072,6 +4079,11 @@ fun QueueManagerFullScreen(
                     }
                 }
             }
+        }
+        BounzeCoachMarkOverlay(
+            screenId = "queue_manager",
+            steps = BounzeCoachMarkStore.queueSteps
+        )
         }
     }
 

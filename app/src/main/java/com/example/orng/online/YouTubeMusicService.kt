@@ -3283,31 +3283,12 @@ fun AdFreeYouTubeVideoStage(
             }
 
             if ((resolving || isBuffering) && !isPlaying && errorMessage == null) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xD9111219))
-                        .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CircularProgressIndicator(
-                        color = Color(0xFFCCFF00),
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Text(
-                        text = if (resolving) "LOADING HD STREAM..." else "BUFFERING...",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 10.sp
-                        ),
-                        color = Color(0xFFCCFF00)
-                    )
-                }
+                com.example.orng.ui.BounzeMascotLoader(
+                    label = if (resolving) "LOADING OFFICIAL HD STREAM…" else "BOUNZING VIDEO…",
+                    subLabel = if (audioOnlyMode) "High-bitrate audio deck" else "Syncing video + audio",
+                    compact = true,
+                    modifier = Modifier.align(Alignment.Center)
+                )
             }
 
             if (errorMessage != null && !resolving) {
@@ -3723,7 +3704,7 @@ fun AdFreeYouTubeVideoStage(
                             }
                         }
 
-                        if (!resolving && errorMessage == null) {
+                        if (!resolving && !isBuffering && errorMessage == null) {
                             Row(
                                 modifier = Modifier.align(Alignment.Center),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),

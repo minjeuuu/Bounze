@@ -61,6 +61,12 @@ data class ParsedLyrics(
 
 object LrcParser {
 
+    /**
+     * Explicit sentinel emitted by [LyricsTranslator] for pure English / vocal-hook lines inside
+     * multilingual songs so synced & unsynced alignment NEVER steals a neighbor's translation or shifts indices.
+     */
+    const val KEEP_ENGLISH_SENTINEL = "__KEEP_ENGLISH__"
+
     // Supports [mm:ss], [mm:ss.xx], [mm:ss.xxx], [mm:ss:xx], and [hh:mm:ss.xx]
     private val lineTimeRegex = Regex("\\[(?:(\\d{1,2}):)?(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?]")
     private val wordTimeRegex = Regex("<(?:(\\d{1,2}):)?(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?>([^<]*)")
@@ -117,7 +123,10 @@ object LrcParser {
             emptyMap()
         }
         val plainTranslationLines = if (cleanTransRaw.isNotBlank() && translationByTs.isEmpty()) {
-            cleanTransRaw.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("[") }
+            cleanTransRaw.lines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith("[") }
+                .map { if (it == KEEP_ENGLISH_SENTINEL) "" else it }
         } else {
             emptyList()
         }
@@ -412,9 +421,11 @@ object LrcParser {
         return map
     }
 
-    private fun findClosestTranslation(map: Map<Long, String>, targetTs: Long, toleranceMs: Long = 1_200L): String {
+    private fun findClosestTranslation(map: Map<Long, String>, targetTs: Long, toleranceMs: Long = 450L): String {
         if (map.isEmpty()) return ""
-        map[targetTs]?.let { return it }
+        map[targetTs]?.let { exact ->
+            return if (exact == KEEP_ENGLISH_SENTINEL) "" else exact
+        }
         var bestVal = ""
         var bestDiff = Long.MAX_VALUE
         for ((ts, text) in map) {
@@ -424,7 +435,8 @@ object LrcParser {
                 bestVal = text
             }
         }
-        return if (bestDiff <= toleranceMs) bestVal else ""
+        if (bestDiff > toleranceMs || bestVal == KEEP_ENGLISH_SENTINEL) return ""
+        return bestVal
     }
 
     private fun normalizeRawInput(raw: String): String =

@@ -2283,7 +2283,16 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         forceReTranslate: Boolean = false
     ) {
         val targetLang = settings.value.lyricsTranslationTargetLang.ifBlank { "en" }
-        val rule = LyricsTranslator.classifyDisplayRule(lrcText, targetLang)
+        val trackMeta = tracks.value.firstOrNull { it.id == trackId }
+            ?: _playback.value.currentTrack?.takeIf { it.id == trackId }
+        val trackContext = com.example.orng.lyrics.TrackLanguageContext(
+            artist = trackMeta?.artist.orEmpty(),
+            title = trackMeta?.title.orEmpty(),
+            album = trackMeta?.album.orEmpty(),
+            genre = trackMeta?.genre.orEmpty(),
+            isrc = trackMeta?.isrc.orEmpty()
+        )
+        val rule = LyricsTranslator.classifyDisplayRule(lrcText, targetLang, trackContext)
 
         if (rule == LyricDisplayRule.ENGLISH_ONLY && targetLang.equals("en", ignoreCase = true)) {
             db.lyricsDao().upsertLyrics(
@@ -2307,7 +2316,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             ) && !initialTranslation.contains("|||"))
 
         val finalTranslation = if (needsAtomicRebuild) {
-            LyricsTranslator.translateLrc(lrcText, targetLang).ifBlank { initialTranslation }
+            LyricsTranslator.translateLrc(lrcText, targetLang, trackContext).ifBlank { initialTranslation }
         } else {
             initialTranslation
         }

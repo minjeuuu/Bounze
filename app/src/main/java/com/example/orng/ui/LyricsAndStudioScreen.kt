@@ -304,10 +304,11 @@ fun LyricsAndStudioScreen(
                     userOffsetMs = latestOffsetMs,
                     autoOffsetMs = if (voiceSyncEnabled) syncSnapshot.recommendedGlobalOffsetMs else 0L
                 )
-                val syncedLivePos = (nowPos + latestOffsetMs + parsed.embeddedOffsetMs + if (voiceSyncEnabled) syncSnapshot.recommendedGlobalOffsetMs else 0L).coerceAtLeast(0L)
+                // Pass RAW base clock (without recommendedGlobalOffsetMs) so LiveVocalSyncTracker applies auto-drift ONCE!
+                val rawLivePos = (nowPos + latestOffsetMs + parsed.embeddedOffsetMs).coerceAtLeast(0L)
                 val snap = vocalTracker.step(
                     plan = linePlans.getOrNull(preIdx),
-                    positionMs = syncedLivePos,
+                    positionMs = rawLivePos,
                     telemetry = liveAudio,
                     isPlaying = true,
                     voiceSyncEnabled = voiceSyncEnabled,

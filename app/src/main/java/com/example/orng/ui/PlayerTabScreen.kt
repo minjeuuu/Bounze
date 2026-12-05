@@ -94,6 +94,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.OndemandVideo
@@ -449,19 +450,30 @@ fun PlayerTabScreen(
 
     // Unified 3-Line Resolver (handles atomic `Line2 ||| Line3` + fallback pronunciation/Baybayin)
     val targetLangCode = settings.lyricsTranslationTargetLang.ifBlank { "en" }
+    val trackLanguageContext = remember(track?.id, track?.artist, track?.title, track?.album, track?.genre, track?.isrc) {
+        com.example.orng.lyrics.TrackLanguageContext(
+            artist = track?.artist.orEmpty(),
+            title = track?.title.orEmpty(),
+            album = track?.album.orEmpty(),
+            genre = track?.genre.orEmpty(),
+            isrc = track?.isrc.orEmpty()
+        )
+    }
     val triLineBundle = remember(
         lyricsEntity?.lrcText,
         lyricsEntity?.translationText,
         pronunciationLrc,
         targetLangCode,
-        playback.durationMs
+        playback.durationMs,
+        trackLanguageContext
     ) {
         TriLineLyricsResolver.buildBundle(
             lrcText = lyricsEntity?.lrcText.orEmpty(),
             translationLrc = lyricsEntity?.translationText.orEmpty(),
             pronunciationLrc = pronunciationLrc,
             targetLangCode = targetLangCode,
-            trackDurationMs = playback.durationMs
+            trackDurationMs = playback.durationMs,
+            trackContext = trackLanguageContext
         )
     }
     val parsedLyrics = triLineBundle.parsed
@@ -581,6 +593,7 @@ fun PlayerTabScreen(
     val offsetMs = lyricsEntity?.offsetMs ?: 0L
     val latestPlaybackPosMs by rememberUpdatedState(playback.positionMs)
     val latestIsPlaying by rememberUpdatedState(playback.isPlaying)
+    val latestDurationMs by rememberUpdatedState(playback.durationMs)
 
     LaunchedEffect(track?.id, triLineBundle, isRadioStream, offsetMs, lyricsLatencyPreset) {
         if (isRadioStream || !triLineBundle.parsed.isSynced) {
@@ -591,6 +604,9 @@ fun PlayerTabScreen(
         }
         var lastAnchorPosMs = latestPlaybackPosMs
         var lastAnchorWallMs = System.nanoTime() / 1_000_000L
+        var cachedPlanIdx = -2
+        var cachedPlanTs = -1L
+        var cachedPlan: com.example.orng.lyrics.TimedLyricLinePlan? = null
         while (isActive) {
             val playingNow = latestIsPlaying
             val polledPos = latestPlaybackPosMs
@@ -614,13 +630,30 @@ fun PlayerTabScreen(
                 autoOffsetMs = playerAutoVocalOffsetMs
             )
             val curLine = triLineBundle.parsed.lines.getOrNull(curIdx)
-            val nextStart = triLineBundle.parsed.lines.getOrNull(curIdx + 1)?.timestampMs ?: (basePos + 4_000L)
             val plan = if (curLine != null && curIdx >= 0) {
-                com.example.orng.lyrics.VocalSyncLyricsEngine.buildLinePlan(curIdx, curLine, nextStart)
-            } else null
+                if (curIdx == cachedPlanIdx && curLine.timestampMs == cachedPlanTs && cachedPlan != null) {
+                    cachedPlan
+                } else {
+                    val fixedNextStart = triLineBundle.parsed.lines.getOrNull(curIdx + 1)?.timestampMs
+                        ?.takeIf { it > curLine.timestampMs }
+                        ?: latestDurationMs.takeIf { it > curLine.timestampMs }
+                        ?: (curLine.timestampMs + 4_500L)
+                    com.example.orng.lyrics.VocalSyncLyricsEngine.buildLinePlan(curIdx, curLine, fixedNextStart).also {
+                        cachedPlan = it
+                        cachedPlanIdx = curIdx
+                        cachedPlanTs = curLine.timestampMs
+                    }
+                }
+            } else {
+                cachedPlan = null
+                cachedPlanIdx = -2
+                cachedPlanTs = -1L
+                null
+            }
+            // Pass RAW basePos (WITHOUT playerAutoVocalOffsetMs) so LiveVocalSyncTracker applies auto-drift ONCE!
             val snap = playerVocalTracker.step(
                 plan = plan,
-                positionMs = (basePos + playerAutoVocalOffsetMs).coerceAtLeast(0L),
+                positionMs = basePos,
                 telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
                 isPlaying = playingNow,
                 voiceSyncEnabled = true,
@@ -683,12 +716,23 @@ fun PlayerTabScreen(
         (playback.positionMs + lyricsLatencyPreset.leadMs + offsetMs + triLineBundle.parsed.embeddedOffsetMs + playerAutoVocalOffsetMs).coerceAtLeast(0L)
     }
 
-    val activeLyricIdx = remember(triLineBundle, playback.positionMs, offsetMs, playerAutoVocalOffsetMs, lyricsLatencyPreset, isRadioStream, radioAutoSyncOn, radioLiveClockMs, radioLockedByAudio) {
+    val activeLyricIdx = remember(
+        triLineBundle,
+        playback.positionMs,
+        offsetMs,
+        playerAutoVocalOffsetMs,
+        playerActiveLinePlan?.lineIndex,
+        lyricsLatencyPreset,
+        isRadioStream,
+        radioAutoSyncOn,
+        radioLiveClockMs,
+        radioLockedByAudio
+    ) {
         if (isRadioStream) {
             if (!radioAutoSyncOn || !triLineBundle.parsed.isSynced || (!radioLockedByAudio && radioAnchorSongMs <= 0L)) -1
             else LrcParser.activeLineIndex(triLineBundle.parsed, radioLiveClockMs, 0L)
         } else {
-            TriLineLyricsResolver.resolveActiveIndex(
+            playerActiveLinePlan?.lineIndex ?: TriLineLyricsResolver.resolveActiveIndex(
                 bundle = triLineBundle,
                 positionMs = playback.positionMs,
                 offsetMs = offsetMs + playerAutoVocalOffsetMs,
@@ -754,7 +798,7 @@ fun PlayerTabScreen(
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {}
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. SOLID EDGE-TO-EDGE TOP BAR
+            // 1. SOLID EDGE-TO-EDGE SYMMETRIC TOP BAR (true dead-center title + max 2 uniform 40dp actions)
             if (mode != "LYRICS") {
                 Column(
                     modifier = Modifier
@@ -762,10 +806,11 @@ fun PlayerTabScreen(
                         .background(if (isFullScreenPanel) tokens.palette.surface else Color.Transparent)
                         .statusBarsPadding()
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .height(44.dp)
                             .pointerInput(Unit) {
                                 detectVerticalDragGestures(
                                     onDragStart = { swipeDownY = 0f },
@@ -775,25 +820,31 @@ fun PlayerTabScreen(
                                         swipeDownY = 0f
                                     }
                                 )
-                            },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            }
                     ) {
+                        // Left: Uniform 40dp Collapse / Back Button
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
+                                .align(Alignment.CenterStart)
+                                .size(40.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(tokens.palette.surface)
-                                .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
+                                .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
                                 .testTag("np_collapse_button")
                                 .bouncyClick {
                                     if (mode != "DECK") mode = "DECK" else onCollapse()
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Collapse or back", tint = stageInk)
+                            Icon(
+                                Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Collapse or back",
+                                tint = stageInk,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
 
+                        // Center: True dead-center mode label (never pushed off-center by right buttons)
                         Text(
                             text = when (mode) {
                                 "VIDEO" -> "VIDEO"
@@ -805,26 +856,42 @@ fun PlayerTabScreen(
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontFamily = tokens.displayFont,
                                 fontWeight = FontWeight.Black,
-                                letterSpacing = 1.1.sp
+                                letterSpacing = 1.2.sp
                             ),
                             color = stageInk,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 96.dp)
                         )
 
+                        // Right: Max 2 clean uniform 40dp buttons
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             when (mode) {
                                 "QUEUE" -> {
-                                    NeoBrutalOptionPill(
-                                        label = "MANAGE",
-                                        selected = true,
-                                        selectedColor = Color(0xFFFFD84D),
-                                        onClick = { showQueueManageOverlay = true },
-                                        modifier = Modifier.testTag("np_queue_manage_btn")
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(0xFFFFD84D))
+                                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                                            .bouncyClick { showQueueManageOverlay = true }
+                                            .testTag("np_queue_manage_btn"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Tune,
+                                            contentDescription = "Manage Queue",
+                                            tint = Color(0xFF111111),
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
                                     TopRightVideoIconButton(
                                         isVideoActive = false,
                                         isPlaying = playback.isPlaying,
@@ -839,9 +906,10 @@ fun PlayerTabScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(40.dp)
-                                            .clip(RoundedCornerShape(11.dp))
+                                            .coachAnchor("coach_video_pip")
+                                            .clip(RoundedCornerShape(12.dp))
                                             .background(Color(0xFFFFD84D))
-                                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(11.dp))
+                                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
                                             .bouncyClick {
                                                 val ok = NativePictureInPictureHelper.enterNativePiP(hostActivity)
                                                 if (!ok) onShowToast("Picture-in-Picture is not supported on this device")
@@ -864,57 +932,26 @@ fun PlayerTabScreen(
                                 }
 
                                 else -> {
-                                    // Audio Output Device Switcher
+                                    // Compact Quick Tools / Menu trigger (Song Detector, Full-Screen Visualizer, Output Switcher, Track Tools)
                                     Box(
                                         modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .size(40.dp)
+                                            .coachAnchor("coach_player_tools")
+                                            .clip(RoundedCornerShape(12.dp))
                                             .background(tokens.palette.surface)
-                                            .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                            .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
                                             .bouncyClick {
-                                                com.example.orng.system.BounzeAudioOutputHelper.openSystemOutputSwitcher(context)
-                                            },
+                                                if (track != null) showTrackMenuSheet = true
+                                                else onOpenSongDetector()
+                                            }
+                                            .testTag("np_quick_tools_btn"),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            Icons.Rounded.Headphones,
-                                            contentDescription = "Audio Output Devices",
-                                            tint = tokens.palette.ink,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    // Global Song Detector Radar
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color(0xFFCCFF00))
-                                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                                            .bouncyClick(onClick = onOpenSongDetector),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.GraphicEq,
-                                            contentDescription = "Detect Song",
-                                            tint = Color(0xFF111111),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    // Poweramp-Style Full-Screen Visualizer Launch
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color(0xFF7CD4FF))
-                                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                                            .bouncyClick(onClick = onOpenFullScreenVisualizer),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.AutoAwesome,
-                                            contentDescription = "Full-Screen Visualizer",
-                                            tint = Color(0xFF111111),
-                                            modifier = Modifier.size(18.dp)
+                                            Icons.Rounded.MoreVert,
+                                            contentDescription = "Tools & Options",
+                                            tint = stageInk,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                     TopRightVideoIconButton(
@@ -1758,7 +1795,11 @@ fun PlayerTabScreen(
                                                 val line2Secondary = item.line2Secondary
                                                 val line3English = item.line3Translation.ifBlank { healedTranslations[idx].orEmpty() }
                                                 val lineProgress = if (isCurrent && parsedLyrics.isSynced && effectiveLyricsPosMs >= 0L) {
-                                                    TriLineLyricsResolver.computeLineProgress(item, effectiveLyricsPosMs)
+                                                    if (!isRadioStream && playerActiveLinePlan?.lineIndex == idx) {
+                                                        playerVocalSnap.voiceAdjustedProgress.coerceIn(0f, 1f)
+                                                    } else {
+                                                        TriLineLyricsResolver.computeLineProgress(item, effectiveLyricsPosMs)
+                                                    }
                                                 } else if (isPast) 1f else 0f
 
                                                 val cardBg = if (isCurrent) Color(0xFFCCFF00) else tokens.palette.surface
@@ -3429,6 +3470,13 @@ fun PlayerTabScreen(
         }
 
         CuteSparkleOverlay(burstKey = sparkleBurstKey)
+
+        if (mode == "VIDEO") {
+            BounzeCoachMarkOverlay(
+                screenId = "player_video",
+                steps = BounzeCoachMarkStore.playerVideoSteps
+            )
+        }
     }
 
     if (showLyricsSourceDialog) {
@@ -3525,9 +3573,19 @@ fun PlayerTabScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PowerampMenuTile(Icons.Rounded.GraphicEq, "Detect", { showTrackMenuSheet = false; onOpenSongDetector() }, Modifier.weight(1f))
+                        PowerampMenuTile(Icons.Rounded.AutoAwesome, "Visualizer", { showTrackMenuSheet = false; onOpenFullScreenVisualizer() }, Modifier.weight(1f))
+                        PowerampMenuTile(Icons.Rounded.Headphones, "Output", {
+                            showTrackMenuSheet = false
+                            com.example.orng.system.BounzeAudioOutputHelper.openSystemOutputSwitcher(context)
+                        }, Modifier.weight(1f))
                         PowerampMenuTile(Icons.Rounded.OndemandVideo, "Video", { showTrackMenuSheet = false; mode = "VIDEO" }, Modifier.weight(1f))
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PowerampMenuTile(Icons.Rounded.PlaylistAdd, "Playlist", { showTrackMenuSheet = false; showAddPlaylistDialog = true }, Modifier.weight(1f))
                         PowerampMenuTile(Icons.Rounded.Info, "Info", { showTrackMenuSheet = false; mode = "INFO" }, Modifier.weight(1f))
+                        PowerampMenuTile(Icons.Rounded.Radio, "Radio Mix", { showTrackMenuSheet = false; onStartTrackRadio(track) }, Modifier.weight(1f))
                         PowerampMenuTile(Icons.Rounded.DeleteOutline, "Delete", { showTrackMenuSheet = false; showDeleteConfirm = true }, Modifier.weight(1f))
                     }
 
@@ -4222,41 +4280,32 @@ private fun TopRightVideoIconButton(
     val bgColor = if (isVideoActive) Color(0xFFCCFF00) else Color(0xFF7CD4FF)
     val shape = RoundedCornerShape(12.dp)
 
-    Box(modifier = Modifier.padding(end = 3.dp, bottom = 3.dp)) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 3.dp, y = 3.dp)
-                .clip(shape)
-                .background(tokens.palette.ink)
-        )
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(shape)
-                .background(bgColor)
-                .border(2.2.dp, Color(0xFF111111), shape)
-                .bouncyClick(onClick = onClick)
-                .testTag("np_top_right_video_btn"),
-            contentAlignment = Alignment.Center
-        ) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(shape)
+            .background(bgColor)
+            .border(2.2.dp, Color(0xFF111111), shape)
+            .bouncyClick(onClick = onClick)
+            .testTag("np_top_right_video_btn"),
+        contentAlignment = Alignment.Center
+    ) {
             Icon(
                 imageVector = if (isVideoActive) Icons.Rounded.Headphones else Icons.Rounded.OndemandVideo,
                 contentDescription = if (isVideoActive) "Audio Deck" else "Video",
                 tint = Color(0xFF111111),
                 modifier = Modifier.size(20.dp)
             )
-            if (isPlaying || isVideoActive) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                        .size(6.dp)
-                        .alpha(dotAlpha)
-                        .clip(CircleShape)
-                        .background(if (isVideoActive) Color(0xFF111111) else Color(0xFFFF3B5C))
-                )
-            }
+        if (isPlaying || isVideoActive) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(6.dp)
+                    .alpha(dotAlpha)
+                    .clip(CircleShape)
+                    .background(if (isVideoActive) Color(0xFF111111) else Color(0xFFFF3B5C))
+            )
         }
     }
 }

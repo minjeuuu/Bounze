@@ -14,6 +14,22 @@ import java.util.Locale
  *     OPM/Filipino, Spanish, French, Italian, Portuguese, German, Chinese, Thai, Indonesian, and global
  *     lyric expressions, paired with clean language discrimination.
  */
+/**
+ * Optional track metadata context used as a high-precision tie-breaker and disambiguation prior
+ * for similar languages (e.g. Spanish vs Portuguese vs Italian, Indonesian/Malay vs Filipino,
+ * Korean vs Japanese vs Chinese, Russian vs Ukrainian). Never forces translation on pure English songs.
+ */
+data class TrackLanguageContext(
+    val artist: String = "",
+    val title: String = "",
+    val album: String = "",
+    val genre: String = "",
+    val isrc: String = ""
+) {
+    val isEmpty: Boolean
+        get() = artist.isBlank() && title.isBlank() && album.isBlank() && genre.isBlank() && isrc.isBlank()
+}
+
 object LyricsMultilingualBrain {
 
     private val smartPunctuationRegex = Regex("[’‘ʼ`´“”„«»—–―…♪♫♬♩★☆♥♡•·°™®©]+")
@@ -253,21 +269,21 @@ object LyricsMultilingualBrain {
     private val strongForeignMarkers: Map<String, Set<String>> = mapOf(
         "tl" to setOf(
             "ako", "ikaw", "siya", "tayo", "kami", "kayo", "sila", "natin", "namin", "niya",
-            "nila", "kita", "akin", "iyo", "kaniya", "atin", "amin", "mahal", "puso", "sinta",
-            "giliw", "buhay", "mundo", "langit", "lupa", "araw", "gabi", "buwan", "bituin",
+            "nila", "akin", "iyo", "kaniya", "atin", "amin", "puso", "sinta",
+            "giliw", "buhay", "mundo", "araw", "gabi", "buwan", "bituin",
             "ulan", "hangin", "dagat", "luha", "ngiti", "yakap", "halik", "hawak", "kamay",
-            "mata", "labi", "tinig", "himig", "awit", "kanta", "sayaw", "pangarap", "pag-ibig",
+            "labi", "tinig", "himig", "awit", "kanta", "sayaw", "pangarap", "pag-ibig",
             "pagibig", "damdamin", "alaala", "kahapon", "ngayon", "bukas", "kailan", "saan",
             "bakit", "paano", "sino", "ano", "hindi", "wala", "meron", "mayroon", "dahil",
             "kapag", "kung", "kahit", "habang", "hanggang", "lamang", "lang", "naman", "talaga",
-            "sobra", "grabe", "sana", "pwede", "puede", "gusto", "ayaw", "alam", "hindi",
-            "huwag", "wag", "tama", "mali", "sakit", "hirap", "saya", "ligaya", "lungkot",
+            "sobra", "grabe", "pwede", "puede", "gusto", "ayaw",
+            "huwag", "wag", "tama", "mali", "hirap", "saya", "ligaya", "lungkot",
             "takot", "tapang", "lakas", "hina", "init", "lamig", "liwanag", "dilim", "tahanan",
-            "daan", "landas", "oras", "sandali", "minsan", "palagi", "lagi", "muli", "ulit",
+            "daan", "landas", "oras", "sandali", "minsan", "palagi", "muli", "ulit",
             "bago", "luma", "totoo", "tunay", "wagas", "walang", "hanggan", "pilipinas", "manila",
-            "nang", "mga", "ang", "ito", "iyan", "iyon", "dito", "diyan", "doon", "para", "mula",
-            "tungo", "bawat", "lahat", "isa", "dalawa", "tatlo", "apat", "lima", "patawad",
-            "salamat", "paalam", "halika", "tara", "sandali", "hintay", "balik", "alis", "iwan",
+            "nang", "mga", "ang", "ito", "iyan", "iyon", "dito", "diyan", "doon", "mula",
+            "tungo", "bawat", "lahat", "dalawa", "tatlo", "apat", "patawad",
+            "salamat", "paalam", "halika", "tara", "hintay", "balik", "alis", "iwan",
             "laban", "kapit", "bitaw", "hulog", "lipad", "takbo", "lakad", "tingin", "titig",
             "dinig", "ramdam", "isip", "tandaan", "limot", "kalimutan", "pakinggan", "sabihin",
             "ibigin", "mahalin", "yakapin", "halikan", "hawakan", "samahan", "ingatan"
@@ -385,23 +401,31 @@ object LyricsMultilingualBrain {
             "vermissen", "warten", "suchen", "finden", "verlieren", "träumen", "brennen", "leuchten"
         ),
         "id" to setOf(
-            "aku", "kamu", "kau", "dia", "kita", "kami", "kalian", "mereka", "ini", "itu",
+            "aku", "kamu", "kau", "dia", "kalian", "mereka", "ini", "itu",
             "yang", "dan", "atau", "tapi", "tetapi", "karena", "jika", "kalau", "bila",
             "ketika", "saat", "waktu", "sebelum", "sesudah", "sampai", "hingga", "untuk",
             "buat", "dari", "pada", "dalam", "dengan", "tanpa", "oleh", "tentang", "seperti",
             "tidak", "tak", "bukan", "jangan", "belum", "sudah", "telah", "sedang", "akan",
             "bisa", "dapat", "harus", "ingin", "mau", "boleh", "pernah", "selalu", "sering",
-            "kadang", "tidak", "semua", "setiap", "banyak", "sedikit", "sangat", "sekali",
-            "lebih", "paling", "hanya", "cuma", "saja", "juga", "lagi", "masih", "sudah",
+            "kadang", "semua", "setiap", "banyak", "sedikit", "sangat", "sekali",
+            "lebih", "paling", "hanya", "cuma", "saja", "juga", "masih",
             "cinta", "kasih", "sayang", "rindu", "hati", "jiwa", "rasa", "hidup", "mati",
-            "malam", "siang", "pagi", "sore", "hari", "dunia", "langit", "bumi", "laut",
-            "hujan", "angin", "api", "air", "matahari", "bulan", "bintang", "mimpi", "mata",
-            "bibir", "tangan", "senyum", "tangis", "airmata", "luka", "sakit", "bahagia",
-            "sedih", "takut", "harap", "janji", "kenangan", "cerita", "lagu", "nada", "suara",
+            "malam", "siang", "pagi", "sore", "hari", "dunia", "bumi", "laut",
+            "hujan", "angin", "api", "air", "matahari", "bulan", "bintang", "mimpi",
+            "bibir", "tangan", "senyum", "tangis", "airmata", "luka", "bahagia",
+            "sedih", "harap", "janji", "kenangan", "cerita", "lagu", "nada", "suara",
             "pergi", "pulang", "datang", "tinggal", "jalan", "lari", "jatuh", "terbang",
-            "lihat", "dengar", "bicara", "bilang", "tahu", "mengerti", "percaya", "lupa",
+            "lihat", "dengar", "bicara", "bilang", "tahu", "mengerti", "percaya",
             "ingat", "tunggu", "cari", "temukan", "hilang", "kembali", "bersama", "sendiri",
-            "indah", "cantik", "manis", "hangat", "dingin", "gelap", "terang", "sepi", "ramai"
+            "indah", "cantik", "manis", "hangat", "dingin", "gelap", "terang", "sepi", "ramai",
+            "terima", "menjadi", "merasa", "berjalan", "berhenti", "menunggu", "mencintai"
+        ),
+        "ms" to setOf(
+            "awak", "saya", "engkau", "kerana", "tetapi", "sentiasa", "sahaja", "tidak", "bukan",
+            "jangan", "dengan", "untuk", "dalam", "seperti", "sudah", "belum", "akan", "sedang",
+            "cinta", "kasih", "sayang", "rindu", "hati", "jiwa", "malam", "siang", "hujan",
+            "bintang", "mimpi", "pergi", "pulang", "datang", "hilang", "kembali", "bersama",
+            "bahagia", "sedih", "janji", "kenangan", "lagu", "suara", "percayalah", "menanti"
         ),
         "tr" to setOf(
             "seni", "senin", "sana", "senden", "beni", "benim", "bana", "benden", "biz",
@@ -630,11 +654,140 @@ object LyricsMultilingualBrain {
     }
 
     /**
-     * Song-level Latin language arbiter that beats false-positive morphology/trigram guesses.
-     * Returns `"en"` when the song is unmistakably English, or a specific ISO code if a foreign
-     * Latin/romanized language has decisive lexical evidence, or `null` to defer to deeper scoring.
+     * Extracts weighted language priors from Track Metadata (ISRC country prefix, genre, artist, title, album).
+     * Used strictly to break ties between similar languages (es/pt/it, id/ms/tl, ko/ja/zh, ru/uk) —
+     * NEVER overrides a pure English track!
      */
-    fun arbitrateLatinSongLanguage(plainText: String): String? {
+    fun inferLanguagePriorsFromMetadata(ctx: TrackLanguageContext): Map<String, Int> {
+        if (ctx.isEmpty) return emptyMap()
+        val priors = mutableMapOf<String, Int>()
+        fun add(lang: String, weight: Int) {
+            priors[lang] = (priors[lang] ?: 0) + weight
+        }
+
+        // 1. ISRC 2-letter country registration code (ISO 3166-1 alpha-2)
+        val cleanIsrc = ctx.isrc.trim().uppercase(Locale.US)
+        if (cleanIsrc.length >= 2 && cleanIsrc[0].isLetter() && cleanIsrc[1].isLetter()) {
+            when (cleanIsrc.substring(0, 2)) {
+                "KR" -> add("ko", 10)
+                "JP" -> add("ja", 10)
+                "PH" -> add("tl", 10)
+                "ID" -> add("id", 10)
+                "MY" -> add("ms", 10)
+                "CN", "TW", "HK", "SG" -> add("zh-CN", 8)
+                "TH" -> add("th", 10)
+                "VN" -> add("vi", 10)
+                "ES", "MX", "CO", "AR", "PR", "CL", "PE", "VE", "DO", "UY" -> add("es", 10)
+                "BR", "PT" -> add("pt", 10)
+                "FR", "MC" -> add("fr", 10)
+                "IT" -> add("it", 10)
+                "DE", "AT" -> add("de", 9)
+                "RU" -> add("ru", 10)
+                "UA" -> add("uk", 10)
+                "TR" -> add("tr", 10)
+                "PL" -> add("pl", 10)
+                "SE" -> add("sv", 9)
+                "NL" -> add("nl", 9)
+                "GR" -> add("el", 10)
+                "IN" -> add("hi", 8)
+            }
+        }
+
+        // 2. Genre & album/title keywords
+        val metaLower = "${ctx.genre} ${ctx.artist} ${ctx.title} ${ctx.album}".lowercase(Locale.US)
+        if (Regex("\\b(k-?pop|k-?r&b|k-?indie|k-?hip ?hop|korean|seoul|ost)\\b").containsMatchIn(metaLower)) add("ko", 8)
+        if (Regex("\\b(j-?pop|j-?rock|anime|vocaloid|city ?pop|japanese|tokyo|shibuya)\\b").containsMatchIn(metaLower)) add("ja", 8)
+        if (Regex("\\b(opm|p-?pop|pinoy|tagalog|filipino|bisaya|manila|harana|kundiman)\\b").containsMatchIn(metaLower)) add("tl", 9)
+        if (Regex("\\b(indo ?pop|indonesian|dangdut|nusantara|jakarta|melayu)\\b").containsMatchIn(metaLower)) add("id", 9)
+        if (Regex("\\b(malay|malaysia|kuala lumpur)\\b").containsMatchIn(metaLower)) add("ms", 8)
+        if (Regex("\\b(mandopop|cantopop|c-?pop|chinese|taiwan)\\b").containsMatchIn(metaLower)) add("zh-CN", 8)
+        if (Regex("\\b(t-?pop|thai ?pop|thailand)\\b").containsMatchIn(metaLower)) add("th", 8)
+        if (Regex("\\b(v-?pop|vietnamese)\\b").containsMatchIn(metaLower)) add("vi", 8)
+        if (Regex("\\b(reggaeton|latin|urbano|bachata|salsa|corrido|banda|cumbia|spanish|español|espanol|flamenco)\\b").containsMatchIn(metaLower)) add("es", 8)
+        if (Regex("\\b(mpb|sertanejo|bossa ?nova|pagode|funk brasileiro|brazilian|portuguese|português|forró|samba)\\b").containsMatchIn(metaLower)) add("pt", 9)
+        if (Regex("\\b(chanson|french ?pop|français|francais|variété)\\b").containsMatchIn(metaLower)) add("fr", 8)
+        if (Regex("\\b(italian|italiano|canzone|sanremo|napoletan)\\b").containsMatchIn(metaLower)) add("it", 8)
+        if (Regex("\\b(schlager|deutschrap|german|deutsch)\\b").containsMatchIn(metaLower)) add("de", 8)
+        if (Regex("\\b(bollywood|hindi|punjabi|desipop)\\b").containsMatchIn(metaLower)) add("hi", 8)
+        if (Regex("\\b(turkish|türkçe|anatolian)\\b").containsMatchIn(metaLower)) add("tr", 8)
+        if (Regex("\\b(ukrainian|україн)\\b").containsMatchIn(metaLower)) add("uk", 9)
+
+        // 3. Native scripts present in title/artist
+        val rawMeta = "${ctx.title} ${ctx.artist}"
+        for (ch in rawMeta) {
+            val c = ch.code
+            when {
+                c in 0xAC00..0xD7AF -> add("ko", 4)
+                c in 0x3040..0x30FF -> add("ja", 5)
+                c in 0x4E00..0x9FFF -> add("zh-CN", 2)
+                c in 0x0E00..0x0E7F -> add("th", 4)
+                c in 0x0400..0x04FF -> add("ru", 2)
+                ch == 'ї' || ch == 'є' || ch == 'ґ' || ch == 'і' -> add("uk", 8)
+            }
+        }
+        return priors
+    }
+
+    /**
+     * Orthography & exclusive-vocabulary disambiguation bonus for closely related Latin languages
+     * (Spanish vs Portuguese vs Italian, Filipino vs Indonesian/Malay, French vs Italian).
+     */
+    fun computeLanguageDisambiguationBonus(lang: String, cleanText: String, tokens: List<String>): Int {
+        var bonus = 0
+        val lower = cleanText.lowercase(Locale.US)
+        when (lang) {
+            "pt" -> {
+                bonus += lower.count { it == 'ã' || it == 'õ' || it == 'ê' || it == 'ô' || it == 'ç' } * 7
+                bonus += tokens.count {
+                    it in setOf("você", "voce", "não", "nao", "são", "sao", "estão", "estao", "coração", "coracao", "saudade", "saudades", "paixão", "paixao", "também", "tambem", "então", "entao", "pra", "minha", "meu", "eu", "fazer", "tô", "tá", "comigo", "contigo")
+                } * 5
+            }
+            "es" -> {
+                bonus += lower.count { it == 'ñ' || it == '¿' || it == '¡' } * 9
+                bonus += tokens.count {
+                    it in setOf("quiero", "estoy", "contigo", "conmigo", "corazón", "corazon", "siempre", "nunca", "porque", "también", "después", "dime", "dame", "quédate", "quedate", "canción", "sueño", "estás", "eres", "somos", "ella", "ellos", "nosotros")
+                } * 5
+            }
+            "it" -> {
+                bonus += lower.count { it == 'ì' || it == 'ò' || it == 'ù' || it == 'è' } * 4
+                bonus += tokens.count {
+                    it in setOf("gli", "che", "perché", "perche", "sono", "siamo", "cuore", "più", "piu", "già", "gia", "però", "così", "tutto", "niente", "sempre", "questo", "quello", "occhi", "dimmi", "dammi", "ancora", "senza", "voglio", "amore", "notte", "giorno")
+                } * 5
+            }
+            "fr" -> {
+                bonus += lower.count { it == 'œ' || it == 'ç' || it == 'ê' || it == 'è' || it == 'à' || it == 'ù' } * 4
+                bonus += tokens.count {
+                    it in setOf("je", "suis", "nous", "vous", "dans", "avec", "pour", "sans", "toujours", "jamais", "c'est", "j'ai", "coeur", "cœur", "monde", "nuit", "rêve", "yeux", "l'amour", "mais", "très", "très", "tout")
+                } * 5
+            }
+            "tl" -> {
+                bonus += tokens.count {
+                    it in setOf("ang", "mga", "nang", "ng", "ikaw", "ako", "tayo", "natin", "namin", "hindi", "wala", "ngayon", "kahapon", "bukas", "kailan", "bakit", "paano", "dahil", "kahit", "habang", "hanggang", "pag-ibig", "pagibig", "pangarap", "tadhana", "liwanag", "ligaya", "bituin", "puso", "sinta", "giliw", "kailangan", "salamat", "patawad", "paalam", "huwag", "wag", "walang", "hanggan")
+                } * 6
+            }
+            "id" -> {
+                bonus += tokens.count {
+                    it in setOf("yang", "tidak", "bukan", "jangan", "dengan", "untuk", "karena", "tetapi", "tapi", "sudah", "belum", "akan", "sedang", "sangat", "sekali", "hanya", "cuma", "masih", "cinta", "rindu", "sayang", "kasih", "hati", "jiwa", "malam", "siang", "hujan", "mimpi", "pergi", "pulang", "datang", "hilang", "kembali", "bersama", "sendiri", "kamu", "aku", "mengerti", "percaya", "kenangan")
+                } * 6
+            }
+            "ms" -> {
+                bonus += tokens.count {
+                    it in setOf("awak", "saya", "kerana", "sentiasa", "sahaja", "tidak", "bukan", "dengan", "untuk", "cinta", "kasih", "sayang", "rindu", "hati", "percayalah", "menanti")
+                } * 6
+            }
+        }
+        return bonus
+    }
+
+    /**
+     * Song-level Latin language arbiter that beats false-positive morphology/trigram guesses.
+     * Uses orthography + exclusive lexicons + optional TrackLanguageContext priors so similar languages
+     * (es/pt/it, id/ms vs tl, romanized ko/ja) are separated with ultra-high precision.
+     */
+    fun arbitrateLatinSongLanguage(
+        plainText: String,
+        trackContext: TrackLanguageContext = TrackLanguageContext()
+    ): String? {
         val clean = stripTypographicSymbols(plainText)
         val lines = clean.lines().map { it.trim() }.filter { it.length >= 2 }
         if (lines.isEmpty()) return null
@@ -650,15 +803,24 @@ object LyricsMultilingualBrain {
         val enLineHits = lines.count { isDefinitelyEnglishLine(it) }
         val enLineRatio = enLineHits.toFloat() / lines.size.toFloat()
 
-        // Evaluate unambiguous foreign lexicons (excluding words that are also English)
+        val metadataPriors = inferLanguagePriorsFromMetadata(trackContext)
+
+        // Evaluate unambiguous foreign lexicons (excluding words that are also English) + orthography + metadata prior
         val distinctTokens = tokens.toSet()
         var bestForeignLang: String? = null
+        var bestForeignScore = 0
         var bestForeignDistinct = 0
         var bestForeignTotal = 0
         for ((lang, markers) in strongForeignMarkers) {
             val distinct = distinctTokens.count { markers.contains(it) && !englishCoreLexicon.contains(it) }
             val total = tokens.count { markers.contains(it) && !englishCoreLexicon.contains(it) }
-            if (distinct > bestForeignDistinct || (distinct == bestForeignDistinct && total > bestForeignTotal)) {
+            if (distinct == 0) continue
+            val disambig = computeLanguageDisambiguationBonus(lang, clean, tokens)
+            // Metadata prior only boosts languages that ACTUALLY have lexical evidence in the lyrics!
+            val priorBoost = if (distinct >= 2) (metadataPriors[lang] ?: 0) * 2 else 0
+            val score = distinct * 10 + total * 2 + disambig + priorBoost
+            if (score > bestForeignScore || (score == bestForeignScore && distinct > bestForeignDistinct)) {
+                bestForeignScore = score
                 bestForeignDistinct = distinct
                 bestForeignTotal = total
                 bestForeignLang = lang
@@ -667,8 +829,8 @@ object LyricsMultilingualBrain {
 
         val foreignTokenRatio = bestForeignTotal.toFloat() / tokens.size.toFloat()
 
-        // Strong unambiguous foreign song (e.g. Tagalog/Taglish, Spanish, French, Romanized K-Pop/J-Pop)
-        if (bestForeignLang != null && bestForeignDistinct >= 3 && foreignTokenRatio >= 0.09f) {
+        // Strong unambiguous foreign song (e.g. Tagalog/Taglish, Spanish, Portuguese, Italian, Indonesian, French, Romanized K-Pop/J-Pop)
+        if (bestForeignLang != null && bestForeignDistinct >= 3 && foreignTokenRatio >= 0.08f) {
             return bestForeignLang
         }
 

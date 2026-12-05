@@ -1074,6 +1074,7 @@ fun SearchTabScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .coachAnchor("coach_search_bar")
                             .clip(RoundedCornerShape(16.dp))
                             .background(tokens.palette.surface)
                             .border(2.4.dp, tokens.palette.ink, RoundedCornerShape(16.dp))
@@ -1131,7 +1132,6 @@ fun SearchTabScreen(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .coachAnchor("coach_search_bar")
                                     .testTag("library_search_input")
                             )
                         }

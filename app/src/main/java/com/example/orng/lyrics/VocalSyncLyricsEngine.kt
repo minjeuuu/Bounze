@@ -1714,6 +1714,9 @@ class LiveVocalSyncTracker {
 
     private val recentEntryDrifts = FloatRingBuffer(9)
     private val recentAttackIntervalsMs = LongRingBuffer(6)
+    // Compensates for ~155ms AudioTrack output buffer lead so DSP vocal attacks align with AUDIBLE speaker sound!
+    private val telemetryDelayQueue = ArrayDeque<Pair<Long, AudioTelemetry>>()
+    private val audibleOutputDelayMs = 155L
 
     fun reset() {
         onsetDetector.reset()
@@ -1747,6 +1750,7 @@ class LiveVocalSyncTracker {
         lastPhoneticScore = 0f
         recentEntryDrifts.clear()
         recentAttackIntervalsMs.clear()
+        telemetryDelayQueue.clear()
     }
 
     fun step(
@@ -1763,8 +1767,11 @@ class LiveVocalSyncTracker {
         val dtSec = dtMs / 1000f
         lastUpdateWallMs = nowWall
 
-        val userSeekedBackward = lastRawPositionMs >= 0L && positionMs < lastRawPositionMs - 650L
-        val userSeekedForward = lastRawPositionMs >= 0L && positionMs > lastRawPositionMs + 1_500L
+        val userSeekedBackward = lastRawPositionMs >= 0L && positionMs < lastRawPositionMs - 140L
+        val userSeekedForward = lastRawPositionMs >= 0L && positionMs > lastRawPositionMs + 1_200L
+        if (userSeekedBackward || userSeekedForward) {
+            telemetryDelayQueue.clear()
+        }
         if (positionMs != lastRawPositionMs) {
             lastRawPositionMs = positionMs
             lastPositionChangeWallMs = nowWall
@@ -1776,8 +1783,24 @@ class LiveVocalSyncTracker {
             positionMs
         }
 
+        // Delay pre-buffer DSP telemetry by ~155ms to match audible speaker / headphone output
+        val alignedTelemetry = if (isPlaying) {
+            telemetryDelayQueue.addLast(nowWall to telemetry)
+            val targetWall = nowWall - audibleOutputDelayMs
+            while (telemetryDelayQueue.size > 2 && telemetryDelayQueue[1].first <= targetWall) {
+                telemetryDelayQueue.removeFirst()
+            }
+            if (telemetryDelayQueue.size > 32) {
+                telemetryDelayQueue.removeFirst()
+            }
+            telemetryDelayQueue.firstOrNull()?.second ?: telemetry
+        } else {
+            telemetryDelayQueue.clear()
+            telemetry
+        }
+
         val features = VocalFormantAnalyzer.analyze(
-            telemetry = telemetry,
+            telemetry = alignedTelemetry,
             prevF1 = prevF1,
             prevF2 = prevF2,
             prevSibilant = prevSibilant,
@@ -1837,7 +1860,7 @@ class LiveVocalSyncTracker {
                 vocalEnergy = features.agcNormalizedVocal,
                 vocalOnsetFlux = features.vocalOnsetFlux,
                 isVoiceActive = isVoiceActive,
-                autoDriftMs = 0L,
+                autoDriftMs = totalAutoDriftMs,
                 recommendedGlobalOffsetMs = totalAutoDriftMs,
                 syncConfidence = confidence,
                 syllableSnapCount = syllableSnapCount,
@@ -1981,7 +2004,11 @@ class LiveVocalSyncTracker {
                 val finalSyl = plan.syllables[lockedSyllableIdx.coerceIn(0, plan.syllables.lastIndex)]
                 val finalSpan = (finalSyl.endFrac - finalSyl.startFrac).coerceAtLeast(0.005f)
                 val computedFrac = (finalSyl.startFrac + finalSpan * syllableInternalFill).coerceIn(0f, 1f)
-                voiceCursorFrac = if (userSeekedBackward) computedFrac else max(voiceCursorFrac, computedFrac).coerceIn(0f, 1f)
+                voiceCursorFrac = if (userSeekedBackward || computedFrac < voiceCursorFrac - 0.10f) {
+                    computedFrac
+                } else {
+                    max(voiceCursorFrac, computedFrac).coerceIn(0f, 1f)
+                }
             }
         }
 
@@ -1990,7 +2017,7 @@ class LiveVocalSyncTracker {
             vocalEnergy = features.agcNormalizedVocal,
             vocalOnsetFlux = features.vocalOnsetFlux,
             isVoiceActive = isVoiceActive,
-            autoDriftMs = 0L,
+            autoDriftMs = totalAutoDriftMs,
             recommendedGlobalOffsetMs = totalAutoDriftMs,
             voiceAdjustedProgress = voiceCursorFrac,
             activeWordIndex = currentSyl.wordIndex,

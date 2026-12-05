@@ -391,29 +391,11 @@ fun NativeStreamTheaterOverlay(
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.Center)
             ) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xE614151E))
-                        .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    CircularProgressIndicator(
-                        color = Color(0xFFCCFF00),
-                        strokeWidth = 2.4.dp,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "LOADING OFFICIAL HD VIDEO...",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = Color.White
-                    )
-                }
+                BounzeMascotLoader(
+                    label = "LOADING OFFICIAL HD VIDEO…",
+                    subLabel = "Tuning cinema audio + video",
+                    compact = true
+                )
             }
         }
         return
@@ -574,30 +556,11 @@ fun NativeStreamTheaterOverlay(
                         exit = fadeOut(),
                         modifier = Modifier.align(Alignment.Center)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xE614151E))
-                                .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                color = Color(0xFFCCFF00),
-                                strokeWidth = 2.4.dp,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "RESOLVING OFFICIAL HD VIDEO...",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 9.5.sp
-                                ),
-                                color = Color.White
-                            )
-                        }
+                        BounzeMascotLoader(
+                            label = "BOUNZING HD VIDEO…",
+                            subLabel = "Resolving official stream",
+                            compact = true
+                        )
                     }
                 }
             }
@@ -1122,10 +1085,14 @@ fun NativeLiveRadioConsole(
         if (loadingStations) {
             item {
                 Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = Color(0xFFCCFF00), strokeWidth = 3.dp)
+                    BounzeMascotLoader(
+                        label = "TUNING LIVE STATIONS…",
+                        subLabel = "Scanning global streams",
+                        compact = true
+                    )
                 }
             }
         } else if (visibleStations.isEmpty()) {

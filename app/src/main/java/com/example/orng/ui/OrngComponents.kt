@@ -1127,42 +1127,61 @@ object LibraryArtistPortraitCache {
         }
 }
 
+/**
+ * Artist artwork selector for Library Artist Views:
+ * Always uses real album / folder cover art directly from the artist's own tracks in the user's library
+ * (zero inaccurate online portrait guessing, instant 0ms loading, crisp Neo-Brutal framing).
+ */
 @Composable
 fun LibraryArtistPortraitAvatar(
     artistName: String,
     artistTracks: List<TrackEntity>,
     size: Dp = 54.dp,
+    cornerRadius: Dp = size / 2,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val tokens = LocalOrngTokens.current
-    val portraitUrl by produceState<String?>(initialValue = null, key1 = artistName) {
-        value = LibraryArtistPortraitCache.resolvePortraitUrl(context, artistName)
+    val shape = RoundedCornerShape(cornerRadius)
+    val bestArtTrack = remember(artistName, artistTracks) {
+        artistTracks
+            .sortedWith(
+                compareByDescending<TrackEntity> { !it.artUri.isNullOrBlank() }
+                    .thenByDescending { it.playCount }
+                    .thenByDescending { it.year }
+            )
+            .firstOrNull()
     }
 
-    if (!portraitUrl.isNullOrBlank()) {
-        Box(
-            modifier = modifier
-                .size(size)
-                .clip(CircleShape)
-                .background(tokens.palette.surface2)
-                .border(2.2.dp, tokens.palette.ink, CircleShape)
-        ) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(tokens.palette.surface2)
+            .border(2.2.dp, tokens.palette.borderColor, shape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bestArtTrack != null && !bestArtTrack.artUri.isNullOrBlank()) {
             coil.compose.AsyncImage(
-                model = portraitUrl,
+                model = bestArtTrack.artUri,
                 contentDescription = artistName,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+        } else if (artistTracks.isNotEmpty()) {
+            AlbumMultiCoverArtwork(
+                albumTracks = artistTracks,
+                size = size,
+                cornerRadius = cornerRadius,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            BounzeMascotCanvas(
+                mood = BounzyMood.LISTENING_VIBE,
+                accentColor = tokens.palette.accent,
+                secondaryColor = tokens.palette.accent2,
+                modifier = Modifier.size(size * 0.72f)
+            )
         }
-    } else {
-        // Poweramp-style fallback: cleanly showcase one of the artist's real album / folder covers in a crisp circle!
-        AlbumMultiCoverArtwork(
-            albumTracks = artistTracks,
-            size = size,
-            cornerRadius = size / 2,
-            modifier = modifier
-        )
     }
 }
 

@@ -48,6 +48,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1438,18 +1440,19 @@ fun LibraryAndShelvesScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     when {
-                                        cat == LibraryFilterTab.ARTISTS && selectedGroupKey != null && selectedArtistAlbumKey == null -> {
+                                        cat in setOf(LibraryFilterTab.ARTISTS, LibraryFilterTab.ALBUM_ARTISTS, LibraryFilterTab.ALBUMS_BY_ARTIST) &&
+                                            selectedGroupKey != null && selectedArtistAlbumKey == null -> {
                                             LibraryArtistPortraitAvatar(
                                                 artistName = selectedGroupKey.orEmpty(),
                                                 artistTracks = currentTrackListForActions,
-                                                size = 54.dp
+                                                size = 58.dp
                                             )
                                         }
                                         (cat == LibraryFilterTab.ALBUMS || selectedArtistAlbumKey != null) && currentTrackListForActions.isNotEmpty() -> {
                                             AlbumMultiCoverArtwork(
                                                 albumTracks = currentTrackListForActions,
-                                                size = 54.dp,
-                                                cornerRadius = 12.dp
+                                                size = 58.dp,
+                                                cornerRadius = 14.dp
                                             )
                                         }
                                         else -> {
@@ -1845,37 +1848,54 @@ fun LibraryAndShelvesScreen(
                                     )
 
                                     item {
-                                        OrngCard(containerColor = Color(0xFF14151E)) {
-                                            Row(
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(tokens.palette.surface)
+                                                .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OrngPillBadge(
+                                                text = "${artistAlbums.size} ALBUMS · ${artistTracks.size} SONGS",
+                                                bgColor = Color(0xFFCCFF00),
+                                                contentColor = Color(0xFF111111),
+                                                useMono = true
+                                            )
+                                            Spacer(Modifier.weight(1f))
+                                            Box(
                                                 modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color(0xFF111111))
+                                                    .bouncyClick {
+                                                        artistTracks.firstOrNull()?.let { onPlayTrack(it, artistTracks) }
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                                             ) {
-                                                LibraryArtistPortraitAvatar(
-                                                    artistName = selectedGroupKey.orEmpty(),
-                                                    artistTracks = artistTracks,
-                                                    size = 68.dp
+                                                Text(
+                                                    text = "PLAY",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                    color = Color(0xFFCCFF00)
                                                 )
-                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                    OrngPillBadge(
-                                                        text = "${artistAlbums.size} ALBUMS · ${artistTracks.size} TRACKS · ${formatTotalRuntime(artistTracks)}",
-                                                        bgColor = Color(0xFFCCFF00),
-                                                        contentColor = Color(0xFF111111),
-                                                        useMono = true
-                                                    )
-                                                    Text(
-                                                        text = selectedGroupKey.orEmpty(),
-                                                        style = MaterialTheme.typography.titleMedium.copy(
-                                                            fontFamily = tokens.displayFont,
-                                                            fontWeight = FontWeight.Black
-                                                        ),
-                                                        color = Color.White,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color(0xFFFF9DE2))
+                                                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                                    .bouncyClick {
+                                                        val shuf = artistTracks.shuffled()
+                                                        shuf.firstOrNull()?.let { onPlayTrack(it, shuf) }
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "SHUFFLE",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                    color = Color(0xFF111111)
+                                                )
                                             }
                                         }
                                     }
@@ -4800,6 +4820,9 @@ private fun PastelBentoCard(
     val tokens = LocalOrngTokens.current
     val pastelBg = tokens.folderPastels[pastelIndex % tokens.folderPastels.size]
     val cardInk = AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF141218), pastelBg)
+    val bestArtTrack = remember(title, albumTracks) {
+        albumTracks.firstOrNull { !it.artUri.isNullOrBlank() } ?: albumTracks.firstOrNull()
+    }
 
     var albumQuickMenu by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
@@ -4814,73 +4837,117 @@ private fun PastelBentoCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(if (dense) 8.dp else 12.dp),
+                    .padding(if (dense) 6.dp else 9.dp),
                 verticalArrangement = Arrangement.spacedBy(if (dense) 5.dp else 8.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                // Prominent Full-Bleed Square Album Artwork / Circular Artist Album-Art Showcase
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(if (isArtistMode) 999.dp else if (dense) 10.dp else 14.dp))
+                        .background(tokens.palette.surface2)
+                        .border(
+                            width = if (dense) 1.6.dp else 2.2.dp,
+                            color = Color(0xFF111111),
+                            shape = RoundedCornerShape(if (isArtistMode) 999.dp else if (dense) 10.dp else 14.dp)
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (isArtistMode) {
-                        LibraryArtistPortraitAvatar(
-                            artistName = title,
-                            artistTracks = albumTracks,
-                            size = if (dense) 42.dp else 54.dp
+                    if (bestArtTrack != null && !bestArtTrack.artUri.isNullOrBlank()) {
+                        AsyncImage(
+                            model = bestArtTrack.artUri,
+                            contentDescription = title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (albumTracks.isNotEmpty()) {
+                        AlbumMultiCoverArtwork(
+                            albumTracks = albumTracks,
+                            size = if (dense) 92.dp else 148.dp,
+                            cornerRadius = if (isArtistMode) 999.dp else if (dense) 10.dp else 14.dp,
+                            modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        AlbumMultiCoverArtwork(albumTracks = albumTracks, size = if (dense) 40.dp else 52.dp, cornerRadius = 9.dp)
+                        Icon(
+                            imageVector = if (isArtistMode) Icons.Rounded.Person else Icons.Rounded.Album,
+                            contentDescription = null,
+                            tint = tokens.palette.inkMuted,
+                            modifier = Modifier.size(if (dense) 28.dp else 44.dp)
+                        )
                     }
+
+                    // Crisp floating track-count pill top-left (non-dense)
+                    if (!dense && !isArtistMode) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xDD111111))
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = countText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.sp
+                                ),
+                                color = Color(0xFFCCFF00),
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    // Crisp floating Neo-Brutal Play button bottom-right
                     Box(
                         modifier = Modifier
-                            .size(if (dense) 30.dp else 38.dp)
+                            .align(Alignment.BottomEnd)
+                            .padding(if (dense) 5.dp else 8.dp)
+                            .size(if (dense) 28.dp else 36.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF111111))
-                            .border(1.8.dp, Color(0xFF111111), CircleShape)
+                            .background(Color(0xFFCCFF00))
+                            .border(2.dp, Color(0xFF111111), CircleShape)
                             .bouncyClick { onPlayAll() },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Rounded.PlayArrow,
                             contentDescription = "Play $title",
-                            tint = Color(0xFFCCFF00),
+                            tint = Color(0xFF111111),
                             modifier = Modifier.size(if (dense) 16.dp else 20.dp)
                         )
                     }
                 }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = tokens.displayFont,
-                        fontWeight = FontWeight.Black,
-                        fontSize = if (dense) 11.sp else 15.sp
-                    ),
-                    color = cardInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
+                    horizontalAlignment = if (isArtistMode) Alignment.CenterHorizontally else Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = if (dense) 8.5.sp else 11.sp),
-                        color = cardInk.copy(alpha = 0.84f),
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = if (dense) 11.5.sp else 14.sp
+                        ),
+                        color = cardInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        textAlign = if (isArtistMode) TextAlign.Center else TextAlign.Start
                     )
-                    if (!dense) {
-                        Spacer(Modifier.width(4.dp))
-                        OrngPillBadge(
-                            text = countText,
-                            bgColor = Color(0xFF111111),
-                            contentColor = Color(0xFFCCFF00),
-                            useMono = true
-                        )
-                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = if (dense) 9.sp else 11.sp),
+                        color = cardInk.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = if (isArtistMode) TextAlign.Center else TextAlign.Start
+                    )
                 }
             }
         }

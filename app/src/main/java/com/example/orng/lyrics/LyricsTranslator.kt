@@ -3129,10 +3129,11 @@ object LyricsTranslator {
     )
 
     private val exclusiveFilipinoContentMarkers = setOf(
-        "mahal", "puso", "pag-ibig", "pagibig", "liwanag", "ligaya", "hindi", "kailangan",
-        "kailangang", "ngayon", "ngayong", "tadhana", "pangarap", "bituin", "langit", "salamat",
+        "puso", "pag-ibig", "pagibig", "liwanag", "ligaya", "hindi", "kailangan",
+        "kailangang", "ngayon", "ngayong", "tadhana", "pangarap", "bituin", "salamat",
         "gugma", "kasingkasing", "palangga", "tagipusuon", "ayaten", "naragsak", "hinigugma",
-        "namomotan", "kaluguran", "inaro", "mga", "nang", "ikaw", "ako", "tayo", "walang", "hanggan"
+        "namomotan", "kaluguran", "inaro", "mga", "nang", "ikaw", "ako", "tayo", "walang", "hanggan",
+        "kahapon", "kailan", "bakit", "paano", "kahit", "habang", "hanggang", "patawad", "paalam"
     )
 
     private val nativeLatinLangHints: List<Pair<String, Set<String>>> = listOf(
@@ -3518,12 +3519,12 @@ object LyricsTranslator {
                 c in 0x0400..0x04FF -> {
                     cyrillic++
                     when (ch.lowercaseChar()) {
-                        'є', 'ї', 'ґ' -> ukrainianSpecific++
+                        'є', 'ї', 'ґ', 'і' -> ukrainianSpecific++
                         'ў' -> belarusianSpecific++
                         'ъ' -> bulgarianSpecific++
                         'ђ', 'ћ' -> serbianSpecific++
                         'ѓ', 'ќ', 'ѕ' -> macedonianSpecific++
-                        'ә', 'ғ', 'қ', 'ұ', 'һ', 'і' -> kazakhSpecific++
+                        'ә', 'ғ', 'қ', 'ұ', 'һ' -> kazakhSpecific++
                         'ӏ', 'Ӏ' -> chechenSpecific++
                         'ң', 'ө', 'ү' -> { kazakhSpecific++; kyrgyzSpecific++ }
                     }
@@ -3787,8 +3788,12 @@ object LyricsTranslator {
         return finalLine2 to finalLine3
     }
 
-    fun classifyDisplayRule(lrcText: String, targetLangCode: String = activeTargetLanguageCode): LyricDisplayRule {
-        val detected = detectSourceLanguageHint(lrcText)
+    fun classifyDisplayRule(
+        lrcText: String,
+        targetLangCode: String = activeTargetLanguageCode,
+        trackContext: TrackLanguageContext = TrackLanguageContext()
+    ): LyricDisplayRule {
+        val detected = detectSourceLanguageHint(lrcText, trackContext)
         val hasNonLatin = hasNonLatinScript(lrcText)
         return when {
             isFilipinoLanguage(detected) -> LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
@@ -3861,68 +3866,89 @@ object LyricsTranslator {
         return out.toString().replace(Regex("\\s+"), " ").trim()
     }
 
-    fun detectSourceLanguageHint(lrcText: String): String {
+    fun detectSourceLanguageHint(
+        lrcText: String,
+        trackContext: TrackLanguageContext = TrackLanguageContext()
+    ): String {
         val plain = normalizeApostrophesAndQuotes(stripTimestamps(lrcText))
         if (plain.length < 2) return "auto"
 
         val p = profileScripts(plain)
-        when {
-            p.hangul >= 1 -> return "ko"
-            p.kana >= 1 -> return "ja"
-            p.cjk >= 1 -> return "zh-CN"
-            p.greek >= 1 -> return "el"
-            p.armenian >= 1 -> return "hy"
-            p.georgian >= 1 -> return "ka"
-            p.cyrillic >= 1 -> return when {
-                p.chechenSpecific >= 1 -> "ce"
-                p.belarusianSpecific >= 1 -> "be"
-                p.ukrainianSpecific >= 1 -> "uk"
-                p.kazakhSpecific >= 1 -> "kk"
-                p.kyrgyzSpecific >= 1 -> "ky"
-                p.macedonianSpecific >= 1 -> "mk"
-                p.serbianSpecific >= 1 -> "sr"
-                p.bulgarianSpecific >= 2 && !plain.contains('ы') && !plain.contains('э') -> "bg"
-                else -> "ru"
+        val nonLatinCandidates = listOf(
+            "ko" to p.hangul,
+            "ja" to (if (p.kana >= 2) p.kana * 3 + p.cjk else p.kana),
+            "zh-CN" to (if (p.kana >= 2) 0 else p.cjk),
+            "el" to p.greek,
+            "hy" to p.armenian,
+            "ka" to p.georgian,
+            "cyr" to p.cyrillic,
+            "th" to p.thai,
+            "lo" to p.lao,
+            "km" to p.khmer,
+            "my" to p.myanmar,
+            "ar" to p.arabic,
+            "iw" to p.hebrew,
+            "syr" to p.syriac,
+            "hi" to p.devanagari,
+            "bn" to p.bengali,
+            "pa" to p.gurmukhi,
+            "gu" to p.gujarati,
+            "or" to p.oriya,
+            "ta" to p.tamil,
+            "te" to p.telugu,
+            "kn" to p.kannada,
+            "ml" to p.malayalam,
+            "si" to p.sinhala,
+            "am" to p.ethiopic,
+            "dv" to p.thaana,
+            "bo" to p.tibetan,
+            "ber" to p.tifinagh,
+            "chr" to p.cherokee,
+            "iu" to p.canadianSyllabics,
+            "tl" to p.baybayin,
+            "mn" to p.mongolianTraditional
+        )
+        val topScript = nonLatinCandidates.maxByOrNull { it.second }
+        val totalLetters = (p.latin + nonLatinCandidates.sumOf { it.second }).coerceAtLeast(1)
+        val isSingleLine = !plain.contains('\n')
+        // Prevent a single stray Hangul/Kana/Han symbol from hijacking a predominantly Latin/English song,
+        // while single-line detection still catches every individual non-Latin line accurately.
+        val minScriptChars = if (isSingleLine) 1 else if (p.latin > 40) 3 else 2
+        if (topScript != null && (topScript.second >= minScriptChars || topScript.second.toFloat() / totalLetters >= 0.20f)) {
+            return when (topScript.first) {
+                "cyr" -> when {
+                    p.chechenSpecific >= 1 -> "ce"
+                    p.belarusianSpecific >= 1 -> "be"
+                    p.kazakhSpecific >= 1 && p.ukrainianSpecific == 0 -> "kk"
+                    p.ukrainianSpecific >= 1 -> "uk"
+                    p.kazakhSpecific >= 1 -> "kk"
+                    p.kyrgyzSpecific >= 1 -> "ky"
+                    p.macedonianSpecific >= 1 -> "mk"
+                    p.serbianSpecific >= 1 -> "sr"
+                    p.bulgarianSpecific >= 2 && !plain.contains('ы') && !plain.contains('э') -> "bg"
+                    else -> "ru"
+                }
+                "ar" -> when {
+                    p.urduSpecific >= 1 -> "ur"
+                    p.persianSpecific >= 1 -> "fa"
+                    else -> "ar"
+                }
+                "iw" -> if (p.yiddishSpecific >= 2) "yi" else "iw"
+                else -> topScript.first
             }
-            p.thai >= 1 -> return "th"
-            p.lao >= 1 -> return "lo"
-            p.khmer >= 1 -> return "km"
-            p.myanmar >= 1 -> return "my"
-            p.arabic >= 1 -> return when {
-                p.urduSpecific >= 1 -> "ur"
-                p.persianSpecific >= 1 -> "fa"
-                else -> "ar"
-            }
-            p.hebrew >= 1 -> return if (p.yiddishSpecific >= 2) "yi" else "iw"
-            p.syriac >= 1 -> return "syr"
-            p.devanagari >= 1 -> return "hi"
-            p.bengali >= 1 -> return "bn"
-            p.gurmukhi >= 1 -> return "pa"
-            p.gujarati >= 1 -> return "gu"
-            p.oriya >= 1 -> return "or"
-            p.tamil >= 1 -> return "ta"
-            p.telugu >= 1 -> return "te"
-            p.kannada >= 1 -> return "kn"
-            p.malayalam >= 1 -> return "ml"
-            p.sinhala >= 1 -> return "si"
-            p.ethiopic >= 1 -> return "am"
-            p.thaana >= 1 -> return "dv"
-            p.tibetan >= 1 -> return "bo"
-            p.tifinagh >= 1 -> return "ber"
-            p.cherokee >= 1 -> return "chr"
-            p.canadianSyllabics >= 1 -> return "iu"
-            p.baybayin >= 1 -> return "tl"
-            p.mongolianTraditional >= 1 -> return "mn"
         }
 
-        onlineLangDetectCache[plain.hashCode()]?.let { cached ->
-            if (cached.isNotBlank() && cached != "auto") return cached
+        if (trackContext.isEmpty) {
+            onlineLangDetectCache[plain.hashCode()]?.let { cached ->
+                if (cached.isNotBlank() && cached != "auto") return cached
+            }
         }
 
         val lowerPlain = LyricsMultilingualBrain.stripTypographicSymbols(plain).lowercase(Locale.US)
+        val metadataPriors = LyricsMultilingualBrain.inferLanguagePriorsFromMetadata(trackContext)
         // High-precision English & Latin arbiter FIRST so English songs are never hijacked by
         // Greek/Dutch/Arabic/Pinyin substring morphology rules!
-        val arbitrated = LyricsMultilingualBrain.arbitrateLatinSongLanguage(plain)
+        val arbitrated = LyricsMultilingualBrain.arbitrateLatinSongLanguage(plain, trackContext)
         if (arbitrated != null) return arbitrated
 
         val rawTokens = lowerPlain
@@ -3957,6 +3983,8 @@ object LyricsTranslator {
             if (distinctHits < 2) continue
             val score = distinctHits * 4 + totalHits +
                 discriminativeBonus(lang, rawTokens, normalizedSet) +
+                LyricsMultilingualBrain.computeLanguageDisambiguationBonus(lang, lowerPlain, rawTokens) +
+                (metadataPriors[lang] ?: 0) +
                 MorphologicalLanguageScorer.scoreMorphology(lang, rawTokens, normalizedTokens)
             if (score > bestLatinScore) {
                 bestLatinScore = score
@@ -3978,6 +4006,7 @@ object LyricsTranslator {
             if (distinctHits < minDistinct) continue
             val score = distinctHits * 5 + totalHits +
                 discriminativeBonus(lang, rawTokens, normalizedSet) +
+                (metadataPriors[lang] ?: 0) +
                 MorphologicalLanguageScorer.scoreMorphology(lang, rawTokens, normalizedTokens)
             if (score > bestRomScore) {
                 bestRomScore = score
@@ -4134,13 +4163,15 @@ object LyricsTranslator {
 
     suspend fun translateLrc(
         lrcText: String,
-        targetLangCode: String = activeTargetLanguageCode
+        targetLangCode: String = activeTargetLanguageCode,
+        trackContext: TrackLanguageContext = TrackLanguageContext()
     ): String = withContext(Dispatchers.IO) {
         if (lrcText.isBlank()) return@withContext ""
         val effectiveTarget = targetLangCode.ifBlank { activeTargetLanguageCode }
         activeTargetLanguageCode = effectiveTarget
 
-        val cacheKey = "v28_multilingual_brain|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget"
+        val metaSig = if (trackContext.isEmpty) 0 else trackContext.hashCode()
+        val cacheKey = "v30_exact5rule_meta|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget|$metaSig"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
@@ -4150,8 +4181,8 @@ object LyricsTranslator {
         val uniqueNonBlank = texts.filter { it.isNotBlank() }.distinct()
         if (uniqueNonBlank.isEmpty()) return@withContext ""
 
-        // Evaluate the FULL song first so English songs aren't skewed by stripping out English lines!
-        val fullSongDetected = detectSourceLanguageHint(lrcText)
+        // Evaluate the FULL song first (with track metadata tie-breaker) so English songs stay pure English!
+        val fullSongDetected = detectSourceLanguageHint(lrcText, trackContext)
         val nonEnglishLines = uniqueNonBlank.filterNot { isPureEnglishLine(it) }
         if (effectiveTarget.startsWith("en", ignoreCase = true) &&
             fullSongDetected == "en" &&
@@ -4164,7 +4195,7 @@ object LyricsTranslator {
         val nonEnglishSample = nonEnglishLines.joinToString("\n")
         var songDefaultLang = when {
             fullSongDetected != "auto" && fullSongDetected != "en" -> fullSongDetected
-            nonEnglishSample.isNotBlank() -> detectSourceLanguageHint(nonEnglishSample)
+            nonEnglishSample.isNotBlank() -> detectSourceLanguageHint(nonEnglishSample, trackContext)
             else -> fullSongDetected
         }
 
@@ -4404,17 +4435,19 @@ object LyricsTranslator {
                     else -> ""
                 }
 
+                // CRITICAL FIX: Emit KEEP_ENGLISH_SENTINEL for skipped English/vocal lines so
+                // LrcParser NEVER steals an adjacent foreign line's translation or shifts unsynced indices!
+                val serializedLine = outputLine.ifBlank { LrcParser.KEEP_ENGLISH_SENTINEL }
                 if (parsed.isSynced) {
                     val ms = line.timestampMs.coerceAtLeast(0L)
                     val mins = ms / 60_000L
                     val secs = (ms % 60_000L) / 1000L
                     val cs = (ms % 1000L) / 10L
                     append(String.format(Locale.US, "[%02d:%02d.%02d]", mins, secs, cs))
-                    append(outputLine)
+                    append(serializedLine)
                     append('\n')
                 } else {
-                    // For unsynced lyrics, preserve exact line count with a single space placeholder when empty
-                    append(outputLine.ifBlank { " " })
+                    append(serializedLine)
                     append('\n')
                 }
             }

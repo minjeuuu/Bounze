@@ -882,20 +882,20 @@ object BounzeCoachMarkStore {
 
     val dspSteps = listOf(
         BounzeCoachStep(
-            title = "True 360° Rotary Bass & Treble Knobs",
-            description = "Spin your finger circularly anywhere on the knob for razor-accurate Bass & Treble shaping! Double-tap any knob to reset.",
-            arrowDirection = CoachArrowDirection.UP_CENTER,
-            badge = "DSP STUDIO",
-            anchorId = "coach_dsp_knobs",
-            mascotMood = BounzyMood.DJ_SCRATCH
-        ),
-        BounzeCoachStep(
             title = "10-Band Studio EQ & Karaoke",
             description = "Switch between EQ, Tone, Reverb, Spatial 8D, and Study Focus Timer up top with zero audio clicks.",
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "RACK TABS",
             anchorId = "coach_dsp_tabs",
             mascotMood = BounzyMood.LISTENING_VIBE
+        ),
+        BounzeCoachStep(
+            title = "True 360° Rotary Bass & Treble Knobs",
+            description = "Spin your finger circularly anywhere on the knob for razor-accurate Bass & Treble shaping! Double-tap any knob to reset.",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "DSP STUDIO",
+            anchorId = "coach_dsp_knobs",
+            mascotMood = BounzyMood.DJ_SCRATCH
         )
     )
 
@@ -931,8 +931,16 @@ object BounzeCoachMarkStore {
 
     val playerSteps = listOf(
         BounzeCoachStep(
+            title = "Quick Tools: Detector, Visualizer & Output",
+            description = "Tap this menu for Song Detector Radar, Full-Screen Visualizer, Audio Output Switcher, Export Lab & Track Options!",
+            arrowDirection = CoachArrowDirection.UP_RIGHT,
+            badge = "TOOLS",
+            anchorId = "coach_player_tools",
+            mascotMood = BounzyMood.EXCITED_JUMP
+        ),
+        BounzeCoachStep(
             title = "Interactive Stage Styles & Visualizers",
-            description = "Tap this Stage pill to swap between Spinning Vinyl (stops right where paused!), Dual DJ Deck, Bauhaus Grid, Riso Halftone & Poweramp Visualizers!",
+            description = "Tap this Stage pill to swap between Spinning Vinyl (stops right where paused!), Dual DJ Deck, Bauhaus Grid, Riso Halftone & Visualizers!",
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "STAGE",
             anchorId = "coach_player_stage_pill",
@@ -947,6 +955,61 @@ object BounzeCoachMarkStore {
             mascotMood = BounzyMood.DANCING_GROOVE
         )
     )
+
+    val playerVideoSteps = listOf(
+        BounzeCoachStep(
+            title = "Floating Picture-in-Picture Video",
+            description = "Tap PiP to keep watching Official Music Videos in a floating window while browsing other apps!",
+            arrowDirection = CoachArrowDirection.UP_RIGHT,
+            badge = "VIDEO PIP",
+            anchorId = "coach_video_pip",
+            mascotMood = BounzyMood.SHADES_COOL
+        )
+    )
+
+    val queueSteps = listOf(
+        BounzeCoachStep(
+            title = "Live Queue & Instant Playlist Export",
+            description = "Reorder tracks, filter your Up Next list, shuffle on the fly, or save the entire queue as a custom playlist!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "UP NEXT",
+            anchorId = "coach_queue_header",
+            mascotMood = BounzyMood.DANCING_GROOVE
+        )
+    )
+
+    val songDetectorSteps = listOf(
+        BounzeCoachStep(
+            title = "Acoustic Song Detector Radar",
+            description = "Tap the radar to identify songs from your mic, live Radio, or Live TV — matched songs save straight into your Replay!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "SONG RADAR",
+            anchorId = "coach_radar_header",
+            mascotMood = BounzyMood.LISTENING_VIBE
+        )
+    )
+
+    fun exploreSubSteps(destId: String, destTitle: String): List<BounzeCoachStep> {
+        val desc = when (destId.uppercase(java.util.Locale.US)) {
+            "RADIO" -> "Stream global FM & indie stations with live 3-line lyrics, Song Detector, and country filter!"
+            "LIVE_TV" -> "Watch live worldwide music & broadcast channels with full-screen and PiP support."
+            "YOUTUBE_MUSIC" -> "Browse official music videos, high-res audio streams, trending charts & complete artist catalogs."
+            "ANALYTICS" -> "Inspect your real listening stats and launch your Spotify-Wrapped-grade BOUNZE! Replay story."
+            "THEMES", "WIDGETS" -> "Customize Neo-Brutal themes, dark palettes, fonts, and 36 live home-screen widget decks."
+            "ARCADE" -> "Play beat-reactive mini games synced to your own music library and level up Bounzy!"
+            else -> "Tap MENU anytime on the left to jump back to Studio Hub, or explore live tools right here."
+        }
+        return listOf(
+            BounzeCoachStep(
+                title = destTitle,
+                description = desc,
+                arrowDirection = CoachArrowDirection.UP_RIGHT,
+                badge = destTitle.uppercase(java.util.Locale.US),
+                anchorId = "coach_explore_sub_badge",
+                mascotMood = BounzyMood.CELEBRATE
+            )
+        )
+    }
 
     val creativeStudioSteps = listOf(
         BounzeCoachStep(

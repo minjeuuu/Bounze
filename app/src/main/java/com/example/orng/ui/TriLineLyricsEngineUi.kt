@@ -82,7 +82,9 @@ import com.example.orng.audio.AudioAnalysisBus
 import com.example.orng.lyrics.LiveVocalSyncSnapshot
 import com.example.orng.lyrics.LrcParser
 import com.example.orng.lyrics.LyricDisplayRule
+import com.example.orng.lyrics.LyricsMultilingualBrain
 import com.example.orng.lyrics.LyricsTranslator
+import com.example.orng.lyrics.TrackLanguageContext
 import com.example.orng.lyrics.ParsedLyrics
 import com.example.orng.lyrics.RadioPositionLockResult
 import com.example.orng.lyrics.RadioSongPositionDetector
@@ -171,34 +173,67 @@ object TriLineLyricsResolver {
         translationLrc: String = "",
         pronunciationLrc: String = "",
         targetLangCode: String = "en",
-        trackDurationMs: Long = 0L
+        trackDurationMs: Long = 0L,
+        trackContext: TrackLanguageContext = TrackLanguageContext()
     ): TriLineParsedBundle {
         val safeDuration = trackDurationMs.coerceAtLeast(0L)
         val parsed = LrcParser.parse(lrcText, translationLrc)
         val pronParsed = if (pronunciationLrc.isNotBlank()) LrcParser.parse(pronunciationLrc) else null
-        val rule = LyricsTranslator.classifyDisplayRule(lrcText, targetLangCode)
-        val detectedCode = LyricsTranslator.detectSourceLanguageHint(lrcText)
+        val songRule = LyricsTranslator.classifyDisplayRule(lrcText, targetLangCode, trackContext)
+        val detectedCode = LyricsTranslator.detectSourceLanguageHint(lrcText, trackContext)
         val targetTag = targetLangCode.uppercase(Locale.US)
-
-        val line2Label = when (rule) {
-            LyricDisplayRule.NON_LATIN_TRILINE -> "PRON"
-            LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE -> detectedCode.uppercase(Locale.US).ifBlank { "SCRIPT" }
-            LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> "BAYBAYIN"
-            else -> ""
-        }
+        val targetIsEnglish = targetLangCode.startsWith("en", ignoreCase = true)
 
         val items = parsed.lines.mapIndexed { idx, line ->
             val orig = line.text.trim()
-            val (atomicL2, atomicL3) = LyricsTranslator.splitDualTranslation(line.translation)
+            val (rawAtomicL2, rawAtomicL3) = LyricsTranslator.splitDualTranslation(line.translation)
+            val atomicL2 = if (rawAtomicL2 == LrcParser.KEEP_ENGLISH_SENTINEL) "" else rawAtomicL2
+            val atomicL3 = if (rawAtomicL3 == LrcParser.KEEP_ENGLISH_SENTINEL) "" else rawAtomicL3
             val pronFromCache = resolveMatchingPronunciationLine(pronParsed, idx, line.timestampMs)
+
+            // PER-LINE EXACT 5-RULE ENGINE:
+            // 1. English-only line (when target is English) -> Pure English (NEVER translated, NEVER Baybayin, NEVER steals neighbor lines!)
+            // 2. Non-Latin script line -> Original -> Romanized -> Translation
+            // 3. Romanized Non-Latin line -> Romanized -> Original Script -> Translation
+            // 4. Latin foreign line -> Original -> Translation
+            // 5. Filipino/Tagalog line -> Filipino -> Baybayin -> Translation
+            val lineHasNonLatin = LyricsTranslator.hasNonLatinScript(orig)
+            val lineIsPureEnglish = !lineHasNonLatin &&
+                (LyricsMultilingualBrain.isDefinitelyEnglishLine(orig) || LyricsTranslator.isPureEnglishLine(orig))
+
+            val effectiveLineRule: LyricDisplayRule = when {
+                lineIsPureEnglish && targetIsEnglish -> LyricDisplayRule.ENGLISH_ONLY
+                lineHasNonLatin -> LyricDisplayRule.NON_LATIN_TRILINE
+                songRule == LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
+                songRule == LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE -> LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE
+                else -> {
+                    // Check if a multilingual song switches languages mid-song (e.g. Tagalog or Romanized Korean verse inside an English/Spanish track)
+                    val lineLang = LyricsTranslator.detectSourceLanguageHint(orig, trackContext)
+                    when {
+                        lineLang in setOf("tl", "fil", "ceb", "ilo", "hil", "war", "bik", "pam") ->
+                            LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
+                        lineLang in setOf("ko", "ja", "zh", "zh-CN", "th", "ru", "uk", "el", "ar", "hi") ->
+                            LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE
+                        lineLang == "en" && targetIsEnglish -> LyricDisplayRule.ENGLISH_ONLY
+                        else -> songRule
+                    }
+                }
+            }
+
+            val line2Label = when (effectiveLineRule) {
+                LyricDisplayRule.NON_LATIN_TRILINE -> "PRON"
+                LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE -> detectedCode.uppercase(Locale.US).ifBlank { "SCRIPT" }
+                LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> "BAYBAYIN"
+                else -> ""
+            }
 
             val resolvedL2: String
             val resolvedL3: String
 
-            when (rule) {
+            when (effectiveLineRule) {
                 LyricDisplayRule.ENGLISH_ONLY -> {
                     resolvedL2 = ""
-                    resolvedL3 = if (!targetLangCode.equals("en", ignoreCase = true)) {
+                    resolvedL3 = if (!targetIsEnglish) {
                         atomicL3.ifBlank { atomicL2 }
                     } else ""
                 }
@@ -206,6 +241,7 @@ object TriLineLyricsResolver {
                 LyricDisplayRule.LATIN_BILINGUAL -> {
                     resolvedL2 = ""
                     resolvedL3 = atomicL3.ifBlank { atomicL2 }
+                        .takeIf { !it.equals(orig, ignoreCase = true) }.orEmpty()
                 }
 
                 LyricDisplayRule.NON_LATIN_TRILINE -> {
@@ -245,13 +281,13 @@ object TriLineLyricsResolver {
                 line3Translation = resolvedL3,
                 line2Tag = line2Label,
                 line3Tag = targetTag,
-                rule = rule
+                rule = effectiveLineRule
             )
         }
 
         return TriLineParsedBundle(
             parsed = parsed,
-            rule = rule,
+            rule = songRule,
             detectedSourceCode = detectedCode,
             items = items
         )
@@ -263,13 +299,15 @@ object TriLineLyricsResolver {
         timestampMs: Long
     ): String {
         if (pronParsed == null || pronParsed.lines.isEmpty()) return ""
-        if (pronParsed.isSynced && timestampMs > 0L) {
+        val candidate = if (pronParsed.isSynced && timestampMs > 0L) {
             val closest = pronParsed.lines.minByOrNull { abs(it.timestampMs - timestampMs) }
-            if (closest != null && abs(closest.timestampMs - timestampMs) <= 1_200L) {
-                return closest.text.trim()
-            }
+            if (closest != null && abs(closest.timestampMs - timestampMs) <= 450L) {
+                closest.text.trim()
+            } else ""
+        } else {
+            pronParsed.lines.getOrNull(idx)?.text?.trim().orEmpty()
         }
-        return pronParsed.lines.getOrNull(idx)?.text?.trim().orEmpty()
+        return if (candidate == LrcParser.KEEP_ENGLISH_SENTINEL) "" else candidate
     }
 
     fun resolveActiveIndex(

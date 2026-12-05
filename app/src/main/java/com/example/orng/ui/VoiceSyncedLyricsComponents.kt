@@ -84,25 +84,29 @@ fun rememberLiveVocalSyncState(
         if (activeLine == null || activeLineIndex < 0) null
         else VocalSyncLyricsEngine.buildLinePlan(activeLineIndex, activeLine, nextLineStartMs)
     }
+    val latestPlan by rememberUpdatedState(plan)
 
-    var snapshot by remember { mutableStateOf(LiveVocalSyncSnapshot()) }
+    var snapshot by remember(trackResetKey) { mutableStateOf(LiveVocalSyncSnapshot()) }
 
-    LaunchedEffect(plan, voiceSyncEnabled, parsedLyrics != null) {
-        if (plan == null && latestParsed == null) {
-            snapshot = LiveVocalSyncSnapshot()
-            return@LaunchedEffect
-        }
+    LaunchedEffect(trackResetKey, voiceSyncEnabled) {
         while (isActive) {
+            val currentPlan = latestPlan
+            val currentParsed = latestParsed
+            if (currentPlan == null && currentParsed == null) {
+                snapshot = LiveVocalSyncSnapshot()
+                delay(90L)
+                continue
+            }
             val playingNow = latestIsPlaying
             snapshot = tracker.step(
-                plan = plan,
+                plan = currentPlan,
                 positionMs = latestPositionMs,
                 telemetry = AudioAnalysisBus.telemetry.value,
                 isPlaying = playingNow,
                 voiceSyncEnabled = voiceSyncEnabled,
-                parsedLyrics = latestParsed
+                parsedLyrics = currentParsed
             )
-            delay(if (playingNow) 20L else 90L)
+            delay(if (playingNow) 16L else 85L)
         }
     }
 
@@ -308,7 +312,7 @@ fun VoiceSyncedSyllableLine(
                         }
                         .clip(RoundedCornerShape(6.dp))
                         .background(if (wordIsActive) activePillBg else Color.Transparent)
-                        .padding(horizontal = if (wordIsActive) 5.dp else 0.dp, vertical = 1.dp)
+                        .padding(horizontal = 3.dp, vertical = 1.dp)
                 ) {
                     Text(
                         text = word.text,

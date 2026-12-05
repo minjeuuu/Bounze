@@ -78,6 +78,9 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.border
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -685,7 +688,7 @@ fun PowerampFullScreenVisualizerDialog(
                 )
             }
 
-            // Auto-fading Poweramp-style Top & Bottom HUD
+            // Auto-fading Poweramp-style Top & Bottom HUD (Neo-Brutalist, zero text wrapping)
             AnimatedVisibility(
                 visible = showOverlay,
                 enter = fadeIn(),
@@ -693,67 +696,220 @@ fun PowerampFullScreenVisualizerDialog(
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Top Bar: Preset Badge + Apply App-Wide + Close
+                    // Top Bar: Preset Badge + Apply App-Wide + Uniform 40dp Close Button
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .padding(top = statusTop + 14.dp, start = 16.dp, end = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OrngPillBadge(
-                            text = "VIS · ${activeGeoName.uppercase()}",
-                            bgColor = Color(0xFFCCFF00),
-                            contentColor = Color(0xFF111111),
-                            useMono = true
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OrngPillBadge(
-                                text = if (appWideEnabled) "APP BG: ON" else "APPLY TO APP",
-                                bgColor = if (appWideEnabled) Color(0xFF7CD4FF) else Color(0xFF232638),
-                                contentColor = if (appWideEnabled) Color(0xFF111111) else Color.White,
-                                useMono = true,
-                                modifier = Modifier.clickable {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .coachAnchor("coach_vis_preset")
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFCCFF00))
+                                .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = "VIS · ${activeGeoName.uppercase()}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 11.sp
+                                ),
+                                color = Color(0xFF111111),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.weight(0.01f))
+                        Box(
+                            modifier = Modifier
+                                .coachAnchor("coach_vis_bg")
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (appWideEnabled) Color(0xFF7CD4FF) else Color(0xFF232638))
+                                .border(2.2.dp, if (appWideEnabled) Color(0xFF111111) else Color.White.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .bouncyClick {
                                     lastInteractMs = System.currentTimeMillis()
                                     onToggleAppWide()
                                 }
+                                .padding(horizontal = 11.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (appWideEnabled) "APP BG: ON" else "APP BG",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 11.sp
+                                ),
+                                color = if (appWideEnabled) Color(0xFF111111) else Color.White,
+                                maxLines = 1,
+                                softWrap = false
                             )
-                            Button(onClick = onDismiss) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Exit Full-Screen")
-                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF1E2232))
+                                .border(2.2.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                .bouncyClick(onClick = onDismiss),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Exit Full-Screen",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
 
-                    // Bottom Transport & Preset Bar
+                    // Bottom Transport & Preset Bar — compact 48dp square buttons + single-line PAUSE/PLAY pill
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(bottom = navBottom + 20.dp, start = 18.dp, end = 18.dp),
+                            .padding(bottom = navBottom + 20.dp, start = 16.dp, end = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(onClick = { lastInteractMs = System.currentTimeMillis(); onSkipPrev() }) {
-                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White)
-                        }
-                        Button(
-                            onClick = { lastInteractMs = System.currentTimeMillis(); onTogglePlay() },
-                            modifier = Modifier.weight(1f)
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xDD171A26))
+                                .border(2.2.dp, Color.White.copy(alpha = 0.38f), RoundedCornerShape(14.dp))
+                                .bouncyClick {
+                                    lastInteractMs = System.currentTimeMillis()
+                                    onSkipPrev()
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play/Pause")
+                            Icon(
+                                Icons.Rounded.SkipPrevious,
+                                contentDescription = "Previous",
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFFCCFF00))
+                                .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                                .bouncyClick {
+                                    lastInteractMs = System.currentTimeMillis()
+                                    onTogglePlay()
+                                }
+                                .padding(horizontal = 14.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(22.dp)
+                            )
                             Spacer(Modifier.width(6.dp))
-                            Text(if (isPlaying) "PAUSE" else "PLAY")
+                            Text(
+                                text = if (isPlaying) "PAUSE" else "PLAY",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 1.sp
+                                ),
+                                color = Color(0xFF111111),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        OutlinedButton(onClick = { lastInteractMs = System.currentTimeMillis(); onSkipNext() }) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White)
+
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xDD171A26))
+                                .border(2.2.dp, Color.White.copy(alpha = 0.38f), RoundedCornerShape(14.dp))
+                                .bouncyClick {
+                                    lastInteractMs = System.currentTimeMillis()
+                                    onSkipNext()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.SkipNext,
+                                contentDescription = "Next",
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
                         }
-                        OutlinedButton(onClick = { lastInteractMs = System.currentTimeMillis(); onShufflePreset() }) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = "Random Visualizer", tint = Color(0xFFCCFF00))
+
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .coachAnchor("coach_vis_shuffle")
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xDD171A26))
+                                .border(2.2.dp, Color(0xFFCCFF00), RoundedCornerShape(14.dp))
+                                .bouncyClick {
+                                    lastInteractMs = System.currentTimeMillis()
+                                    onShufflePreset()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.AutoAwesome,
+                                contentDescription = "Random Visualizer",
+                                tint = Color(0xFFCCFF00),
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                     }
                 }
             }
+
+            BounzeCoachMarkOverlay(
+                screenId = "visualizer_fullscreen",
+                steps = listOf(
+                    BounzeCoachStep(
+                        title = "Swipe Presets Live",
+                        description = "Swipe left or right anywhere on the canvas to jump between 14+ real-time audio reactive presets.",
+                        arrowDirection = CoachArrowDirection.UP_LEFT,
+                        badge = "PRESETS",
+                        anchorId = "coach_vis_preset",
+                        mascotMood = BounzyMood.EXCITED_JUMP
+                    ),
+                    BounzeCoachStep(
+                        title = "App-Wide Visualizer",
+                        description = "Toggle APP BG to keep this live visualizer pulsing subtly behind every screen in BOUNZE!",
+                        arrowDirection = CoachArrowDirection.UP_RIGHT,
+                        badge = "APP BG",
+                        anchorId = "coach_vis_bg",
+                        mascotMood = BounzyMood.LISTENING_VIBE
+                    ),
+                    BounzeCoachStep(
+                        title = "Instant Preset Remix",
+                        description = "Tap the sparkle button to roll a fresh geometry & color combo right on the beat.",
+                        arrowDirection = CoachArrowDirection.DOWN_RIGHT,
+                        badge = "REMIX",
+                        anchorId = "coach_vis_shuffle",
+                        mascotMood = BounzyMood.CELEBRATE
+                    )
+                ),
+                enabled = showOverlay
+            )
         }
     }
 }
