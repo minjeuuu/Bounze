@@ -86,6 +86,7 @@ import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
@@ -595,7 +596,8 @@ fun BrutalModalTopHeader(
     subtitle: String,
     headerBg: Color,
     onClose: () -> Unit,
-    trailingAction: (@Composable () -> Unit)? = null
+    trailingAction: (@Composable () -> Unit)? = null,
+    mascotMood: BounzyMood? = null
 ) {
     val tokens = LocalOrngTokens.current
     val safeTop = rememberSafeEdgeTopPadding()
@@ -628,6 +630,15 @@ fun BrutalModalTopHeader(
                     modifier = Modifier.size(20.dp)
                 )
             }
+            if (mascotMood != null) {
+                BounzeMascotCanvas(
+                    mood = mascotMood,
+                    accentColor = if (isDarkHeader) Color(0xFFCCFF00) else Color(0xFFFFD84D),
+                    secondaryColor = Color(0xFFFF4D9E),
+                    forceLightRim = isDarkHeader,
+                    modifier = Modifier.size(40.dp)
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
@@ -658,7 +669,7 @@ fun BrutalModalTopHeader(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.6.dp)
+                .height(3.dp)
                 .background(Color(0xFF111111))
         )
     }
@@ -1351,6 +1362,14 @@ fun SettingsFullScreen(
                             }
 
                             item {
+                                SettingsLiveQuickSwitchDeck(
+                                    settings = settings,
+                                    onUpdateSettings = onUpdateSettings,
+                                    onFeedback = { msg -> appliedDspToast = msg }
+                                )
+                            }
+
+                            item {
                                 SettingsGroupCard("Quick DSP Profiles", Color(0xFFCCFF00)) {
                                     FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1647,6 +1666,179 @@ private fun SettingsAccountSignInCard(
 }
 
 @Composable
+private fun SettingsLiveQuickSwitchDeck(
+    settings: OrngSettingsState,
+    onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    val context = LocalContext.current
+    val view = LocalView.current
+
+    data class LiveQuickSwitch(
+        val id: String,
+        val label: String,
+        val sub: String,
+        val active: Boolean,
+        val activeColor: Color,
+        val icon: ImageVector,
+        val onTap: () -> Unit
+    )
+
+    val switches = listOf(
+        LiveQuickSwitch(
+            id = "eq",
+            label = "MASTER EQ",
+            sub = if (settings.eqEnabled) "ON" else "OFF",
+            active = settings.eqEnabled,
+            activeColor = Color(0xFFCCFF00),
+            icon = Icons.Rounded.Equalizer,
+            onTap = {
+                val next = !settings.eqEnabled
+                onUpdateSettings { it.copy(eqEnabled = next) }
+                onFeedback(if (next) "MASTER 10-BAND EQ ENABLED" else "MASTER EQ BYPASSED")
+            }
+        ),
+        LiveQuickSwitch(
+            id = "karaoke",
+            label = "KARAOKE",
+            sub = if (settings.karaokeStrength > 0.1f) "${(settings.karaokeStrength * 100).toInt()}%" else "OFF",
+            active = settings.karaokeStrength > 0.1f,
+            activeColor = Color(0xFFFF9DE2),
+            icon = Icons.Rounded.Mic,
+            onTap = {
+                val next = if (settings.karaokeStrength > 0.1f) 0f else 1.0f
+                onUpdateSettings { it.copy(karaokeStrength = next) }
+                onFeedback(if (next > 0.1f) "STUDIO KARAOKE VOCAL REMOVER ON (100%)" else "KARAOKE OFF · FULL VOCALS")
+            }
+        ),
+        LiveQuickSwitch(
+            id = "app_vis",
+            label = "APP VIS",
+            sub = if (settings.appWideVisualizerBg) "ON" else "OFF",
+            active = settings.appWideVisualizerBg,
+            activeColor = Color(0xFF7CD4FF),
+            icon = Icons.Rounded.AutoAwesome,
+            onTap = {
+                val next = !settings.appWideVisualizerBg
+                onUpdateSettings { it.copy(appWideVisualizerBg = next) }
+                onFeedback(if (next) "APP-WIDE NEO-BRUTAL VISUALIZER ON" else "APP-WIDE VISUALIZER OFF")
+            }
+        ),
+        LiveQuickSwitch(
+            id = "dvc",
+            label = "HI-FI DVC",
+            sub = if (settings.directVolumeControl) "DIRECT" else "STD",
+            active = settings.directVolumeControl,
+            activeColor = Color(0xFFFFD84D),
+            icon = Icons.Rounded.GraphicEq,
+            onTap = {
+                val next = !settings.directVolumeControl
+                onUpdateSettings { it.copy(directVolumeControl = next) }
+                onFeedback(if (next) "DIRECT VOLUME CONTROL ACTIVE" else "STANDARD VOLUME ROUTING")
+            }
+        ),
+        LiveQuickSwitch(
+            id = "output",
+            label = "OUTPUT",
+            sub = "ROUTER",
+            active = true,
+            activeColor = Color(0xFFC7B8FF),
+            icon = Icons.Rounded.Headphones,
+            onTap = {
+                com.example.orng.system.BounzeAudioOutputHelper.openSystemOutputSwitcher(context)
+                onFeedback("OPENED SYSTEM AUDIO OUTPUT SWITCHER")
+            }
+        ),
+        LiveQuickSwitch(
+            id = "guides",
+            label = "GUIDES",
+            sub = "REPLAY",
+            active = false,
+            activeColor = Color(0xFF8CFF9B),
+            icon = Icons.Rounded.AutoFixHigh,
+            onTap = {
+                BounzeCoachMarkStore.resetAll(context)
+                onFeedback("ALL SCREEN ARROW GUIDES RESET — READY TO REPLAY!")
+            }
+        )
+    )
+
+    SettingsGroupCard("Live Studio Switches", Color(0xFF7CD4FF)) {
+        switches.chunked(3).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rowItems.forEach { sw ->
+                    val shape = RoundedCornerShape(12.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = if (sw.active) 3.dp else 0.dp, bottom = if (sw.active) 3.dp else 0.dp)
+                    ) {
+                        if (sw.active) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .offset(x = 3.dp, y = 3.dp)
+                                    .clip(shape)
+                                    .background(tokens.palette.ink)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(68.dp)
+                                .clip(shape)
+                                .background(if (sw.active) sw.activeColor else tokens.palette.surface2)
+                                .border(if (sw.active) 2.2.dp else 1.8.dp, tokens.palette.borderColor, shape)
+                                .bouncyClick {
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    sw.onTap()
+                                }
+                                .padding(horizontal = 6.dp, vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Icon(
+                                imageVector = sw.icon,
+                                contentDescription = sw.label,
+                                tint = if (sw.active) Color(0xFF111111) else tokens.palette.ink,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = sw.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 8.5.sp
+                                ),
+                                color = if (sw.active) Color(0xFF111111) else tokens.palette.ink,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = sw.sub,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 8.sp
+                                ),
+                                color = if (sw.active) Color(0xFF232533) else tokens.palette.inkMuted,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsCategoryBentoTile(
     spec: SettingsCategorySpec,
     onClick: () -> Unit,
@@ -1656,8 +1848,10 @@ private fun SettingsCategoryBentoTile(
     val shape = RoundedCornerShape(tokens.cardRadius)
     val shadowDp = tokens.shadowOffset.coerceAtLeast(3.5.dp)
     val borderDp = tokens.borderWidth
+    // EXACT UNIFORM FIXED HEIGHT (142.dp) so Equalizer & ALL 14 Bento tiles are 100% pixel-identical squares/cards!
     Box(
         modifier = modifier
+            .height(142.dp + shadowDp)
             .padding(end = shadowDp, bottom = shadowDp)
             .bouncyClick(onClick)
             .testTag("settings_cat_${spec.id.lowercase(Locale.US)}")
@@ -1672,12 +1866,12 @@ private fun SettingsCategoryBentoTile(
         }
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .clip(shape)
                 .background(tokens.palette.surface, shape)
                 .border(borderDp, tokens.palette.borderColor, shape)
                 .padding(13.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1719,23 +1913,33 @@ private fun SettingsCategoryBentoTile(
                     )
                 }
             }
-            Text(
-                text = spec.title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = tokens.displayFont,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 14.5.sp
-                ),
-                color = tokens.palette.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = spec.subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = tokens.palette.inkMuted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = spec.title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 14.5.sp
+                    ),
+                    color = tokens.palette.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = spec.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.palette.inkMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.42f)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(spec.badgeBg)
+                    .border(1.dp, Color(0xFF111111), RoundedCornerShape(999.dp))
             )
         }
     }
@@ -2321,6 +2525,23 @@ private fun AudioEngineSettingsPage(
     settings: OrngSettingsState,
     onUpdateSettings: ((OrngSettingsState) -> OrngSettingsState) -> Unit
 ) {
+    val context = LocalContext.current
+    val tokens = LocalOrngTokens.current
+    val hwInfo = remember {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        val nativeRate = am?.getProperty(android.media.AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE) ?: "48000"
+        val framesBuf = am?.getProperty(android.media.AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER) ?: "256"
+        val outRoute = runCatching {
+            val devs = am?.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+            when {
+                devs.any { it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET || it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE } -> "USB HI-RES DAC"
+                devs.any { it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET } -> "BLUETOOTH A2DP"
+                devs.any { it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET } -> "WIRED HEADSET"
+                else -> "DEVICE SPEAKER"
+            }
+        }.getOrDefault("SPEAKER")
+        Triple("${(nativeRate.toIntOrNull() ?: 48000) / 1000f} kHz", "$framesBuf fr", outRoute)
+    }
     val estLatencyMs = when (settings.audioOutputPlugin) {
         "AAUDIO" -> "~14 ms"
         "HI_RES_DIRECT" -> "~18 ms"
@@ -2332,13 +2553,55 @@ private fun AudioEngineSettingsPage(
         24 -> "144 dB"
         else -> "96 dB"
     }
-    val nyquistLabel = if (settings.sampleRateHz == 0) "Native" else "${(settings.sampleRateHz / 2000f)} kHz"
+    val nyquistLabel = if (settings.sampleRateHz == 0) hwInfo.first else "${(settings.sampleRateHz / 2000f)} kHz"
 
-    SettingsGroupCard("Live DSP Telemetry", Color(0xFFCCFF00)) {
+    SettingsGroupCard("Live Hardware & DSP Telemetry", Color(0xFFCCFF00)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InfoMiniMetricCell("LATENCY", estLatencyMs, Modifier.weight(1f))
             InfoMiniMetricCell("DYN RANGE", estDynamicRangeDb, Modifier.weight(1f))
+            InfoMiniMetricCell("HW CLOCK", hwInfo.first, Modifier.weight(1f))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InfoMiniMetricCell("ACTIVE ROUTE", hwInfo.third, Modifier.weight(1.4f))
+            InfoMiniMetricCell("BUFFER", hwInfo.second, Modifier.weight(1f))
             InfoMiniMetricCell("NYQUIST", nyquistLabel, Modifier.weight(1f))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BrutalMechanicalButton(
+                onClick = { com.example.orng.system.BounzeAudioOutputHelper.openSystemOutputSwitcher(context) },
+                containerColor = Color(0xFFCCFF00),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "SWITCH OUTPUT",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                    color = Color(0xFF111111),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            BrutalMechanicalButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                containerColor = Color(0xFF7CD4FF),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "SYSTEM SOUND",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                    color = Color(0xFF111111),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 
@@ -2522,6 +2785,75 @@ private fun EqualizerSettingsPage(
             range = 4000f..16000f,
             onValueChange = { v -> onUpdateSettings { it.copy(trebleToneFreqHz = (v.toInt() / 500) * 500) } }
         )
+        NeoSettingSliderBlock(
+            title = "Live Bass Boost",
+            valueLabel = "${(settings.bassBoostLevel * 100).roundToInt()}%",
+            value = settings.bassBoostLevel.coerceIn(0f, 1f),
+            range = 0f..1f,
+            onValueChange = { v -> onUpdateSettings { it.copy(bassBoostLevel = v, toneEnabled = true) } }
+        )
+        NeoSettingSliderBlock(
+            title = "Live Treble Sparkle",
+            valueLabel = "${(settings.trebleBoostLevel * 100).roundToInt()}%",
+            value = settings.trebleBoostLevel.coerceIn(0f, 1f),
+            range = 0f..1f,
+            onValueChange = { v -> onUpdateSettings { it.copy(trebleBoostLevel = v, toneEnabled = true) } }
+        )
+    }
+
+    SettingsGroupCard("Live Karaoke, Spatial 8D & Reverb", Color(0xFFFF9DE2)) {
+        NeoSettingSliderBlock(
+            title = "Studio Karaoke Vocal Remover",
+            valueLabel = "${(settings.karaokeStrength * 100).roundToInt()}%",
+            value = settings.karaokeStrength.coerceIn(0f, 1f),
+            range = 0f..1f,
+            onValueChange = { v -> onUpdateSettings { it.copy(karaokeStrength = v) } }
+        )
+        NeoSettingSliderBlock(
+            title = "Stereo Width Expander",
+            valueLabel = "${(settings.stereoWidth * 100).roundToInt()}%",
+            value = settings.stereoWidth.coerceIn(0f, 1.4f),
+            range = 0f..1.4f,
+            onValueChange = { v -> onUpdateSettings { it.copy(stereoWidth = v) } }
+        )
+        NeoSettingSliderBlock(
+            title = "8D Auto-Panner Speed",
+            valueLabel = String.format(Locale.US, "%.1f Hz", settings.autoPan8dSpeed),
+            value = settings.autoPan8dSpeed.coerceIn(0f, 2.5f),
+            range = 0f..2.5f,
+            onValueChange = { v -> onUpdateSettings { it.copy(autoPan8dSpeed = v) } }
+        )
+        NeoSettingChoiceBlock(
+            title = "Live Reverb Hall",
+            options = listOf(
+                "Off" to "Off",
+                "Small Room" to "Room",
+                "Concert Hall" to "Concert",
+                "Cathedral" to "Cathedral",
+                "Dreamy Cloud" to "Cloud"
+            ),
+            selectedId = settings.reverbPreset,
+            onSelect = { rev ->
+                onUpdateSettings {
+                    it.copy(
+                        reverbPreset = rev,
+                        reverbWet = if (rev == "Off") 0f else it.reverbWet.coerceAtLeast(0.35f)
+                    )
+                }
+            }
+        )
+        NeoSettingSliderBlock(
+            title = "Playback Tempo",
+            valueLabel = String.format(Locale.US, "%.2fx", settings.playbackSpeed),
+            value = settings.playbackSpeed.coerceIn(0.5f, 2.0f),
+            range = 0.5f..2.0f,
+            onValueChange = { sp -> onUpdateSettings { it.copy(playbackSpeed = sp) } }
+        )
+        NeoSettingToggle(
+            title = "Preserve Vocal Pitch",
+            subtitle = "Keep original key when changing speed",
+            checked = settings.pitchPreserve
+        ) { pp -> onUpdateSettings { it.copy(pitchPreserve = pp) } }
     }
 }
 
@@ -2787,6 +3119,7 @@ private fun ListsAndQueueSettingsPage(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeadsetBluetoothSettingsPage(
     settings: OrngSettingsState,
@@ -2827,6 +3160,74 @@ private fun HeadsetBluetoothSettingsPage(
     }
 
     val watchCtx = LocalContext.current
+    val tokens = LocalOrngTokens.current
+    SettingsGroupCard("Live Connected Audio Hardware", Color(0xFFCCFF00)) {
+        val connectedNames = remember {
+            val am = watchCtx.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            runCatching {
+                am?.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+                    .orEmpty()
+                    .mapNotNull { dev ->
+                        val kind = when (dev.type) {
+                            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET -> "BT"
+                            android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_DEVICE -> "USB"
+                            android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET -> "3.5MM"
+                            android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "SPEAKER"
+                            else -> null
+                        }
+                        kind?.let { "$it · ${dev.productName}" }
+                    }
+                    .distinct()
+                    .take(4)
+            }.getOrDefault(emptyList())
+        }
+        if (connectedNames.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                connectedNames.forEach { label ->
+                    OrngPillBadge(text = label, bgColor = Color(0xFF7CD4FF), contentColor = Color(0xFF111111), useMono = true)
+                }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BrutalMechanicalButton(
+                onClick = { com.example.orng.system.BounzeAudioOutputHelper.openSystemOutputSwitcher(watchCtx) },
+                containerColor = Color(0xFFCCFF00),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "AUDIO ROUTER",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                    color = Color(0xFF111111),
+                    maxLines = 1
+                )
+            }
+            BrutalMechanicalButton(
+                onClick = {
+                    runCatching {
+                        watchCtx.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                containerColor = Color(0xFFFFD84D),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "BLUETOOTH PAIR",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                    color = Color(0xFF111111),
+                    maxLines = 1
+                )
+            }
+        }
+    }
     com.example.orng.wearable.SmartwatchDisplaySettingsCard(
         onRefreshWatch = {
             com.example.orng.wearable.SmartwatchDisplayBridge.refreshConnectedWatch(watchCtx)
@@ -2996,19 +3397,35 @@ private fun BackupStorageSettingsPage(
     onWipeProfile: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val context = LocalContext.current
     var actionFeedback by remember { mutableStateOf<String?>(null) }
+    var diskTick by remember { mutableIntStateOf(0) }
+
+    val diskBreakdown = remember(diskTick, storageMb) {
+        fun dirBytes(f: File): Long = if (!f.exists()) 0L else if (f.isFile) f.length() else f.listFiles()?.sumOf { dirBytes(it) } ?: 0L
+        fun fmtKb(b: Long): String = if (b >= 1024 * 1024) String.format(Locale.US, "%.1f MB", b / (1024.0 * 1024.0)) else "${b / 1024} KB"
+        val exportsBytes = dirBytes(File(context.cacheDir, "exports"))
+        val totalCacheBytes = dirBytes(context.cacheDir)
+        val offlineBytes = dirBytes(File(context.filesDir, "offline_media"))
+        Triple(fmtKb(exportsBytes), fmtKb(totalCacheBytes), fmtKb(offlineBytes))
+    }
 
     LaunchedEffect(actionFeedback) {
         if (actionFeedback != null) {
-            delay(2_000L)
+            delay(2_400L)
             actionFeedback = null
         }
     }
 
-    SettingsGroupCard("Backup & Storage", Color(0xFFFFB3EB)) {
+    SettingsGroupCard("Backup, Cache & Storage Inspector", Color(0xFFFFB3EB)) {
         NeoBrutalTickerBar(
-            items = listOf("INDEXED: $trackCount TRACKS", "STORAGE: $storageMb", "LOCAL VAULT")
+            items = listOf("INDEXED: $trackCount TRACKS", "STORAGE: $storageMb", "VAULT: ${diskBreakdown.third}", "EXPORTS: ${diskBreakdown.first}")
         )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InfoMiniMetricCell("EXPORTS", diskBreakdown.first, Modifier.weight(1f))
+            InfoMiniMetricCell("CACHE", diskBreakdown.second, Modifier.weight(1f))
+            InfoMiniMetricCell("OFFLINE", diskBreakdown.third, Modifier.weight(1f))
+        }
         if (actionFeedback != null) {
             Box(
                 modifier = Modifier
@@ -3025,62 +3442,122 @@ private fun BackupStorageSettingsPage(
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onExportJson, modifier = Modifier.weight(1f).testTag("export_json_btn")) {
-                Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Export JSON")
+            BrutalMechanicalButton(
+                onClick = onExportJson,
+                containerColor = Color(0xFFCCFF00),
+                modifier = Modifier.weight(1f).testTag("export_json_btn"),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 11.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Rounded.Backup, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                    Text("EXPORT JSON", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                }
             }
-            OutlinedButton(onClick = onExportZip, modifier = Modifier.weight(1f).testTag("export_zip_btn")) {
-                Icon(Icons.Rounded.FolderZip, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Export ZIP")
+            BrutalMechanicalButton(
+                onClick = onExportZip,
+                containerColor = Color(0xFF7CD4FF),
+                modifier = Modifier.weight(1f).testTag("export_zip_btn"),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 11.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Rounded.FolderZip, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                    Text("EXPORT ZIP", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                }
             }
         }
-        Button(onClick = onImportBackup, modifier = Modifier.fillMaxWidth().testTag("import_backup_btn")) {
-            Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Import Backup (.json / .zip)")
+        BrutalMechanicalButton(
+            onClick = onImportBackup,
+            containerColor = Color(0xFFFFD84D),
+            modifier = Modifier.fillMaxWidth().testTag("import_backup_btn"),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Rounded.Restore, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
+                Text("IMPORT BACKUP (.JSON / .ZIP)", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+            }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
+            BrutalMechanicalButton(
                 onClick = {
+                    runCatching { File(context.cacheDir, "exports").deleteRecursively() }
                     onClearCache()
-                    actionFeedback = "CLEARED LYRICS & ARTWORK CACHES"
+                    diskTick++
+                    actionFeedback = "CLEARED EXPORTS, LYRICS & ARTWORK CACHES"
                 },
-                modifier = Modifier.weight(1f)
+                containerColor = tokens.palette.surface2,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 11.dp)
             ) {
-                Icon(Icons.Rounded.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Clear Cache")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Rounded.CleaningServices, contentDescription = null, tint = tokens.palette.ink, modifier = Modifier.size(16.dp))
+                    Text("CLEAR CACHE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.ink)
+                }
             }
-            OutlinedButton(
+            BrutalMechanicalButton(
                 onClick = {
                     onResetAudio()
-                    actionFeedback = "AUDIO ENGINE RESET TO DEFAULTS"
+                    actionFeedback = "AUDIO ENGINE RESET TO STUDIO DEFAULTS"
                 },
-                modifier = Modifier.weight(1f)
+                containerColor = tokens.palette.surface2,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 11.dp)
             ) {
-                Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Reset Audio")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tokens.palette.ink, modifier = Modifier.size(16.dp))
+                    Text("RESET AUDIO", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.ink)
+                }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BrutalMechanicalButton(
+                onClick = {
+                    BounzeCoachMarkStore.resetAll(context)
+                    actionFeedback = "ALL ARROW GUIDES RESET!"
+                },
+                containerColor = Color(0xFFC7B8FF),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+            ) {
+                Text("REPLAY GUIDES", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+            }
+            BrutalMechanicalButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = android.net.Uri.fromParts("package", context.packageName, null)
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        )
+                    }
+                },
+                containerColor = Color(0xFF8CFF9B),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+            ) {
+                Text("ANDROID APP INFO", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
             }
         }
         if (!confirmWipe) {
-            OutlinedButton(
+            BrutalMechanicalButton(
                 onClick = { onToggleConfirmWipe(true) },
-                modifier = Modifier.fillMaxWidth()
+                containerColor = Color(0xFFFF6B57),
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp)
             ) {
-                Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = tokens.palette.danger)
-                Spacer(Modifier.width(6.dp))
-                Text("Wipe Profile & Reset", color = tokens.palette.danger)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
+                    Text("WIPE PROFILE & RESET", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                }
             }
         } else {
-            Button(
+            BrutalMechanicalButton(
                 onClick = onWipeProfile,
-                colors = ButtonDefaults.buttonColors(containerColor = tokens.palette.danger),
-                modifier = Modifier.fillMaxWidth()
+                containerColor = Color(0xFFD90429),
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
             ) {
-                Text("Confirm Wipe & Reset")
+                Text("CONFIRM WIPE & RESET", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color.White)
             }
         }
     }
@@ -3216,6 +3693,7 @@ fun AudioSignalInfoDialog(
                     subtitle = track?.title?.uppercase(Locale.US) ?: "NO ACTIVE STREAM",
                     headerBg = Color(0xFF7CD4FF),
                     onClose = onDismiss,
+                    mascotMood = BounzyMood.RADIO_TUNER,
                     trailingAction = if (track != null && onEditTags != null) {
                         {
                             BrutalMechanicalButton(
@@ -4105,7 +4583,8 @@ fun QueueManagerFullScreen(
                         title = "SAVE QUEUE",
                         subtitle = "${playback.queue.size} TRACKS IN QUEUE",
                         headerBg = Color(0xFFCCFF00),
-                        onClose = { showSaveDialog = false }
+                        onClose = { showSaveDialog = false },
+                        mascotMood = BounzyMood.VINYL_CRATE
                     )
                     Column(
                         modifier = Modifier
@@ -4229,6 +4708,7 @@ fun TrackTagEditorDialog(
                     subtitle = "${track.codec.uppercase(Locale.US)} · ${track.bitDepth}-BIT · ${track.bitrateKbps} KBPS",
                     headerBg = Color(0xFFFFD84D),
                     onClose = onDismiss,
+                    mascotMood = BounzyMood.PAINTING_STUDIO,
                     trailingAction = {
                         BrutalMechanicalButton(
                             onClick = ::commitSave,
@@ -4763,7 +5243,8 @@ fun QuickJumpPaletteDialog(
                     title = "QUICK JUMP",
                     subtitle = "TRACKS · THEMES · TABS",
                     headerBg = Color(0xFFCCFF00),
-                    onClose = onDismiss
+                    onClose = onDismiss,
+                    mascotMood = BounzyMood.SEARCH_DETECTIVE
                 )
 
                 LazyColumn(
@@ -4994,7 +5475,8 @@ fun LyricsSourceFullScreen(
                     title = "LYRICS SOURCE",
                     subtitle = "10 LIVE SYNCED PROVIDERS",
                     headerBg = Color(0xFF7CD4FF),
-                    onClose = onDismiss
+                    onClose = onDismiss,
+                    mascotMood = BounzyMood.SINGING_KARAOKE
                 )
                 Column(
                     modifier = Modifier
@@ -5121,7 +5603,8 @@ fun ExportWavClipFullScreen(
                     title = "EXPORT WAV CLIP",
                     subtitle = "${track.title.uppercase(Locale.US)} · 24-BIT PCM",
                     headerBg = Color(0xFFFF9DE2),
-                    onClose = onDismiss
+                    onClose = onDismiss,
+                    mascotMood = BounzyMood.CASSETTE_BOOGIE
                 )
                 Column(
                     modifier = Modifier
