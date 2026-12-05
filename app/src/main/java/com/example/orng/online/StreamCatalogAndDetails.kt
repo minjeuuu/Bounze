@@ -2449,7 +2449,6 @@ fun StreamAlbumDetailScreen(
         val videos = remember(data?.musicVideos, resolvedArtist.name) {
             OfficialVideoFilter.filterOfficialVideos(
                 items = data?.musicVideos.orEmpty(),
-                expectedArtist = resolvedArtist.name
             )
         }
         val albumCover = YouTubeCatalogService.upgradeArtworkUrl(resolvedAlbum.thumbnailUrl, 800)
