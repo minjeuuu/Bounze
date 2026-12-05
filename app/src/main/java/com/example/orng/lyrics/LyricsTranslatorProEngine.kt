@@ -315,7 +315,7 @@ object LyricsTranslatorProEngine {
         if (vietnameseDiacritics >= 2) return DetectedLyricLanguage("vi", "Vietnamese", "Latin", false)
 
         val tokens = text.lowercase(Locale.US)
-            .replace(Regex("""[^\p{L}'-\s]"""), " ")
+            .replace(Regex("""[^\p{L}'\-\s]"""), " ")
             .split(Regex("""\s+"""))
             .filter { it.isNotBlank() }
 
@@ -380,7 +380,7 @@ object LyricsTranslatorProEngine {
 
     fun isLikelyFilipino(text: String): Boolean {
         val tokens = text.lowercase(Locale.US)
-            .replace(Regex("""[^\p{L}'-\s]"""), " ")
+            .replace(Regex("""[^\p{L}'\-\s]"""), " ")
             .split(Regex("""\s+"""))
             .filter { it.isNotBlank() }
         if (tokens.isEmpty()) return false
