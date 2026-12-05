@@ -363,16 +363,17 @@ fun VoiceSyncedSyllableLine(
 
                 Text(
                     text = styledWord,
-                    modifier = Modifier.padding(end = if (word.trailingSpace.isNotEmpty()) 5.dp else 0.dp),
+                    modifier = Modifier
+                        .padding(end = if (word.trailingSpace.isNotEmpty()) 5.dp else 0.dp)
+                        .graphicsLayer {
+                            scaleX = wordScale
+                            scaleY = wordScale
+                        },
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = tokens.displayFont,
                         fontSize = fontSize,
                         lineHeight = fontSize * 1.24f
-                    ),
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = wordScale
-                        scaleY = wordScale
-                    }
+                    )
                 )
             }
         }

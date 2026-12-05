@@ -2446,7 +2446,7 @@ fun StreamAlbumDetailScreen(
         val data = details
         val resolvedAlbum = data?.album ?: album
         val tracks = data?.tracks.orEmpty()
-        val videos = remember(data?.musicVideos, resolvedArtist.name) {
+        val videos = remember(data?.musicVideos, resolvedAlbum.artist) {
             OfficialVideoFilter.filterOfficialVideos(
                 items = data?.musicVideos.orEmpty(),
             )
