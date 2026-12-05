@@ -544,7 +544,7 @@ fun TriLineKaraokeLyricsStage(
 
     LaunchedEffect(vocalSnap.recommendedGlobalOffsetMs, voiceSyncEnabled) {
         if (voiceSyncEnabled) {
-            autoDriftCarryMs = vocalSnap.recommendedGlobalOffsetMs.coerceIn(-450L, 450L)
+            autoDriftCarryMs = vocalSnap.recommendedGlobalOffsetMs.coerceIn(-15_000L, 20_000L)
         } else {
             autoDriftCarryMs = 0L
         }

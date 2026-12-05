@@ -731,7 +731,7 @@ fun PlayerTabScreen(
                 lastAnchorWallMs = nowWallMs
             }
             val smoothPosMs = if (playingNow) {
-                polledPos + (nowWallMs - lastAnchorWallMs).coerceIn(0L, 60L)
+                polledPos + (nowWallMs - lastAnchorWallMs).coerceIn(0L, 240L)
             } else {
                 polledPos
             }
@@ -768,6 +768,7 @@ fun PlayerTabScreen(
                 cachedPlanTs = -1L
                 null
             }
+            val rawTrackPosMs = if (isRadioStream) basePos else (smoothPosMs + embeddedOff + offsetMs).coerceAtLeast(0L)
             val snap = playerVocalTracker.step(
                 plan = plan,
                 positionMs = basePos,
@@ -775,14 +776,21 @@ fun PlayerTabScreen(
                 isPlaying = playingNow,
                 voiceSyncEnabled = true,
                 parsedLyrics = triLineBundle.parsed,
-                isRadioMode = isRadioStream
+                isRadioMode = isRadioStream,
+                rawPositionMs = rawTrackPosMs
             )
             playerActiveLinePlan = plan
             playerVocalSnap = snap
             if (!isRadioStream) {
-                val singleOff = snap.recommendedGlobalOffsetMs.coerceIn(-320L, 320L)
-                if (singleOff != playerAutoVocalOffsetMs) {
-                    playerAutoVocalOffsetMs = singleOff
+                val targetOff = snap.recommendedGlobalOffsetMs.coerceIn(-15_000L, 20_000L)
+                val deltaOff = targetOff - playerAutoVocalOffsetMs
+                val nextOff = when {
+                    kotlin.math.abs(deltaOff) >= 900L -> targetOff
+                    kotlin.math.abs(deltaOff) <= 25L -> targetOff
+                    else -> playerAutoVocalOffsetMs + (deltaOff * 0.28f).toLong()
+                }
+                if (nextOff != playerAutoVocalOffsetMs) {
+                    playerAutoVocalOffsetMs = nextOff
                 }
             }
             delay(if (playingNow) 16L else 85L)

@@ -710,18 +710,18 @@ class AutoLrcOffsetCalibrator {
             } else {
                 val mean = introPresenceHistory.mean()
                 val stdDev = introPresenceHistory.stdDev(mean).coerceAtLeast(0.012f)
-                val adaptiveEntryThresh = max(mean + stdDev * 1.85f, mean * 1.45f + 0.026f).coerceIn(0.055f, 0.42f)
+                val adaptiveEntryThresh = max(mean + stdDev * 1.55f, mean * 1.30f + 0.018f).coerceIn(0.036f, 0.36f)
 
                 val isVocalEntryNow = !features.isPercussionDominant &&
                     vocalCue > adaptiveEntryThresh &&
-                    features.f2PresenceEnergy > 0.035f &&
-                    features.harmonicClarity > 0.18f &&
-                    features.spectralTonality > 0.18f
+                    features.f2PresenceEnergy > 0.022f &&
+                    features.harmonicClarity > 0.14f &&
+                    features.spectralTonality > 0.14f
 
                 if (isVocalEntryNow) {
                     if (candidateVocalStartMs < 0L) candidateVocalStartMs = positionMs
                     sustainedVocalMs += dtMs
-                    if (sustainedVocalMs >= 120L) {
+                    if (sustainedVocalMs >= 95L) {
                         val delta = firstLineMs - candidateVocalStartMs
                         if (abs(delta) in 120L..20_000L) {
                             lockedGlobalOffsetMs = delta.coerceIn(-15_000L, 20_000L)
@@ -2390,7 +2390,8 @@ class LiveVocalSyncTracker {
         isPlaying: Boolean,
         voiceSyncEnabled: Boolean,
         parsedLyrics: ParsedLyrics? = null,
-        isRadioMode: Boolean = false
+        isRadioMode: Boolean = false,
+        rawPositionMs: Long = positionMs
     ): LiveVocalSyncSnapshot {
         val nowWall = System.currentTimeMillis()
         val dtMs = if (lastUpdateWallMs == 0L) 16L else (nowWall - lastUpdateWallMs).coerceIn(4L, 120L)

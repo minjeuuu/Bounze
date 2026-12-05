@@ -306,6 +306,7 @@ fun VoiceSyncedSyllableLine(
             if (granularity == VoiceSyncGranularity.WORD) {
                 Box(
                     modifier = Modifier
+                        .padding(end = if (word.trailingSpace.isNotEmpty()) 5.dp else 0.dp)
                         .graphicsLayer {
                             scaleX = wordScale
                             scaleY = wordScale
@@ -362,6 +363,7 @@ fun VoiceSyncedSyllableLine(
 
                 Text(
                     text = styledWord,
+                    modifier = Modifier.padding(end = if (word.trailingSpace.isNotEmpty()) 5.dp else 0.dp),
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = tokens.displayFont,
                         fontSize = fontSize,
