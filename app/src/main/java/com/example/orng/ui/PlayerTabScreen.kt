@@ -4198,11 +4198,7 @@ private fun PlayerPersistentVideoSlot(
 
     LaunchedEffect(trackId, keepVideoAlive) {
         val t = track ?: return@LaunchedEffect
-        LaunchedEffect(resolvedOfficialVideoId) {
-        onResolvedVideoId(resolvedOfficialVideoId)
-    }
-
-    if (!keepVideoAlive) return@LaunchedEffect
+        if (!keepVideoAlive) return@LaunchedEffect
         if ((t.album.equals("Music Video", ignoreCase = true) || t.genre.equals("Music Video", ignoreCase = true)) && !baseAudioVid.isNullOrBlank()) {
             resolvedOfficialVideoId = baseAudioVid
             return@LaunchedEffect

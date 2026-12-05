@@ -1480,6 +1480,7 @@ object BounzeOnlineService {
                     country = "INTL",
                     genre = genre.take(40),
                     bitrateKbps = bitrate,
+                    faviconUrl = "",
                     codec = codec,
                     votes = bitrate
                 )
