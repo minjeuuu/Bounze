@@ -90,10 +90,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.orng.PlaybackUiState
 import com.example.orng.data.CustomThemeEntity
 import com.example.orng.data.OrngSettingsState
@@ -1363,104 +1365,58 @@ private fun WidgetLivePreviewCard(
     cornerDp: Float,
     showBadge: Boolean
 ) {
-    val context = LocalContext.current
     val tokens = LocalOrngTokens.current
     val track = playback.currentTrack
-    val title = track?.title?.takeIf { it.isNotBlank() } ?: "Midnight Velvet"
-    val artist = track?.artist?.takeIf { it.isNotBlank() } ?: "BOUNZE Studio"
-    val badge = track?.technicalBadge?.takeIf { it.isNotBlank() } ?: "FLAC · 24-bit · 48 kHz"
-    val rawProgress = if (playback.durationMs > 0L) {
-        (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0.48f
-    // Quantize progress to 1% steps so live ticking updates smoothly without re-rendering 60x/sec
-    val quantizedProgress = (rawProgress * 100f).roundToInt() / 100f
-    val cleanLyric = activeLyricLine
-        .substringBefore("|||")
-        .substringBefore('\n')
-        .trim()
-        .ifBlank { "Synced lyric lines highlight live right on your home screen." }
-    val timerMin = (playback.pomodoroRemainingSec / 60).coerceAtLeast(0)
-    val timerSec = (playback.pomodoroRemainingSec % 60).coerceAtLeast(0)
-    val timerText = String.format(Locale.US, "%02d:%02d", timerMin, timerSec)
-    val effectiveArtPath = remember(track?.id, track?.artUri) {
-        val raw = track?.artUri
-        if (raw.isNullOrBlank() || raw.startsWith("http", ignoreCase = true)) {
-            context.getSharedPreferences("orng_widget_state", Context.MODE_PRIVATE)
-                .getString("artPath", null)
-        } else {
-            raw
-        }
-    }
-    val queueAlbumSpines = remember(playback.queue) {
-        playback.queue.mapNotNull { it.album.takeIf(String::isNotBlank) }.distinct().take(4)
-            .ifEmpty { listOf("Vinyl", "Lo-Fi", "Synth", "Tape") }
-    }
-
-    val renderState = remember(
-        widgetId,
-        title,
-        artist,
-        effectiveArtPath,
-        playback.isPlaying,
-        quantizedProgress,
-        badge,
-        cleanLyric,
-        timerText,
-        playback.pomodoroRunning,
-        queueAlbumSpines,
-        tokens.palette,
-        opacity,
-        cornerDp,
-        showBadge
-    ) {
-        BounzeWidgetRenderState(
-            title = title,
-            artist = artist,
-            artPath = effectiveArtPath,
-            isPlaying = playback.isPlaying,
-            isFavorite = (track?.rating ?: 0) >= 4,
-            shuffleOn = false,
-            progressFrac = quantizedProgress,
-            techBadge = badge,
-            lyricCurrent = cleanLyric,
-            lyricNext = artist,
-            timerText = timerText,
-            timerRunning = playback.pomodoroRunning,
-            shelfAlbums = queueAlbumSpines,
-            themeBg = tokens.palette.bg,
-            themeSurface = tokens.palette.surface,
-            themeInk = tokens.palette.ink,
-            themeAccent = tokens.palette.accent,
-            themeAccent2 = tokens.palette.accent2,
-            themeOnAccent = tokens.palette.onAccent,
-            themeBorder = tokens.palette.borderColor,
-            themeCardHighlight = tokens.palette.cardHighlight,
-            opacity = opacity,
-            cornerRadiusDp = cornerDp,
-            showTechBadge = showBadge
-        )
-    }
-
-    var previewBitmap by remember(widgetId) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(widgetId, renderState) {
-        val rendered = withContext(Dispatchers.Default) {
-            runCatching {
-                BounzeWidgetArtRenderer.renderPickerPreview(context, widgetId, renderState)
-            }.getOrNull()
-        }
-        if (rendered != null) {
-            previewBitmap = rendered
+    val approvedPreviewRes = remember(widgetId) {
+        when (widgetId) {
+            "NOW_PLAYING" -> R.drawable.widget_prev_now_playing
+            "STUDIO_DECK_PRO" -> R.drawable.widget_prev_studio_deck_pro
+            "IPOD_CLASSIC" -> R.drawable.widget_prev_ipod_classic
+            "IPOD_MEDIUM" -> R.drawable.widget_prev_ipod_medium
+            "VINYL_RECORD" -> R.drawable.widget_prev_vinyl_record
+            "COMPACT_VINYL" -> R.drawable.widget_prev_compact_vinyl
+            "CASSETTE_TAPE" -> R.drawable.widget_prev_cassette_tape
+            "CD_JEWEL_CASE" -> R.drawable.widget_prev_cd_jewel
+            "WALKMAN_DECK" -> R.drawable.widget_prev_walkman
+            "MINIDISC_DECK" -> R.drawable.widget_prev_minidisc_deck
+            "HANDHELD_DMG" -> R.drawable.widget_prev_handheld_dmg
+            "REEL_TO_REEL" -> R.drawable.widget_prev_reel_to_reel
+            "BOOMBOX_80S" -> R.drawable.widget_prev_boombox_80s
+            "RETRO_FM_RADIO" -> R.drawable.widget_prev_retro_fm_radio
+            "VU_CONSOLE" -> R.drawable.widget_prev_vu_console
+            "MPC_DRUM_PAD" -> R.drawable.widget_prev_mpc_drum_pad
+            "DUAL_DJ_DECK" -> R.drawable.widget_prev_dual_dj_deck
+            "CRT_MONITOR" -> R.drawable.widget_prev_crt_monitor
+            "NEON_JUKEBOX" -> R.drawable.widget_prev_neon_jukebox
+            "SWISS_POSTER" -> R.drawable.widget_prev_swiss_poster
+            "BAUHAUS_GRID" -> R.drawable.widget_prev_bauhaus_grid
+            "RISO_PRINT" -> R.drawable.widget_prev_riso_print
+            "COVERFLOW_3D" -> R.drawable.widget_prev_coverflow_3d
+            "POLAROID_CARD" -> R.drawable.widget_prev_polaroid_card
+            "PHOTOCARD_HOLO" -> R.drawable.widget_prev_photocard_holo
+            "BOUNZY_MASCOT" -> R.drawable.widget_prev_bounzy_mascot
+            "FROSTED_PILL" -> R.drawable.widget_prev_frosted_pill
+            "SPECTRUM_BARS" -> R.drawable.widget_prev_spectrum_bars
+            "Y2K_WINDOW" -> R.drawable.widget_prev_y2k_window
+            "TECH_TELEMETRY" -> R.drawable.widget_prev_tech_telemetry
+            "CANDY_BENTO" -> R.drawable.widget_prev_candy_bento
+            "LIVE_LYRICS" -> R.drawable.widget_prev_lyrics
+            "KARAOKE_STAGE" -> R.drawable.widget_prev_karaoke_stage
+            "LYRIC_POSTER" -> R.drawable.widget_prev_lyric_poster
+            "COMPANION_TIMER" -> R.drawable.widget_prev_companion_timer
+            "MINI_BOOKSHELF" -> R.drawable.widget_prev_bookshelf
+            else -> R.drawable.widget_prev_now_playing
         }
     }
 
     val previewRatio = when (widgetId) {
-        "IPOD_CLASSIC" -> 196f / 312f
+        "IPOD_CLASSIC" -> 392f / 624f
         "COMPACT_VINYL", "POLAROID_CARD", "PHOTOCARD_HOLO" -> 1f
-        else -> 328f / 156f
+        else -> 656f / 312f
     }
     val previewWidthFraction = when (widgetId) {
-        "IPOD_CLASSIC" -> 0.62f
-        "COMPACT_VINYL", "POLAROID_CARD", "PHOTOCARD_HOLO" -> 0.58f
+        "IPOD_CLASSIC" -> 0.58f
+        "COMPACT_VINYL", "POLAROID_CARD", "PHOTOCARD_HOLO" -> 0.56f
         else -> 1f
     }
     val shape = RoundedCornerShape(cornerDp.dp)
@@ -1471,35 +1427,40 @@ private fun WidgetLivePreviewCard(
             .padding(vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
-        val bmp = previewBitmap
-        if (bmp != null && !bmp.isRecycled) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(previewWidthFraction)
+                .aspectRatio(previewRatio)
+                .alpha(opacity.coerceIn(0.25f, 1f))
+                .clip(shape)
+        ) {
             Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = "$widgetId live widget preview",
+                painter = painterResource(id = approvedPreviewRes),
+                contentDescription = "$widgetId approved widget preview",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth(previewWidthFraction)
-                    .aspectRatio(previewRatio)
-                    .clip(shape)
+                modifier = Modifier.fillMaxSize()
             )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(previewWidthFraction)
-                    .aspectRatio(previewRatio)
-                    .clip(shape)
-                    .background(tokens.palette.bg.copy(alpha = opacity))
-                    .border(2.dp, tokens.palette.borderColor, shape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Rendering $widgetId...",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = tokens.monoFont,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = tokens.palette.inkMuted
-                )
+            if (showBadge && track != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xE6111111))
+                        .border(1.2.dp, Color(0xFFCCFF00), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = track.technicalBadge.ifBlank { "HI-RES" },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 8.sp
+                        ),
+                        color = Color(0xFFCCFF00),
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

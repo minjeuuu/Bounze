@@ -615,39 +615,51 @@ fun PlayerTabScreen(
     val latestIsPlaying by rememberUpdatedState(playback.isPlaying)
     val latestDurationMs by rememberUpdatedState(playback.durationMs)
 
+    val latestRadioClockMs by rememberUpdatedState(radioLiveClockMs)
+    val latestRadioLocked by rememberUpdatedState(radioAutoSyncOn && (radioLockedByAudio || radioAnchorSongMs > 0L))
+
     LaunchedEffect(track?.id, triLineBundle, isRadioStream, offsetMs, lyricsLatencyPreset) {
-        if (isRadioStream || !triLineBundle.parsed.isSynced) {
+        if (!triLineBundle.parsed.isSynced) {
             playerAutoVocalOffsetMs = 0L
             playerActiveLinePlan = null
             playerVocalSnap = com.example.orng.lyrics.LiveVocalSyncSnapshot()
             return@LaunchedEffect
         }
-        var lastAnchorPosMs = latestPlaybackPosMs
+        var lastAnchorPosMs = if (isRadioStream) latestRadioClockMs else latestPlaybackPosMs
         var lastAnchorWallMs = System.nanoTime() / 1_000_000L
         var cachedPlanIdx = -2
         var cachedPlanTs = -1L
         var cachedPlan: com.example.orng.lyrics.TimedLyricLinePlan? = null
         while (isActive) {
             val playingNow = latestIsPlaying
-            val polledPos = latestPlaybackPosMs
+            val radioReady = isRadioStream && latestRadioLocked
+            if (isRadioStream && !radioReady) {
+                playerActiveLinePlan = null
+                delay(120L)
+                continue
+            }
+            val polledPos = if (isRadioStream) latestRadioClockMs else latestPlaybackPosMs
             val nowWallMs = System.nanoTime() / 1_000_000L
             if (polledPos != lastAnchorPosMs) {
                 lastAnchorPosMs = polledPos
                 lastAnchorWallMs = nowWallMs
             }
-            // Smooth 60fps micro-interpolated playback clock between 45ms ExoPlayer polls!
             val smoothPosMs = if (playingNow) {
                 polledPos + (nowWallMs - lastAnchorWallMs).coerceIn(0L, 60L)
             } else {
                 polledPos
             }
             val embeddedOff = triLineBundle.parsed.embeddedOffsetMs
-            val basePos = (smoothPosMs + lyricsLatencyPreset.leadMs + offsetMs + embeddedOff).coerceAtLeast(0L)
+            val basePos = if (isRadioStream) {
+                smoothPosMs.coerceAtLeast(0L)
+            } else {
+                (smoothPosMs + lyricsLatencyPreset.leadMs + offsetMs + embeddedOff).coerceAtLeast(0L)
+            }
             val curIdx = LrcParser.activeLineIndex(
                 parsed = triLineBundle.parsed,
-                positionMs = (smoothPosMs + lyricsLatencyPreset.leadMs).coerceAtLeast(0L),
-                userOffsetMs = offsetMs,
-                autoOffsetMs = playerAutoVocalOffsetMs
+                positionMs = if (isRadioStream) basePos else (smoothPosMs + lyricsLatencyPreset.leadMs).coerceAtLeast(0L),
+                userOffsetMs = if (isRadioStream) 0L else offsetMs,
+                autoOffsetMs = if (isRadioStream) 0L else playerAutoVocalOffsetMs
             )
             val curLine = triLineBundle.parsed.lines.getOrNull(curIdx)
             val plan = if (curLine != null && curIdx >= 0) {
@@ -670,7 +682,6 @@ fun PlayerTabScreen(
                 cachedPlanTs = -1L
                 null
             }
-            // Pass RAW basePos (WITHOUT playerAutoVocalOffsetMs) so LiveVocalSyncTracker applies auto-drift ONCE!
             val snap = playerVocalTracker.step(
                 plan = plan,
                 positionMs = basePos,
@@ -678,13 +689,15 @@ fun PlayerTabScreen(
                 isPlaying = playingNow,
                 voiceSyncEnabled = true,
                 parsedLyrics = triLineBundle.parsed,
-                isRadioMode = false
+                isRadioMode = isRadioStream
             )
             playerActiveLinePlan = plan
             playerVocalSnap = snap
-            val singleOff = snap.recommendedGlobalOffsetMs.coerceIn(-15_000L, 15_000L)
-            if (singleOff != playerAutoVocalOffsetMs) {
-                playerAutoVocalOffsetMs = singleOff
+            if (!isRadioStream) {
+                val singleOff = snap.recommendedGlobalOffsetMs.coerceIn(-15_000L, 15_000L)
+                if (singleOff != playerAutoVocalOffsetMs) {
+                    playerAutoVocalOffsetMs = singleOff
+                }
             }
             delay(if (playingNow) 16L else 85L)
         }
@@ -1149,13 +1162,45 @@ fun PlayerTabScreen(
                         .weight(1f)
                 ) {
                     val keepVideoAlive = videoSessionActive && (mode == "VIDEO" || mode == "LYRICS")
-                    if (keepVideoAlive) {
-                        val resolvedVid = remember(track?.id, track?.uriString) {
-                            track?.id?.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
-                                ?: track?.uriString?.let { u ->
-                                    Regex("""(?:[?&]v=|youtu\.be/)([A-Za-z0-9_-]{11})""").find(u)?.groupValues?.getOrNull(1)
-                                }
+                    // When switching from Audio -> Video inside Now Playing, resolve the REAL Official Music Video
+                    // from the artist's Official Channel (never just the static audio album cover!).
+                    val baseAudioVid = remember(track?.id, track?.uriString) {
+                        track?.id?.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
+                            ?: track?.uriString?.let { u ->
+                                Regex("""(?:[?&]v=|youtu\.be/)([A-Za-z0-9_-]{11})""").find(u)?.groupValues?.getOrNull(1)
+                            }
+                    }
+                    var resolvedOfficialVideoId by remember(track?.id) { mutableStateOf<String?>(null) }
+                    var resolvingOfficialMv by remember(track?.id) { mutableStateOf(false) }
+                    LaunchedEffect(track?.id, keepVideoAlive) {
+                        val t = track ?: return@LaunchedEffect
+                        if (!keepVideoAlive) return@LaunchedEffect
+                        if (t.album.equals("Music Video", ignoreCase = true) && !baseAudioVid.isNullOrBlank()) {
+                            resolvedOfficialVideoId = baseAudioVid
+                            return@LaunchedEffect
                         }
+                        if (!resolvedOfficialVideoId.isNullOrBlank()) return@LaunchedEffect
+                        resolvingOfficialMv = true
+                        val foundMvId = kotlinx.coroutines.withTimeoutOrNull(5000L) {
+                            val seed = com.example.orng.online.YtMusicItem(
+                                videoId = baseAudioVid.orEmpty(),
+                                title = t.title,
+                                artist = t.artist,
+                                album = t.album,
+                                durationSec = (t.durationMs / 1000L).coerceAtLeast(0L),
+                                thumbnailUrl = t.artUri.orEmpty(),
+                                isVideo = false
+                            )
+                            com.example.orng.online.YouTubeStreamVersionRouter
+                                .resolveBestOfficialVideoItem(seed)
+                                .videoId
+                                .takeIf { it.length == 11 }
+                        }
+                        resolvedOfficialVideoId = foundMvId ?: baseAudioVid
+                        resolvingOfficialMv = false
+                    }
+                    if (keepVideoAlive) {
+                        val resolvedVid = resolvedOfficialVideoId
                         val isMiniDocked = mode == "LYRICS"
                         Box(
                             modifier = Modifier
@@ -1170,6 +1215,17 @@ fun PlayerTabScreen(
                                     .background(tokens.palette.ink)
                             )
                             Box(modifier = Modifier.fillMaxWidth()) {
+                                if (resolvingOfficialMv && resolvedVid.isNullOrBlank()) {
+                                    Box(
+                                        modifier = (if (isMiniDocked) Modifier.fillMaxWidth().height(126.dp) else Modifier.fillMaxWidth().aspectRatio(16f / 10.2f))
+                                            .clip(RoundedCornerShape(if (isMiniDocked) 14.dp else 18.dp))
+                                            .background(Color(0xFF0E1019))
+                                            .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(if (isMiniDocked) 14.dp else 18.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        BounzeMascotLoader(label = "FINDING OFFICIAL MUSIC VIDEO...")
+                                    }
+                                } else {
                                 AdFreeYouTubeVideoStage(
                                     videoId = resolvedVid,
                                     directVideoUrl = if (resolvedVid.isNullOrBlank()) {
@@ -1199,6 +1255,7 @@ fun PlayerTabScreen(
                                         Modifier.fillMaxWidth().aspectRatio(16f / 10.2f)
                                     }
                                 )
+                                }
                                 if (!isMiniDocked) {
                                     Box(modifier = Modifier.matchParentSize()) {
                                         videoVectorBursts.forEach { burst ->

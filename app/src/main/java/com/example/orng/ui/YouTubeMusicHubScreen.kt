@@ -451,27 +451,57 @@ fun YouTubeMusicHubScreen(
                                 }
                             }
                             Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = when (section) {
-                                    "MY_YT" -> "MY HUB"
-                                    "FOR_YOU" -> if (googleAccount.isSignedIn) "FOR ${googleAccount.displayName.uppercase(Locale.US)}" else "FOR YOU MIX"
-                                    "CHARTS" -> "TOP CHARTS"
-                                    "CURATED" -> "CURATED LAB"
-                                    "TRENDING" -> "VIDEO DROPS"
-                                    "RADIO" -> "RADIO MIXES"
-                                    "SEARCH" -> "STREAM SEARCH"
-                                    "VAULT" -> "OFFLINE VAULT"
-                                    else -> "MOOD MIXES"
-                                },
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontFamily = tokens.displayFont,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 1.sp
-                                ),
-                                color = tokens.palette.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                BounzeMascotCanvas(
+                                    mood = when (section) {
+                                        "TRENDING" -> BounzyMood.ROCK_HYPE
+                                        "SEARCH" -> BounzyMood.SEARCH_DETECTIVE
+                                        "CHARTS" -> BounzyMood.CELEBRATE
+                                        else -> BounzyMood.DJ_SCRATCH
+                                    },
+                                    accentColor = Color(0xFFCCFF00),
+                                    secondaryColor = Color(0xFFFF4D9E),
+                                    forceLightRim = tokens.palette.isDark,
+                                    modifier = Modifier.size(46.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = when (section) {
+                                            "MY_YT" -> "YOUTUBE MUSIC HUB"
+                                            "FOR_YOU" -> if (googleAccount.isSignedIn) "FOR ${googleAccount.displayName.uppercase(Locale.US)}" else "FOR YOU MIX"
+                                            "CHARTS" -> "TOP CHARTS"
+                                            "CURATED" -> "CURATED LAB"
+                                            "TRENDING" -> "OFFICIAL VIDEO DROPS"
+                                            "RADIO" -> "RADIO MIXES"
+                                            "SEARCH" -> "STREAM SEARCH"
+                                            "VAULT" -> "OFFLINE VAULT"
+                                            else -> "MOOD MIXES"
+                                        },
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontWeight = FontWeight.Black,
+                                            letterSpacing = 0.8.sp
+                                        ),
+                                        color = tokens.palette.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "OFFICIAL AUDIO · MUSIC VIDEOS · DISCOGRAPHIES",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 8.5.sp
+                                        ),
+                                        color = tokens.palette.inkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

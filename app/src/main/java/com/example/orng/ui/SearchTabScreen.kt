@@ -876,55 +876,89 @@ fun SearchTabScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. HEADER WITH ACCOUNT & VAULT BADGE
+            // 1. REDESIGNED EDITORIAL NEO-BRUTAL SEARCH HERO HEADER WITH ANIMATED BOUNZY DETECTIVE!
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(
-                            text = "TRACKS · ALBUMS · ARTISTS · VIDEO",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = tokens.palette.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            text = "SEARCH",
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 2.sp
-                            ),
-                            color = tokens.palette.ink
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .offset(x = 4.dp, y = 4.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(tokens.palette.ink)
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (tokens.palette.isDark) Color(0xFF141724) else tokens.palette.surface)
+                            .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        NeoBrutalOptionPill(
-                            label = "DETECT",
-                            selected = true,
-                            selectedColor = Color(0xFFCCFF00),
-                            leadingIcon = Icons.Rounded.GraphicEq,
-                            onClick = onOpenSongDetector,
-                            modifier = Modifier.testTag("search_header_detect_btn")
-                        )
-                        NeoBrutalOptionPill(
-                            label = if (googleAccount.isSignedIn) "ACCOUNT" else "SIGN IN",
-                            selected = true,
-                            selectedColor = if (googleAccount.isSignedIn) Color(0xFFFFD84D) else Color(0xFF7CD4FF),
-                            leadingIcon = if (googleAccount.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
-                            onClick = onSignInGoogle,
-                            modifier = Modifier.testTag("search_header_signin_btn")
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BounzeMascotCanvas(
+                                    mood = if (onlineLoading || isVoiceListening) BounzyMood.RUNNING else BounzyMood.SEARCH_DETECTIVE,
+                                    accentColor = Color(0xFF7CD4FF),
+                                    secondaryColor = Color(0xFFFF9DE2),
+                                    forceLightRim = tokens.palette.isDark,
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "UNIVERSAL AUDIO · VIDEO · CATALOG",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.sp,
+                                            letterSpacing = 0.8.sp
+                                        ),
+                                        color = if (tokens.palette.isDark) Color(0xFFCCFF00) else tokens.palette.inkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "SEARCH",
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontWeight = FontWeight.Black,
+                                            letterSpacing = 1.6.sp
+                                        ),
+                                        color = tokens.palette.ink,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                NeoBrutalOptionPill(
+                                    label = "DETECT",
+                                    selected = true,
+                                    selectedColor = Color(0xFFCCFF00),
+                                    leadingIcon = Icons.Rounded.GraphicEq,
+                                    onClick = onOpenSongDetector,
+                                    modifier = Modifier.testTag("search_header_detect_btn")
+                                )
+                                NeoBrutalOptionPill(
+                                    label = if (googleAccount.isSignedIn) "SYNCED" else "SIGN IN",
+                                    selected = true,
+                                    selectedColor = if (googleAccount.isSignedIn) Color(0xFFFFD84D) else Color(0xFF7CD4FF),
+                                    leadingIcon = if (googleAccount.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
+                                    onClick = onSignInGoogle,
+                                    modifier = Modifier.testTag("search_header_signin_btn")
+                                )
+                            }
+                        }
                     }
                 }
             }

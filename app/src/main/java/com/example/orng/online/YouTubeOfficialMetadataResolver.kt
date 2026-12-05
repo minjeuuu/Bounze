@@ -985,9 +985,10 @@ object YouTubeStreamVersionRouter {
         else if (!item.isVideo) score += 22
 
         // Strongly penalize Official Music Videos in Audio mode so audio playback NEVER plays MV skits/intros!
-        if (mvKeywords.any { rawTitleLow.contains(it) }) score -= 48
-        if (visualizerKeywords.any { rawTitleLow.contains(it) }) score -= 22
-        if (rawArtistLow.contains("vevo") && !rawTitleLow.contains("audio")) score -= 24
+        if (mvKeywords.any { rawTitleLow.contains(it) }) score -= 68
+        if (item.isVideo && !isTopicChannel(item.artist) && !rawTitleLow.contains("official audio")) score -= 28
+        if (visualizerKeywords.any { rawTitleLow.contains(it) }) score -= 26
+        if (rawArtistLow.contains("vevo") && !rawTitleLow.contains("audio")) score -= 32
 
         if (isArtistMatch) score += 26
         else if (isTrustedLabel) score += 16

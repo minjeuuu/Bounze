@@ -612,14 +612,14 @@ fun BounzeSplashScreen(
                     }
                 ) {
                     Box(
-                        modifier = Modifier.size(236.dp),
+                        modifier = Modifier.size(272.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         // Spinning Vinyl Record Pedestal behind official full-body Bounzy Mascot!
                         Canvas(
                             modifier = Modifier
-                                .size(252.dp)
-                                .graphicsLayer { rotationZ = starSpin * 1.4f }
+                                .size(258.dp)
+                                .graphicsLayer { rotationZ = starSpin * 1.35f }
                         ) {
                             val cx = size.width / 2f
                             val cy = size.height / 2f
@@ -628,15 +628,15 @@ fun BounzeSplashScreen(
                             drawCircle(Color(0xFFCCFF00), radius = discR, center = Offset(cx, cy), style = Stroke(3.2.dp.toPx()))
                             for (g in 1..4) {
                                 drawCircle(
-                                    Color.White.copy(alpha = 0.12f),
+                                    Color.White.copy(alpha = 0.13f),
                                     radius = discR * (0.62f + g * 0.08f),
                                     center = Offset(cx, cy),
                                     style = Stroke(1.3.dp.toPx())
                                 )
                             }
-                            // Spinning Acid-Lime Starburst Ring
-                            val outerR = discR * 0.88f
-                            val innerR = discR * 0.78f
+                            // Spinning Acid-Lime & Gold Starburst Ring
+                            val outerR = discR * 0.87f
+                            val innerR = discR * 0.77f
                             val path = Path()
                             val pts = 18
                             for (i in 0 until pts * 2) {
@@ -651,27 +651,26 @@ fun BounzeSplashScreen(
                             drawPath(path, Color(0xFF111111), style = Stroke(2.4.dp.toPx()))
                         }
 
+                        // Cream Neo-Brutal Die-Cut Frame BEHIND Bounzy (sibling, NEVER clips Bounzy's headphones!)
                         Box(
                             modifier = Modifier
-                                .size(196.dp)
+                                .size(190.dp)
                                 .offset(x = 8.dp, y = 8.dp)
                                 .clip(RoundedCornerShape(42.dp))
                                 .background(Color(0xFFCCFF00))
                         )
-
                         Box(
                             modifier = Modifier
-                                .size(196.dp)
+                                .size(190.dp)
                                 .clip(RoundedCornerShape(42.dp))
                                 .background(Color(0xFFFFFBF0))
                                 .border(4.dp, Color(0xFF111111), RoundedCornerShape(42.dp)),
-                            contentAlignment = Alignment.Center
+                            contentAlignment = Alignment.BottomCenter
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.BottomCenter)
                                     .padding(bottom = 16.dp)
-                                    .width(92.dp)
+                                    .width(90.dp)
                                     .height(14.dp)
                                     .graphicsLayer {
                                         scaleX = groundShadowScale
@@ -680,27 +679,29 @@ fun BounzeSplashScreen(
                                     .clip(CircleShape)
                                     .background(Color(0xFF111111).copy(alpha = 0.22f))
                             )
+                        }
 
-                            Box(
-                                modifier = Modifier
-                                    .offset(y = mascotHopDp.dp)
-                                    .graphicsLayer {
-                                        scaleX = squashX
-                                        scaleY = squashY
-                                    }
-                            ) {
-                                val splashMood = when {
-                                    progress.value < 0.35f -> BounzyMood.WAVE_GREETING
-                                    progress.value < 0.72f -> BounzyMood.EXCITED_JUMP
-                                    else -> BounzyMood.CELEBRATE
+                        // UNCLIPPED Full-Body Official Bounzy Mascot (headphones bounce freely above frame!)
+                        Box(
+                            modifier = Modifier
+                                .offset(y = (mascotHopDp * 0.85f).dp)
+                                .graphicsLayer {
+                                    scaleX = squashX
+                                    scaleY = squashY
                                 }
-                                BounzeMascotCanvas(
-                                    mood = splashMood,
-                                    accentColor = Color(0xFFCCFF00),
-                                    secondaryColor = Color(0xFFFF4D9E),
-                                    modifier = Modifier.size(164.dp)
-                                )
+                        ) {
+                            val splashMood = when {
+                                progress.value < 0.35f -> BounzyMood.WAVE_GREETING
+                                progress.value < 0.72f -> BounzyMood.EXCITED_JUMP
+                                else -> BounzyMood.CELEBRATE
                             }
+                            BounzeMascotCanvas(
+                                mood = splashMood,
+                                accentColor = Color(0xFFCCFF00),
+                                secondaryColor = Color(0xFFFF4D9E),
+                                forceLightRim = true,
+                                modifier = Modifier.size(168.dp)
+                            )
                         }
 
                         // Floating Top-Right Tilted Stamp

@@ -1160,17 +1160,22 @@ class OrngPlaybackService : MediaSessionService() {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
 
-        if (subStatus.isNotBlank()) {
-            builder.setSubText(subStatus)
+        val richSubText = buildString {
+            append("BOUNZE!")
+            if (subStatus.isNotBlank()) append(" · ").append(subStatus)
+            if (karaokeActive) append(" · KARAOKE")
+            if (speedActive) append(" · ").append(String.format(Locale.US, "%.2gx", p.playbackParameters.speed))
         }
+        builder.setSubText(richSubText)
 
         if (artEntry != null && !artEntry.bitmap.isRecycled) {
-            val squareArt = if (artEntry.bitmap.width != artEntry.bitmap.height) {
-                runCatching { NeoBrutalNotificationArtFactory.cropSquareNotificationCover(artEntry.bitmap, 384) }
+            val squareArt = if (artEntry.bitmap.width != artEntry.bitmap.height || artEntry.bitmap.width < 512) {
+                runCatching { NeoBrutalNotificationArtFactory.cropSquareNotificationCover(artEntry.bitmap, 640) }
                     .getOrDefault(artEntry.bitmap)
             } else {
                 artEntry.bitmap

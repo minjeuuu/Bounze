@@ -1857,16 +1857,25 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (myToken != playbackRequestToken.get()) return@launch
 
-            // Route to the BEST version for the requested mode:
-            // Audio -> Official Studio Audio / Topic | Video -> Official Music Video / Performance Video
-            val routedItem = if (openVideo) {
-                withTimeoutOrNull(4000L) {
-                    YouTubeStreamVersionRouter.resolveBestOfficialVideoItem(baseItem, officialMeta)
-                } ?: baseItem.copy(isVideo = true)
-            } else {
-                withTimeoutOrNull(4000L) {
-                    YouTubeStreamVersionRouter.resolveBestOfficialAudioItem(baseItem, officialMeta)
-                } ?: baseItem.copy(isVideo = false)
+            // Strict Audio vs Video Routing:
+            // 1. If user explicitly clicked a specific YouTube video (official OR unofficial — cover, fancam, live, etc.),
+            //    respect and play THAT EXACT videoId without auto-switching!
+            // 2. If switching from Audio -> Video (item.isVideo == false && openVideo == true), resolve the Official Music Video
+            //    from the artist's Official Channel (never static album-cover audio!).
+            // 3. If playing Audio (openVideo == false), resolve the Official Studio Audio / Topic Art Track (never MV skits!).
+            val userExplicitlyClickedVideo = openVideo && item.isVideo && initialVideoId != null
+            val routedItem = when {
+                userExplicitlyClickedVideo -> baseItem.copy(isVideo = true)
+                openVideo -> {
+                    withTimeoutOrNull(4500L) {
+                        YouTubeStreamVersionRouter.resolveBestOfficialVideoItem(baseItem, officialMeta)
+                    } ?: baseItem.copy(isVideo = true)
+                }
+                else -> {
+                    withTimeoutOrNull(4500L) {
+                        YouTubeStreamVersionRouter.resolveBestOfficialAudioItem(baseItem, officialMeta)
+                    } ?: baseItem.copy(isVideo = false)
+                }
             }
             if (myToken != playbackRequestToken.get()) return@launch
 

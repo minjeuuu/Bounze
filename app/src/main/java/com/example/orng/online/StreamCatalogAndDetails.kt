@@ -120,7 +120,8 @@ data class YtAlbumItem(
     val year: String = "",
     val thumbnailUrl: String = "",
     val trackCountHint: Int = 0,
-    val releaseType: String = "Album"
+    val releaseType: String = "Album",
+    val releaseDateIso: String = ""
 )
 
 data class YtArtistItem(
@@ -753,10 +754,25 @@ object YouTubeCatalogService {
                 return false
             }
 
+            // Build exact full-date (YYYY-MM-DD) & trackCount lookup from verified Deezer/iTunes entity catalog
+            // so even YouTube Music releases in the SAME year sort strictly Newest -> Oldest down to exact day!
+            val dateAndCountMeta = (dzAlbums + dzSingles)
+                .associateBy { baseReleaseKey(it.title) }
+
+            fun enrichWithExactDate(item: YtAlbumItem): YtAlbumItem {
+                val meta = dateAndCountMeta[baseReleaseKey(item.title)]
+                val iso = item.releaseDateIso.ifBlank { meta?.releaseDateIso.orEmpty() }
+                    .ifBlank { item.year.take(4).takeIf { it.length == 4 }?.let { "$it-00-00" }.orEmpty() }
+                val yr = item.year.ifBlank { iso.take(4) }
+                val tc = if (item.trackCountHint > 0) item.trackCountHint else (meta?.trackCountHint ?: 0)
+                return item.copy(year = yr, trackCountHint = tc, releaseDateIso = iso)
+            }
+
             // Combine YT + Entity-locked Deezer/iTunes releases, deduplicate cleanly, and enforce strict Album vs Single/EP buckets!
             val combinedReleases = buildList {
                 val seenKeys = mutableSetOf<String>()
-                fun addIfNew(item: YtAlbumItem) {
+                fun addIfNew(rawItem: YtAlbumItem) {
+                    val item = enrichWithExactDate(rawItem)
                     val key = baseReleaseKey(item.title)
                     if (key.isBlank()) return
                     if (seenKeys.add(key)) add(item)
@@ -766,10 +782,14 @@ object YouTubeCatalogService {
                 dzAlbums.forEach(::addIfNew)
                 dzSingles.forEach(::addIfNew)
             }
+            val newestFirstComparator = compareByDescending<YtAlbumItem> { it.releaseDateIso.ifBlank { "${it.year.padStart(4, '0')}-00-00" } }
+                .thenByDescending { it.year.toIntOrNull() ?: 0 }
+                .thenByDescending { it.trackCountHint }
+
             val allAlbums = combinedReleases
                 .filterNot(::isStrictSingleOrEp)
                 .map { if (it.releaseType.equals("Single", true) || it.releaseType.equals("EP", true)) it.copy(releaseType = "Album") else it }
-                .sortedByDescending { it.year.toIntOrNull() ?: 0 }
+                .sortedWith(newestFirstComparator)
             val allSingles = combinedReleases
                 .filter(::isStrictSingleOrEp)
                 .map {
@@ -779,15 +799,15 @@ object YouTubeCatalogService {
                     }
                     it.copy(releaseType = cleanType)
                 }
-                .sortedByDescending { it.year.toIntOrNull() ?: 0 }
+                .sortedWith(newestFirstComparator)
             val allVideos = fullVideosDef.await()
             val (enrichedBio, deezerPortraitXl) = bioAndPortraitDef.await()
 
             // Break the YouTube Music VLOLAK5uy_ ~100-song ceiling using lightweight single-POST
             // album track fetches across BOTH albums & singles for complete Spotify-grade song coverage!
-            val albumHarvestedSongs = if (expandedSongs.size <= 160 && (ytAlbums.isNotEmpty() || ytSingles.isNotEmpty())) {
-                val harvestReleases = (ytAlbums.filter { it.browseId.startsWith("MPREb_") }.take(28) +
-                    ytSingles.filter { it.browseId.startsWith("MPREb_") }.take(24))
+            val albumHarvestedSongs = if (expandedSongs.size <= 220 && (ytAlbums.isNotEmpty() || ytSingles.isNotEmpty())) {
+                val harvestReleases = (ytAlbums.filter { it.browseId.startsWith("MPREb_") }.take(40) +
+                    ytSingles.filter { it.browseId.startsWith("MPREb_") }.take(35))
                     .distinctBy { it.browseId }
                 harvestReleases.chunked(8).flatMap { batch ->
                     batch.map { rel ->
@@ -1013,7 +1033,8 @@ object YouTubeCatalogService {
                 if (title.isBlank()) continue
                 val recType = obj.optString("record_type").lowercase(Locale.US)
                 val nbTracks = obj.optInt("nb_tracks", 0)
-                val year = obj.optString("release_date").take(4)
+                val isoDate = obj.optString("release_date").take(10)
+                val year = isoDate.take(4)
                 val cover = obj.optString("cover_xl").ifBlank { obj.optString("cover_big") }
                 val isEpOrSingle = recType == "single" || recType == "ep" ||
                     title.contains(" - Single", true) || title.contains(" - EP", true) ||
@@ -1032,7 +1053,8 @@ object YouTubeCatalogService {
                     year = year,
                     thumbnailUrl = cover,
                     trackCountHint = nbTracks,
-                    releaseType = labelType
+                    releaseType = labelType,
+                    releaseDateIso = isoDate
                 )
                 if (isEpOrSingle) singles.add(item) else albums.add(item)
             }
@@ -1102,7 +1124,8 @@ object YouTubeCatalogService {
                         val cleanTitle = rawTitle.replace(Regex("""\s*-\s*(Single|EP)$""", RegexOption.IGNORE_CASE), "").trim()
                         val key = normalizeText(cleanTitle)
                         if (key.isBlank() || !existingKeys.add(key)) continue
-                        val year = o.optString("releaseDate").take(4)
+                        val isoDate = o.optString("releaseDate").take(10)
+                        val year = isoDate.take(4)
                         val art = o.optString("artworkUrl100").replace("100x100bb", "600x600bb")
                         val item = YtAlbumItem(
                             browseId = "it_alb_${o.optLong("collectionId", 0L)}",
@@ -1116,7 +1139,8 @@ object YouTubeCatalogService {
                                 rawTitle.endsWith(" - EP", true) || tc in 4..6 -> "EP"
                                 isSingleOrEp -> "Single"
                                 else -> "Album"
-                            }
+                            },
+                            releaseDateIso = isoDate
                         )
                         if (isSingleOrEp) singles.add(item) else albums.add(item)
                     }

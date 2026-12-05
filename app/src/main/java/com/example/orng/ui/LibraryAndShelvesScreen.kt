@@ -5020,24 +5020,27 @@ private fun PastelBentoCard(
                         }
                     }
 
-                    // Crisp floating Neo-Brutal Play button bottom-right
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(if (dense) 5.dp else 8.dp)
-                            .size(if (dense) 28.dp else 36.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFCCFF00))
-                            .border(2.dp, Color(0xFF111111), CircleShape)
-                            .bouncyClick { onPlayAll() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.PlayArrow,
-                            contentDescription = "Play $title",
-                            tint = Color(0xFF111111),
-                            modifier = Modifier.size(if (dense) 16.dp else 20.dp)
-                        )
+                    // Crisp floating Neo-Brutal Play button bottom-right for Albums/Folders ONLY
+                    // (NEVER overlap Play buttons inside Artist portraits so artist faces stay 100% clean!)
+                    if (!isArtistMode) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(if (dense) 5.dp else 8.dp)
+                                .size(if (dense) 28.dp else 36.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFCCFF00))
+                                .border(2.dp, Color(0xFF111111), CircleShape)
+                                .bouncyClick { onPlayAll() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.PlayArrow,
+                                contentDescription = "Play $title",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(if (dense) 16.dp else 20.dp)
+                            )
+                        }
                     }
                 }
 

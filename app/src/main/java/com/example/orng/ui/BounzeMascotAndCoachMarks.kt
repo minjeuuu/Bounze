@@ -112,7 +112,15 @@ enum class BounzyMood(val label: String) {
     SEARCH_DETECTIVE("FINDING"),
     FLOATING_ZEN("ZEN FOCUS"),
     PAINTING_STUDIO("CREATING"),
-    WAVE_GREETING("HELLO!")
+    WAVE_GREETING("HELLO!"),
+    GUITAR_SHRED("SHREDDING!"),
+    CONDUCTOR_MAESTRO("MAESTRO"),
+    VINYL_SPIN_HUG("VINYL LOVE"),
+    KARAOKE_STAR("SUPERSTAR"),
+    HEART_EYES_LOVE("IN LOVE!"),
+    DISCO_FEVER("DISCO!"),
+    RAINY_LOFI("LO-FI RAIN"),
+    CROWN_CHAMPION("CHAMPION!")
 }
 
 /**
@@ -124,6 +132,10 @@ object BounzyMusicReactor {
     private val rockKeywords = Regex("\\b(rock|metal|punk|grunge|hardcore|alternative|heavy|phonk|dubstep|drum ?& ?bass|dnb|rage|thrash|emo|screamo|guitar|rebel|riot)\\b", RegexOption.IGNORE_CASE)
     private val danceKeywords = Regex("\\b(pop|k-?pop|j-?pop|dance|disco|funk|house|edm|club|party|electro|hip-?hop|rap|trap|reggaeton|latin|upbeat|groove)\\b", RegexOption.IGNORE_CASE)
     private val chillKeywords = Regex("\\b(lo-?fi|chill|ambient|sleep|study|jazz|acoustic|piano|classical|bossa|r&b|soul|indie|dream)\\b", RegexOption.IGNORE_CASE)
+
+    private val loveKeywords = Regex("\\b(love|heart|kiss|sweet|crush|darling|baby|forever|romance|sarang|mahal|amor|amour)\\b", RegexOption.IGNORE_CASE)
+    private val discoKeywords = Regex("\\b(disco|funk|retro|80s|synthwave|city ?pop|nu-?disco|groove|boogie)\\b", RegexOption.IGNORE_CASE)
+    private val rainLofiKeywords = Regex("\\b(rain|lo-?fi|lofi|study|midnight|chill|sleep|ambient|coffee|cafe|piano|acoustic)\\b", RegexOption.IGNORE_CASE)
 
     fun resolveMoodForTrack(
         track: com.example.orng.data.TrackEntity?,
@@ -139,10 +151,15 @@ object BounzyMusicReactor {
         val energy = telemetry.overallEnergy
 
         return when {
-            sadKeywords.containsMatchIn(meta) || (bpm in 45..80 && energy < 0.36f) -> BounzyMood.SAD_CRYING
-            rockKeywords.containsMatchIn(meta) || bpm >= 142 || (bass >= 0.72f && energy >= 0.65f) -> BounzyMood.ROCK_HYPE
-            danceKeywords.containsMatchIn(meta) || bpm in 110..141 || telemetry.beatPulse >= 0.52f -> BounzyMood.DANCING_GROOVE
-            chillKeywords.containsMatchIn(meta) -> BounzyMood.LISTENING_VIBE
+            sadKeywords.containsMatchIn(meta) || (bpm in 45..76 && energy < 0.34f) -> BounzyMood.SAD_CRYING
+            rainLofiKeywords.containsMatchIn(meta) -> BounzyMood.RAINY_LOFI
+            rockKeywords.containsMatchIn(meta) -> if (energy >= 0.62f) BounzyMood.GUITAR_SHRED else BounzyMood.ROCK_HYPE
+            discoKeywords.containsMatchIn(meta) -> BounzyMood.DISCO_FEVER
+            loveKeywords.containsMatchIn(meta) && track.isFavorite -> BounzyMood.HEART_EYES_LOVE
+            bpm >= 145 || (bass >= 0.72f && energy >= 0.66f) -> BounzyMood.ROCK_HYPE
+            danceKeywords.containsMatchIn(meta) || bpm in 112..144 || telemetry.beatPulse >= 0.52f -> BounzyMood.DANCING_GROOVE
+            chillKeywords.containsMatchIn(meta) -> BounzyMood.FLOATING_ZEN
+            track.playCount >= 25 -> BounzyMood.CROWN_CHAMPION
             else -> if (energy >= 0.48f) BounzyMood.DANCING_GROOVE else BounzyMood.LISTENING_VIBE
         }
     }
@@ -686,6 +703,58 @@ fun BounzeMascotCanvas(
                 drawLine(Color(0xFFFFD84D), Offset(sx - sr, sy), Offset(sx + sr, sy), strokeW * 0.7f, StrokeCap.Round)
                 drawLine(Color(0xFFFFD84D), Offset(sx, sy - sr), Offset(sx, sy + sr), strokeW * 0.7f, StrokeCap.Round)
             }
+            BounzyMood.GUITAR_SHRED -> {
+                // Electric lightning bolts + rock energy!
+                val gx = cx - unit * 0.36f
+                val gy = cy - unit * 0.24f + rawWave * unit * 0.05f
+                drawLine(Color(0xFFFFD84D), Offset(gx, gy - unit * 0.08f), Offset(gx - unit * 0.05f, gy), strokeW * 0.75f, StrokeCap.Round)
+                drawLine(Color(0xFFFFD84D), Offset(gx - unit * 0.05f, gy), Offset(gx + unit * 0.05f, gy + unit * 0.02f), strokeW * 0.75f, StrokeCap.Round)
+                drawLine(Color(0xFFFFD84D), Offset(gx + unit * 0.05f, gy + unit * 0.02f), Offset(gx, gy + unit * 0.10f), strokeW * 0.75f, StrokeCap.Round)
+            }
+            BounzyMood.HEART_EYES_LOVE -> {
+                // Floating pink cartoon hearts!
+                val hx = cx + unit * 0.35f
+                val hy = cy - unit * 0.28f - abs(rawWave) * unit * 0.09f
+                drawCircle(Color(0xFFFF4D9E), radius = unit * 0.048f, center = Offset(hx - unit * 0.028f, hy))
+                drawCircle(Color(0xFFFF4D9E), radius = unit * 0.048f, center = Offset(hx + unit * 0.028f, hy))
+            }
+            BounzyMood.DISCO_FEVER -> {
+                // Spinning mini disco ball overhead!
+                val dy = cy - unit * 0.42f
+                drawCircle(Color(0xFFE2E8F0), radius = unit * 0.075f, center = Offset(cx, dy))
+                drawCircle(ink, radius = unit * 0.075f, center = Offset(cx, dy), style = Stroke(strokeW * 0.5f))
+                drawCircle(Color(0xFFCCFF00), radius = unit * 0.022f, center = Offset(cx + rawCos * unit * 0.03f, dy))
+            }
+            BounzyMood.CROWN_CHAMPION -> {
+                // Golden Neo-Brutal Champion Crown!
+                val crownY = bodyTop - unit * 0.16f
+                val crownPath = Path().apply {
+                    moveTo(cx - unit * 0.16f, crownY + unit * 0.10f)
+                    lineTo(cx - unit * 0.18f, crownY - unit * 0.04f)
+                    lineTo(cx - unit * 0.06f, crownY + unit * 0.03f)
+                    lineTo(cx, crownY - unit * 0.08f)
+                    lineTo(cx + unit * 0.06f, crownY + unit * 0.03f)
+                    lineTo(cx + unit * 0.18f, crownY - unit * 0.04f)
+                    lineTo(cx + unit * 0.16f, crownY + unit * 0.10f)
+                    close()
+                }
+                drawPath(crownPath, Color(0xFFFFD84D))
+                drawPath(crownPath, ink, style = Stroke(strokeW * 0.65f, join = StrokeJoin.Round))
+            }
+            BounzyMood.RAINY_LOFI -> {
+                // Gentle falling pastel rain streaks!
+                for (r in 0..2) {
+                    val rx = cx - unit * 0.34f + r * unit * 0.34f
+                    val ry = cy - unit * 0.36f + ((bouncePhase / (2f * PI.toFloat()) + r * 0.33f) % 1f) * unit * 0.24f
+                    drawLine(Color(0xFF7CD4FF), Offset(rx, ry), Offset(rx - unit * 0.03f, ry + unit * 0.07f), strokeW * 0.55f, StrokeCap.Round)
+                }
+            }
+            BounzyMood.CONDUCTOR_MAESTRO, BounzyMood.VINYL_SPIN_HUG, BounzyMood.KARAOKE_STAR -> {
+                val starX = cx + unit * 0.36f * rawCos
+                val starY = cy - unit * 0.32f - abs(rawWave) * unit * 0.06f
+                drawCircle(Color(0xFFCCFF00), radius = unit * 0.048f, center = Offset(starX, starY))
+                drawCircle(ink, radius = unit * 0.048f, center = Offset(starX, starY), style = Stroke(strokeW * 0.5f))
+            }
             else -> Unit
         }
     }
@@ -712,13 +781,21 @@ fun InteractiveBounzyBuddy(
             BounzyMood.LISTENING_VIBE,
             BounzyMood.DANCING_GROOVE,
             BounzyMood.SINGING_KARAOKE,
+            BounzyMood.KARAOKE_STAR,
             BounzyMood.DJ_SCRATCH,
+            BounzyMood.GUITAR_SHRED,
             BounzyMood.ROCK_HYPE,
+            BounzyMood.DISCO_FEVER,
+            BounzyMood.HEART_EYES_LOVE,
+            BounzyMood.CROWN_CHAMPION,
             BounzyMood.SHADES_COOL,
             BounzyMood.READING_BOOK,
             BounzyMood.SEARCH_DETECTIVE,
             BounzyMood.PAINTING_STUDIO,
             BounzyMood.FLOATING_ZEN,
+            BounzyMood.RAINY_LOFI,
+            BounzyMood.CONDUCTOR_MAESTRO,
+            BounzyMood.VINYL_SPIN_HUG,
             BounzyMood.EXCITED_JUMP,
             BounzyMood.SAD_CRYING,
             BounzyMood.SLEEPY_ZZZ
