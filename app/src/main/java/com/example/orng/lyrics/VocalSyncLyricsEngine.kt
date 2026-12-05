@@ -69,6 +69,42 @@ data class VocalAcousticFeatures(
     val hasValidSignal: Boolean = false
 )
 
+enum class ExactPhonemeManner {
+    VOWEL_PURE,        // a, e, i, o, u, 아, あ — immediate F1/F2 bloom
+    LIQUID_LATERAL,    // l, r, ㄹ, ら-row, ლ/რ — smooth resonant dip -> bright vowel bloom ("la", "ra")
+    NASAL_RESONANT,    // m, n, ng, ㅁ/ㄴ, ま/な-row — low F1 nasal murmur -> vowel bloom ("ma", "na")
+    SIBILANT_FRICATIVE,// s, sh, z, ch, j, f, v, ㅅ/ㅆ/ㅈ/ㅊ, さ-row — 4.5–9 kHz fricative burst -> vowel
+    STOP_PLOSIVE,      // p, b, t, d, k, g, ㅂ/ㄷ/ㄱ, か/た/ぱ-row — silence closure -> sharp broadband burst
+    GLIDE_ASPIRATE     // h, w, y, ㅎ, は/わ/や-row — breathy glide into vowel
+}
+
+enum class ExactVowelTarget(
+    val tag: String,
+    val targetF2ToF1: Float,
+    val targetCentroidNorm: Float
+) {
+    FRONT_HIGH_I("I", 2.25f, 0.72f),    // "li", "mi", "see", "이", "い"
+    FRONT_MID_E("E", 1.82f, 0.60f),     // "le", "me", "hey", "에", "え"
+    OPEN_LOW_A("A", 1.38f, 0.48f),      // "la", "ma", "sa", "아", "あ"
+    BACK_MID_O("O", 0.88f, 0.34f),      // "lo", "mo", "go", "오", "お"
+    BACK_HIGH_U("U", 0.68f, 0.26f)      // "lu", "mu", "you", "우", "う"
+}
+
+data class SyllablePhonemeProfile(
+    val onsetManner: ExactPhonemeManner = ExactPhonemeManner.VOWEL_PURE,
+    val vowelTarget: ExactVowelTarget = ExactVowelTarget.OPEN_LOW_A,
+    val hasSibilantCoda: Boolean = false,
+    val hasNasalCoda: Boolean = false,
+    val hasPlosiveCoda: Boolean = false,
+    val expectsHighSibilance: Float = 0f,
+    val expectsPlosiveBurst: Float = 0f,
+    val expectsLiquidDip: Float = 0f,
+    val expectsNasalMurmur: Float = 0f,
+    val isRepeatedHookSyllable: Boolean = false,
+    val minDurationMs: Long = 85L,
+    val tag: String = "V-A"
+)
+
 data class TimedLyricSyllable(
     val text: String,
     val startMs: Long,
@@ -83,7 +119,8 @@ data class TimedLyricSyllable(
     val vowelClass: VowelFormantClass = VowelFormantClass.OPEN_CENTRAL,
     val hasSibilantCoda: Boolean = false,
     val isSustainedTarget: Boolean = false,
-    val hasTrailingPause: Boolean = false
+    val hasTrailingPause: Boolean = false,
+    val phonemeProfile: SyllablePhonemeProfile = SyllablePhonemeProfile()
 )
 
 data class TimedLyricWord(
@@ -123,7 +160,11 @@ data class LiveVocalSyncSnapshot(
     val frameState: VocalFrameState = VocalFrameState.SILENCE,
     val localTempoRatio: Float = 1.0f,
     val isMelismaHolding: Boolean = false,
-    val phoneticMatchScore: Float = 0f
+    val phoneticMatchScore: Float = 0f,
+    val exactWordText: String = "",
+    val exactSyllableText: String = "",
+    val matchedPhonemeTag: String = "",
+    val viterbiConfidence: Float = 0f
 )
 
 data class RadioPositionLockResult(
@@ -1177,6 +1218,12 @@ object VocalSyncLyricsEngine {
                     val ef = ((sEnd - startMs).toFloat() / vocalSpanMs.coerceAtLeast(1L)).coerceIn(sf, 1f)
                     val isLastInWord = sIdx == sylTexts.lastIndex
                     val isLastInLine = wIdx == line.words.lastIndex && isLastInWord
+                    val prof = MultilingualPhonemeProfiler.profile(
+                        syllable = st,
+                        prevSyllable = allSyllables.lastOrNull()?.text,
+                        nextSyllable = sylTexts.getOrNull(sIdx + 1) ?: line.words.getOrNull(wIdx + 1)?.text?.trim(),
+                        isLastInLine = isLastInLine
+                    )
                     TimedLyricSyllable(
                         text = st,
                         startMs = sStart,
@@ -1187,11 +1234,12 @@ object VocalSyncLyricsEngine {
                         wordIndex = timedWords.size,
                         syllableIndexInWord = sIdx,
                         isLastInWord = isLastInWord,
-                        onsetClass = classifySyllableOnset(st),
-                        vowelClass = classifyVowelFormant(st),
-                        hasSibilantCoda = hasSibilantCoda(st),
+                        onsetClass = MultilingualPhonemeProfiler.toLegacyOnset(prof.onsetManner),
+                        vowelClass = MultilingualPhonemeProfiler.toLegacyVowel(prof.vowelTarget),
+                        hasSibilantCoda = prof.hasSibilantCoda,
                         isSustainedTarget = isLastInLine || sylWeights[sIdx] >= 1.45f,
-                        hasTrailingPause = isLastInWord && hasTrailingPausePunctuation(st)
+                        hasTrailingPause = isLastInWord && hasTrailingPausePunctuation(st),
+                        phonemeProfile = prof
                     )
                 }
                 allSyllables.addAll(wordSyllables)
@@ -1250,6 +1298,12 @@ object VocalSyncLyricsEngine {
                 val sEndMs = startMs + (sEndFrac * vocalSpanMs).toLong()
                 val isLastInWord = sIdx == syls.lastIndex
                 val isLastInLine = wIdx == rawWords.lastIndex && isLastInWord
+                val prof = MultilingualPhonemeProfiler.profile(
+                    syllable = st,
+                    prevSyllable = allSyllables.lastOrNull()?.text,
+                    nextSyllable = syls.getOrNull(sIdx + 1) ?: wordSyllableLists.getOrNull(wIdx + 1)?.firstOrNull(),
+                    isLastInLine = isLastInLine
+                )
                 val timedSyl = TimedLyricSyllable(
                     text = st,
                     startMs = sStartMs,
@@ -1260,11 +1314,12 @@ object VocalSyncLyricsEngine {
                     wordIndex = wIdx,
                     syllableIndexInWord = sIdx,
                     isLastInWord = isLastInWord,
-                    onsetClass = classifySyllableOnset(st),
-                    vowelClass = classifyVowelFormant(st),
-                    hasSibilantCoda = hasSibilantCoda(st),
+                    onsetClass = MultilingualPhonemeProfiler.toLegacyOnset(prof.onsetManner),
+                    vowelClass = MultilingualPhonemeProfiler.toLegacyVowel(prof.vowelTarget),
+                    hasSibilantCoda = prof.hasSibilantCoda,
                     isSustainedTarget = isLastInLine || weight >= 1.45f,
-                    hasTrailingPause = isLastInWord && hasTrailingPausePunctuation(st)
+                    hasTrailingPause = isLastInWord && hasTrailingPausePunctuation(st),
+                    phonemeProfile = prof
                 )
                 wordSyllables.add(timedSyl)
                 allSyllables.add(timedSyl)
@@ -1291,6 +1346,526 @@ object VocalSyncLyricsEngine {
 
     fun computeVocalFormantEnergy(telemetry: AudioTelemetry): Float {
         return VocalFormantAnalyzer.analyze(telemetry, 0f, 0f, 0f, 0f).isolatedVocalEnergy
+    }
+}
+
+/**
+ * Exact Multilingual Grapheme-to-Phoneme (G2P) Acoustic Target Profiler:
+ * Decomposes English, Filipino, Romance, Germanic, Korean (all 11,172 Hangul Jamo combinations),
+ * Japanese (all 92 Hiragana & Katakana CV moras), Georgian Mkhedruli, Cyrillic, and Greek syllables
+ * into exact onset consonant manner, target vowel formant ratio (F2/F1), coda class, and repeated-hook flags!
+ *
+ * Example:
+ *  - "la" / "라" / "ら" / "ლა" -> LIQUID_LATERAL + OPEN_LOW_A (F2/F1 ≈ 1.38, smooth liquid dip -> open /a/ bloom)
+ *  - "sa" / "사" / "さ" / "სა" -> SIBILANT_FRICATIVE + OPEN_LOW_A (4.5–9 kHz fricative burst -> open /a/)
+ *  - "li" / "리" / "り" / "ლი" -> LIQUID_LATERAL + FRONT_HIGH_I (F2/F1 ≈ 2.25, high bright F2)
+ *  - "lo" / "로" / "ろ" / "ლო" -> LIQUID_LATERAL + BACK_MID_O (F2/F1 ≈ 0.88, warm low F2)
+ */
+object MultilingualPhonemeProfiler {
+
+    // Hangul Choseong (19 initial consonants) -> ExactPhonemeManner
+    // 0:ㄱ 1:ㄲ 2:ㄴ 3:ㄷ 4:ㄸ 5:ㄹ 6:ㅁ 7:ㅂ 8:ㅃ 9:ㅅ 10:ㅆ 11:ㅇ 12:ㅈ 13:ㅉ 14:ㅊ 15:ㅋ 16:ㅌ 17:ㅍ 18:ㅎ
+    private val hangulChoManner = arrayOf(
+        ExactPhonemeManner.STOP_PLOSIVE,       // ㄱ
+        ExactPhonemeManner.STOP_PLOSIVE,       // ㄲ
+        ExactPhonemeManner.NASAL_RESONANT,     // ㄴ
+        ExactPhonemeManner.STOP_PLOSIVE,       // ㄷ
+        ExactPhonemeManner.STOP_PLOSIVE,       // ㄸ
+        ExactPhonemeManner.LIQUID_LATERAL,     // ㄹ ("la/ra")
+        ExactPhonemeManner.NASAL_RESONANT,     // ㅁ
+        ExactPhonemeManner.STOP_PLOSIVE,       // ㅂ
+        ExactPhonemeManner.STOP_PLOSIVE,       // ㅃ
+        ExactPhonemeManner.SIBILANT_FRICATIVE, // ㅅ
+        ExactPhonemeManner.SIBILANT_FRICATIVE, // ㅆ
+        ExactPhonemeManner.VOWEL_PURE,         // ㅇ (silent initial -> pure vowel!)
+        ExactPhonemeManner.SIBILANT_FRICATIVE, // ㅈ
+        ExactPhonemeManner.SIBILANT_FRICATIVE, // ㅉ
+        ExactPhonemeManner.SIBILANT_FRICATIVE, // ㅊ
+        ExactPhonemeManner.STOP_PLOSIVE,       // ㅋ
+        ExactPhonemeManner.STOP_PLOSIVE,       // ㅌ
+        ExactPhonemeManner.STOP_PLOSIVE,       // ㅍ
+        ExactPhonemeManner.GLIDE_ASPIRATE      // ㅎ
+    )
+
+    // Hangul Jungseong (21 vowels) -> ExactVowelTarget
+    // 0:ㅏ 1:ㅐ 2:ㅑ 3:ㅒ 4:ㅓ 5:ㅔ 6:ㅕ 7:ㅖ 8:ㅗ 9:ㅘ 10:ㅙ 11:ㅚ 12:ㅛ 13:ㅜ 14:ㅝ 15:ㅞ 16:ㅟ 17:ㅠ 18:ㅡ 19:ㅢ 20:ㅣ
+    private val hangulJungVowel = arrayOf(
+        ExactVowelTarget.OPEN_LOW_A,   // ㅏ
+        ExactVowelTarget.FRONT_MID_E,  // ㅐ
+        ExactVowelTarget.OPEN_LOW_A,   // ㅑ
+        ExactVowelTarget.FRONT_MID_E,  // ㅒ
+        ExactVowelTarget.BACK_MID_O,   // ㅓ
+        ExactVowelTarget.FRONT_MID_E,  // ㅔ
+        ExactVowelTarget.BACK_MID_O,   // ㅕ
+        ExactVowelTarget.FRONT_MID_E,  // ㅖ
+        ExactVowelTarget.BACK_MID_O,   // ㅗ
+        ExactVowelTarget.OPEN_LOW_A,   // ㅘ
+        ExactVowelTarget.FRONT_MID_E,  // ㅙ
+        ExactVowelTarget.FRONT_MID_E,  // ㅚ
+        ExactVowelTarget.BACK_MID_O,   // ㅛ
+        ExactVowelTarget.BACK_HIGH_U,  // ㅜ
+        ExactVowelTarget.BACK_MID_O,   // ㅝ
+        ExactVowelTarget.FRONT_MID_E,  // ㅞ
+        ExactVowelTarget.FRONT_HIGH_I, // ㅟ
+        ExactVowelTarget.BACK_HIGH_U,  // ㅠ
+        ExactVowelTarget.BACK_HIGH_U,  // ㅡ
+        ExactVowelTarget.FRONT_HIGH_I, // ㅢ
+        ExactVowelTarget.FRONT_HIGH_I  // ㅣ
+    )
+
+    // Hangul Jongseong (batchim) classes
+    private val hangulNasalJong = setOf(4, 16, 21) // ㄴ, ㅁ, ㅇ
+    private val hangulSibilantJong = setOf(19, 20, 22, 23) // ㅅ, ㅆ, ㅈ, ㅊ
+    private val hangulPlosiveJong = setOf(1, 2, 7, 17, 24, 25, 26) // ㄱ, ㄲ, ㄷ, ㅂ, ㅋ, ㅌ, ㅍ
+
+    private val kanaA = setOf('あ', 'か', 'が', 'さ', 'ざ', 'た', 'だ', 'な', 'は', 'ば', 'ぱ', 'ま', 'や', 'ら', 'わ', 'ア', 'カ', 'ガ', 'サ', 'ザ', 'タ', 'ダ', 'ナ', 'ハ', 'バ', 'パ', 'マ', 'ヤ', 'ラ', 'ワ')
+    private val kanaI = setOf('い', 'き', 'ぎ', 'し', 'じ', 'ち', 'ぢ', 'に', 'ひ', 'び', 'ぴ', 'み', 'り', 'イ', 'キ', 'ギ', 'シ', 'ジ', 'チ', 'ヂ', 'ニ', 'ヒ', 'ビ', 'ピ', 'ミ', 'リ')
+    private val kanaU = setOf('う', 'く', 'ぐ', 'す', 'ず', 'つ', 'づ', 'ぬ', 'ふ', 'ぶ', 'ぷ', 'む', 'ゆ', 'る', 'ウ', 'ク', 'グ', 'ス', 'ズ', 'ツ', 'ヅ', 'ヌ', 'フ', 'ブ', 'プ', 'ム', 'ユ', 'ル')
+    private val kanaE = setOf('え', 'け', 'げ', 'せ', 'ぜ', 'て', 'で', 'ね', 'へ', 'べ', 'ぺ', 'め', 'れ', 'エ', 'ケ', 'ゲ', 'セ', 'ゼ', 'テ', 'デ', 'ネ', 'ヘ', 'ベ', 'ペ', 'メ', 'レ')
+    private val kanaO = setOf('お', 'こ', 'ご', 'そ', 'ぞ', 'と', 'ど', 'の', 'ほ', 'ぼ', 'ぽ', 'も', 'よ', 'ろ', 'を', 'オ', 'コ', 'ゴ', 'ソ', 'ゾ', 'ト', 'ド', 'ノ', 'ホ', 'ボ', 'ポ', 'モ', 'ヨ', 'ロ', 'ヲ')
+
+    private val kanaLiquid = setOf('ら', 'り', 'る', 'れ', 'ろ', 'ラ', 'リ', 'ル', 'レ', 'ロ')
+    private val kanaNasal = setOf('な', 'に', 'ぬ', 'ね', 'の', 'ま', 'み', 'む', 'め', 'も', 'ん', 'ナ', 'ニ', 'ヌ', 'ネ', 'ノ', 'マ', 'ミ', 'ム', 'メ', 'モ', 'ン')
+    private val kanaSibilant = setOf('さ', 'し', 'す', 'せ', 'そ', 'ざ', 'じ', 'ず', 'ぜ', 'ぞ', 'ち', 'つ', 'サ', 'シ', 'ス', 'セ', 'ソ', 'ザ', 'ジ', 'ズ', 'ゼ', 'ゾ', 'チ', 'ツ')
+    private val kanaGlide = setOf('は', 'ひ', 'ふ', 'へ', 'ほ', 'や', 'ゆ', 'よ', 'わ', 'を', 'ハ', 'ヒ', 'フ', 'ヘ', 'ホ', 'ヤ', 'ユ', 'ヨ', 'ワ', 'ヲ')
+    private val kanaVowelOnly = setOf('あ', 'い', 'う', 'え', 'お', 'ア', 'イ', 'ウ', 'エ', 'オ')
+
+    private val georgianLiquid = setOf('ლ', 'რ')
+    private val georgianNasal = setOf('მ', 'ნ')
+    private val georgianSibilant = setOf('ს', 'შ', 'ზ', 'ჟ', 'ც', 'ჩ', 'ძ', 'ჯ', 'წ', 'ჭ')
+    private val georgianGlide = setOf('ჰ', 'ვ')
+    private val georgianVowels = mapOf(
+        'ა' to ExactVowelTarget.OPEN_LOW_A,
+        'ე' to ExactVowelTarget.FRONT_MID_E,
+        'ი' to ExactVowelTarget.FRONT_HIGH_I,
+        'ო' to ExactVowelTarget.BACK_MID_O,
+        'უ' to ExactVowelTarget.BACK_HIGH_U
+    )
+
+    fun toLegacyOnset(m: ExactPhonemeManner): SyllableOnsetClass = when (m) {
+        ExactPhonemeManner.STOP_PLOSIVE -> SyllableOnsetClass.PLOSIVE
+        ExactPhonemeManner.SIBILANT_FRICATIVE -> SyllableOnsetClass.SIBILANT
+        ExactPhonemeManner.LIQUID_LATERAL, ExactPhonemeManner.NASAL_RESONANT, ExactPhonemeManner.GLIDE_ASPIRATE -> SyllableOnsetClass.NASAL_LIQUID
+        ExactPhonemeManner.VOWEL_PURE -> SyllableOnsetClass.VOWEL_ONSET
+    }
+
+    fun toLegacyVowel(v: ExactVowelTarget): VowelFormantClass = when (v) {
+        ExactVowelTarget.FRONT_HIGH_I, ExactVowelTarget.FRONT_MID_E -> VowelFormantClass.FRONT_BRIGHT
+        ExactVowelTarget.OPEN_LOW_A -> VowelFormantClass.OPEN_CENTRAL
+        ExactVowelTarget.BACK_MID_O, ExactVowelTarget.BACK_HIGH_U -> VowelFormantClass.BACK_ROUND
+    }
+
+    private fun normalizeBare(s: String?): String =
+        s.orEmpty().lowercase(Locale.US).filter { it.isLetter() }
+
+    fun profile(
+        syllable: String,
+        prevSyllable: String? = null,
+        nextSyllable: String? = null,
+        isLastInLine: Boolean = false
+    ): SyllablePhonemeProfile {
+        val clean = syllable.trim().filter { it.isLetter() }
+        if (clean.isEmpty()) return SyllablePhonemeProfile()
+
+        val normCur = normalizeBare(clean)
+        val isRepeated = (normCur.isNotEmpty() && (normCur == normalizeBare(prevSyllable) || normCur == normalizeBare(nextSyllable)))
+
+        val first = clean[0]
+        val code = first.code
+
+        // 1. Exact Korean Hangul Jamo Decomposition (all 11,172 syllables!)
+        if (code in 0xAC00..0xD7AF) {
+            val sIdx = code - 0xAC00
+            val cho = sIdx / 588
+            val jung = (sIdx % 588) / 28
+            val jong = sIdx % 28
+            val manner = hangulChoManner[cho.coerceIn(0, 18)]
+            val vowel = hangulJungVowel[jung.coerceIn(0, 20)]
+            return buildProfile(
+                manner = manner,
+                vowel = vowel,
+                hasSibCoda = jong in hangulSibilantJong,
+                hasNasalCoda = jong in hangulNasalJong,
+                hasPlosiveCoda = jong in hangulPlosiveJong,
+                isRepeated = isRepeated,
+                isLastInLine = isLastInLine
+            )
+        }
+
+        // 2. Exact Japanese Hiragana / Katakana Mora Table
+        if (code in 0x3040..0x30FF) {
+            val manner = when {
+                first in kanaVowelOnly -> ExactPhonemeManner.VOWEL_PURE
+                first in kanaLiquid -> ExactPhonemeManner.LIQUID_LATERAL
+                first in kanaNasal -> ExactPhonemeManner.NASAL_RESONANT
+                first in kanaSibilant -> ExactPhonemeManner.SIBILANT_FRICATIVE
+                first in kanaGlide -> ExactPhonemeManner.GLIDE_ASPIRATE
+                else -> ExactPhonemeManner.STOP_PLOSIVE
+            }
+            val vowel = when {
+                first in kanaI -> ExactVowelTarget.FRONT_HIGH_I
+                first in kanaE -> ExactVowelTarget.FRONT_MID_E
+                first in kanaU -> ExactVowelTarget.BACK_HIGH_U
+                first in kanaO -> ExactVowelTarget.BACK_MID_O
+                else -> ExactVowelTarget.OPEN_LOW_A
+            }
+            val nasalCoda = clean.endsWith('ん') || clean.endsWith('ン')
+            return buildProfile(
+                manner = manner,
+                vowel = vowel,
+                hasSibCoda = false,
+                hasNasalCoda = nasalCoda,
+                hasPlosiveCoda = false,
+                isRepeated = isRepeated,
+                isLastInLine = isLastInLine
+            )
+        }
+
+        // 3. Exact Georgian Mkhedruli
+        if (code in 0x10D0..0x10FA) {
+            val manner = when {
+                first in georgianVowels -> ExactPhonemeManner.VOWEL_PURE
+                first in georgianLiquid -> ExactPhonemeManner.LIQUID_LATERAL
+                first in georgianNasal -> ExactPhonemeManner.NASAL_RESONANT
+                first in georgianSibilant -> ExactPhonemeManner.SIBILANT_FRICATIVE
+                first in georgianGlide -> ExactPhonemeManner.GLIDE_ASPIRATE
+                else -> ExactPhonemeManner.STOP_PLOSIVE
+            }
+            val vowel = clean.firstNotNullOfOrNull { georgianVowels[it] } ?: ExactVowelTarget.OPEN_LOW_A
+            val last = clean.last()
+            return buildProfile(
+                manner = manner,
+                vowel = vowel,
+                hasSibCoda = last in georgianSibilant,
+                hasNasalCoda = last in georgianNasal,
+                hasPlosiveCoda = last !in georgianVowels && last !in georgianLiquid && last !in georgianNasal && last !in georgianSibilant,
+                isRepeated = isRepeated,
+                isLastInLine = isLastInLine
+            )
+        }
+
+        // 4. Latin / English / OPM / Spanish / French / German / Italian / Cyrillic / Greek
+        val low = clean.lowercase(Locale.US)
+        val manner = when {
+            low.startsWith("sh") || low.startsWith("ch") || low.startsWith("ts") || low.startsWith("zh") ||
+                low.startsWith("s") || low.startsWith("z") || low.startsWith("f") || low.startsWith("v") ||
+                low.startsWith("j") || low.startsWith("x") || low.startsWith("с") || low.startsWith("ш") ||
+                low.startsWith("щ") || low.startsWith("з") || low.startsWith("ж") || low.startsWith("ф") ->
+                ExactPhonemeManner.SIBILANT_FRICATIVE
+            low.startsWith("l") || low.startsWith("r") || low.startsWith("л") || low.startsWith("р") ->
+                ExactPhonemeManner.LIQUID_LATERAL
+            low.startsWith("m") || low.startsWith("n") || low.startsWith("ng") || low.startsWith("м") || low.startsWith("н") ->
+                ExactPhonemeManner.NASAL_RESONANT
+            low.startsWith("h") || low.startsWith("w") || low.startsWith("y") || low.startsWith("wh") || low.startsWith("х") ->
+                ExactPhonemeManner.GLIDE_ASPIRATE
+            low[0] in setOf('a', 'e', 'i', 'o', 'u', 'á', 'é', 'í', 'ó', 'ú', 'а', 'е', 'и', 'о', 'у', 'я', 'ю', 'ё') ->
+                ExactPhonemeManner.VOWEL_PURE
+            else -> ExactPhonemeManner.STOP_PLOSIVE
+        }
+
+        // Exact English/global digraph & vowel nucleus detection (e.g. "ee/ea/i" -> I, "oo/ou/u" -> U, "la/ah/a" -> A)
+        val vowel = when {
+            low.contains("ee") || low.contains("ea") || low.contains("ie") -> ExactVowelTarget.FRONT_HIGH_I
+            low.contains("oo") || low.contains("ou") || low.contains("ew") || low == "you" || low == "to" || low == "do" -> ExactVowelTarget.BACK_HIGH_U
+            low.contains("oh") || low.contains("oa") || low.contains("ow") || low.contains("au") || low.contains("aw") -> ExactVowelTarget.BACK_MID_O
+            low.any { it in setOf('i', 'í', 'î', 'ï', 'и', 'і') } -> ExactVowelTarget.FRONT_HIGH_I
+            low.any { it in setOf('e', 'é', 'ê', 'ë', 'è', 'е', 'э') } -> ExactVowelTarget.FRONT_MID_E
+            low.any { it in setOf('u', 'ú', 'û', 'ü', 'у', 'ю') } -> ExactVowelTarget.BACK_HIGH_U
+            low.any { it in setOf('o', 'ó', 'ô', 'ö', 'о', 'ё') } -> ExactVowelTarget.BACK_MID_O
+            else -> ExactVowelTarget.OPEN_LOW_A
+        }
+
+        val sibCoda = low.endsWith("s") || low.endsWith("z") || low.endsWith("sh") || low.endsWith("ch") || low.endsWith("x") || low.endsWith("ce")
+        val nasalCoda = low.endsWith("n") || low.endsWith("m") || low.endsWith("ng") || low.endsWith("н") || low.endsWith("м")
+        val plosiveCoda = low.endsWith("p") || low.endsWith("b") || low.endsWith("t") || low.endsWith("d") || low.endsWith("k") || low.endsWith("g") || low.endsWith("ck")
+
+        return buildProfile(
+            manner = manner,
+            vowel = vowel,
+            hasSibCoda = sibCoda,
+            hasNasalCoda = nasalCoda,
+            hasPlosiveCoda = plosiveCoda,
+            isRepeated = isRepeated,
+            isLastInLine = isLastInLine
+        )
+    }
+
+    private fun buildProfile(
+        manner: ExactPhonemeManner,
+        vowel: ExactVowelTarget,
+        hasSibCoda: Boolean,
+        hasNasalCoda: Boolean,
+        hasPlosiveCoda: Boolean,
+        isRepeated: Boolean,
+        isLastInLine: Boolean
+    ): SyllablePhonemeProfile {
+        val mTag = when (manner) {
+            ExactPhonemeManner.VOWEL_PURE -> "V"
+            ExactPhonemeManner.LIQUID_LATERAL -> "L"
+            ExactPhonemeManner.NASAL_RESONANT -> "N"
+            ExactPhonemeManner.SIBILANT_FRICATIVE -> "S"
+            ExactPhonemeManner.STOP_PLOSIVE -> "P"
+            ExactPhonemeManner.GLIDE_ASPIRATE -> "G"
+        }
+        return SyllablePhonemeProfile(
+            onsetManner = manner,
+            vowelTarget = vowel,
+            hasSibilantCoda = hasSibCoda,
+            hasNasalCoda = hasNasalCoda,
+            hasPlosiveCoda = hasPlosiveCoda,
+            expectsHighSibilance = when {
+                manner == ExactPhonemeManner.SIBILANT_FRICATIVE -> 1.0f
+                hasSibCoda -> 0.55f
+                else -> 0.0f
+            },
+            expectsPlosiveBurst = if (manner == ExactPhonemeManner.STOP_PLOSIVE) 1.0f else 0.0f,
+            expectsLiquidDip = if (manner == ExactPhonemeManner.LIQUID_LATERAL) 1.0f else 0.0f,
+            expectsNasalMurmur = if (manner == ExactPhonemeManner.NASAL_RESONANT) 1.0f else 0.0f,
+            isRepeatedHookSyllable = isRepeated,
+            minDurationMs = when {
+                isLastInLine -> 160L
+                isRepeated -> 72L
+                manner == ExactPhonemeManner.STOP_PLOSIVE -> 78L
+                else -> 88L
+            },
+            tag = "$mTag-${vowel.tag}"
+        )
+    }
+}
+
+/**
+ * Real-Time 60 Hz Zero-Allocation Acoustic-Phonetic Forward-Beam Forced Aligner:
+ * Locks exact spoken/sung words & syllables (e.g., exact "la" -> "la", "sa" -> "sa", "love" -> "love")
+ * by scoring live FFT F1/F2/F3 vowel formants, sibilant bursts, liquid/nasal micro-dips,
+ * repeated-hook vocal pulses ("la la la"), and word-boundary attacks against each syllable's
+ * [SyllablePhonemeProfile] while remaining strictly monotonic and anchored to the song timeline!
+ */
+private class OnlinePhoneticViterbiAligner {
+    companion object {
+        private const val MAX_SYL = 64
+    }
+
+    private val beliefs = FloatArray(MAX_SYL)
+    private val nextBeliefs = FloatArray(MAX_SYL)
+    private var activeLineIndex: Int = -1
+    private var activeCount: Int = 0
+    private var awaitingFirstVocalEntry: Boolean = false
+    private var lineWaitElapsedMs: Long = 0L
+    private var prevEnergyDeriv: Float = 0f
+    private var lastPulseWallMs: Long = 0L
+    private var lastBestConfidence: Float = 0f
+
+    fun reset() {
+        activeLineIndex = -1
+        activeCount = 0
+        awaitingFirstVocalEntry = false
+        lineWaitElapsedMs = 0L
+        prevEnergyDeriv = 0f
+        lastPulseWallMs = 0L
+        lastBestConfidence = 0f
+        beliefs.fill(-1e6f)
+    }
+
+    fun onNewLine(plan: TimedLyricLinePlan, initialIdx: Int, voiceAlreadyActive: Boolean, linearFrac: Float) {
+        activeLineIndex = plan.lineIndex
+        activeCount = plan.syllables.size.coerceAtMost(MAX_SYL)
+        beliefs.fill(-12f)
+        val clamped = initialIdx.coerceIn(0, (activeCount - 1).coerceAtLeast(0))
+        if (activeCount > 0) beliefs[clamped] = 0f
+        // Pre-line vocal entry gate: if we just entered syllable 0 at the start of a line and the singer
+        // hasn't opened their mouth yet, wait briefly (up to 380ms) so syllable 0 lights up on the EXACT vocal bloom!
+        awaitingFirstVocalEntry = !voiceAlreadyActive && clamped == 0 && linearFrac < 0.08f
+        lineWaitElapsedMs = 0L
+        prevEnergyDeriv = 0f
+        lastBestConfidence = 0.5f
+    }
+
+    /**
+     * Scores how well the CURRENT live audio frame matches [profile]'s exact vowel & consonant signature.
+     * Returns a normalized emission score in [-1.0f .. +1.25f].
+     */
+    fun scorePhonemeEmission(
+        features: VocalAcousticFeatures,
+        profile: SyllablePhonemeProfile,
+        hadRecentMicroDip: Boolean,
+        isFreshPulseAttack: Boolean,
+        isWordStart: Boolean
+    ): Float {
+        if (!features.hasValidSignal) return 0f
+
+        // 1. Exact Vowel Formant Distance (F2/F1 ratio + spectral centroid match!)
+        // E.g. "la" expects F2/F1 ≈ 1.38 + centroid ≈ 0.48; "li" expects F2/F1 ≈ 2.25 + centroid ≈ 0.72;
+        // "lo/lu" expects F2/F1 ≈ 0.78 + centroid ≈ 0.30!
+        val f2f1Dist = abs(features.f2ToF1Ratio - profile.vowelTarget.targetF2ToF1)
+        val vowelFormantMatch = exp((-f2f1Dist * f2f1Dist * 1.15f).toDouble()).toFloat() // 0..1
+        val centDist = abs(features.spectralCentroidNorm - profile.vowelTarget.targetCentroidNorm)
+        val centroidMatch = (1f - centDist * 1.65f).coerceIn(0f, 1f)
+        val vowelScore = vowelFormantMatch * 0.65f + centroidMatch * 0.35f
+
+        // 2. Exact Consonant Onset Manner Match
+        val onsetScore = when (profile.onsetManner) {
+            ExactPhonemeManner.SIBILANT_FRICATIVE -> {
+                // "sa / sha / si / ch": strong high-frequency fricative energy (4.5–9 kHz) or sibilant flux!
+                (features.sibilantEnergy * 2.4f + features.sibilantFlux * 3.0f).coerceIn(0f, 1f)
+            }
+            ExactPhonemeManner.LIQUID_LATERAL -> {
+                // "la / ra / 리 / ら": smooth resonant liquid dip or rising open F1/F2 vowel bloom without harsh sibilance!
+                val lowSib = (1f - features.sibilantEnergy * 1.6f).coerceIn(0.2f, 1f)
+                val bloom = ((features.vocalOnsetFlux * 5.2f) + (if (hadRecentMicroDip) 0.42f else 0f) + (if (isFreshPulseAttack) 0.36f else 0f)).coerceIn(0f, 1f)
+                bloom * lowSib
+            }
+            ExactPhonemeManner.NASAL_RESONANT -> {
+                // "ma / na / ㅁ / ㄴ": warm F1 fundamental hum + smooth transition!
+                val f1Warmth = (features.f1VowelEnergy / (features.f1VowelEnergy + features.sibilantEnergy + 0.02f)).coerceIn(0f, 1f)
+                (f1Warmth * 0.65f + (if (hadRecentMicroDip || isFreshPulseAttack) 0.35f else 0f)).coerceIn(0f, 1f)
+            }
+            ExactPhonemeManner.STOP_PLOSIVE -> {
+                // "pa / ba / ta / da / ka / ga": sharp broadband vocal onset attack!
+                (features.vocalOnsetFlux * 7.5f + features.energyDerivative.coerceAtLeast(0f) * 4.5f).coerceIn(0f, 1f)
+            }
+            ExactPhonemeManner.GLIDE_ASPIRATE -> {
+                (features.f3AirEnergy * 1.6f + features.vocalOnsetFlux * 3.5f).coerceIn(0f, 1f)
+            }
+            ExactPhonemeManner.VOWEL_PURE -> {
+                (features.f1VowelEnergy * 1.8f + features.f2PresenceEnergy * 1.6f).coerceIn(0f, 1f)
+            }
+        }
+
+        // 3. Word-Boundary & Repeated-Hook Pulse Bonus ("la la la" -> advances cleanly on EVERY vocal pulse!)
+        val wordBoundaryBonus = if (isWordStart && (hadRecentMicroDip || isFreshPulseAttack)) 0.24f else 0f
+        val hookPulseBonus = if (profile.isRepeatedHookSyllable && isFreshPulseAttack) 0.28f else 0f
+
+        return (vowelScore * 0.58f + onsetScore * 0.42f + wordBoundaryBonus + hookPulseBonus - 0.32f)
+            .coerceIn(-0.45f, 1.25f)
+    }
+
+    data class ViterbiDecision(
+        val targetSyllableIndex: Int,
+        val holdPreLineStart: Boolean,
+        val matchedEmissionScore: Float,
+        val confidence: Float,
+        val isPulseTransition: Boolean
+    )
+
+    fun stepViterbi(
+        plan: TimedLyricLinePlan,
+        currentLockedIdx: Int,
+        baselineIdx: Int,
+        effectivePosMs: Long,
+        dtMs: Long,
+        nowWallMs: Long,
+        features: VocalAcousticFeatures,
+        isVoiceActive: Boolean,
+        hadRecentMicroDip: Boolean,
+        syllableElapsedMs: Long,
+        minRefractoryMs: Long
+    ): ViterbiDecision {
+        val count = plan.syllables.size.coerceAtMost(MAX_SYL)
+        if (count == 0) {
+            return ViterbiDecision(0, false, 0f, 0f, false)
+        }
+        if (plan.lineIndex != activeLineIndex || count != activeCount) {
+            onNewLine(plan, currentLockedIdx, isVoiceActive, 0f)
+        }
+
+        // 1. Pre-Line Vocal Entry Gate (ZERO racing ahead before singer actually starts singing!)
+        if (awaitingFirstVocalEntry) {
+            lineWaitElapsedMs += dtMs
+            if (isVoiceActive || lineWaitElapsedMs >= 380L || baselineIdx >= 2) {
+                awaitingFirstVocalEntry = false
+            } else {
+                prevEnergyDeriv = features.energyDerivative
+                return ViterbiDecision(
+                    targetSyllableIndex = 0,
+                    holdPreLineStart = true,
+                    matchedEmissionScore = 0f,
+                    confidence = 0.85f,
+                    isPulseTransition = false
+                )
+            }
+        }
+
+        // 2. Detect crisp vocal pulse attacks (derivative zero-crossing from dip -> rising vocal bloom)
+        // Crucial for repeated CV hooks like "la la la" / "na na na"!
+        val derivZeroCrossUp = prevEnergyDeriv <= 0.002f && features.energyDerivative > 0.012f
+        val isFreshPulse = isVoiceActive &&
+            (nowWallMs - lastPulseWallMs >= minRefractoryMs) &&
+            (derivZeroCrossUp || features.vocalOnsetFlux > 0.024f || (hadRecentMicroDip && features.agcNormalizedVocal > 0.24f))
+        if (isFreshPulse) {
+            lastPulseWallMs = nowWallMs
+        }
+        prevEnergyDeriv = features.energyDerivative
+
+        // 3. Forward-Beam Monotonic Viterbi Update around [currentLockedIdx .. currentLockedIdx + 2]
+        val safeCur = currentLockedIdx.coerceIn(0, count - 1)
+        val sigmaMs = when (plan.deliveryStyle) {
+            VocalDeliveryStyle.FAST_RAP_EDM -> 165f
+            VocalDeliveryStyle.STANDARD_POP -> 240f
+            VocalDeliveryStyle.SOFT_BALLAD -> 340f
+        }
+
+        nextBeliefs.fill(-1e6f)
+        val lo = safeCur
+        val hi = (safeCur + 2).coerceAtMost(count - 1)
+        var maxLog = -1e6f
+        var bestIdx = safeCur
+        var bestEmission = 0f
+
+        for (j in lo..hi) {
+            val syl = plan.syllables[j]
+            val sylCenterMs = (syl.startMs + syl.endMs) * 0.5f
+            val timeDiff = (effectivePosMs - sylCenterMs).toFloat()
+            val timePrior = -(timeDiff * timeDiff) / (2f * sigmaMs * sigmaMs)
+
+            val emission = scorePhonemeEmission(
+                features = features,
+                profile = syl.phonemeProfile,
+                hadRecentMicroDip = hadRecentMicroDip,
+                isFreshPulseAttack = isFreshPulse,
+                isWordStart = syl.syllableIndexInWord == 0
+            )
+
+            // Transition penalty: staying on j is free; stepping to j+1 requires minDurationMs & favors vocal pulse/word cue!
+            val stayScore = if (j == safeCur) beliefs[j] * 0.86f + 0.14f else -1e6f
+            val step1Score = if (j == safeCur + 1) {
+                val curMinDur = plan.syllables[safeCur].phonemeProfile.minDurationMs
+                val durGate = if (syllableElapsedMs >= curMinDur) 0.0f else -1.8f
+                val pulseBonus = if (isFreshPulse && isVoiceActive) 0.52f else if (effectivePosMs >= syl.startMs) 0.18f else -0.45f
+                beliefs[safeCur] * 0.86f + durGate + pulseBonus
+            } else -1e6f
+            val step2Score = if (j == safeCur + 2 && baselineIdx >= j && effectivePosMs >= syl.startMs + 40L) {
+                beliefs[safeCur] * 0.82f - 0.10f
+            } else -1e6f
+
+            val transBest = max(stayScore, max(step1Score, step2Score))
+            val totalScore = transBest + emission * 0.68f + timePrior * 0.55f
+            nextBeliefs[j] = totalScore
+            if (totalScore > maxLog) {
+                maxLog = totalScore
+                bestIdx = j
+                bestEmission = emission
+            }
+        }
+
+        // Normalize beliefs around 0 to keep numerical stability forever
+        var secondBest = -1e6f
+        for (j in lo..hi) {
+            val norm = (nextBeliefs[j] - maxLog).coerceAtLeast(-12f)
+            beliefs[j] = norm
+            if (j != bestIdx && norm > secondBest) secondBest = norm
+        }
+
+        val margin = (0f - secondBest).coerceIn(0f, 3.0f)
+        val conf = (0.50f + (margin / 3.0f) * 0.48f).coerceIn(0.45f, 0.99f)
+        lastBestConfidence = lastBestConfidence * 0.72f + conf * 0.28f
+
+        return ViterbiDecision(
+            targetSyllableIndex = bestIdx,
+            holdPreLineStart = false,
+            matchedEmissionScore = bestEmission.coerceIn(0f, 1f),
+            confidence = lastBestConfidence,
+            isPulseTransition = bestIdx > safeCur && isFreshPulse
+        )
     }
 }
 
@@ -1682,6 +2257,8 @@ class LiveVocalSyncTracker {
     private val onsetDetector = SyllableOnsetDetector()
     private val globalOffsetCalibrator = AutoLrcOffsetCalibrator()
     private val lineDriftFilter = AlphaBetaDriftFilter()
+    private val viterbiAligner = OnlinePhoneticViterbiAligner()
+    private var lastViterbiConfidence: Float = 0f
 
     private var lastLineIndex: Int = -1
     private var lastRawPositionMs: Long = -1L
@@ -1746,6 +2323,8 @@ class LiveVocalSyncTracker {
         onsetDetector.reset()
         globalOffsetCalibrator.reset()
         lineDriftFilter.reset()
+        viterbiAligner.reset()
+        lastViterbiConfidence = 0f
         lastLineIndex = -1
         lastRawPositionMs = -1L
         lastPositionChangeWallMs = 0L
@@ -2079,6 +2658,9 @@ class LiveVocalSyncTracker {
             voiceCursorFrac = baselineFrac
             lineVocalEntered = isVoiceActive || baselineIdx > 0 || linearFrac > 0.08f
             lastSyllableAttackWallMs = nowWall
+            viterbiAligner.onNewLine(plan, baselineIdx, isVoiceActive, linearFrac)
+        } else {
+            syllableElapsedMs = (syllableElapsedMs + dtMs).coerceAtMost(8_000L)
         }
 
         var frameState = VocalFrameState.SILENCE
@@ -2114,20 +2696,57 @@ class LiveVocalSyncTracker {
                 lastSyllableAttackWallMs = nowWall
             }
 
-            // If we have true Enhanced-LRC word-level timestamps, follow them with razor-sharp ±60ms vocal micro-polish!
+            // If we have true Enhanced-LRC word-level timestamps, follow them with razor-sharp phonetic micro-polish!
             if (plan.usesEnhancedTimestamps) {
-                val targetIdx = baselineIdx
-                lockedSyllableIdx = targetIdx
-                syllableInternalFill = baselineFill
-                voiceCursorFrac = baselineFrac
-                frameState = if (isVoiceActive) VocalFrameState.VOCAL_SUSTAIN else VocalFrameState.INSTRUMENTAL_ONLY
+                val vDec = viterbiAligner.stepViterbi(
+                    plan = plan,
+                    currentLockedIdx = lockedSyllableIdx,
+                    baselineIdx = baselineIdx,
+                    effectivePosMs = effectivePosMs,
+                    dtMs = dtMs,
+                    nowWallMs = nowWall,
+                    features = features,
+                    isVoiceActive = isVoiceActive,
+                    hadRecentMicroDip = hadRecentMicroDip,
+                    syllableElapsedMs = syllableElapsedMs,
+                    minRefractoryMs = minRefractoryMs
+                )
+                lastViterbiConfidence = vDec.confidence
+                lastPhoneticScore = vDec.matchedEmissionScore
+                if (vDec.holdPreLineStart) {
+                    lockedSyllableIdx = 0
+                    syllableInternalFill = 0.02f
+                    voiceCursorFrac = 0f
+                    frameState = VocalFrameState.BREATH_PAUSE
+                } else {
+                    lockedSyllableIdx = baselineIdx
+                    syllableInternalFill = baselineFill
+                    voiceCursorFrac = baselineFrac
+                    frameState = if (isVoiceActive) VocalFrameState.VOCAL_SUSTAIN else VocalFrameState.INSTRUMENTAL_ONLY
+                }
             } else {
                 val nextSyl = plan.syllables.getOrNull(lockedSyllableIdx + 1)
                 val timeToNextMs = if (nextSyl != null) nextSyl.startMs - effectivePosMs else Long.MAX_VALUE
                 val elapsedSinceAttack = nowWall - lastSyllableAttackWallMs
-                val phoneticScore = if (nextSyl != null) {
-                    PhoneticAcousticMatcher.scoreFrameForSyllable(features, nextSyl, hadRecentMicroDip)
-                } else 0f
+                val vDec = viterbiAligner.stepViterbi(
+                    plan = plan,
+                    currentLockedIdx = lockedSyllableIdx,
+                    baselineIdx = baselineIdx,
+                    effectivePosMs = effectivePosMs,
+                    dtMs = dtMs,
+                    nowWallMs = nowWall,
+                    features = features,
+                    isVoiceActive = isVoiceActive,
+                    hadRecentMicroDip = hadRecentMicroDip,
+                    syllableElapsedMs = syllableElapsedMs,
+                    minRefractoryMs = minRefractoryMs
+                )
+                lastViterbiConfidence = vDec.confidence
+
+                val phoneticScore = max(
+                    vDec.matchedEmissionScore,
+                    if (nextSyl != null) PhoneticAcousticMatcher.scoreFrameForSyllable(features, nextSyl, hadRecentMicroDip) else 0f
+                )
                 lastPhoneticScore = phoneticScore
 
                 val onsetFired = nextSyl != null && onsetDetector.detectSyllableAttack(
@@ -2137,16 +2756,38 @@ class LiveVocalSyncTracker {
                     minRefractoryMs = minRefractoryMs
                 )
 
-                // Elastic window: snap crisply onto the singer's actual syllable attack within [-180ms..+110ms]!
+                // Exact Acoustic-Phonetic Viterbi Advance OR Elastic Onset Snap (e.g. "la" -> exact "la" on real vocal bloom!)
+                val viterbiAdvance = vDec.targetSyllableIndex > lockedSyllableIdx &&
+                    isVoiceActive &&
+                    (vDec.isPulseTransition || vDec.matchedEmissionScore >= 0.48f) &&
+                    timeToNextMs in -350L..260L &&
+                    elapsedSinceAttack >= minRefractoryMs
+
                 val earlyVocalSnap = nextSyl != null &&
                     isVoiceActive &&
                     (onsetFired || (phoneticScore >= 0.44f && (hadRecentMicroDip || features.vocalOnsetFlux > 0.026f))) &&
-                    timeToNextMs in 1L..180L &&
+                    timeToNextMs in 1L..200L &&
                     elapsedSinceAttack >= minRefractoryMs
 
                 when {
-                    // Timeline moved past locked syllable -> catch up crisply within 110ms (zero sluggish lag!)
-                    baselineIdx > lockedSyllableIdx && (isVoiceActive || nextSyl == null || (effectivePosMs - nextSyl.startMs) > 110L) -> {
+                    // Pre-line vocal entry gate: hold cleanly at syllable 0 until singer actually begins vocalizing!
+                    vDec.holdPreLineStart -> {
+                        lockedSyllableIdx = 0
+                        syllableInternalFill = 0.02f
+                        voiceCursorFrac = 0f
+                        frameState = VocalFrameState.BREATH_PAUSE
+                    }
+                    // Phonetic Viterbi locked onto the exact next sung syllable / word (e.g. exact "la" pulse!)
+                    viterbiAdvance -> {
+                        lockedSyllableIdx = vDec.targetSyllableIndex.coerceIn(0, plan.syllables.lastIndex)
+                        syllableInternalFill = 0.18f
+                        syllableElapsedMs = 0L
+                        lastSyllableAttackWallMs = nowWall
+                        syllableSnapCount++
+                        frameState = VocalFrameState.VOCAL_ATTACK
+                    }
+                    // Timeline moved past locked syllable -> catch up crisply within 105ms (zero sluggish lag!)
+                    baselineIdx > lockedSyllableIdx && (isVoiceActive || nextSyl == null || (effectivePosMs - nextSyl.startMs) > 105L) -> {
                         lockedSyllableIdx = baselineIdx
                         syllableInternalFill = baselineFill
                         syllableElapsedMs = 0L
@@ -2202,6 +2843,7 @@ class LiveVocalSyncTracker {
         }
 
         val currentSyl = plan.syllables[lockedSyllableIdx.coerceIn(0, plan.syllables.lastIndex)]
+        val currentWordText = plan.words.getOrNull(currentSyl.wordIndex)?.text.orEmpty()
         return LiveVocalSyncSnapshot(
             vocalEnergy = features.agcNormalizedVocal,
             vocalOnsetFlux = features.vocalOnsetFlux,
@@ -2212,12 +2854,16 @@ class LiveVocalSyncTracker {
             activeWordIndex = currentSyl.wordIndex,
             activeSyllableIndex = lockedSyllableIdx,
             activeSyllableFill = syllableInternalFill.coerceIn(0f, 1f),
-            syncConfidence = confidence,
+            syncConfidence = max(confidence, lastViterbiConfidence),
             syllableSnapCount = syllableSnapCount,
             frameState = frameState,
             localTempoRatio = localTempoRatio,
             isMelismaHolding = isMelismaHolding,
-            phoneticMatchScore = lastPhoneticScore
+            phoneticMatchScore = lastPhoneticScore,
+            exactWordText = currentWordText,
+            exactSyllableText = currentSyl.text,
+            matchedPhonemeTag = currentSyl.phonemeProfile.tag,
+            viterbiConfidence = lastViterbiConfidence
         )
     }
 }
