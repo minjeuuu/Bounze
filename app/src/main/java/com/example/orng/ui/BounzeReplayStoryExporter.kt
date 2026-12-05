@@ -684,12 +684,14 @@ object BounzeReplayStoryExporter {
         preferInstagram: Boolean = true
     ): Result<String> = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val mp4File = File(dir, "bounze_replay_story_${System.currentTimeMillis()}.mp4")
+        val mp4File = File(dir, "bounze_replay_${data.periodLabel.lowercase(Locale.US)}_${System.currentTimeMillis()}.mp4")
         val encoded = runCatching {
-            encodeAnimatedStoryMp4(data, mp4File, width = 720, height = 1280, fps = 24, durationSec = 4)
+            encodeAnimatedStoryMp4(context, data, mp4File, width = 720, height = 1280, fps = 30, durationSec = 8)
         }.getOrDefault(false)
 
-        if (encoded && mp4File.exists() && mp4File.length() > 4096L) {
+        if (encoded && mp4File.exists() && mp4File.length() > 8192L) {
+            // Also save a persistent copy into Pictures/Movies so user keeps their Replay video!
+            runCatching { saveMp4ToGallery(context, mp4File) }
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", mp4File)
             withContext(Dispatchers.Main) {
                 Result.success(launchStoryIntent(context, uri, "video/mp4", preferInstagram))
@@ -700,7 +702,23 @@ object BounzeReplayStoryExporter {
         }
     }
 
+    private fun saveMp4ToGallery(context: Context, mp4File: File) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, mp4File.name)
+                put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_MOVIES + "/BOUNZE")
+            }
+            val resolver = context.contentResolver
+            val itemUri = resolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return
+            resolver.openOutputStream(itemUri)?.use { out ->
+                mp4File.inputStream().use { inp -> inp.copyTo(out) }
+            }
+        }
+    }
+
     private fun encodeAnimatedStoryMp4(
+        context: Context,
         data: BounzeReplayData,
         outFile: File,
         width: Int,
@@ -711,7 +729,7 @@ object BounzeReplayStoryExporter {
         val mime = MediaFormat.MIMETYPE_VIDEO_AVC
         val format = MediaFormat.createVideoFormat(mime, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, 3_500_000)
+            setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
@@ -719,6 +737,17 @@ object BounzeReplayStoryExporter {
         var muxer: MediaMuxer? = null
         var muxerStarted = false
         var trackIndex = -1
+
+        // Decode #1 track cover art once so the animated MP4 showcases the user's real album cover!
+        val topCoverBmp: Bitmap? = runCatching {
+            val uriStr = data.topTracks.firstOrNull()?.first?.artUri ?: return@runCatching null
+            if (uriStr.startsWith("content://") || uriStr.startsWith("file://")) {
+                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
+                    android.graphics.BitmapFactory.decodeStream(it)
+                }
+            } else null
+        }.getOrNull()
+
         try {
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val inputSurface = encoder.createInputSurface()
@@ -727,6 +756,7 @@ object BounzeReplayStoryExporter {
             val bufferInfo = MediaCodec.BufferInfo()
             val totalFrames = fps * durationSec
             val frameUs = 1_000_000L / fps
+            var writtenFrameIndex = 0L
             val layouts = listOf(
                 ReplayShareLayout.HOLO_CARD,
                 ReplayShareLayout.BENTO_GRID,
@@ -737,7 +767,7 @@ object BounzeReplayStoryExporter {
             fun drain(endOfStream: Boolean) {
                 if (endOfStream) encoder.signalEndOfInputStream()
                 while (true) {
-                    val outIdx = encoder.dequeueOutputBuffer(bufferInfo, 10_000L)
+                    val outIdx = encoder.dequeueOutputBuffer(bufferInfo, 12_000L)
                     when {
                         outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                             if (!endOfStream) break
@@ -752,9 +782,15 @@ object BounzeReplayStoryExporter {
                         outIdx >= 0 -> {
                             val encodedData = encoder.getOutputBuffer(outIdx)
                             if (encodedData != null && bufferInfo.size > 0 && (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && muxerStarted) {
-                                encodedData.position(bufferInfo.offset)
-                                encodedData.limit(bufferInfo.offset + bufferInfo.size)
-                                muxer!!.writeSampleData(trackIndex, encodedData, bufferInfo)
+                                // CRITICAL FIX: Stamp EXACT monotonic 30fps presentationTimeUs!
+                                // Without this, lockCanvas stamps wall-clock ~3ms deltas turning an 8s video into a 0.3s glitch!
+                                val fixedInfo = MediaCodec.BufferInfo().apply {
+                                    set(bufferInfo.offset, bufferInfo.size, writtenFrameIndex * frameUs, bufferInfo.flags)
+                                }
+                                writtenFrameIndex++
+                                encodedData.position(fixedInfo.offset)
+                                encodedData.limit(fixedInfo.offset + fixedInfo.size)
+                                muxer!!.writeSampleData(trackIndex, encodedData, fixedInfo)
                             }
                             encoder.releaseOutputBuffer(outIdx, false)
                             if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
@@ -763,20 +799,60 @@ object BounzeReplayStoryExporter {
                 }
             }
 
+            val framesPerSlide = (totalFrames / layouts.size).coerceAtLeast(1)
             for (f in 0 until totalFrames) {
-                val c = inputSurface.lockHardwareCanvas()
+                val c = inputSurface.lockCanvas(null)
                 try {
-                    val phase = f.toFloat() / totalFrames.toFloat()
-                    val layoutIdx = min(layouts.lastIndex, (f * layouts.size) / totalFrames)
+                    val slideIdx = min(layouts.lastIndex, f / framesPerSlide)
+                    val localT = ((f % framesPerSlide).toFloat() / framesPerSlide.toFloat()).coerceIn(0f, 1f)
+                    // Smooth ease-out slide-in + gentle zoom motion for cinematic Spotify-Wrapped feel!
+                    val easeIn = 1f - (1f - (localT * 4.5f).coerceIn(0f, 1f)).let { it * it * it }
+                    val zoomScale = 0.96f + 0.04f * easeIn + 0.015f * localT
+                    c.save()
+                    c.scale(zoomScale, zoomScale, width * 0.5f, height * 0.5f)
                     drawStoryFrame(
                         canvas = c,
                         data = data,
-                        layout = layouts[layoutIdx],
-                        cardIndex = layoutIdx,
-                        animPhase = phase * 2.5f,
+                        layout = layouts[slideIdx],
+                        cardIndex = slideIdx,
+                        animPhase = localT,
                         w = width.toFloat(),
                         h = height.toFloat()
                     )
+                    // Overlay top track's crisp framed Album Cover badge on Slide 0 if available!
+                    if (slideIdx == 0 && topCoverBmp != null) {
+                        val s = width / 1080f
+                        val artSize = 186f * s
+                        val artRect = RectF(width - artSize - 84f * s, 118f * s, width - 84f * s, 118f * s + artSize)
+                        val borderP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = AColor.parseColor(data.themeAccentHex)
+                            style = Paint.Style.STROKE
+                            strokeWidth = 8f * s
+                        }
+                        c.drawBitmap(topCoverBmp, null, artRect, null)
+                        c.drawRect(artRect, borderP)
+                    }
+                    c.restore()
+
+                    // Crisp animated top story progress bar showing 4 chapters advancing smoothly
+                    val barY = 34f * (width / 1080f)
+                    val barPad = 40f * (width / 1080f)
+                    val gap = 12f * (width / 1080f)
+                    val segW = (width - barPad * 2f - gap * (layouts.size - 1)) / layouts.size
+                    val barBgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.argb(80, 255, 255, 255) }
+                    val barFillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.parseColor(data.themeAccentHex) }
+                    for (seg in layouts.indices) {
+                        val sx = barPad + seg * (segW + gap)
+                        c.drawRoundRect(RectF(sx, barY, sx + segW, barY + 9f), 5f, 5f, barBgP)
+                        val fill = when {
+                            seg < slideIdx -> 1f
+                            seg == slideIdx -> localT
+                            else -> 0f
+                        }
+                        if (fill > 0f) {
+                            c.drawRoundRect(RectF(sx, barY, sx + segW * fill, barY + 9f), 5f, 5f, barFillP)
+                        }
+                    }
                 } finally {
                     inputSurface.unlockCanvasAndPost(c)
                 }
@@ -784,8 +860,9 @@ object BounzeReplayStoryExporter {
             }
             drain(true)
             inputSurface.release()
-            return muxerStarted
+            return muxerStarted && writtenFrameIndex > 20L
         } finally {
+            runCatching { topCoverBmp?.recycle() }
             runCatching { encoder.stop() }
             runCatching { encoder.release() }
             runCatching {

@@ -512,7 +512,22 @@ private fun WalkthroughWelcomeStep() {
                     scaleY = tapScale
                 }
             ) {
-                NeoBrutalWinkingMascot(size = 104.dp, isWinking = tapCount % 2 == 0, beatPulse = 0.45f)
+                val wtMoods = remember {
+                    listOf(
+                        BounzyMood.EXCITED_JUMP,
+                        BounzyMood.DANCING_GROOVE,
+                        BounzyMood.DJ_SCRATCH,
+                        BounzyMood.ROCK_HYPE,
+                        BounzyMood.LISTENING_VIBE,
+                        BounzyMood.CELEBRATE
+                    )
+                }
+                BounzeMascotCanvas(
+                    mood = wtMoods[tapCount % wtMoods.size],
+                    accentColor = Color(0xFFCCFF00),
+                    secondaryColor = Color(0xFFFF9DE2),
+                    modifier = Modifier.size(128.dp)
+                )
             }
 
             NeoBrutalCornerStamp(

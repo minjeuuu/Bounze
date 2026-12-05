@@ -1673,7 +1673,7 @@ class OrngPlaybackService : MediaSessionService() {
         if (widgetTickerJob?.isActive == true) return
         widgetTickerJob = serviceScope.launch {
             while (isActive && ::player.isInitialized && player.isPlaying) {
-                delay(3_500L)
+                delay(1_000L)
                 syncWidgets(isPlaying = true, forceProgressTick = true)
             }
         }
@@ -1927,13 +1927,23 @@ class OrngPlaybackService : MediaSessionService() {
         }
         serviceScope.launch(Dispatchers.IO) {
             runCatching {
-                WidgetSyncManager.syncFromService(
-                    context = applicationContext,
-                    title = resolvedTitle,
-                    artist = resolvedArtist,
-                    isPlaying = isPlaying,
-                    progressFrac = liveProgressFrac
-                )
+                if (!metadataChanged && forceProgressTick) {
+                    WidgetSyncManager.pushLiveLyricsAndProgress(
+                        context = applicationContext,
+                        isPlaying = isPlaying,
+                        progressFrac = if (liveProgressFrac in 0f..1f) liveProgressFrac else 0f,
+                        lyricCurrent = "",
+                        lyricNext = ""
+                    )
+                } else {
+                    WidgetSyncManager.syncFromService(
+                        context = applicationContext,
+                        title = resolvedTitle,
+                        artist = resolvedArtist,
+                        isPlaying = isPlaying,
+                        progressFrac = liveProgressFrac
+                    )
+                }
             }
         }
     }

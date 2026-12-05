@@ -260,19 +260,20 @@ private object SearchRelevanceRanker {
             val combined = "$normTitle $normArtist $normAlbum"
             val rawLower = "${upgradedItem.title} ${upgradedItem.artist} ${upgradedItem.album}".lowercase(Locale.US)
 
-            // Detect noise terms not explicitly requested by the user
+            // Gentle ranking preference for studio masters while KEEPING non-official covers, live stages, remixes,
+            // slowed/reverb, lyric videos & fan uploads 100% visible and playable!
             var noisePenalty = 0
             for (term in nonSongNoiseTerms) {
                 if (rawLower.contains(term) && !queryLow.contains(term)) {
-                    noisePenalty += 75
+                    noisePenalty += 14
                 }
             }
 
-            // Reject extreme junk (> 25 min compilation or < 25s clip) when searching for songs
+            // Only gently down-rank ultra-short (<15s) or >45min compilations
             val dur = upgradedItem.durationSec
             if (!videosOnly && dur > 0L) {
-                if (dur < 28L) noisePenalty += 90
-                if (dur > 1_200L) noisePenalty += 95
+                if (dur < 15L) noisePenalty += 35
+                if (dur > 2_700L) noisePenalty += 40
             }
 
             var score = 100 - noisePenalty
@@ -891,8 +892,8 @@ fun SearchTabScreen(
                             ),
                             color = tokens.palette.inkMuted,
                             maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.fillMaxWidth().searchMarquee()
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
                         )
                         Text(
                             text = "SEARCH",

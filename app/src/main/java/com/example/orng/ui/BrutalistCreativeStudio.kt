@@ -581,51 +581,100 @@ fun BrutalistCreativeStudioScreen(
                         }
                     }
                 }
-                // Compact Artist Scope Strip (strictly isolates tracks to the selected artist!)
+                // Compact Artist Scope Selector (ZERO left-right horizontal scroll — clean vertical FlowRow picker!)
                 if (availableArtists.isNotEmpty()) {
-                    LazyRow(
+                    var showArtistPicker by remember { mutableStateOf(false) }
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(tokens.palette.surface2)
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        item {
-                            val allSel = selectedArtistFilter == null
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = selectedArtistFilter?.let { "ARTIST: ${it.uppercase(Locale.US)}" }
+                                    ?: "SCOPE: ALL ARTISTS (${tracks.size})",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.5.sp
+                                ),
+                                color = tokens.palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (allSel) Color(0xFFCCFF00) else tokens.palette.surface)
+                                    .background(if (showArtistPicker || selectedArtistFilter != null) Color(0xFFFFD84D) else tokens.palette.surface)
                                     .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                                    .clickable { selectedArtistFilter = null }
+                                    .clickable { showArtistPicker = !showArtistPicker }
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                             ) {
                                 Text(
-                                    text = "ALL ARTISTS (${tracks.size})",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
-                                    color = if (allSel) Color(0xFF111111) else tokens.palette.ink,
-                                    maxLines = 1
+                                    text = if (showArtistPicker) "HIDE ARTISTS ▲" else "FILTER ARTIST ▾",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.sp
+                                    ),
+                                    color = if (showArtistPicker || selectedArtistFilter != null) Color(0xFF111111) else tokens.palette.ink
                                 )
                             }
                         }
-                        items(availableArtists, key = { it }) { artist ->
-                            val isSel = selectedArtistFilter.equals(artist, ignoreCase = true)
-                            val count = tracks.count { it.artist.trim().equals(artist, ignoreCase = true) }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isSel) Color(0xFFFFD84D) else tokens.palette.surface)
-                                    .border(1.8.dp, if (isSel) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(8.dp))
-                                    .clickable { selectedArtistFilter = if (isSel) null else artist }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                        if (showArtistPicker) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = "${artist.uppercase(Locale.US)} ($count)",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
-                                    color = if (isSel) Color(0xFF111111) else tokens.palette.ink,
-                                    maxLines = 1
-                                )
+                                val allSel = selectedArtistFilter == null
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (allSel) Color(0xFFCCFF00) else tokens.palette.surface)
+                                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            selectedArtistFilter = null
+                                            showArtistPicker = false
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = "ALL ARTISTS (${tracks.size})",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                        color = if (allSel) Color(0xFF111111) else tokens.palette.ink,
+                                        maxLines = 1
+                                    )
+                                }
+                                availableArtists.take(24).forEach { artist ->
+                                    val isSel = selectedArtistFilter.equals(artist, ignoreCase = true)
+                                    val count = tracks.count { it.artist.trim().equals(artist, ignoreCase = true) }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isSel) Color(0xFFFFD84D) else tokens.palette.surface)
+                                            .border(1.8.dp, if (isSel) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                selectedArtistFilter = if (isSel) null else artist
+                                                showArtistPicker = false
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = "${artist.uppercase(Locale.US)} ($count)",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                            color = if (isSel) Color(0xFF111111) else tokens.palette.ink,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

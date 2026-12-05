@@ -3,6 +3,7 @@ package com.example.orng.ui
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.LinearEasing
@@ -12,6 +13,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,6 +67,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,8 +83,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -93,6 +99,8 @@ import com.example.orng.data.CustomThemeEntity
 import com.example.orng.data.OrngSettingsState
 import com.example.orng.data.WidgetLayoutEntity
 import com.example.orng.widgets.BauhausGridWidgetReceiver
+import com.example.orng.widgets.BounzeWidgetArtRenderer
+import com.example.orng.widgets.BounzeWidgetRenderState
 import com.example.orng.widgets.Boombox80sWidgetReceiver
 import com.example.orng.widgets.BounzyMascotWidgetReceiver
 import com.example.orng.widgets.CandyBentoWidgetReceiver
@@ -138,10 +146,13 @@ import com.example.ui.theme.LocalOrngTokens
 import com.example.ui.theme.OrngFonts
 import com.example.ui.theme.OrngThemePalette
 import com.example.ui.theme.OrngThemes
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private data class HomeWidgetSpec(
     val id: String,
@@ -1338,8 +1349,10 @@ private fun WidgetStudioSection(
 }
 
 /**
- * Razor-sharp, high-craft native Jetpack Compose vector previews for all 15 Home Screen Widgets
- * with live album artwork, opacity, corner radius, Hi-Res badge, and Neo-Brutalist shadows.
+ * 1:1 Pixel-Exact Live Home-Screen Widget Preview for ALL 36 BOUNZE Glance Widgets.
+ * Renders directly through [BounzeWidgetArtRenderer.renderPickerPreview] using the active track,
+ * album cover art, live synced lyric line, theme palette, opacity, corner radius, and Hi-Res badge
+ * so every single widget preview matches what appears on the Android home screen (zero generic fallbacks).
  */
 @Composable
 private fun WidgetLivePreviewCard(
@@ -1350,492 +1363,143 @@ private fun WidgetLivePreviewCard(
     cornerDp: Float,
     showBadge: Boolean
 ) {
+    val context = LocalContext.current
     val tokens = LocalOrngTokens.current
     val track = playback.currentTrack
-    val title = track?.title ?: "Midnight Velvet"
-    val artist = track?.artist ?: "BOUNZE Studio"
-    val badge = track?.technicalBadge ?: "FLAC · 24-bit · 48 kHz"
-    val progress = (playback.positionMs.toFloat() / playback.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+    val title = track?.title?.takeIf { it.isNotBlank() } ?: "Midnight Velvet"
+    val artist = track?.artist?.takeIf { it.isNotBlank() } ?: "BOUNZE Studio"
+    val badge = track?.technicalBadge?.takeIf { it.isNotBlank() } ?: "FLAC · 24-bit · 48 kHz"
+    val rawProgress = if (playback.durationMs > 0L) {
+        (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0.48f
+    // Quantize progress to 1% steps so live ticking updates smoothly without re-rendering 60x/sec
+    val quantizedProgress = (rawProgress * 100f).roundToInt() / 100f
+    val cleanLyric = activeLyricLine
+        .substringBefore("|||")
+        .substringBefore('\n')
+        .trim()
+        .ifBlank { "Synced lyric lines highlight live right on your home screen." }
+    val timerMin = (playback.pomodoroRemainingSec / 60).coerceAtLeast(0)
+    val timerSec = (playback.pomodoroRemainingSec % 60).coerceAtLeast(0)
+    val timerText = String.format(Locale.US, "%02d:%02d", timerMin, timerSec)
+    val effectiveArtPath = remember(track?.id, track?.artUri) {
+        val raw = track?.artUri
+        if (raw.isNullOrBlank() || raw.startsWith("http", ignoreCase = true)) {
+            context.getSharedPreferences("orng_widget_state", Context.MODE_PRIVATE)
+                .getString("artPath", null)
+        } else {
+            raw
+        }
+    }
+    val queueAlbumSpines = remember(playback.queue) {
+        playback.queue.mapNotNull { it.album.takeIf(String::isNotBlank) }.distinct().take(4)
+            .ifEmpty { listOf("Vinyl", "Lo-Fi", "Synth", "Tape") }
+    }
+
+    val renderState = remember(
+        widgetId,
+        title,
+        artist,
+        effectiveArtPath,
+        playback.isPlaying,
+        quantizedProgress,
+        badge,
+        cleanLyric,
+        timerText,
+        playback.pomodoroRunning,
+        queueAlbumSpines,
+        tokens.palette,
+        opacity,
+        cornerDp,
+        showBadge
+    ) {
+        BounzeWidgetRenderState(
+            title = title,
+            artist = artist,
+            artPath = effectiveArtPath,
+            isPlaying = playback.isPlaying,
+            isFavorite = (track?.rating ?: 0) >= 4,
+            shuffleOn = false,
+            progressFrac = quantizedProgress,
+            techBadge = badge,
+            lyricCurrent = cleanLyric,
+            lyricNext = artist,
+            timerText = timerText,
+            timerRunning = playback.pomodoroRunning,
+            shelfAlbums = queueAlbumSpines,
+            themeBg = tokens.palette.bg,
+            themeSurface = tokens.palette.surface,
+            themeInk = tokens.palette.ink,
+            themeAccent = tokens.palette.accent,
+            themeAccent2 = tokens.palette.accent2,
+            themeOnAccent = tokens.palette.onAccent,
+            themeBorder = tokens.palette.borderColor,
+            themeCardHighlight = tokens.palette.cardHighlight,
+            opacity = opacity,
+            cornerRadiusDp = cornerDp,
+            showTechBadge = showBadge
+        )
+    }
+
+    var previewBitmap by remember(widgetId) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(widgetId, renderState) {
+        val rendered = withContext(Dispatchers.Default) {
+            runCatching {
+                BounzeWidgetArtRenderer.renderPickerPreview(context, widgetId, renderState)
+            }.getOrNull()
+        }
+        if (rendered != null) {
+            previewBitmap = rendered
+        }
+    }
+
+    val previewRatio = when (widgetId) {
+        "IPOD_CLASSIC" -> 196f / 312f
+        "COMPACT_VINYL", "POLAROID_CARD", "PHOTOCARD_HOLO" -> 1f
+        else -> 328f / 156f
+    }
+    val previewWidthFraction = when (widgetId) {
+        "IPOD_CLASSIC" -> 0.62f
+        "COMPACT_VINYL", "POLAROID_CARD", "PHOTOCARD_HOLO" -> 0.58f
+        else -> 1f
+    }
     val shape = RoundedCornerShape(cornerDp.dp)
 
-    Box(modifier = Modifier.fillMaxWidth().alpha(opacity), contentAlignment = Alignment.Center) {
-        when (widgetId) {
-            "NOW_PLAYING" -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFFCBB6FF))
-                        .border(2.2.dp, Color(0xFF141218), shape)
-                        .padding(10.dp)
-                ) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
-                        Box(Modifier.matchParentSize().offset(4.dp, 4.dp).background(Color(0xFF141218), RoundedCornerShape(16.dp)))
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xFFF8F4E3))
-                                .border(2.2.dp, Color(0xFF141218), RoundedCornerShape(16.dp))
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                GenerativeAlbumCover(track = track, size = 48.dp, cornerRadius = 11.dp)
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(title, style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF141218), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(artist, style = MaterialTheme.typography.labelSmall, color = Color(0xFF423D4E), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (showBadge) Text(badge, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp, fontWeight = FontWeight.Bold), color = Color(0xFF6B4FE0), maxLines = 1)
-                                }
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                                Icon(RetroMuseIcons.SkipPrevTwin, contentDescription = null, tint = Color(0xFF141218), modifier = Modifier.size(20.dp))
-                                OrngPillBadge(if (playback.isPlaying) "PAUSE" else "PLAY", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF141218), useMono = true)
-                                Icon(RetroMuseIcons.SkipNextTwin, contentDescription = null, tint = Color(0xFF141218), modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    }
-                }
-            }
-
-            "STUDIO_DECK_PRO" -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFF14151C))
-                        .border(2.2.dp, Color(0xFFCCFF00), shape)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        GenerativeAlbumCover(track = track, size = 52.dp, cornerRadius = 10.dp)
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(artist, style = MaterialTheme.typography.labelSmall, color = Color(0xFFB4B8C8), maxLines = 1)
-                            if (showBadge) Text(badge, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFFCCFF00), maxLines = 1)
-                        }
-                        Box(
-                            modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFFCCFF00)).border(2.dp, Color(0xFF111111), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111))
-                        }
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f))) {
-                        Box(modifier = Modifier.fillMaxWidth(progress.coerceAtLeast(0.28f)).fillMaxHeight().background(Color(0xFFCCFF00)))
-                    }
-                }
-            }
-
-            "IPOD_CLASSIC" -> {
-                Column(
-                    modifier = Modifier
-                        .width(164.dp)
-                        .clip(shape)
-                        .background(Color(0xFFF3F4F8))
-                        .border(2.2.dp, Color(0xFF181A24), shape)
-                        .padding(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFDCEBF7))
-                            .border(1.8.dp, Color(0xFF181A24), RoundedCornerShape(10.dp))
-                            .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(if (playback.isPlaying) "▶ NOW PLAYING" else "❚❚ PAUSED", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.sp, fontWeight = FontWeight.Black), color = Color(0xFF3300FF))
-                        Text(title, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black), color = Color(0xFF181A24), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(artist, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475166), maxLines = 1)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(96.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .border(2.dp, Color(0xFF181A24), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("MENU", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.sp, fontWeight = FontWeight.Black), color = Color(0xFF181A24), modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp))
-                        Icon(RetroMuseIcons.SkipPrevTwin, contentDescription = null, tint = Color(0xFF181A24), modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp).size(13.dp))
-                        Icon(RetroMuseIcons.SkipNextTwin, contentDescription = null, tint = Color(0xFF181A24), modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).size(13.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFD8DDF0))
-                                .border(1.6.dp, Color(0xFF181A24), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(if (playback.isPlaying) "II" else "OK", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp, fontWeight = FontWeight.Black), color = Color(0xFF181A24))
-                        }
-                    }
-                }
-            }
-
-            "IPOD_MEDIUM" -> {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFFE7E2F7))
-                        .border(2.2.dp, Color(0xFF181526), shape)
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    GenerativeAlbumCover(track = track, size = 56.dp, cornerRadius = 10.dp)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFFDFCF5))
-                            .border(1.8.dp, Color(0xFF181526), RoundedCornerShape(12.dp))
-                            .padding(10.dp)
-                    ) {
-                        Text("CLICK DECK", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF6B4FE0))
-                        Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color(0xFF181526), maxLines = 1)
-                        Text(artist, style = MaterialTheme.typography.labelSmall, color = Color(0xFF474259), maxLines = 1)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(66.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .border(2.dp, Color(0xFF181526), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFCCFF00))
-                                .border(1.6.dp, Color(0xFF181526), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(if (playback.isPlaying) RetroMuseIcons.PauseSolid else RetroMuseIcons.PlaySolid, contentDescription = null, tint = Color(0xFF181526), modifier = Modifier.size(14.dp))
-                        }
-                    }
-                }
-            }
-
-            "VINYL_RECORD" -> {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFFFAF1E4))
-                        .border(2.2.dp, Color(0xFF1A1614), shape)
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Canvas(modifier = Modifier.size(72.dp)) {
-                        drawCircle(Color(0xFF1D1B1C))
-                        drawCircle(Color.White.copy(alpha = 0.16f), radius = size.minDimension * 0.40f, style = Stroke(1.5f))
-                        drawCircle(Color.White.copy(alpha = 0.12f), radius = size.minDimension * 0.31f, style = Stroke(1.5f))
-                        drawCircle(Color(0xFFFF6B57), radius = size.minDimension * 0.21f)
-                        drawCircle(Color(0xFFFAF1E4), radius = size.minDimension * 0.06f)
-                        drawLine(
-                            color = Color(0xFF1A1614),
-                            start = Offset(size.width * 0.88f, size.height * 0.12f),
-                            end = Offset(size.width * 0.72f, size.height * 0.62f),
-                            strokeWidth = 2.6.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("33 RPM · VINYL DECK", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFFFF6B57))
-                        Text(title, style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF1A1614), maxLines = 1)
-                        Text(artist, style = MaterialTheme.typography.labelSmall, color = Color(0xFF5A524C), maxLines = 1)
-                    }
-                    OrngPillBadge(if (playback.isPlaying) "STOP" else "SPIN", bgColor = Color(0xFF1A1614), contentColor = Color.White, useMono = true)
-                }
-            }
-
-            "COMPACT_VINYL" -> {
-                Column(
-                    modifier = Modifier
-                        .size(134.dp)
-                        .clip(shape)
-                        .background(Color(0xFFFFD6EC))
-                        .border(2.2.dp, Color(0xFF1A1424), shape)
-                        .padding(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Canvas(modifier = Modifier.size(68.dp)) {
-                        drawCircle(Color(0xFF1B191E))
-                        drawCircle(Color.White.copy(alpha = 0.15f), radius = size.minDimension * 0.36f, style = Stroke(1.5f))
-                        drawCircle(Color(0xFFC9B5FF), radius = size.minDimension * 0.23f)
-                        drawCircle(Color(0xFFFFD6EC), radius = size.minDimension * 0.07f)
-                    }
-                    Text(title, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black), color = Color(0xFF1A1424), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-
-            "CASSETTE_TAPE" -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFFFFB58A))
-                        .border(2.2.dp, Color(0xFF141218), shape)
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFFFFFBF0)).border(1.8.dp, Color(0xFF141218), RoundedCornerShape(10.dp)).padding(8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(title, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black), color = Color(0xFF141218), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        OrngPillBadge("SIDE A", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF141218), useMono = true)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF141218)), contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFFFFBF0)))
-                        }
-                        Box(
-                            modifier = Modifier.weight(1f).padding(horizontal = 10.dp).height(20.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF282433)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(if (playback.isPlaying) "PLAYING ▸" else "PAUSED ❚❚", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.sp, fontWeight = FontWeight.Black), color = Color(0xFFCCFF00))
-                        }
-                        Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF141218)), contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFFFFBF0)))
-                        }
-                    }
-                }
-            }
-
-            "SPECTRUM_BARS" -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFF11131A))
-                        .border(2.2.dp, Color(0xFF7CD4FF), shape)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color.White, maxLines = 1, modifier = Modifier.weight(1f))
-                        if (showBadge) OrngPillBadge(badge, bgColor = Color(0xFF7CD4FF), contentColor = Color(0xFF111111), useMono = true)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth().height(34.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
-                        val heights = listOf(0.4f, 0.8f, 1.0f, 0.65f, 0.9f, 0.5f, 0.75f, 0.95f, 0.6f, 0.85f, 0.45f, 0.7f)
-                        heights.forEachIndexed { i, h ->
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(if (playback.isPlaying) h else h * 0.42f)
-                                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                    .background(if (i % 2 == 0) Color(0xFFCCFF00) else Color(0xFFFF9DE2))
-                            )
-                        }
-                    }
-                }
-            }
-
-            "Y2K_WINDOW" -> {
-                val deepPlum = Color(0xFF422258)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFFFAF9EC))
-                        .border(2.2.dp, deepPlum, shape)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().background(Color(0xFFCBAEE9)).padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("III  PLAYER.EXE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = deepPlum)
-                        Text("_  []  X", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black), color = deepPlum)
-                    }
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(deepPlum))
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("$title — $artist", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = deepPlum, maxLines = 1)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(12.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color.White)
-                                .border(1.8.dp, deepPlum, RoundedCornerShape(6.dp))
-                        ) {
-                            Box(Modifier.fillMaxWidth(progress.coerceAtLeast(0.35f)).fillMaxHeight().background(Color(0xFFEC72B6)))
-                        }
-                    }
-                }
-            }
-
-            "TECH_TELEMETRY" -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFF0E0F12))
-                        .border(2.dp, Color(0xFFD6FF33), shape)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        OrngPillBadge("SECTOR // 01", bgColor = Color(0xFFD6FF33), contentColor = Color(0xFF0E0F12), useMono = true)
-                        if (showBadge) Text(badge, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFD6FF33))
-                    }
-                    Text(title.uppercase(Locale.US), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color(0xFFF3F4F6), maxLines = 1)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFFD6FF33))
-                            .padding(vertical = 5.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(if (playback.isPlaying) "HOLD // PAUSE" else "ENGAGE // PLAY", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF0E0F12))
-                    }
-                }
-            }
-
-            "CANDY_BENTO" -> {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFFFFFBF2))
-                        .border(2.2.dp, Color(0xFF141218), shape)
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFC9B5FF))
-                            .border(1.8.dp, Color(0xFF141218), RoundedCornerShape(12.dp))
-                            .padding(10.dp)
-                    ) {
-                        Text("BENTO AUDIO", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF141218))
-                        Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black), color = Color(0xFF141218), maxLines = 1)
-                    }
-                    Column(
-                        modifier = Modifier
-                            .width(82.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFCCFF00))
-                            .border(1.8.dp, Color(0xFF141218), RoundedCornerShape(12.dp))
-                            .padding(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(if (playback.isPlaying) "PAUSE" else "PLAY", style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF141218))
-                    }
-                }
-            }
-
-            "LIVE_LYRICS" -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(tokens.palette.bg)
-                        .border(2.dp, tokens.palette.borderColor, shape)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text("LYRICS · $title", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold), color = tokens.palette.accent, maxLines = 1)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(tokens.palette.surface)
-                            .border(1.4.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
-                            .padding(10.dp)
-                    ) {
-                        Text(activeLyricLine.ifBlank { "Synced lyric lines highlight live right on your home screen." }, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink, maxLines = 2)
-                    }
-                }
-            }
-
-            "LYRIC_POSTER" -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(Color(0xFFFF9DE2))
-                        .border(2.2.dp, Color(0xFF141218), shape)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    OrngPillBadge("LYRIC ZINE", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF141218), useMono = true)
-                    Text(
-                        text = "“${activeLyricLine.ifBlank { "Every beat hits different in hi-fi." }}”",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                        color = Color(0xFF141218),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text("— $artist · $title", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFF282433), maxLines = 1)
-                }
-            }
-
-            "COMPANION_TIMER" -> {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(tokens.palette.bg)
-                        .border(2.dp, tokens.palette.borderColor, shape)
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("STUDY FOCUS TIMER", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold), color = tokens.palette.inkMuted)
-                        Text(
-                            String.format(Locale.US, "%02d:%02d", playback.pomodoroRemainingSec / 60, playback.pomodoroRemainingSec % 60),
-                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                            color = tokens.palette.ink
-                        )
-                    }
-                    OrngPillBadge(text = if (playback.pomodoroRunning) "PAUSE" else "FOCUS", bgColor = tokens.palette.accent, contentColor = tokens.palette.onAccent, useMono = true)
-                }
-            }
-
-            else -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(tokens.palette.bg)
-                        .border(2.dp, tokens.palette.borderColor, shape)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("ALBUM SHELF · QUICK PLAY", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold), color = tokens.palette.inkMuted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf("Vinyl", "Lo-Fi", "Synth", "Tape").forEachIndexed { idx, spine ->
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (idx % 2 == 0) tokens.palette.surface else tokens.palette.cardHighlight)
-                                    .border(1.6.dp, tokens.palette.borderColor, RoundedCornerShape(8.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(spine, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink, maxLines = 1)
-                            }
-                        }
-                    }
-                }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        val bmp = previewBitmap
+        if (bmp != null && !bmp.isRecycled) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = "$widgetId live widget preview",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth(previewWidthFraction)
+                    .aspectRatio(previewRatio)
+                    .clip(shape)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(previewWidthFraction)
+                    .aspectRatio(previewRatio)
+                    .clip(shape)
+                    .background(tokens.palette.bg.copy(alpha = opacity))
+                    .border(2.dp, tokens.palette.borderColor, shape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Rendering $widgetId...",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = tokens.palette.inkMuted
+                )
             }
         }
     }

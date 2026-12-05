@@ -655,10 +655,11 @@ fun BounzeSplashScreen(
                                         scaleY = squashY
                                     }
                             ) {
-                                NeoBrutalWinkingMascot(
-                                    size = 136.dp,
-                                    isWinking = isWinking,
-                                    beatPulse = liveBeatPulse
+                                BounzeMascotCanvas(
+                                    mood = if (isWinking) BounzyMood.CELEBRATE else BounzyMood.EXCITED_JUMP,
+                                    accentColor = Color(0xFFCCFF00),
+                                    secondaryColor = Color(0xFFFF9DE2),
+                                    modifier = Modifier.size(148.dp)
                                 )
                             }
                         }

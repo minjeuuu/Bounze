@@ -931,6 +931,52 @@ fun DspAndToolsScreen(
                                             }
                                         }
 
+                                        // Quick Focus Environment Modes (instant ambient pairing for deep study!)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf(
+                                                Triple("RAIN", "Rain", Color(0xFF7CD4FF)),
+                                                Triple("BROWN", "Brown", Color(0xFFFFD84D)),
+                                                Triple("CAFE", "Cafe", Color(0xFFFF9DE2)),
+                                                Triple("NONE", "Pure Music", Color(0xFFCCFF00))
+                                            ).forEach { (ambKey, ambLbl, ambCol) ->
+                                                val activeAmb = (ambKey == "RAIN" && settings.ambientRain > 0.1f) ||
+                                                    (ambKey == "BROWN" && settings.ambientNoise > 0.1f) ||
+                                                    (ambKey == "CAFE" && settings.ambientCafe > 0.1f) ||
+                                                    (ambKey == "NONE" && settings.ambientRain <= 0.05f && settings.ambientNoise <= 0.05f && settings.ambientCafe <= 0.05f)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(9.dp))
+                                                        .background(if (activeAmb) ambCol else tokens.palette.surface2)
+                                                        .border(1.8.dp, if (activeAmb) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(9.dp))
+                                                        .bouncyClick {
+                                                            when (ambKey) {
+                                                                "RAIN" -> onUpdateSettings { it.copy(ambientRain = 0.42f, ambientNoise = 0f, ambientCafe = 0f) }
+                                                                "BROWN" -> onUpdateSettings { it.copy(ambientRain = 0f, ambientNoise = 0.38f, ambientCafe = 0f) }
+                                                                "CAFE" -> onUpdateSettings { it.copy(ambientRain = 0f, ambientNoise = 0f, ambientCafe = 0.40f) }
+                                                                else -> onUpdateSettings { it.copy(ambientRain = 0f, ambientNoise = 0f, ambientCafe = 0f, ambientVinyl = 0f) }
+                                                            }
+                                                        }
+                                                        .padding(vertical = 7.dp, horizontal = 4.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = ambLbl.uppercase(Locale.US),
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black,
+                                                            fontSize = 8.5.sp
+                                                        ),
+                                                        color = if (activeAmb) Color(0xFF111111) else tokens.palette.ink,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+
                                         // Primary Tactile Start / Pause Focus Button
                                         Box(
                                             modifier = Modifier
@@ -939,7 +985,7 @@ fun DspAndToolsScreen(
                                                 .background(if (playback.pomodoroRunning) Color(0xFFFF9DE2) else Color(0xFFCCFF00))
                                                 .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
                                                 .bouncyClick { onTogglePomodoro() }
-                                                .padding(vertical = 13.dp)
+                                                .padding(vertical = 14.dp)
                                                 .testTag("pomodoro_toggle"),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -948,7 +994,7 @@ fun DspAndToolsScreen(
                                                 style = MaterialTheme.typography.labelLarge.copy(
                                                     fontFamily = tokens.monoFont,
                                                     fontWeight = FontWeight.Black,
-                                                    letterSpacing = 0.8.sp
+                                                    letterSpacing = 1.sp
                                                 ),
                                                 color = Color(0xFF111111)
                                             )

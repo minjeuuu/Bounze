@@ -4763,7 +4763,14 @@ object LyricsTranslator {
         }
 
         val anchoredPayload = slice.mapIndexed { idx, s -> "[#$idx#] $s" }.joinToString("\n")
-        val rawResp = translateChunkFastRace(anchoredPayload, sourceLang, targetLang, expectedLineCount = -1)
+        // For Latin-script / mixed-language songs, let Google Neural MT auto-detect each sentence cleanly
+        // (hard non-Latin scripts keep explicit ISO code for maximum precision!)
+        val effectiveApiSource = if (sourceLang in setOf("ko", "ja", "zh-CN", "zh", "ru", "uk", "th", "ar", "hi", "el", "iw", "hy", "ka")) {
+            sourceLang
+        } else {
+            "auto"
+        }
+        val rawResp = translateChunkFastRace(anchoredPayload, effectiveApiSource, targetLang, expectedLineCount = -1)
             ?: translateChunkFastRace(
                 origSlice.mapIndexed { idx, s -> "[#$idx#] $s" }.joinToString("\n"),
                 "auto",
@@ -4775,7 +4782,10 @@ object LyricsTranslator {
             val parsedSlots = parseAnchoredResponse(rawResp, slice.size)
             if (parsedSlots != null) {
                 val validated = slice.indices.map { idx ->
-                    val candidate = decodeHtmlEntities(parsedSlots[idx]).trim()
+                    val candidate = decodeHtmlEntities(parsedSlots[idx])
+                        .replace(Regex("""[\[\(【]\s*#?\s*\d+\s*#?\s*[\]\)】]"""), "")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
                     if (candidate.isNotBlank() &&
                         !TranslationQualityValidator.isSuspicious(
                             origSlice[idx], candidate, targetLang, strongEnglishWords, ::hasNonLatinScript
@@ -4786,6 +4796,8 @@ object LyricsTranslator {
                         val rescue = translateChunkFastRace(origSlice[idx], "auto", targetLang, expectedLineCount = 1)
                             ?.lines()?.firstOrNull()?.trim().orEmpty()
                         decodeHtmlEntities(rescue)
+                            .replace(Regex("""[\[\(【]\s*#?\s*\d+\s*#?\s*[\]\)】]"""), "")
+                            .trim()
                     }
                 }
                 return validated
@@ -4800,7 +4812,7 @@ object LyricsTranslator {
 
     private fun parseAnchoredResponse(raw: String, expectedCount: Int): List<String>? {
         val slots = arrayOfNulls<String>(expectedCount)
-        val markerRegex = Regex("""\[\s*#\s*(\d+)\s*#\s*]\s*""")
+        val markerRegex = Regex("""[\[\(【]\s*#\s*(\d+)\s*#\s*[\]\)】]\s*""")
         val matches = markerRegex.findAll(raw).toList()
         if (matches.size < expectedCount) return null
 

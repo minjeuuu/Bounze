@@ -816,7 +816,12 @@ fun LibraryAndShelvesScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    NeoBrutalWinkingMascot(size = 72.dp, isWinking = true, beatPulse = 0.25f)
+                                    BounzeMascotCanvas(
+                                        mood = BounzyMood.WINK_GUIDE,
+                                        accentColor = Color(0xFFCCFF00),
+                                        secondaryColor = Color(0xFFFF9DE2),
+                                        modifier = Modifier.size(76.dp)
+                                    )
                                     Column(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -838,7 +843,10 @@ fun LibraryAndShelvesScreen(
                                             Button(onClick = onPickFiles, modifier = Modifier.testTag("import_files_button")) {
                                                 Text("Import")
                                             }
-                                            OutlinedButton(onClick = if (hasAudioPermission) onAutoRescan else onScanDevice) {
+                                            OutlinedButton(
+                                                onClick = if (hasAudioPermission) onAutoRescan else onScanDevice,
+                                                modifier = Modifier.coachAnchor("coach_library_scan")
+                                            ) {
                                                 Text("Scan")
                                             }
                                         }
@@ -4132,7 +4140,7 @@ private fun ShelfLedgeWithBrackets(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ShelfDisplayCard(
     shelf: ShelfEntity,
@@ -4254,54 +4262,89 @@ private fun ShelfDisplayCard(
                         )
                     }
                 } else if (spineView) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items.chunked(sleevesPerRow * 3).forEachIndexed { rowIdx, rowSpines ->
+                    // REAL PHYSICAL BOOKSPINE BOOKSHELF (uses each individual track's own album cover crest!)
+                    val bookTracks = allShelfTracks.ifEmpty { allTracks.take(24) }
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        bookTracks.chunked((sleevesPerRow * 2).coerceAtLeast(6)).forEachIndexed { rowIdx, rowBooks ->
                             Column {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.Bottom
                                 ) {
-                                    rowSpines.forEachIndexed { idx, item ->
-                                        val seed = AlbumArtPastelExtractor.hexToColor(item.seedHex, tokens.palette.accent2)
-                                        val accent = AlbumArtPastelExtractor.hexToColor(item.accentHex, tokens.palette.accent)
-                                        val h = (128 + (abs(item.title.hashCode()) % 22)).dp
-                                        val w = (32 + (abs(item.artist.hashCode()) % 6)).dp
-                                        val catNum = rowIdx * (sleevesPerRow * 3) + idx + 1
+                                    rowBooks.forEachIndexed { idx, trk ->
+                                        val spineColors = listOf(
+                                            Color(0xFFE07A5F), Color(0xFF3D405B), Color(0xFF81B29A),
+                                            Color(0xFFF2CC8F), Color(0xFF7CD4FF), Color(0xFFFF9DE2),
+                                            Color(0xFFCCFF00), Color(0xFFC7B8FF)
+                                        )
+                                        val spineBg = spineColors[abs(trk.id.hashCode()) % spineColors.size]
+                                        val spineInk = AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), spineBg)
+                                        val h = (138 + (abs(trk.title.hashCode()) % 24)).dp
+                                        val w = (38 + (abs(trk.artist.hashCode()) % 8)).dp
+                                        val leanDeg = if (idx == rowBooks.lastIndex && rowBooks.size > 3) -4.5f else 0f
                                         Box(
                                             modifier = Modifier
                                                 .width(w)
                                                 .height(h)
+                                                .graphicsLayer { rotationZ = leanDeg }
                                                 .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
-                                                .background(seed)
+                                                .background(spineBg)
                                                 .border(2.dp, Color(0xFF111111), RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
-                                                .bouncyClick { onInspectItem(item) },
-                                            contentAlignment = Alignment.Center
+                                                .bouncyClick { onPlayShelf(listOf(trk) + bookTracks.filter { it.id != trk.id }) }
                                         ) {
+                                            // Top paper page-edge highlight
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.TopCenter)
                                                     .fillMaxWidth()
-                                                    .height(10.dp)
-                                                    .background(accent)
+                                                    .height(4.dp)
+                                                    .background(Color(0xFFFFF8E8))
                                             )
+                                            // Individual track album cover miniature crest on the spine!
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopCenter)
+                                                    .padding(top = 8.dp)
+                                                    .size(26.dp)
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(Color(0xFF14151D))
+                                                    .border(1.2.dp, Color(0xFF111111), RoundedCornerShape(4.dp))
+                                            ) {
+                                                if (!trk.artUri.isNullOrBlank()) {
+                                                    AsyncImage(
+                                                        model = trk.artUri,
+                                                        contentDescription = trk.title,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                } else {
+                                                    GenerativeAlbumCover(track = trk, size = 26.dp, cornerRadius = 4.dp)
+                                                }
+                                            }
+                                            // Gold/ink embossed binding bands
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomCenter)
+                                                    .padding(bottom = 12.dp)
                                                     .fillMaxWidth()
-                                                    .height(4.dp)
-                                                    .background(Color(0xFF111111).copy(alpha = 0.25f))
+                                                    .height(2.dp)
+                                                    .background(spineInk.copy(alpha = 0.45f))
                                             )
                                             Text(
-                                                text = "${String.format(Locale.US, "%02d", catNum)} ${item.title.take(10)}",
+                                                text = trk.title.take(14),
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontFamily = tokens.monoFont,
-                                                    fontSize = 9.sp,
+                                                    fontSize = 8.5.sp,
                                                     fontWeight = FontWeight.Black
                                                 ),
-                                                color = Color(0xFF111111),
-                                                modifier = Modifier.graphicsLayer { rotationZ = -90f },
-                                                maxLines = 1
+                                                color = spineInk,
+                                                modifier = Modifier
+                                                    .align(Alignment.Center)
+                                                    .padding(top = 24.dp)
+                                                    .graphicsLayer { rotationZ = -90f },
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
@@ -4315,121 +4358,134 @@ private fun ShelfDisplayCard(
                         }
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items.chunked(sleevesPerRow).forEach { rowItems ->
+                    // REAL 3D HARDCOVER BOOKSHELF — EACH INDIVIDUAL TRACK AS A REAL PHYSICAL BOOK WITH ITS OWN ALBUM COVER!
+                    val individualBooks = allShelfTracks.ifEmpty { allTracks.take(24) }
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        individualBooks.chunked(sleevesPerRow).forEach { rowTracks ->
                             Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(11.dp),
                                     verticalAlignment = Alignment.Bottom
                                 ) {
-                                    rowItems.forEach { item ->
-                                        val seed = AlbumArtPastelExtractor.hexToColor(item.seedHex, tokens.palette.accent2)
-                                        val matchingTracks = tracksByAlbum[item.title].orEmpty()
+                                    rowTracks.forEach { trk ->
+                                        val matchingShelfItem = items.firstOrNull { it.title.equals(trk.album, ignoreCase = true) }
+                                        val ribbonColors = listOf(Color(0xFFFF595E), Color(0xFFCCFF00), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFFF9DE2))
+                                        val ribbonColor = ribbonColors[abs(trk.id.hashCode()) % ribbonColors.size]
                                         Column(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .bouncyClick { onInspectItem(item) },
+                                                .combinedClickable(
+                                                    onClick = { onPlayShelf(listOf(trk) + individualBooks.filter { it.id != trk.id }) },
+                                                    onLongClick = { matchingShelfItem?.let(onInspectItem) }
+                                                ),
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
+                                            // Real 3D Hardcover Book Silhouette (Binding Spine + Front Jacket Cover + Cream Page Stack + Bookmark Ribbon)
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .aspectRatio(1f)
-                                                    .padding(top = 6.dp, end = 6.dp)
+                                                    .aspectRatio(0.76f)
+                                                    .padding(end = 5.dp, bottom = 3.dp)
                                             ) {
-                                                // Peeking vinyl disc with center label
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(38.dp)
-                                                        .align(Alignment.TopEnd)
-                                                        .offset(x = 6.dp, y = (-6).dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(0xFF14151D))
-                                                        .border(1.8.dp, Color(0xFF3E4255), CircleShape),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(13.dp)
-                                                            .clip(CircleShape)
-                                                            .background(seed)
-                                                    )
-                                                }
-                                                // Hard neo-brutal drop shadow
+                                                // Right-side cream paper page-block thickness (real hardcover depth!)
                                                 Box(
                                                     modifier = Modifier
                                                         .matchParentSize()
-                                                        .offset(x = 3.dp, y = 3.dp)
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(Color(0xFF111111))
+                                                        .offset(x = 5.dp, y = 2.dp)
+                                                        .clip(RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp, topStart = 2.dp, bottomStart = 2.dp))
+                                                        .background(Color(0xFFF6EFE0))
+                                                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp))
                                                 )
-                                                // Album sleeve
+                                                // Hanging silk bookmark ribbon peeking from bottom
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomCenter)
+                                                        .offset(x = 8.dp, y = 6.dp)
+                                                        .width(10.dp)
+                                                        .height(14.dp)
+                                                        .clip(RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
+                                                        .background(ribbonColor)
+                                                        .border(1.2.dp, Color(0xFF111111), RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
+                                                )
+                                                // Hardcover Front Jacket with Individual Track's Own Album Cover!
                                                 Box(
                                                     modifier = Modifier
                                                         .fillMaxSize()
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(seed)
-                                                        .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(8.dp)),
-                                                    contentAlignment = Alignment.Center
+                                                        .clip(RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 8.dp, bottomEnd = 8.dp))
+                                                        .background(Color(0xFF181A24))
+                                                        .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 8.dp, bottomEnd = 8.dp))
                                                 ) {
-                                                    if (matchingTracks.isNotEmpty()) {
-                                                        AlbumMultiCoverArtwork(
-                                                            albumTracks = matchingTracks,
-                                                            size = 96.dp,
-                                                            cornerRadius = 6.dp,
+                                                    if (!trk.artUri.isNullOrBlank()) {
+                                                        AsyncImage(
+                                                            model = trk.artUri,
+                                                            contentDescription = trk.title,
+                                                            contentScale = ContentScale.Crop,
                                                             modifier = Modifier.fillMaxSize()
                                                         )
                                                     } else {
-                                                        Icon(
-                                                            Icons.Rounded.Album,
-                                                            contentDescription = null,
-                                                            tint = Color(0xFF141218),
-                                                            modifier = Modifier.size(30.dp)
+                                                        GenerativeAlbumCover(
+                                                            track = trk,
+                                                            size = 110.dp,
+                                                            cornerRadius = 4.dp,
+                                                            modifier = Modifier.fillMaxSize()
                                                         )
                                                     }
-                                                    // Subtle track count pill on bottom-right corner
-                                                    if (matchingTracks.isNotEmpty()) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .align(Alignment.BottomEnd)
-                                                                .padding(4.dp)
-                                                                .clip(RoundedCornerShape(4.dp))
-                                                                .background(Color(0xD9111111))
-                                                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                                                        ) {
-                                                            Text(
-                                                                text = "${matchingTracks.size}T",
-                                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                                    fontFamily = tokens.monoFont,
-                                                                    fontSize = 8.sp,
-                                                                    fontWeight = FontWeight.Black
-                                                                ),
-                                                                color = Color(0xFFCCFF00)
+                                                    // Realistic vertical cloth book-spine crease on left edge
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxHeight()
+                                                            .width(10.dp)
+                                                            .background(
+                                                                Brush.horizontalGradient(
+                                                                    listOf(
+                                                                        Color.Black.copy(alpha = 0.52f),
+                                                                        Color.White.copy(alpha = 0.16f),
+                                                                        Color.Black.copy(alpha = 0.28f),
+                                                                        Color.Transparent
+                                                                    )
+                                                                )
                                                             )
-                                                        }
+                                                    )
+                                                    // Bottom dust-jacket title band
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomCenter)
+                                                            .fillMaxWidth()
+                                                            .background(
+                                                                Brush.verticalGradient(
+                                                                    listOf(Color.Transparent, Color(0xE60F111A))
+                                                                )
+                                                            )
+                                                            .padding(start = 10.dp, end = 6.dp, top = 14.dp, bottom = 6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = trk.title,
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontFamily = tokens.displayFont,
+                                                                fontWeight = FontWeight.Black,
+                                                                fontSize = 9.5.sp
+                                                            ),
+                                                            color = Color.White,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = trk.artist,
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                                                            color = Color(0xFFCCFF00),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
                                                     }
                                                 }
                                             }
-                                            Spacer(Modifier.height(5.dp))
-                                            Text(
-                                                text = item.title,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                                                color = tokens.palette.ink
-                                            )
-                                            Text(
-                                                text = item.artist,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                                color = tokens.palette.inkMuted
-                                            )
-                                            Spacer(Modifier.height(6.dp))
+                                            Spacer(Modifier.height(4.dp))
                                         }
                                     }
-                                    repeat(sleevesPerRow - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                                    repeat(sleevesPerRow - rowTracks.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
                                 }
                                 ShelfLedgeWithBrackets(
                                     ledgeTop = ledgeTop,

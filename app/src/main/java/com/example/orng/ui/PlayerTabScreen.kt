@@ -94,6 +94,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MicOff
@@ -368,6 +369,7 @@ fun PlayerTabScreen(
     onOpenFullScreenVisualizer: () -> Unit = {},
     onSetAppWideVisualizer: (Boolean) -> Unit = {},
     onSetAppWideVisualizerOpacity: (Float) -> Unit = {},
+    isInPipMode: Boolean = false,
     onShowToast: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
@@ -414,6 +416,7 @@ fun PlayerTabScreen(
 
     var showLyricsSourceDialog by remember { mutableStateOf(false) }
     var showQueueManageOverlay by remember { mutableStateOf(false) }
+    var showCastPickerSheet by remember { mutableStateOf(false) }
     var showTrimmerDialog by remember { mutableStateOf(false) }
     var showBookmarkDialog by remember { mutableStateOf(false) }
     var showVisTunerSheet by remember { mutableStateOf(false) }
@@ -550,16 +553,27 @@ fun PlayerTabScreen(
         isHealingMissingLines = false
     }
 
-    // Radio Auto-Sync + Tap-to-Sync Clock (uses RadioSongPositionDetector live vocal fingerprinting!)
+    // Radio Auto-Sync + Tap-to-Sync Clock (immediately advances on radio song load & snaps to live vocal lock!)
     val playerRadioDetector = remember(track?.id, lyricsEntity?.lrcText) { com.example.orng.lyrics.RadioSongPositionDetector() }
-    var radioAnchorSongMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(0L) }
+    var radioAnchorSongMs by remember(track?.id, lyricsEntity?.lrcText) {
+        mutableLongStateOf(if (isRadioStream && playback.positionMs in 1L..240_000L) playback.positionMs else 1L)
+    }
     var radioAnchorWallMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(System.currentTimeMillis()) }
     var radioAutoSyncOn by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf(isRadioStream && triLineBundle.parsed.isSynced) }
-    var radioDriftMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(220L) }
+    var radioDriftMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(180L) }
     var radioLiveClockMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(0L) }
     var radioLockedByAudio by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf(false) }
 
+    // Live Video Playback Position & Inline Video Lyrics Panel Toggle (view synced lyrics while watching video!)
+    var videoLivePosMs by remember(track?.id) { mutableLongStateOf(playback.positionMs.coerceAtLeast(0L)) }
+    var videoIsLivePlaying by remember(track?.id) { mutableStateOf(false) }
+    var showVideoLyricsPanel by remember(track?.id) { mutableStateOf(true) }
+
     LaunchedEffect(isRadioStream, radioAutoSyncOn, triLineBundle, playback.isPlaying) {
+        if (isRadioStream && triLineBundle.parsed.isSynced && radioAnchorSongMs <= 1L) {
+            radioAnchorSongMs = triLineBundle.parsed.lines.firstOrNull()?.timestampMs?.coerceAtMost(12_000L) ?: 1L
+            radioAnchorWallMs = System.currentTimeMillis()
+        }
         while (isActive && isRadioStream && radioAutoSyncOn && playback.isPlaying) {
             if (triLineBundle.parsed.isSynced) {
                 val lock = playerRadioDetector.feedAndDetect(
@@ -570,18 +584,16 @@ fun PlayerTabScreen(
                 if (lock.isLocked && lock.estimatedSongMs > 0L) {
                     val nowWall = System.currentTimeMillis()
                     val proj = if (radioLockedByAudio) (radioAnchorSongMs + (nowWall - radioAnchorWallMs)) else -1L
-                    if (!radioLockedByAudio || kotlin.math.abs(lock.estimatedSongMs - proj) >= 260L) {
+                    if (!radioLockedByAudio || kotlin.math.abs(lock.estimatedSongMs - proj) >= 240L) {
                         radioLockedByAudio = true
                         radioAnchorSongMs = lock.estimatedSongMs
                         radioAnchorWallMs = nowWall
                     }
                 }
             }
-            if (radioLockedByAudio || radioAnchorSongMs > 0L) {
-                val elapsed = (System.currentTimeMillis() - radioAnchorWallMs).coerceAtLeast(0L)
-                radioLiveClockMs = (radioAnchorSongMs + elapsed + radioDriftMs).coerceAtLeast(0L)
-            }
-            delay(45L)
+            val elapsed = (System.currentTimeMillis() - radioAnchorWallMs).coerceAtLeast(0L)
+            radioLiveClockMs = (radioAnchorSongMs + elapsed + radioDriftMs).coerceAtLeast(0L)
+            delay(40L)
         }
     }
 
@@ -662,7 +674,7 @@ fun PlayerTabScreen(
             )
             playerActiveLinePlan = plan
             playerVocalSnap = snap
-            val singleOff = snap.recommendedGlobalOffsetMs.coerceIn(-380L, 380L)
+            val singleOff = snap.recommendedGlobalOffsetMs.coerceIn(-6_500L, 6_500L)
             if (singleOff != playerAutoVocalOffsetMs) {
                 playerAutoVocalOffsetMs = singleOff
             }
@@ -741,6 +753,44 @@ fun PlayerTabScreen(
         }
     }
     val activeLyricLine = triLineBundle.items.getOrNull(activeLyricIdx)?.line1Original.orEmpty()
+
+    // Keep connected TV / Chromecast Stage synced live with track, chosen stage style & lyrics!
+    LaunchedEffect(track?.id, settings.nowPlayingStageMode, activeLyricLine, playback.isPlaying, mode) {
+        com.example.orng.system.BounzeCastManager.updateStagePayload(
+            context = context,
+            payload = com.example.orng.system.CastStagePayload(
+                trackTitle = track?.title ?: "BOUNZE! TV Stage",
+                trackArtist = track?.artist ?: "Local Hi-Res Audio",
+                stageStyleId = settings.nowPlayingStageMode,
+                activeLyricLine = activeLyricLine,
+                artUri = track?.artUri,
+                isPlaying = playback.isPlaying,
+                isVideoMode = mode == "VIDEO"
+            )
+        )
+    }
+
+    // TRUE VIDEO-ONLY PICTURE-IN-PICTURE: Hide ALL app chrome when in PiP during Video playback!
+    if (isInPipMode && mode == "VIDEO") {
+        val pipVid = track?.uriString?.let { YouTubeMusicService.extractVideoId(it) }
+            ?: track?.id?.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+            AdFreeYouTubeVideoStage(
+                videoId = pipVid,
+                directVideoUrl = if (pipVid.isNullOrBlank()) {
+                    track?.uriString?.takeIf {
+                        it.startsWith("http") && !it.contains("youtube.com/watch") && !it.contains("googlevideo.com")
+                    }
+                } else null,
+                trackTitle = track?.title ?: "BOUNZE Video",
+                trackArtist = track?.artist ?: "BOUNZE",
+                onCloseVideo = { mode = "DECK" },
+                isInPipMode = true,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        return
+    }
     val pomodoroText = String.format(Locale.US, "%02d:%02d", playback.pomodoroRemainingSec / 60, playback.pomodoroRemainingSec % 60)
 
     val visActive = settings.visualizerMode != "OFF" && settings.visualizerOnPlayer
@@ -1131,6 +1181,10 @@ fun PlayerTabScreen(
                                                     onDownloadVideoById(vid)
                                                     onTriggerSlapStamp("SAVING MP4", Color(0xFF7CD4FF))
                                                 },
+                                                onPositionUpdate = { vPos, vPlaying ->
+                                                    videoLivePosMs = vPos
+                                                    videoIsLivePlaying = vPlaying
+                                                },
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .aspectRatio(16f / 10.2f)
@@ -1176,7 +1230,29 @@ fun PlayerTabScreen(
                                                     useMono = true
                                                 )
 
-                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(9.dp))
+                                                            .background(if (showVideoLyricsPanel) Color(0xFFCCFF00) else tokens.palette.surface2)
+                                                            .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                                                            .bouncyClick {
+                                                                showVideoLyricsPanel = !showVideoLyricsPanel
+                                                                if (showVideoLyricsPanel && triLineBundle.items.isEmpty() && track != null) {
+                                                                    onSelectLyricsProviderAndFetch(LyricsProvider.AUTO, track.title, track.artist)
+                                                                }
+                                                            }
+                                                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = if (showVideoLyricsPanel) "LYRICS ON" else "LYRICS",
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                                                            color = if (showVideoLyricsPanel) Color(0xFF111111) else tokens.palette.ink
+                                                        )
+                                                    }
                                                     VideoReactionIconChip(Icons.Rounded.Favorite, Color(0xFFFF6B8B)) {
                                                         fireVideoVectorBurst(Icons.Rounded.Favorite, Color(0xFFFF6B8B))
                                                     }
@@ -1274,6 +1350,97 @@ fun PlayerTabScreen(
                                                             color = tokens.palette.ink
                                                         )
                                                         Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = tokens.palette.ink, modifier = Modifier.size(18.dp))
+                                                    }
+                                                }
+                                            }
+
+                                            // LIVE VIDEO-SYNCED 3-LINE LYRICS PANEL (watch video + follow lyrics simultaneously!)
+                                            if (showVideoLyricsPanel) {
+                                                val videoLyricIdx = remember(triLineBundle, videoLivePosMs, offsetMs) {
+                                                    if (!triLineBundle.parsed.isSynced || triLineBundle.items.isEmpty()) 0
+                                                    else LrcParser.activeLineIndex(
+                                                        parsed = triLineBundle.parsed,
+                                                        positionMs = videoLivePosMs,
+                                                        userOffsetMs = offsetMs,
+                                                        autoOffsetMs = 0L
+                                                    ).coerceAtLeast(0)
+                                                }
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(Color(0xFF12141E))
+                                                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                                                        .padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        OrngPillBadge(
+                                                            text = if (triLineBundle.parsed.isSynced) "LIVE VIDEO SYNC" else "LYRICS",
+                                                            bgColor = Color(0xFFCCFF00),
+                                                            contentColor = Color(0xFF111111),
+                                                            useMono = true
+                                                        )
+                                                        if (triLineBundle.items.isEmpty() && track != null) {
+                                                            Text(
+                                                                text = "FETCH",
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                                color = Color(0xFF7CD4FF),
+                                                                modifier = Modifier.bouncyClick {
+                                                                    onSelectLyricsProviderAndFetch(LyricsProvider.AUTO, track.title, track.artist)
+                                                                }
+                                                            )
+                                                        }
+                                                    }
+                                                    if (triLineBundle.items.isEmpty()) {
+                                                        Text(
+                                                            text = "Tap FETCH to load synced lyrics alongside this music video.",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = Color(0xFFCBD5E1)
+                                                        )
+                                                    } else {
+                                                        val startWindow = (videoLyricIdx - 1).coerceAtLeast(0)
+                                                        val endWindow = (videoLyricIdx + 3).coerceAtMost(triLineBundle.items.lastIndex)
+                                                        for (li in startWindow..endWindow) {
+                                                            val lItem = triLineBundle.items[li]
+                                                            val activeLine = li == videoLyricIdx
+                                                            Column(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .clip(RoundedCornerShape(10.dp))
+                                                                    .background(if (activeLine) Color(0xFFCCFF00) else Color.White.copy(alpha = 0.06f))
+                                                                    .padding(horizontal = 10.dp, vertical = if (activeLine) 9.dp else 6.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = lItem.line1Original,
+                                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                                        fontFamily = tokens.displayFont,
+                                                                        fontWeight = if (activeLine) FontWeight.Black else FontWeight.SemiBold
+                                                                    ),
+                                                                    color = if (activeLine) Color(0xFF111111) else Color.White.copy(alpha = 0.72f)
+                                                                )
+                                                                if (lItem.line2Secondary.isNotBlank()) {
+                                                                    Text(
+                                                                        text = lItem.line2Secondary,
+                                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                                        color = if (activeLine) Color(0xFF282B36) else Color(0xFF7CD4FF)
+                                                                    )
+                                                                }
+                                                                val l3 = lItem.line3Translation.ifBlank { healedTranslations[li].orEmpty() }
+                                                                if (l3.isNotBlank()) {
+                                                                    Text(
+                                                                        text = l3,
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        color = if (activeLine) Color(0xFF1B1E28) else Color(0xFFFF9DE2)
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -3034,6 +3201,15 @@ fun PlayerTabScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val reactiveMood = remember(track?.id, track?.genre, track?.title, track?.bpm, playback.isPlaying, (telemetry.bassEnergy * 5f).toInt()) {
+                                BounzyMusicReactor.resolveMoodForTrack(track, playback.isPlaying, telemetry)
+                            }
+                            BounzeMascotCanvas(
+                                mood = reactiveMood,
+                                accentColor = tokens.palette.accent,
+                                secondaryColor = Color(0xFFFF9DE2),
+                                modifier = Modifier.size(42.dp)
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = track?.title ?: "No Track Loaded",
@@ -3214,10 +3390,7 @@ fun PlayerTabScreen(
                         }
 
                         BrutalMechanicalButton(
-                            onClick = {
-                                sparkleBurstKey++
-                                onTogglePlay()
-                            },
+                            onClick = { onTogglePlay() },
                             containerColor = Color(0xFFCCFF00),
                             borderColor = Color(0xFF111111),
                             shadowOffset = 5.dp,
@@ -3479,6 +3652,17 @@ fun PlayerTabScreen(
         }
     }
 
+    if (showCastPickerSheet) {
+        com.example.orng.system.BounzeCastPickerSheet(
+            track = track,
+            stageStyleId = settings.nowPlayingStageMode,
+            activeLyricLine = activeLyricLine,
+            isPlaying = playback.isPlaying,
+            isVideoMode = mode == "VIDEO",
+            onDismiss = { showCastPickerSheet = false }
+        )
+    }
+
     if (showLyricsSourceDialog) {
         LyricsSourceFullScreen(
             initialTitle = track?.title.orEmpty(),
@@ -3575,11 +3759,11 @@ fun PlayerTabScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PowerampMenuTile(Icons.Rounded.GraphicEq, "Detect", { showTrackMenuSheet = false; onOpenSongDetector() }, Modifier.weight(1f))
                         PowerampMenuTile(Icons.Rounded.AutoAwesome, "Visualizer", { showTrackMenuSheet = false; onOpenFullScreenVisualizer() }, Modifier.weight(1f))
+                        PowerampMenuTile(Icons.Rounded.Cast, "TV Cast", { showTrackMenuSheet = false; showCastPickerSheet = true }, Modifier.weight(1f))
                         PowerampMenuTile(Icons.Rounded.Headphones, "Output", {
                             showTrackMenuSheet = false
                             com.example.orng.system.BounzeAudioOutputHelper.openSystemOutputSwitcher(context)
                         }, Modifier.weight(1f))
-                        PowerampMenuTile(Icons.Rounded.OndemandVideo, "Video", { showTrackMenuSheet = false; mode = "VIDEO" }, Modifier.weight(1f))
                     }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -2284,6 +2284,8 @@ fun AdFreeYouTubeVideoStage(
     onPreviousTrack: (() -> Unit)? = null,
     onNextTrack: (() -> Unit)? = null,
     onTrackEnded: (() -> Unit)? = null,
+    onPositionUpdate: ((Long, Boolean) -> Unit)? = null,
+    isInPipMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
@@ -3060,6 +3062,7 @@ fun AdFreeYouTubeVideoStage(
             if (!isUserScrubbing) {
                 val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
                 positionMs = cur
+                onPositionUpdate?.invoke(cur, exoPlayer.isPlaying)
                 val a = abLoopStartMs
                 val b = abLoopEndMs
                 if (a != null && b != null && b > a + 500L && cur >= b) {
@@ -3070,7 +3073,7 @@ fun AdFreeYouTubeVideoStage(
             bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
             val dur = exoPlayer.duration
             if (dur > 0L) durationMs = dur
-            delay(200L)
+            delay(80L)
         }
     }
 
@@ -3471,8 +3474,9 @@ fun AdFreeYouTubeVideoStage(
                 }
             }
 
+            val inPipNow = isInPipMode || (hostActivity?.isInPictureInPictureMode == true)
             AnimatedVisibility(
-                visible = isHudVisible || audioOnlyMode,
+                visible = !inPipNow && (isHudVisible || audioOnlyMode),
                 enter = fadeIn(tween(150)),
                 exit = fadeOut(tween(200)),
                 modifier = Modifier.fillMaxSize()

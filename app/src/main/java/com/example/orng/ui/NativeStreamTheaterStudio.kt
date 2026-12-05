@@ -171,6 +171,7 @@ fun NativeStreamTheaterOverlay(
     onDownloadVideo: (String) -> Unit,
     onEnterPiP: () -> Unit,
     onClose: () -> Unit,
+    isInPipMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
@@ -224,6 +225,32 @@ fun NativeStreamTheaterOverlay(
             delay(1_900L)
             reactions.remove(burst)
         }
+    }
+
+    // TRUE VIDEO-ONLY PICTURE-IN-PICTURE MODE: Hide all app/theater chrome and fill 100% with video!
+    if (isInPipMode) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        ) {
+            key(activeVid, rawDirectUrl, stageReloadNonce) {
+                AdFreeYouTubeVideoStage(
+                    videoId = activeVid,
+                    directVideoUrl = rawDirectUrl,
+                    trackTitle = displayTitle,
+                    trackArtist = displayArtist,
+                    onCloseVideo = onClose,
+                    onDownloadVideo = onDownloadVideo,
+                    onPreviousTrack = onPreviousStream,
+                    onNextTrack = onNextStream,
+                    onTrackEnded = onNextStream,
+                    isInPipMode = true,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        return
     }
 
     // TRUE FULLSCREEN MODE: Video fills entire screen with top-pinned compact title, screen lock & recovery controls

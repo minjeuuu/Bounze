@@ -12,6 +12,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -965,10 +966,49 @@ object YouTubeCatalogService {
                         trackCountHint = obj.optInt("nb_tracks", 0),
                         releaseType = labelType
                     )
-                    if (recType == "compile") continue // Don't pollute Studio Albums with random compilations
+            // Include Deezer albums, EPs, singles AND deluxe/repackage releases + merge Apple/iTunes discography for 100% completeness!
                     if (recType == "single" || recType == "ep") singles.add(item) else albums.add(item)
                 }
                 nextUrl = root.optString("next").takeIf { it.startsWith("http") }
+            }
+
+            // Secondary iTunes Artist Discography sweep (catches Japanese/Korean mini-albums, repackages & OSTs missing from Deezer!)
+            runCatching {
+                val itunesReq = Request.Builder()
+                    .url("https://itunes.apple.com/search?term=$encoded&entity=album&limit=200")
+                    .header("User-Agent", WEB_REMIX_UA)
+                    .get()
+                    .build()
+                httpClient.newCall(itunesReq).execute().use { r ->
+                    if (!r.isSuccessful) return@use
+                    val arr = JSONObject(r.body?.string().orEmpty()).optJSONArray("results") ?: return@use
+                    val normTarget = normalizeText(artistName)
+                    val existingKeys = (albums + singles).map { normalizeText(it.title) }.toMutableSet()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val aName = normalizeText(o.optString("artistName"))
+                        if (aName != normTarget && !aName.contains(normTarget)) continue
+                        val rawTitle = o.optString("collectionName").trim()
+                        if (rawTitle.isBlank()) continue
+                        val isSingleOrEp = rawTitle.endsWith(" - Single", true) || rawTitle.endsWith(" - EP", true) || o.optInt("trackCount", 0) <= 5
+                        val cleanTitle = rawTitle.replace(Regex("""\s*-\s*(Single|EP)$""", RegexOption.IGNORE_CASE), "").trim()
+                        val key = normalizeText(cleanTitle)
+                        if (key.isBlank() || !existingKeys.add(key)) continue
+                        val year = o.optString("releaseDate").take(4)
+                        val art = o.optString("artworkUrl100").replace("100x100bb", "600x600bb")
+                        val item = YtAlbumItem(
+                            browseId = "it_alb_${o.optLong("collectionId", i.toLong())}",
+                            playlistId = "",
+                            title = cleanTitle,
+                            artist = artistName,
+                            year = year,
+                            thumbnailUrl = art,
+                            trackCountHint = o.optInt("trackCount", 0),
+                            releaseType = if (rawTitle.endsWith(" - EP", true)) "EP" else if (isSingleOrEp) "Single" else "Album"
+                        )
+                        if (isSingleOrEp) singles.add(item) else albums.add(item)
+                    }
+                }
             }
             albums.toList() to singles.toList()
         }.getOrDefault(emptyPair)
@@ -3355,7 +3395,7 @@ private fun CatalogAlbumGridCard(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(142.dp)
+                .aspectRatio(1f)
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color(0xFF14151C))
                 .border(1.5.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
@@ -3364,6 +3404,7 @@ private fun CatalogAlbumGridCard(
             text = album.title,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
             color = tokens.palette.ink,
+            minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
@@ -3405,7 +3446,7 @@ fun CatalogAlbumCard(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(128.dp)
+                .aspectRatio(1f)
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color(0xFF14151C))
                 .border(1.5.dp, tokens.palette.ink, RoundedCornerShape(8.dp))
@@ -3414,6 +3455,7 @@ fun CatalogAlbumCard(
             text = album.title,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
             color = tokens.palette.ink,
+            minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )

@@ -109,6 +109,14 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+enum class ReplayPeriod(val id: String, val label: String, val badge: String) {
+    WEEKLY("weekly", "WEEKLY", "LAST 7 DAYS"),
+    MONTHLY("monthly", "MONTHLY", "LAST 30 DAYS"),
+    QUARTERLY("quarterly", "QUARTERLY", "LAST 90 DAYS"),
+    YEARLY("yearly", "YEARLY", "THIS YEAR"),
+    ALL_TIME("all_time", "ALL TIME", "FULL ARCHIVE")
+}
+
 data class BounzeReplayData(
     val yearLabel: String,
     val totalMinutes: Long,
@@ -124,27 +132,59 @@ data class BounzeReplayData(
     val personaTitle: String,
     val personaTagline: String,
     val detectedSongsCount: Int,
-    val hourlyDistribution: List<Int>
+    val hourlyDistribution: List<Int>,
+    val periodLabel: String = "YEARLY",
+    val periodSubtitle: String = "THIS YEAR",
+    val themeAccentHex: String = "#CCFF00"
 )
 
 object BounzeReplayAnalyzer {
+    fun availableYears(history: List<ListeningEventEntity>): List<Int> {
+        val cal = Calendar.getInstance()
+        val nowYear = cal.get(Calendar.YEAR)
+        val years = history.mapNotNull { ev ->
+            if (ev.timestamp <= 0L) null else {
+                cal.timeInMillis = ev.timestamp
+                cal.get(Calendar.YEAR)
+            }
+        }.toMutableSet()
+        years.add(nowYear)
+        return years.sortedDescending()
+    }
+
     fun buildReplay(
         tracks: List<TrackEntity>,
-        history: List<ListeningEventEntity>
+        history: List<ListeningEventEntity>,
+        period: ReplayPeriod = ReplayPeriod.YEARLY,
+        selectedYear: Int = Calendar.getInstance().get(Calendar.YEAR)
     ): BounzeReplayData {
         val cal = Calendar.getInstance()
-        val currentYear = cal.get(Calendar.YEAR)
-        val year = currentYear.toString()
+        val nowMs = System.currentTimeMillis()
+        val year = when (period) {
+            ReplayPeriod.WEEKLY -> "WEEKLY"
+            ReplayPeriod.MONTHLY -> "MONTHLY"
+            ReplayPeriod.QUARTERLY -> "Q${(cal.get(Calendar.MONTH) / 3) + 1} $selectedYear"
+            ReplayPeriod.YEARLY -> selectedYear.toString()
+            ReplayPeriod.ALL_TIME -> "ALL-TIME"
+        }
         val trackById = tracks.associateBy { it.id }
 
-        val yearHistory = history.filter { ev ->
-            cal.timeInMillis = ev.timestamp
-            cal.get(Calendar.YEAR) == currentYear
-        }.ifEmpty { history }
+        val periodHistory = when (period) {
+            ReplayPeriod.WEEKLY -> history.filter { it.timestamp >= nowMs - 7L * 86_400_000L }
+            ReplayPeriod.MONTHLY -> history.filter { it.timestamp >= nowMs - 30L * 86_400_000L }
+            ReplayPeriod.QUARTERLY -> history.filter { it.timestamp >= nowMs - 90L * 86_400_000L }
+            ReplayPeriod.YEARLY -> history.filter { ev ->
+                cal.timeInMillis = ev.timestamp
+                cal.get(Calendar.YEAR) == selectedYear
+            }
+            ReplayPeriod.ALL_TIME -> history
+        }
+        val useTrackFallbackCounts = period == ReplayPeriod.ALL_TIME ||
+            (period == ReplayPeriod.YEARLY && selectedYear == Calendar.getInstance().get(Calendar.YEAR))
 
         val sessionsByTrack = mutableMapOf<String, Int>()
         val durationMsByTrack = mutableMapOf<String, Long>()
-        val sortedHistory = yearHistory.sortedBy { it.timestamp }
+        val sortedHistory = periodHistory.sortedBy { it.timestamp }
         var lastTrackId: String? = null
         var lastTs = 0L
         sortedHistory.forEach { ev ->
@@ -158,7 +198,9 @@ object BounzeReplayAnalyzer {
         }
 
         val eventTotalMs = sortedHistory.sumOf { it.durationMs.coerceAtLeast(0L) }
-        val playCountTotalMs = tracks.filter { it.playCount > 0 }.sumOf { it.playCount.toLong() * it.durationMs.coerceAtLeast(0L) }
+        val playCountTotalMs = if (useTrackFallbackCounts) {
+            tracks.filter { it.playCount > 0 }.sumOf { it.playCount.toLong() * it.durationMs.coerceAtLeast(0L) }
+        } else 0L
         val totalMs = maxOf(eventTotalMs, playCountTotalMs)
         val totalMinutes = totalMs / 60_000L
 
@@ -166,10 +208,12 @@ object BounzeReplayAnalyzer {
         sessionsByTrack.forEach { (id, spins) ->
             if (spins > 0) playCountsByTrack[id] = spins
         }
-        tracks.forEach { t ->
-            if (t.playCount > 0) {
-                val cur = playCountsByTrack[t.id] ?: 0
-                playCountsByTrack[t.id] = maxOf(cur, t.playCount)
+        if (useTrackFallbackCounts) {
+            tracks.forEach { t ->
+                if (t.playCount > 0) {
+                    val cur = playCountsByTrack[t.id] ?: 0
+                    playCountsByTrack[t.id] = maxOf(cur, t.playCount)
+                }
             }
         }
 
@@ -238,6 +282,15 @@ object BounzeReplayAnalyzer {
             else -> "THE LOYAL ANTHEM KEEPER" to "When a song hits your soul, you keep it on heavy rotation and sing every single syllable."
         }
 
+        // Match Neo-Brutal Replay accent color dynamically to the user's #1 track vibe/palette!
+        val topHex = when ((topTracks.firstOrNull()?.first?.title?.hashCode()?.let { kotlin.math.abs(it) } ?: 0) % 5) {
+            0 -> "#CCFF00"
+            1 -> "#FF9DE2"
+            2 -> "#7CD4FF"
+            3 -> "#FFD84D"
+            else -> "#4BE3B0"
+        }
+
         return BounzeReplayData(
             yearLabel = year,
             totalMinutes = totalMinutes,
@@ -253,7 +306,10 @@ object BounzeReplayAnalyzer {
             personaTitle = personaTitle,
             personaTagline = personaTagline,
             detectedSongsCount = BounzeSongDetector.recentDetections.size,
-            hourlyDistribution = hours.toList()
+            hourlyDistribution = hours.toList(),
+            periodLabel = period.label,
+            periodSubtitle = period.badge,
+            themeAccentHex = topHex
         )
     }
 }
@@ -291,7 +347,15 @@ fun BounzeReplayStoryOverlay(
     val tokens = LocalOrngTokens.current
     val scope = rememberCoroutineScope()
 
-    val data = remember(tracks, history) { BounzeReplayAnalyzer.buildReplay(tracks, history) }
+    val availableYears = remember(history) { BounzeReplayAnalyzer.availableYears(history) }
+    var selectedPeriod by remember { mutableStateOf(ReplayPeriod.YEARLY) }
+    var selectedYear by remember(availableYears) { mutableIntStateOf(availableYears.firstOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)) }
+    val data = remember(tracks, history, selectedPeriod, selectedYear) {
+        BounzeReplayAnalyzer.buildReplay(tracks, history, selectedPeriod, selectedYear)
+    }
+    val trackMatchedAccent = remember(data.themeAccentHex, tokens.palette.accent) {
+        runCatching { Color(android.graphics.Color.parseColor(data.themeAccentHex)) }.getOrDefault(tokens.palette.accent)
+    }
     val artistCoverLookup = remember(tracks) {
         tracks.groupBy { it.artist.trim().lowercase(Locale.US) }
             .mapValues { (_, list) -> list.firstOrNull { !it.artUri.isNullOrBlank() } ?: list.firstOrNull() }
@@ -306,16 +370,16 @@ fun BounzeReplayStoryOverlay(
     var selectedShareLayout by remember { mutableStateOf(ReplayShareLayout.HOLO_CARD) }
     var isExporting by remember { mutableStateOf(false) }
 
-    val slideThemes = remember {
+    val slideThemes = remember(trackMatchedAccent) {
         listOf(
-            WrappedSlideTheme("minutes", "YOUR YEAR IN SOUND", Color(0xFF0B0E17), Color(0xFF141B2D), Color(0xFF090B12), Color(0xFFCCFF00), Color(0xFF7CD4FF)),
+            WrappedSlideTheme("minutes", "YOUR SOUND IN NUMBERS", Color(0xFF0B0E17), Color(0xFF141B2D), Color(0xFF090B12), trackMatchedAccent, Color(0xFF7CD4FF)),
             WrappedSlideTheme("anthem", "YOUR #1 ANTHEM", Color(0xFF280B1C), Color(0xFF5A1134), Color(0xFF150814), Color(0xFFFFD84D), Color(0xFFFF75B5)),
-            WrappedSlideTheme("top_tracks", "YOUR TOP 5 TRACKS", Color(0xFF0B1F19), Color(0xFF123B2F), Color(0xFF091311), Color(0xFFCCFF00), Color(0xFF4BE3B0)),
+            WrappedSlideTheme("top_tracks", "YOUR TOP 5 TRACKS", Color(0xFF0B1F19), Color(0xFF123B2F), Color(0xFF091311), trackMatchedAccent, Color(0xFF4BE3B0)),
             WrappedSlideTheme("top_artists", "YOUR HEADLINERS", Color(0xFF1D0E36), Color(0xFF3E1C6E), Color(0xFF120822), Color(0xFFFF9DE2), Color(0xFFFFD84D)),
             WrappedSlideTheme("aura", "YOUR AUDIO AURA", Color(0xFF0A1A2F), Color(0xFF143A5E), Color(0xFF09111E), Color(0xFF4BE3B0), Color(0xFF7CD4FF)),
             WrappedSlideTheme("persona", "YOUR LISTENING RHYTHM", Color(0xFF2B1609), Color(0xFF5D290D), Color(0xFF160B06), Color(0xFFFFD84D), Color(0xFFFF9F68)),
-            WrappedSlideTheme("radar", "SONG RADAR & VAULT", Color(0xFF081D26), Color(0xFF0E3947), Color(0xFF071117), Color(0xFF7CD4FF), Color(0xFFCCFF00)),
-            WrappedSlideTheme("share", "SHARE YOUR REPLAY", Color(0xFF121024), Color(0xFF28194A), Color(0xFF0C0B16), Color(0xFFFF9DE2), Color(0xFFCCFF00))
+            WrappedSlideTheme("radar", "SONG RADAR & VAULT", Color(0xFF081D26), Color(0xFF0E3947), Color(0xFF071117), Color(0xFF7CD4FF), trackMatchedAccent),
+            WrappedSlideTheme("share", "SAVE & SHARE REPLAY", Color(0xFF121024), Color(0xFF28194A), Color(0xFF0C0B16), Color(0xFFFF9DE2), trackMatchedAccent)
         )
     }
     val totalSlides = slideThemes.size
@@ -607,9 +671,50 @@ fun BounzeReplayStoryOverlay(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                // PERIOD SELECTOR STRIP (Weekly / Monthly / Quarterly / Yearly / All-Time + Year Picker!)
+                if (packState != "STORY_OPEN") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 560.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ReplayPeriod.entries.forEach { p ->
+                            val sel = p == selectedPeriod
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) trackMatchedAccent else Color.White.copy(alpha = 0.12f))
+                                    .border(1.8.dp, if (sel) Color(0xFF111111) else Color.White.copy(alpha = 0.24f), RoundedCornerShape(10.dp))
+                                    .bouncyClick {
+                                        selectedPeriod = p
+                                        if (p == ReplayPeriod.YEARLY && availableYears.size > 1) {
+                                            val curIdx = availableYears.indexOf(selectedYear)
+                                            selectedYear = availableYears[(curIdx + 1) % availableYears.size]
+                                        }
+                                    }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (p == ReplayPeriod.YEARLY) "$selectedYear" else p.label.take(5),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.sp
+                                    ),
+                                    color = if (sel) Color(0xFF111111) else Color.White,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
 
-                // 3. MAIN FULL-BLEED EDITORIAL STAGE
+                Spacer(modifier = Modifier.height(10.dp))
                 Box(
                     modifier = Modifier
                         .weight(1f)

@@ -1947,7 +1947,8 @@ private fun RetroMuseRootApp(
                                 },
                                 onSetAppWideVisualizerOpacity = { op ->
                                     vm.updateSettings { it.copy(appWideVisualizerOpacity = op) }
-                                }
+                                },
+                                isInPipMode = isInPipMode
                             )
                         }
                     }
@@ -2001,7 +2002,8 @@ private fun RetroMuseRootApp(
                                 onClose = {
                                     playClickFeedback()
                                     vm.closeNativeStreamTheater()
-                                }
+                                },
+                                isInPipMode = isInPipMode
                             )
                         }
                     }
@@ -2156,8 +2158,11 @@ private fun RetroMuseRootApp(
                 )
 
                 // Poweramp-style first-time hand-drawn arrow coach marks per screen!
+                // Smart guards: NEVER show Now Playing guide when no track is loaded; point directly to Scan when library is empty!
                 val coachScreenId = when {
-                    isNowPlayingOpen && !isVideoTheaterVisible -> "player"
+                    isNowPlayingOpen && !isVideoTheaterVisible && playback.currentTrack != null -> "player"
+                    isNowPlayingOpen && !isVideoTheaterVisible -> "none"
+                    selectedTab == 0 && tracks.isEmpty() -> "library_empty"
                     selectedTab == 0 -> "library"
                     selectedTab == 1 -> "dsp"
                     selectedTab == 2 -> "search"
@@ -2165,15 +2170,18 @@ private fun RetroMuseRootApp(
                 }
                 val coachSteps = when (coachScreenId) {
                     "player" -> BounzeCoachMarkStore.playerSteps
+                    "library_empty" -> BounzeCoachMarkStore.libraryEmptySteps
                     "library" -> BounzeCoachMarkStore.librarySteps
                     "dsp" -> BounzeCoachMarkStore.dspSteps
                     "search" -> BounzeCoachMarkStore.searchSteps
-                    else -> BounzeCoachMarkStore.exploreSteps
+                    "explore" -> BounzeCoachMarkStore.exploreSteps
+                    else -> emptyList()
                 }
                 BounzeCoachMarkOverlay(
                     screenId = coachScreenId,
                     steps = coachSteps,
-                    enabled = settings.walkthroughCompleted &&
+                    enabled = coachScreenId != "none" &&
+                        settings.walkthroughCompleted &&
                         !showSplash &&
                         !isInPipMode &&
                         !isVideoTheaterVisible &&

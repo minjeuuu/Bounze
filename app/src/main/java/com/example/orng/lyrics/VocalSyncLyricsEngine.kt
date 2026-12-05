@@ -1717,6 +1717,11 @@ class LiveVocalSyncTracker {
     // Compensates for ~155ms AudioTrack output buffer lead so DSP vocal attacks align with AUDIBLE speaker sound!
     private val telemetryDelayQueue = ArrayDeque<Pair<Long, AudioTelemetry>>()
     private val audibleOutputDelayMs = 155L
+    // Tracks sustained vocal onset after silence so bad-timing LRCs (vocal singing BEFORE lyrics by up to ±6.5s!) auto-lock!
+    private var continuousVoiceMs: Long = 0L
+    private var lastPhraseBreakSilenceMs: Long = 0L
+    private var phraseStartPosMs: Long = -1L
+    private var phraseAlignLoggedForStartMs: Long = -1L
 
     fun reset() {
         onsetDetector.reset()
@@ -1751,6 +1756,10 @@ class LiveVocalSyncTracker {
         recentEntryDrifts.clear()
         recentAttackIntervalsMs.clear()
         telemetryDelayQueue.clear()
+        continuousVoiceMs = 0L
+        lastPhraseBreakSilenceMs = 0L
+        phraseStartPosMs = -1L
+        phraseAlignLoggedForStartMs = -1L
     }
 
     fun step(
@@ -1838,21 +1847,64 @@ class LiveVocalSyncTracker {
         val hadRecentMicroDip = microDipDurationMs in 30L..260L
 
         if (isVoiceActive) {
+            if (silenceHoldMs >= 450L) {
+                lastPhraseBreakSilenceMs = silenceHoldMs
+                phraseStartPosMs = smoothPositionMs
+            }
             silenceHoldMs = 0L
+            continuousVoiceMs = (continuousVoiceMs + dtMs).coerceAtMost(8_000L)
             if (features.vocalOnsetFlux < 0.018f && features.agcNormalizedVocal > 0.26f) {
                 sustainHoldMs = (sustainHoldMs + dtMs).coerceAtMost(4_000L)
             } else {
                 sustainHoldMs = 0L
             }
         } else if (isPlaying) {
-            silenceHoldMs = (silenceHoldMs + dtMs).coerceAtMost(5_000L)
+            silenceHoldMs = (silenceHoldMs + dtMs).coerceAtMost(8_000L)
             microDipDurationMs = silenceHoldMs
+            continuousVoiceMs = 0L
             sustainHoldMs = 0L
         }
 
-        // Keep global auto-offset tightly bounded (±380ms max) for synced local/stream LRC so
-        // loud instrumental intros NEVER hijack or shift accurate lyrics by multiple seconds!
-        val totalAutoDriftMs = if (isRadioMode) 0L else calibratedDriftMs.toLong().coerceIn(-380L, 380L)
+        // MULTI-SECOND GLOBAL VOCAL-ONSET ALIGNER:
+        // Fixes local LRCs whose timestamps are 0.5s–6.5s late/early ("vocal going on first before lyrics")!
+        // When real sustained singing enters after a clean pause/intro (>= 520ms) and lasts >= 160ms,
+        // align it with the nearest LRC line start within ±6,500ms!
+        if (voiceSyncEnabled && isPlaying && !isRadioMode && parsedLyrics != null && parsedLyrics.isSynced &&
+            parsedLyrics.lines.isNotEmpty() &&
+            lastPhraseBreakSilenceMs >= 520L &&
+            continuousVoiceMs in 160L..320L &&
+            phraseStartPosMs >= 0L &&
+            phraseStartPosMs != phraseAlignLoggedForStartMs
+        ) {
+            phraseAlignLoggedForStartMs = phraseStartPosMs
+            val currentExpectedPos = phraseStartPosMs + calibratedDriftMs.toLong()
+            val nearestLine = parsedLyrics.lines.minByOrNull { abs(it.timestampMs - currentExpectedPos) }
+            if (nearestLine != null) {
+                // Positive rawLeadMs means LRC timestamp is AFTER real vocal (lyrics are LATE -> shift forward!)
+                val rawLeadMs = (nearestLine.timestampMs - phraseStartPosMs).toFloat()
+                if (abs(rawLeadMs) in 120f..6_500f) {
+                    // Verify this line actually follows a gap (or is the very first line) so we don't snap mid-verse wrongly
+                    val lineIdx = parsedLyrics.lines.indexOf(nearestLine)
+                    val prevLine = parsedLyrics.lines.getOrNull(lineIdx - 1)
+                    val gapBeforeLineMs = if (prevLine == null) 5_000L else (nearestLine.timestampMs - prevLine.timestampMs)
+                    if (lineIdx == 0 || gapBeforeLineMs >= 1_400L) {
+                        recentEntryDrifts.add(rawLeadMs)
+                        val medianDrift = recentEntryDrifts.median()
+                        // Snap fast on first verse entry after intro, then refine gently via median
+                        calibratedDriftMs = if (recentEntryDrifts.size <= 2) {
+                            (calibratedDriftMs * 0.25f + medianDrift * 0.75f).coerceIn(-6_500f, 6_500f)
+                        } else {
+                            val dtDriftSec = if (lastDriftUpdateWallMs == 0L) 1.0f else ((nowWall - lastDriftUpdateWallMs) / 1000f)
+                            lineDriftFilter.update(medianDrift, dtDriftSec).coerceIn(-6_500f, 6_500f)
+                        }
+                        lastDriftUpdateWallMs = nowWall
+                    }
+                }
+            }
+        }
+
+        // Allow up to ±6.5s auto-alignment so mistimed local LRC files lock right onto the singer's voice!
+        val totalAutoDriftMs = if (isRadioMode) 0L else calibratedDriftMs.toLong().coerceIn(-6_500L, 6_500L)
         val confidence = (recentEntryDrifts.size / 4f).coerceIn(0f, 1f)
 
         if (plan == null || plan.syllables.isEmpty()) {
@@ -1917,13 +1969,13 @@ class LiveVocalSyncTracker {
             // 3. Learns gentle ±380ms median entry offset only when voice cleanly enters near line start.
             if (!lineVocalEntered && isVoiceActive) {
                 lineVocalEntered = true
-                if (!isRadioMode && abs(effectivePosMs - plan.startMs) <= 450L) {
+                if (!isRadioMode && abs(effectivePosMs - plan.startMs) <= 650L) {
                     val entryDeltaMs = (plan.startMs - smoothPositionMs).toFloat()
-                    if (abs(entryDeltaMs) <= 420f) {
+                    if (abs(entryDeltaMs) <= 6_500f) {
                         recentEntryDrifts.add(entryDeltaMs)
                         val dtDriftSec = if (lastDriftUpdateWallMs == 0L) 1.0f else ((nowWall - lastDriftUpdateWallMs) / 1000f)
                         lastDriftUpdateWallMs = nowWall
-                        calibratedDriftMs = lineDriftFilter.update(recentEntryDrifts.median(), dtDriftSec).coerceIn(-380f, 380f)
+                        calibratedDriftMs = lineDriftFilter.update(recentEntryDrifts.median(), dtDriftSec).coerceIn(-6_500f, 6_500f)
                     }
                 }
                 lastSyllableAttackWallMs = nowWall

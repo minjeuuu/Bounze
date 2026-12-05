@@ -2019,25 +2019,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleQuickDarkMode() {
         val currentlyDark = activePalette.value.isDark
-        val currentId = settings.value.activeThemeId
-        if (currentlyDark) {
-            if (OrngThemes.byId(currentId).isDark) lastDarkThemeId = currentId
-            val lightCandidate = OrngThemes.byId(lastLightThemeId)
-            val resolvedLightId = if (!lightCandidate.isDark) lightCandidate.id else "acid_lime_brutal"
-            _forceDarkOverride.value = null
-            selectTheme(resolvedLightId)
-            showToast("Switched to Light Mode")
-        } else {
-            if (!OrngThemes.byId(currentId).isDark) lastLightThemeId = currentId
-            val darkCandidate = OrngThemes.byId(lastDarkThemeId)
-            if (darkCandidate.isDark) {
-                _forceDarkOverride.value = null
-                selectTheme(darkCandidate.id)
-            } else {
-                _forceDarkOverride.value = true
-            }
-            showToast("Switched to Dark Mode")
-        }
+        // Toggle ONLY the dark/light polarity override so the user's current theme accent & font pairing NEVER jump unexpectedly!
+        _forceDarkOverride.value = !currentlyDark
+        showToast(if (currentlyDark) "Switched to Light Mode" else "Switched to Dark Mode")
     }
 
     fun cleanDuplicateAndBrokenTracks() {
