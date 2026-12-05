@@ -720,12 +720,12 @@ object OfflineMediaDownloader {
                     }
 
                     if (!savedViaNativeMux) {
-                        val directUrl = bestMuxed?.videoUrl
-                            ?: resolved.videoStreamUrl?.takeIf { !it.contains(".m3u8", ignoreCase = true) }
-                            ?: resolved.audioStreamUrl
-                        val ua = bestMuxed?.userAgent ?: activeUserAgent
+                        // NEVER fall back to an adaptive video-only stream without audio!
+                        val muxedFallback = bestMuxed ?: resolved.videoVariants.firstOrNull { it.isMuxed && !it.isHls }
+                        val directUrl = muxedFallback?.videoUrl
+                        val ua = muxedFallback?.userAgent ?: activeUserAgent
                         if (directUrl.isNullOrBlank()) {
-                            return@withPermit Result.failure(IllegalStateException("No downloadable progressive video stream available"))
+                            return@withPermit Result.failure(IllegalStateException("Video audio-mux failed and no muxed stream was available — tap Retry"))
                         }
                         val tmpFile = File(subDir, "$rawVideoId.$ext.part").also { cleanupFiles.add(it) }
                         downloadFileChunked(

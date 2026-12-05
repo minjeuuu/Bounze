@@ -524,9 +524,12 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     }
 
                     val now = System.currentTimeMillis()
-                    if (now - lastWidgetPushMs > 2500L) {
+                    if (playing && now - lastWidgetPushMs > 3000L) {
                         lastWidgetPushMs = now
-                        pushWidgets()
+                        // Non-blocking background push — NEVER stall the 45ms playback & vocal sync clock!
+                        viewModelScope.launch(Dispatchers.IO) {
+                            runCatching { pushWidgets() }
+                        }
                     }
                 }
             }
@@ -565,6 +568,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             mc.trackSelectionParameters = mc.trackSelectionParameters
                 .buildUpon()
                 .setMaxAudioChannelCount(2)
+                .setExceedAudioConstraintsIfNecessary(true)
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disableVideoTrack)
                 .setPreferredAudioMimeTypes(
                     MimeTypes.AUDIO_AAC,
@@ -2305,7 +2309,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             ) && !initialTranslation.contains("|||"))
 
         val finalTranslation = if (needsAtomicRebuild) {
-            LyricsTranslator.translateLrc(lrcText, targetLang)
+            LyricsTranslator.translateLrc(lrcText, targetLang).ifBlank { initialTranslation }
         } else {
             initialTranslation
         }
@@ -2815,31 +2819,33 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun ensureOnlineLyricsForTrack(track: TrackEntity) {
-        if (!settings.value.autoFetchOnlineLyrics) return
         if (track.id.startsWith("stream_")) return
         viewModelScope.launch {
             val existing = db.lyricsDao().getLyricsForTrack(track.id)
             if (existing != null && existing.lrcText.isNotBlank()) {
                 val targetLang = settings.value.lyricsTranslationTargetLang.ifBlank { "en" }
                 val rule = LyricsTranslator.classifyDisplayRule(existing.lrcText, targetLang)
-                val needsUpgrade = settings.value.lyricsShowTranslation &&
-                    rule in setOf(
-                        LyricDisplayRule.NON_LATIN_TRILINE,
-                        LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE,
-                        LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
-                    ) &&
-                    !existing.translationText.contains("|||")
-                if (needsUpgrade) {
+                val needsTriLineUpgrade = rule in setOf(
+                    LyricDisplayRule.NON_LATIN_TRILINE,
+                    LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE,
+                    LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
+                ) && !existing.translationText.contains("|||")
+                val needsBilingualUpgrade = rule == LyricDisplayRule.LATIN_BILINGUAL && existing.translationText.isBlank()
+                if ((needsTriLineUpgrade || needsBilingualUpgrade) &&
+                    (settings.value.lyricsShowTranslation || settings.value.lyricsShowPronunciation)
+                ) {
                     persistThreeLineLyricsForTrack(
                         trackId = track.id,
                         lrcText = existing.lrcText,
                         isWordSynced = existing.isEnhanced,
                         existingOffsetMs = existing.offsetMs,
+                        initialTranslation = existing.translationText,
                         forceReTranslate = true
                     )
                 }
                 return@launch
             }
+            if (!settings.value.autoFetchOnlineLyrics) return@launch
             val preferred = LyricsProvider.byId(settings.value.preferredLyricsProviderId)
             fetchOnlineLyricsForTrack(track = track, provider = preferred, silent = true)
         }
@@ -3274,13 +3280,13 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    suspend fun pushWidgets() {
+    suspend fun pushWidgets() = withContext(Dispatchers.IO) {
         val pb = _playback.value
         val t = pb.currentTrack
         val lyricsObj = allLyrics.value.firstOrNull { it.trackId == t?.id }
         val parsed: ParsedLyrics? = lyricsObj?.let { LrcParser.parse(it.lrcText, it.translationText) }
         val activeIdx = if (parsed != null) {
-            LrcParser.activeLineIndex(parsed, pb.positionMs + 220L, lyricsObj?.offsetMs ?: 0L)
+            LrcParser.activeLineIndex(parsed, pb.positionMs, lyricsObj?.offsetMs ?: 0L)
         } else {
             -1
         }

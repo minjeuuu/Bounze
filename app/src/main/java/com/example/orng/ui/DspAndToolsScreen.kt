@@ -71,8 +71,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -1147,21 +1150,32 @@ private fun DspPrecisionToneKnob(
     val tokens = LocalOrngTokens.current
     val view = LocalView.current
     val clamped = value.coerceIn(0f, 1f)
-    val latestValue by rememberUpdatedState(clamped)
+    var isSpinning by remember { mutableStateOf(false) }
+    // Instant 120Hz local optimistic drag value (ZERO DataStore latency or snap-back stutter!)
+    var localValue by remember { mutableFloatStateOf(clamped) }
+    LaunchedEffect(clamped, isSpinning) {
+        if (!isSpinning) localValue = clamped
+    }
+    val displayVal = localValue.coerceIn(0f, 1f)
     val latestOnChange by rememberUpdatedState(onValueChange)
     val latestOnReset by rememberUpdatedState(onReset)
     val latestOnInteract by rememberUpdatedState(onInteractionChange)
-    var lastHapticBucket by remember { mutableIntStateOf((clamped * 24f).roundToInt()) }
-    var isSpinning by remember { mutableStateOf(false) }
+    var lastHapticBucket by remember { mutableIntStateOf((displayVal * 24f).roundToInt()) }
+    var lastPushMs by remember { mutableLongStateOf(0L) }
 
-    fun applyValue(next: Float) {
+    fun applyValue(next: Float, forceCommit: Boolean = false) {
         val c = next.coerceIn(0f, 1f)
+        localValue = c
         val bucket = (c * 24f).roundToInt()
         if (bucket != lastHapticBucket) {
             lastHapticBucket = bucket
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
-        latestOnChange(c)
+        val now = System.currentTimeMillis()
+        if (forceCommit || now - lastPushMs >= 50L) {
+            lastPushMs = now
+            latestOnChange(c)
+        }
     }
 
     Column(
@@ -1174,7 +1188,7 @@ private fun DspPrecisionToneKnob(
                 .size(132.dp)
                 .pointerInput(Unit) {
                     var lastTapMs = 0L
-                    val sweepPx = 120.dp.toPx()
+                    val verticalSweepPx = 175.dp.toPx()
                     val touchSlopPx = 3.dp.toPx()
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
@@ -1182,12 +1196,10 @@ private fun DspPrecisionToneKnob(
                         latestOnInteract(true)
                         val cx = size.width * 0.5f
                         val cy = size.height * 0.5f
+                        val outerMinR = size.width * 0.28f
                         val startPos = down.position
                         var prevPos = startPos
-                        var prevAngleDeg = Math.toDegrees(
-                            atan2((startPos.y - cy).toDouble(), (startPos.x - cx).toDouble())
-                        ).toFloat()
-                        var currentVal = latestValue
+                        var currentVal = localValue
                         var moved = false
                         isSpinning = true
 
@@ -1200,35 +1212,42 @@ private fun DspPrecisionToneKnob(
                                 val pos = change.position
                                 val totalMoved = hypot((pos.x - startPos.x).toDouble(), (pos.y - startPos.y).toDouble()).toFloat()
                                 if (!moved && totalMoved < touchSlopPx) continue
-                                moved = true
+                                if (!moved) {
+                                    moved = true
+                                    prevPos = pos
+                                    continue
+                                }
 
                                 val dx = pos.x - prevPos.x
                                 val dy = pos.y - prevPos.y
-                                val curDist = hypot((pos.x - cx).toDouble(), (pos.y - cy).toDouble()).toFloat()
-                                val curAngleDeg = Math.toDegrees(
-                                    atan2((pos.y - cy).toDouble(), (pos.x - cx).toDouble())
-                                ).toFloat()
+                                val rx = pos.x - cx
+                                val ry = pos.y - cy
+                                val dist = hypot(rx.toDouble(), ry.toDouble()).toFloat()
 
-                                // True 360° circular spinning anywhere outside tiny center dot (10% radius)!
-                                val deltaFraction = if (curDist > size.width * 0.10f) {
-                                    var dAngle = curAngleDeg - prevAngleDeg
-                                    if (dAngle > 180f) dAngle -= 360f
-                                    if (dAngle < -180f) dAngle += 360f
-                                    (dAngle / 270f).coerceIn(-0.22f, 0.22f)
+                                // Pro-DAW singularity-free rotary + vertical gesture:
+                                // - Up/Down drag ALWAYS increases/decreases intuitively
+                                // - Tangential circular spin on the outer ring smoothly rotates clockwise/CCW
+                                //   with ZERO atan2 ±180° discontinuity and ZERO center singularity jumps!
+                                val deltaFraction = if (dist > outerMinR && abs(dx) > abs(dy) * 0.85f) {
+                                    // Tangential projection (clockwise = positive): cross(r, d) / dist
+                                    val tangential = (rx * dy - ry * dx) / dist
+                                    (tangential / (size.width * 1.45f)).coerceIn(-0.08f, 0.08f)
                                 } else {
-                                    ((-dy + dx * 0.5f) / sweepPx).coerceIn(-0.18f, 0.18f)
+                                    ((-dy + dx * 0.35f) / verticalSweepPx).coerceIn(-0.08f, 0.08f)
                                 }
 
-                                if (abs(deltaFraction) > 0.0005f) {
+                                if (abs(deltaFraction) > 0.0003f) {
                                     currentVal = (currentVal + deltaFraction).coerceIn(0f, 1f)
-                                    applyValue(currentVal)
+                                    applyValue(currentVal, forceCommit = false)
                                     prevPos = pos
-                                    prevAngleDeg = curAngleDeg
                                 }
                             }
                         } finally {
                             isSpinning = false
                             latestOnInteract(false)
+                            if (moved) {
+                                applyValue(currentVal, forceCommit = true)
+                            }
                         }
 
                         if (!moved) {
@@ -1236,6 +1255,7 @@ private fun DspPrecisionToneKnob(
                             if (nowMs - lastTapMs < 340L) {
                                 lastTapMs = 0L
                                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                localValue = 0f
                                 latestOnReset()
                             } else {
                                 lastTapMs = nowMs
@@ -1258,10 +1278,10 @@ private fun DspPrecisionToneKnob(
                     val p1 = Offset(cx + cos(rad) * (outerR - 4.5f), cy + sin(rad) * (outerR - 4.5f))
                     val p2 = Offset(cx + cos(rad) * (outerR + 5.5f), cy + sin(rad) * (outerR + 5.5f))
                     drawLine(
-                        color = if (f <= clamped) accentColor else tokens.palette.inkMuted.copy(alpha = 0.28f),
+                        color = if (f <= displayVal) accentColor else tokens.palette.inkMuted.copy(alpha = 0.28f),
                         start = p1,
                         end = p2,
-                        strokeWidth = if (f <= clamped) 4.4f else 2.4f,
+                        strokeWidth = if (f <= displayVal) 4.4f else 2.4f,
                         cap = StrokeCap.Round
                     )
                 }
@@ -1282,14 +1302,14 @@ private fun DspPrecisionToneKnob(
                 drawArc(
                     color = accentColor,
                     startAngle = 135f,
-                    sweepAngle = clamped * 270f,
+                    sweepAngle = displayVal * 270f,
                     useCenter = false,
                     topLeft = Offset(cx - knobR * 0.76f, cy - knobR * 0.76f),
                     size = Size(knobR * 1.52f, knobR * 1.52f),
                     style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
                 )
 
-                val needleAng = (135f + clamped * 270f) * (PI.toFloat() / 180f)
+                val needleAng = (135f + displayVal * 270f) * (PI.toFloat() / 180f)
                 val tip = Offset(cx + cos(needleAng) * (knobR * 0.64f), cy + sin(needleAng) * (knobR * 0.64f))
                 drawLine(tokens.palette.ink, Offset(cx, cy), tip, strokeWidth = 3.2.dp.toPx(), cap = StrokeCap.Round)
                 drawCircle(accentColor, radius = 5.5.dp.toPx(), center = tip)
@@ -1317,13 +1337,13 @@ private fun DspPrecisionToneKnob(
                     .clip(RoundedCornerShape(7.dp))
                     .background(tokens.palette.surface2)
                     .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(7.dp))
-                    .bouncyClick { applyValue(clamped - 0.05f) },
+                    .bouncyClick { applyValue(displayVal - 0.05f, forceCommit = true) },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Rounded.Remove, contentDescription = "Decrease $label", tint = tokens.palette.ink, modifier = Modifier.size(15.dp))
             }
             OrngPillBadge(
-                text = "${(clamped * 100).roundToInt()}%",
+                text = "${(displayVal * 100).roundToInt()}%",
                 useMono = true,
                 bgColor = accentColor,
                 contentColor = Color(0xFF111111)
@@ -1334,7 +1354,7 @@ private fun DspPrecisionToneKnob(
                     .clip(RoundedCornerShape(7.dp))
                     .background(tokens.palette.surface2)
                     .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(7.dp))
-                    .bouncyClick { applyValue(clamped + 0.05f) },
+                    .bouncyClick { applyValue(displayVal + 0.05f, forceCommit = true) },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = "Increase $label", tint = tokens.palette.ink, modifier = Modifier.size(15.dp))

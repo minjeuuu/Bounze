@@ -366,14 +366,11 @@ fun BounzeReplayStoryOverlay(
         }
     }
 
-    androidx.compose.ui.window.Dialog(
+    BounzeFullBleedDialog(
         onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+        lightStatusBarIcons = false
     ) {
-        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val statusTop = rememberSafeEdgeTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val activeSpec = cardSpecs[cardIndex.coerceIn(0, totalCards - 1)]
 

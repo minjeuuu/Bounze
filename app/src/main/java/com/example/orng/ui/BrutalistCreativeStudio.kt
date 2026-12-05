@@ -45,6 +45,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,10 +54,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
@@ -422,14 +426,39 @@ fun BrutalistCreativeStudioScreen(
     val tokens = LocalOrngTokens.current
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var activeTool by remember(initialTool) { mutableStateOf(initialTool) }
+    var selectedArtistFilter by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = true) { onDismiss() }
 
-    val topTracks = remember(tracks, listeningEvents) {
-        val counts = listeningEvents.groupingBy { it.trackId }.eachCount()
-        tracks.sortedByDescending { counts[it.id] ?: it.playCount }.take(10)
+    val availableArtists = remember(tracks) {
+        tracks.map { it.artist.trim() }
+            .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
     }
-    val heroTrack = currentTrack ?: topTracks.firstOrNull()
+
+    // Strict artist-scoped tracks: when an artist is chosen, ZERO songs from other artists appear!
+    val scopedTracks = remember(tracks, selectedArtistFilter) {
+        val filter = selectedArtistFilter?.trim()
+        if (filter.isNullOrBlank()) {
+            tracks
+        } else {
+            tracks.filter { it.artist.trim().equals(filter, ignoreCase = true) }
+        }
+    }
+
+    val topTracks = remember(scopedTracks, listeningEvents) {
+        val counts = listeningEvents.groupingBy { it.trackId }.eachCount()
+        scopedTracks.sortedByDescending { counts[it.id] ?: it.playCount }.take(10)
+    }
+    val heroTrack = remember(scopedTracks, currentTrack, topTracks, selectedArtistFilter) {
+        val filter = selectedArtistFilter?.trim()
+        val curMatches = currentTrack != null && (filter.isNullOrBlank() || currentTrack.artist.trim().equals(filter, ignoreCase = true))
+        if (curMatches) currentTrack else topTracks.firstOrNull() ?: scopedTracks.firstOrNull()
+    }
 
     val studioTabs = remember {
         listOf(
@@ -460,6 +489,7 @@ fun BrutalistCreativeStudioScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .coachAnchor("coach_creative_header")
                         .background(activeAccent)
                         .statusBarsPadding()
                 ) {
@@ -551,6 +581,55 @@ fun BrutalistCreativeStudioScreen(
                         }
                     }
                 }
+                // Compact Artist Scope Strip (strictly isolates tracks to the selected artist!)
+                if (availableArtists.isNotEmpty()) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(tokens.palette.surface2)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item {
+                            val allSel = selectedArtistFilter == null
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (allSel) Color(0xFFCCFF00) else tokens.palette.surface)
+                                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                    .clickable { selectedArtistFilter = null }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "ALL ARTISTS (${tracks.size})",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                    color = if (allSel) Color(0xFF111111) else tokens.palette.ink,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        items(availableArtists, key = { it }) { artist ->
+                            val isSel = selectedArtistFilter.equals(artist, ignoreCase = true)
+                            val count = tracks.count { it.artist.trim().equals(artist, ignoreCase = true) }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isSel) Color(0xFFFFD84D) else tokens.palette.surface)
+                                    .border(1.8.dp, if (isSel) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                                    .clickable { selectedArtistFilter = if (isSel) null else artist }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "${artist.uppercase(Locale.US)} ($count)",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                    color = if (isSel) Color(0xFF111111) else tokens.palette.ink,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
                 Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(tokens.palette.borderColor))
 
                 AnimatedContent(
@@ -567,7 +646,7 @@ fun BrutalistCreativeStudioScreen(
                             onShowToast = onShowToast
                         )
                         "OBI" -> VinylObiStudioTab(
-                            tracks = tracks,
+                            tracks = scopedTracks,
                             initialTrack = heroTrack,
                             bottomInset = navBottomInset,
                             onShowToast = onShowToast
@@ -579,31 +658,31 @@ fun BrutalistCreativeStudioScreen(
                             onShowToast = onShowToast
                         )
                         "POLAROID" -> PolaroidZineStudioTab(
-                            tracks = tracks,
+                            tracks = scopedTracks,
                             initialTrack = heroTrack,
                             bottomInset = navBottomInset,
                             onShowToast = onShowToast
                         )
                         "STICKERS" -> StickerBombStudioTab(
-                            tracks = tracks,
+                            tracks = scopedTracks,
                             sampleTrack = heroTrack,
                             bottomInset = navBottomInset,
                             onShowToast = onShowToast
                         )
                         "RISO" -> RisographFilterStudioTab(
-                            tracks = tracks,
+                            tracks = scopedTracks,
                             initialTrack = heroTrack,
                             bottomInset = navBottomInset,
                             onShowToast = onShowToast
                         )
                         "CD_BOOKLET" -> CdBookletStudioTab(
-                            tracks = tracks,
+                            tracks = scopedTracks,
                             initialTrack = heroTrack,
                             bottomInset = navBottomInset,
                             onShowToast = onShowToast
                         )
                         else -> MixtapeSideABBuilderTab(
-                            tracks = tracks,
+                            tracks = scopedTracks,
                             bottomInset = navBottomInset,
                             onSaveMixtape = { name, ids ->
                                 onSaveMixtapePlaylist(name, ids)
@@ -613,6 +692,11 @@ fun BrutalistCreativeStudioScreen(
                     }
                 }
             }
+
+            BounzeCoachMarkOverlay(
+                screenId = "creative_studio",
+                steps = BounzeCoachMarkStore.creativeStudioSteps
+            )
         }
     }
 }
@@ -1234,7 +1318,14 @@ private fun SwissPosterStudioTab(
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("ROTATION INDEX", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = fgCol.copy(alpha = 0.8f))
-                                topTracks.take(5).forEachIndexed { idx, t ->
+                                val artistOnlyTracks = remember(topTracks, heroTrack) {
+                                    val artistKey = heroTrack?.artist?.trim().orEmpty()
+                                    val sameArtist = if (artistKey.isNotBlank()) {
+                                        topTracks.filter { it.artist.trim().equals(artistKey, ignoreCase = true) }
+                                    } else emptyList()
+                                    sameArtist.ifEmpty { listOfNotNull(heroTrack) }
+                                }
+                                artistOnlyTracks.take(5).forEachIndexed { idx, t ->
                                     Text(
                                         text = "${idx + 1}. ${t.title}",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -1984,7 +2075,25 @@ private fun CdBookletStudioTab(
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text("BACK INSERT · TRACKLIST", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFFCCFF00))
                                         Text((selectedTrack?.album?.ifBlank { selectedTrack?.title } ?: "ALBUM").uppercase(Locale.US), style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        tracks.take(7).forEachIndexed { i, t ->
+                                        val backTracklist = remember(tracks, selectedTrack) {
+                                            val sel = selectedTrack
+                                            if (sel == null) tracks.take(7)
+                                            else {
+                                                val alb = sel.album.trim()
+                                                val art = sel.artist.trim()
+                                                val byAlbum = if (alb.isNotBlank() && !alb.equals("Single", ignoreCase = true) && !alb.equals("Device Library", ignoreCase = true)) {
+                                                    tracks.filter {
+                                                        it.album.trim().equals(alb, ignoreCase = true) &&
+                                                            (art.isBlank() || it.artist.trim().equals(art, ignoreCase = true))
+                                                    }
+                                                } else emptyList()
+                                                val byArtist = if (byAlbum.isEmpty() && art.isNotBlank()) {
+                                                    tracks.filter { it.artist.trim().equals(art, ignoreCase = true) }
+                                                } else byAlbum
+                                                byArtist.ifEmpty { listOf(sel) }.take(7)
+                                            }
+                                        }
+                                        backTracklist.forEachIndexed { i, t ->
                                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                 Text("${i + 1}. ${t.title}", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.88f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                                 Text(formatDurationMs(t.durationMs), style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFFFFD84D))
@@ -2245,33 +2354,155 @@ private fun TrackGridPicker(
     onPick: (TrackEntity) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    if (tracks.size <= 1) return
+    if (tracks.isEmpty()) return
+    var coverSearch by remember { mutableStateOf("") }
+    var showAllGrid by remember { mutableStateOf(false) }
+
+    val filtered = remember(tracks, coverSearch, selectedTrack) {
+        val q = coverSearch.trim().lowercase(Locale.US)
+        val base = if (q.isBlank()) {
+            tracks
+        } else {
+            tracks.filter { t ->
+                t.title.lowercase(Locale.US).contains(q) ||
+                    t.artist.lowercase(Locale.US).contains(q) ||
+                    t.album.lowercase(Locale.US).contains(q)
+            }
+        }
+        // Keep active selected track pinned first if it matches the query
+        if (selectedTrack != null && base.any { it.id == selectedTrack.id }) {
+            listOf(selectedTrack) + base.filterNot { it.id == selectedTrack.id }
+        } else {
+            base
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "PICK SOURCE COVER",
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-            color = tokens.palette.inkMuted
-        )
-        tracks.take(8).chunked(4).forEach { row ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "PICK SOURCE COVER (${filtered.size})",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                color = tokens.palette.inkMuted
+            )
+            if (filtered.size > 6) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (showAllGrid) Color(0xFFCCFF00) else tokens.palette.surface2)
+                        .border(1.5.dp, Color(0xFF111111), RoundedCornerShape(7.dp))
+                        .clickable { showAllGrid = !showAllGrid }
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = if (showAllGrid) "COMPACT" else "SHOW ALL",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                        color = if (showAllGrid) Color(0xFF111111) else tokens.palette.ink
+                    )
+                }
+            }
+        }
+
+        // Instant Cover Search Input (Title / Artist / Album)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(tokens.palette.surface)
+                .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Rounded.Search, contentDescription = null, tint = tokens.palette.inkMuted, modifier = Modifier.size(16.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (coverSearch.isEmpty()) {
+                    Text(
+                        text = "Search cover by song, artist, or album…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.palette.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = coverSearch,
+                    onValueChange = { coverSearch = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.labelMedium.copy(color = tokens.palette.ink, fontWeight = FontWeight.Bold),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (coverSearch.isNotEmpty()) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Clear",
+                    tint = tokens.palette.inkMuted,
+                    modifier = Modifier.size(16.dp).clickable { coverSearch = "" }
+                )
+            }
+        }
+
+        val visibleList = if (showAllGrid) filtered.take(36) else filtered.take(6)
+        visibleList.chunked(3).forEach { row ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { t ->
                     val isSel = selectedTrack?.id == t.id
-                    Box(
+                    Column(
                         modifier = Modifier
                             .weight(1f)
-                            .aspectRatio(1f)
                             .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSel) Color(0xFFCCFF00) else tokens.palette.surface)
                             .border(
-                                width = if (isSel) 3.dp else 1.5.dp,
-                                color = if (isSel) Color(0xFFCCFF00) else tokens.palette.borderColor,
+                                width = if (isSel) 2.5.dp else 1.5.dp,
+                                color = if (isSel) Color(0xFF111111) else tokens.palette.borderColor,
                                 shape = RoundedCornerShape(10.dp)
                             )
                             .clickable { onPick(t) }
+                            .padding(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        GenerativeAlbumCover(track = t, size = 80.dp, cornerRadius = 10.dp, modifier = Modifier.fillMaxSize())
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(7.dp))
+                        ) {
+                            GenerativeAlbumCover(track = t, size = 96.dp, cornerRadius = 7.dp, modifier = Modifier.fillMaxSize())
+                            if (isSel) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF111111)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color(0xFFCCFF00), modifier = Modifier.size(13.dp))
+                                }
+                            }
+                        }
+                        Text(
+                            text = t.title,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                            color = if (isSel) Color(0xFF111111) else tokens.palette.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = t.artist,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 8.5.sp),
+                            color = if (isSel) Color(0xFF222222) else tokens.palette.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

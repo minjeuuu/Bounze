@@ -571,14 +571,16 @@ fun ExploreStudioHub(
                             )
                             Text(
                                 text = "STUDIO HUB",
-                                style = MaterialTheme.typography.headlineMedium.copy(
+                                style = MaterialTheme.typography.titleLarge.copy(
                                     fontFamily = tokens.displayFont,
                                     fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.8.sp
+                                    fontSize = 20.sp,
+                                    letterSpacing = 0.4.sp
                                 ),
                                 color = tokens.palette.ink,
                                 maxLines = 1,
-                                modifier = Modifier.weight(1f).bounzeMarquee()
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -693,8 +695,8 @@ fun ExploreStudioHub(
                                 ),
                                 color = Color(0xFF111111),
                                 maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.weight(1f).padding(end = 10.dp).bounzeMarquee()
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 10.dp)
                             )
                             Row(
                                 modifier = Modifier

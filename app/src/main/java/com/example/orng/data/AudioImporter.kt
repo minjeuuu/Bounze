@@ -18,7 +18,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -167,80 +169,124 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         """(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*\d{2}:\d{2}:\d{2}[,.]\d{3}"""
     )
 
+    private val importMutex = Mutex()
+
+    private fun canonicalPathKey(rawPath: String?): String {
+        if (rawPath.isNullOrBlank()) return ""
+        return runCatching { File(rawPath).canonicalPath }.getOrDefault(rawPath)
+            .replace("/sdcard/", "/storage/emulated/0/", ignoreCase = true)
+            .trim()
+            .lowercase(Locale.US)
+    }
+
+    private fun trackFingerprintKey(title: String, artist: String, durationMs: Long): String {
+        val cleanT = title.lowercase(Locale.US).replace(Regex("[^\\p{L}\\p{N}]"), "")
+        val cleanA = artist.lowercase(Locale.US).replace(Regex("[^\\p{L}\\p{N}]"), "")
+        val durBucket = (durationMs.coerceAtLeast(0L) / 2_000L)
+        return "$cleanT|$cleanA|$durBucket"
+    }
+
+    private suspend fun pruneExistingDuplicateTracks() {
+        val all = db.trackDao().getAllTracksOnce().filter { it.isLocalFile }
+        val grouped = all.groupBy { trackFingerprintKey(it.title, it.artist, it.durationMs) }
+        for ((fp, list) in grouped) {
+            if (fp.startsWith("|") || list.size <= 1) continue
+            val sorted = list.sortedWith(
+                compareByDescending<TrackEntity> { it.isFavorite }
+                    .thenByDescending { it.playCount }
+                    .thenByDescending { !it.artUri.isNullOrBlank() }
+                    .thenByDescending { it.uriString.contains("/audio/media/") }
+            )
+            sorted.drop(1).forEach { dup ->
+                runCatching { db.trackDao().deleteTrack(dup.id) }
+            }
+        }
+    }
+
     suspend fun importDocumentUris(
         uris: List<Uri>,
         sourceLabel: String = "Imported Files",
         onProgress: (ImportProgress) -> Unit = {}
     ): Pair<Int, Int> = withContext(Dispatchers.IO) {
-        val existingTracks = db.trackDao().getAllTracksOnce()
-        val existingUris = existingTracks.map { it.uriString }.toHashSet()
-        val lrcMap = mutableMapOf<String, Uri>()
-        val audioCandidates = mutableListOf<Pair<Uri, String>>()
-        val skippedCounter = AtomicInteger(0)
+        importMutex.withLock {
+            val existingTracks = db.trackDao().getAllTracksOnce()
+            val existingUris = existingTracks.map { it.uriString }.toHashSet()
+            val existingFingerprints = existingTracks.map {
+                trackFingerprintKey(it.title, it.artist, it.durationMs)
+            }.toHashSet()
+            val lrcMap = mutableMapOf<String, Uri>()
+            val audioCandidates = mutableListOf<Pair<Uri, String>>()
+            val skippedCounter = AtomicInteger(0)
 
-        uris.forEach { uri ->
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            }
-            val displayName = resolveDisplayName(uri)
-            val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
-            if (SUPPORTED_LYRIC_EXTENSIONS.contains(ext)) {
-                val base = displayName.substringBeforeLast('.').trim()
-                if (base.isNotEmpty()) lrcMap[base] = uri
-            } else if (existingUris.contains(uri.toString()) || TrackSanitizer.isGarbageFilePath(uri.path, displayName)) {
-                skippedCounter.incrementAndGet()
-            } else {
-                audioCandidates.add(uri to displayName)
-            }
-        }
-
-        val processedCounter = AtomicInteger(0)
-        val total = audioCandidates.size.coerceAtLeast(1)
-        val semaphore = Semaphore(4)
-
-        val extractedResults = coroutineScope {
-            audioCandidates.map { (uri, displayName) ->
-                async(Dispatchers.IO) {
-                    semaphore.withPermit {
-                        val cur = processedCounter.incrementAndGet()
-                        onProgress(ImportProgress(cur, total, displayName, skippedCounter.get()))
-                        extractTrackAndEmbeddedLyricsFromUri(uri, displayName, sourceLabel)
-                    }
-                }
-            }.awaitAll()
-        }
-
-        var added = 0
-        val newTracks = mutableListOf<TrackEntity>()
-        extractedResults.forEach { pair ->
-            val track = pair?.first
-            val embeddedLrc = pair?.second
-            if (track != null && !TrackSanitizer.isGarbageTrack(track)) {
-                db.trackDao().upsertTrack(track)
-                newTracks.add(track)
-                added++
-                if (!embeddedLrc.isNullOrBlank()) {
-                    db.lyricsDao().upsertLyrics(
-                        LyricsEntity(
-                            trackId = track.id,
-                            lrcText = embeddedLrc,
-                            isEnhanced = embeddedLrc.contains("<")
-                        )
+            uris.forEach { uri ->
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
                 }
-            } else {
-                skippedCounter.incrementAndGet()
+                val displayName = resolveDisplayName(uri)
+                val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
+                if (SUPPORTED_LYRIC_EXTENSIONS.contains(ext)) {
+                    val base = displayName.substringBeforeLast('.').trim()
+                    if (base.isNotEmpty()) lrcMap[base] = uri
+                } else if (existingUris.contains(uri.toString()) || TrackSanitizer.isGarbageFilePath(uri.path, displayName)) {
+                    skippedCounter.incrementAndGet()
+                } else {
+                    audioCandidates.add(uri to displayName)
+                }
             }
-        }
 
-        ensureShelfItemsForTracks(newTracks)
-        if (lrcMap.isNotEmpty()) {
-            pairLrcUriMapToTracks(lrcMap)
+            val processedCounter = AtomicInteger(0)
+            val total = audioCandidates.size.coerceAtLeast(1)
+            val semaphore = Semaphore(4)
+
+            val extractedResults = coroutineScope {
+                audioCandidates.map { (uri, displayName) ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            val cur = processedCounter.incrementAndGet()
+                            onProgress(ImportProgress(cur, total, displayName, skippedCounter.get()))
+                            extractTrackAndEmbeddedLyricsFromUri(uri, displayName, sourceLabel)
+                        }
+                    }
+                }.awaitAll()
+            }
+
+            var added = 0
+            val newTracks = mutableListOf<TrackEntity>()
+            extractedResults.forEach { pair ->
+                val track = pair?.first
+                val embeddedLrc = pair?.second
+                if (track != null && !TrackSanitizer.isGarbageTrack(track)) {
+                    val fp = trackFingerprintKey(track.title, track.artist, track.durationMs)
+                    if (existingUris.add(track.uriString) && existingFingerprints.add(fp)) {
+                        db.trackDao().upsertTrack(track)
+                        newTracks.add(track)
+                        added++
+                        if (!embeddedLrc.isNullOrBlank()) {
+                            db.lyricsDao().upsertLyrics(
+                                LyricsEntity(
+                                    trackId = track.id,
+                                    lrcText = embeddedLrc,
+                                    isEnhanced = embeddedLrc.contains("<")
+                                )
+                            )
+                        }
+                    } else {
+                        skippedCounter.incrementAndGet()
+                    }
+                } else {
+                    skippedCounter.incrementAndGet()
+                }
+            }
+
+            ensureShelfItemsForTracks(newTracks)
+            if (lrcMap.isNotEmpty()) {
+                pairLrcUriMapToTracks(lrcMap)
+            }
+            added to skippedCounter.get()
         }
-        added to skippedCounter.get()
     }
 
     suspend fun importFolderTree(
@@ -289,11 +335,24 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         preferFilenameIfNoTitle: Boolean = true,
         onProgress: (ImportProgress) -> Unit = {}
     ): Pair<Int, Int> = withContext(Dispatchers.IO) {
-        val existingTracks = db.trackDao().getAllTracksOnce()
-        val existingByUri = existingTracks.associateBy { it.uriString }
-        val existingPaths = existingTracks.mapNotNull { tr ->
-            runCatching { Uri.parse(tr.uriString).path }.getOrNull()
-        }.toHashSet()
+        importMutex.withLock {
+            pruneExistingDuplicateTracks()
+            val existingTracks = db.trackDao().getAllTracksOnce()
+            val existingByUri = existingTracks.associateBy { it.uriString }
+            val existingFingerprints = existingTracks.map {
+                trackFingerprintKey(it.title, it.artist, it.durationMs)
+            }.toHashSet()
+            val seenMediaStoreIds = HashSet<Long>()
+            existingTracks.forEach { tr ->
+                runCatching {
+                    val lastSeg = Uri.parse(tr.uriString).lastPathSegment?.toLongOrNull()
+                    if (lastSeg != null) seenMediaStoreIds.add(lastSeg)
+                }
+            }
+            val existingPaths = existingTracks.mapNotNull { tr ->
+                val raw = runCatching { Uri.parse(tr.uriString).path }.getOrNull()
+                if (raw != null && (raw.startsWith("/storage") || raw.startsWith("/sdcard"))) canonicalPathKey(raw) else null
+            }.toHashSet()
 
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
@@ -335,6 +394,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
+                    seenMediaStoreIds.add(id)
                     val contentUri = ContentUris.withAppendedId(
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                         id
@@ -346,6 +406,8 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                     val durMs = cursor.getLong(durCol)
                     val displayName = cursor.getString(nameCol) ?: "Track"
                     val rawPath = if (dataCol >= 0) cursor.getString(dataCol) else null
+                    val canonPath = canonicalPathKey(rawPath)
+                    if (canonPath.isNotBlank()) seenFilePaths.add(canonPath)
                     val effectiveTitle = if (preferFilenameIfNoTitle && (titleStr.isBlank() || titleStr.equals("Untitled", ignoreCase = true) || titleStr.equals("<unknown>", ignoreCase = true))) {
                         displayName.substringBeforeLast('.').ifBlank { titleStr }
                     } else {
@@ -360,12 +422,14 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                     if (TrackSanitizer.isGarbageFilePath(rawPath, effectiveTitle, durMs)) continue
 
                     if (!rawPath.isNullOrBlank()) {
-                        seenFilePaths.add(rawPath)
                         val audioFile = File(rawPath)
                         findMatchingSiblingLrcFile(audioFile, titleStr, artistStr)?.let { lrcFile ->
                             siblingLrcByTrackUri[uriStr] = lrcFile
                         }
                     }
+
+                    val preFp = trackFingerprintKey(effectiveTitle, artistStr, durMs)
+                    if (existingFingerprints.contains(preFp)) continue
 
                     if (seenUriStrings.add(uriStr)) {
                         val folderLabel = rawPath
@@ -412,11 +476,15 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                     val mime = c.getString(mimeCol) ?: ""
                     if (!SUPPORTED_AUDIO_EXTENSIONS.contains(ext) && !mime.startsWith("audio/")) continue
 
+                    val fileId = c.getLong(idCol)
+                    // Skip any MediaStore row ID already scanned in Pass 1 (prevents audio/media vs file/ duplication!)
+                    if (!seenMediaStoreIds.add(fileId)) continue
+
                     val rawPath = if (dataCol >= 0) c.getString(dataCol) else null
                     if (TrackSanitizer.isGarbageFilePath(rawPath, name)) continue
-                    if (!rawPath.isNullOrBlank() && !seenFilePaths.add(rawPath)) continue
+                    val canonPath = canonicalPathKey(rawPath)
+                    if (canonPath.isNotBlank() && !seenFilePaths.add(canonPath)) continue
 
-                    val fileId = c.getLong(idCol)
                     val docUri = ContentUris.withAppendedId(filesUri, fileId)
                     val uriStr = docUri.toString()
                     if (!seenUriStrings.add(uriStr)) continue
@@ -469,17 +537,22 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             val track = pair?.first
             val embeddedLrc = pair?.second
             if (track != null && !TrackSanitizer.isGarbageTrack(track)) {
-                db.trackDao().upsertTrack(track)
-                newTracks.add(track)
-                added++
-                if (!embeddedLrc.isNullOrBlank()) {
-                    db.lyricsDao().upsertLyrics(
-                        LyricsEntity(
-                            trackId = track.id,
-                            lrcText = embeddedLrc,
-                            isEnhanced = embeddedLrc.contains("<")
+                val fp = trackFingerprintKey(track.title, track.artist, track.durationMs)
+                if (existingFingerprints.add(fp)) {
+                    db.trackDao().upsertTrack(track)
+                    newTracks.add(track)
+                    added++
+                    if (!embeddedLrc.isNullOrBlank()) {
+                        db.lyricsDao().upsertLyrics(
+                            LyricsEntity(
+                                trackId = track.id,
+                                lrcText = embeddedLrc,
+                                isEnhanced = embeddedLrc.contains("<")
+                            )
                         )
-                    )
+                    }
+                } else {
+                    skippedCounter.incrementAndGet()
                 }
             } else {
                 skippedCounter.incrementAndGet()
@@ -513,6 +586,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         }
 
         added to skippedCounter.get()
+        }
     }
 
     private fun findMatchingSiblingLrcFile(

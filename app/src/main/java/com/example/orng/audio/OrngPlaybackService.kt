@@ -1673,8 +1673,8 @@ class OrngPlaybackService : MediaSessionService() {
         if (widgetTickerJob?.isActive == true) return
         widgetTickerJob = serviceScope.launch {
             while (isActive && ::player.isInitialized && player.isPlaying) {
-                delay(4_000L)
-                syncWidgets(isPlaying = true)
+                delay(3_500L)
+                syncWidgets(isPlaying = true, forceProgressTick = true)
             }
         }
     }
@@ -1863,7 +1863,8 @@ class OrngPlaybackService : MediaSessionService() {
     private fun syncWidgets(
         title: String? = null,
         artist: String? = null,
-        isPlaying: Boolean = player.isPlaying
+        isPlaying: Boolean = player.isPlaying,
+        forceProgressTick: Boolean = false
     ) {
         val resolvedTitle = title?.takeIf { it.isNotBlank() }
             ?: liveIcySongTitle?.takeIf { it.isNotBlank() }
@@ -1874,56 +1875,64 @@ class OrngPlaybackService : MediaSessionService() {
             ?: player.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() }
             ?: "Import music to start"
 
-        if (resolvedTitle == lastSyncedTitle && resolvedArtist == lastSyncedArtist && isPlaying == lastSyncedPlaying) {
+        val metadataChanged = resolvedTitle != lastSyncedTitle || resolvedArtist != lastSyncedArtist || isPlaying != lastSyncedPlaying
+        if (!metadataChanged && !forceProgressTick) {
             return
         }
         lastSyncedTitle = resolvedTitle
         lastSyncedArtist = resolvedArtist
         lastSyncedPlaying = isPlaying
 
-        val currentArtEntry = runCatching {
-            if (lockScreenShowArt) resolveNotificationArtworkEntry(player, resolvedTitle, resolvedArtist) else null
-        }.getOrNull()
+        val durMs = player.duration.coerceAtLeast(0L)
+        val posMs = player.currentPosition.coerceAtLeast(0L)
+        val liveProgressFrac = if (durMs > 0L) (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f) else -1f
 
-        runCatching {
-            SmartwatchDisplayBridge.pushPlaybackSync(
-                context = applicationContext,
-                payload = WatchTrackPayload(
-                    trackId = player.currentMediaItem?.mediaId.orEmpty(),
-                    title = resolvedTitle,
-                    artist = resolvedArtist,
-                    album = player.mediaMetadata.albumTitle?.toString().orEmpty(),
-                    durationMs = player.duration.coerceAtLeast(0L),
-                    positionMs = player.currentPosition.coerceAtLeast(0L),
-                    isPlaying = isPlaying,
-                    playbackSpeed = player.playbackParameters.speed,
-                    queueIndex = player.currentMediaItemIndex.coerceAtLeast(0),
-                    queueSize = player.mediaItemCount.coerceAtLeast(1),
-                    isKaraokeActive = karaokeProcessor.getConfig().strength > 0.1f,
-                    isLiveRadio = player.currentMediaItem?.mediaId?.startsWith("stream_") == true,
-                    artworkBitmap = currentArtEntry?.bitmap
-                )
-            )
-        }
-        runCatching {
-            val mediaId = player.currentMediaItem?.mediaId.orEmpty()
-            if (mediaId.isNotBlank() && resolvedTitle != "No track loaded") {
-                BounzeAppShortcutsManager.updateDynamicShortcuts(
+        if (metadataChanged) {
+            val currentArtEntry = runCatching {
+                if (lockScreenShowArt) resolveNotificationArtworkEntry(player, resolvedTitle, resolvedArtist) else null
+            }.getOrNull()
+
+            runCatching {
+                SmartwatchDisplayBridge.pushPlaybackSync(
                     context = applicationContext,
-                    lastTrackId = mediaId,
-                    lastTrackTitle = resolvedTitle,
-                    lastTrackArtist = resolvedArtist,
-                    lastTrackArtwork = currentArtEntry?.bitmap
+                    payload = WatchTrackPayload(
+                        trackId = player.currentMediaItem?.mediaId.orEmpty(),
+                        title = resolvedTitle,
+                        artist = resolvedArtist,
+                        album = player.mediaMetadata.albumTitle?.toString().orEmpty(),
+                        durationMs = durMs,
+                        positionMs = posMs,
+                        isPlaying = isPlaying,
+                        playbackSpeed = player.playbackParameters.speed,
+                        queueIndex = player.currentMediaItemIndex.coerceAtLeast(0),
+                        queueSize = player.mediaItemCount.coerceAtLeast(1),
+                        isKaraokeActive = karaokeProcessor.getConfig().strength > 0.1f,
+                        isLiveRadio = player.currentMediaItem?.mediaId?.startsWith("stream_") == true,
+                        artworkBitmap = currentArtEntry?.bitmap
+                    )
                 )
             }
+            runCatching {
+                val mediaId = player.currentMediaItem?.mediaId.orEmpty()
+                if (mediaId.isNotBlank() && resolvedTitle != "No track loaded") {
+                    BounzeAppShortcutsManager.updateDynamicShortcuts(
+                        context = applicationContext,
+                        lastTrackId = mediaId,
+                        lastTrackTitle = resolvedTitle,
+                        lastTrackArtist = resolvedArtist,
+                        lastTrackArtwork = currentArtEntry?.bitmap
+                    )
+                }
+            }
         }
-        serviceScope.launch {
+        serviceScope.launch(Dispatchers.IO) {
             runCatching {
                 WidgetSyncManager.syncFromService(
                     context = applicationContext,
                     title = resolvedTitle,
                     artist = resolvedArtist,
-                    isPlaying = isPlaying
+                    isPlaying = isPlaying,
+                    progressFrac = liveProgressFrac
                 )
             }
         }

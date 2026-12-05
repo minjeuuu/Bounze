@@ -564,11 +564,20 @@ object WidgetSyncManager {
         val artPath = withContext(Dispatchers.IO) {
             val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             val prevTitle = sp.getString("title", "") ?: ""
+            val prevArtist = sp.getString("artist", "") ?: ""
+            val prevArtKey = sp.getString("artSourceKey", "") ?: ""
             val existing = sp.getString("artPath", "") ?: ""
-            when {
-                !artUri.isNullOrBlank() -> prepareWidgetCoverFile(context, title, artist, artUri)
-                existing.isNotBlank() && File(existing).exists() && prevTitle == title -> existing
-                else -> prepareWidgetCoverFile(context, title, artist, null)
+            val curArtKey = "${title}|${artist}|${artUri.orEmpty()}"
+            // Reuse already-encoded cover art file & memory cache whenever track/art hasn't changed!
+            // Eliminates redundant 640px PNG re-encoding & HTTP fetches every few seconds.
+            if (existing.isNotBlank() && File(existing).exists() &&
+                (curArtKey == prevArtKey || (artUri.isNullOrBlank() && prevTitle == title && prevArtist == artist))
+            ) {
+                existing
+            } else {
+                val prepared = prepareWidgetCoverFile(context, title, artist, artUri)
+                sp.edit().putString("artSourceKey", curArtKey).apply()
+                prepared
             }
         }
         saveBridgeState(
@@ -629,8 +638,15 @@ object WidgetSyncManager {
         }.awaitAll()
     }
 
-    suspend fun syncFromService(context: Context, title: String, artist: String, isPlaying: Boolean) {
+    suspend fun syncFromService(
+        context: Context,
+        title: String,
+        artist: String,
+        isPlaying: Boolean,
+        progressFrac: Float = -1f
+    ) {
         val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val resolvedProgress = if (progressFrac in 0f..1f) progressFrac else sp.getFloat("progress", 0.35f)
         pushAllUpdates(
             context = context,
             title = title,
@@ -646,8 +662,8 @@ object WidgetSyncManager {
             timerRunning = sp.getBoolean("timer_running", false),
             shelfAlbums = (sp.getString("albums", "") ?: "").split("||").filter { it.isNotBlank() },
             themeId = sp.getString("themeId", "acid_lime_brutal") ?: "acid_lime_brutal",
-            artUri = sp.getString("artPath", null),
-            progressFrac = sp.getFloat("progress", 0.35f)
+            artUri = null,
+            progressFrac = resolvedProgress
         )
     }
 }
@@ -678,59 +694,99 @@ class WidgetControlActionCallback : ActionCallback {
         }
         context.sendBroadcast(intent)
 
-        val playbackWidgets = listOf(
-            NowPlayingGlanceWidget(),
-            StudioDeckProGlanceWidget(),
-            IpodClassicGlanceWidget(),
-            IpodMediumGlanceWidget(),
-            VinylRecordGlanceWidget(),
-            CompactVinylGlanceWidget(),
-            CassetteTapeGlanceWidget(),
-            SpectrumBarsGlanceWidget(),
-            Y2kWindowGlanceWidget(),
-            TechTelemetryGlanceWidget(),
-            CandyBentoGlanceWidget(),
-            LyricsGlanceWidget(),
-            LyricPosterGlanceWidget()
-        )
+        // Also send direct MEDIA_BUTTON fallback to OrngPlaybackService so widget Play/Next/Prev
+        // work instantaneously even when the app Activity/ViewModel is closed in the background!
+        val mediaKeyCode = when (cmd) {
+            "TOGGLE_PLAY" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "NEXT" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+            "PREV" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            else -> -1
+        }
+        if (mediaKeyCode != -1) {
+            runCatching {
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+                am?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, mediaKeyCode))
+                am?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, mediaKeyCode))
+            }
+        }
 
+        // Update ONLY pinned widgets across ALL 36 widget classes on Dispatchers.IO (zero wasted work!)
+        val manager = GlanceAppWidgetManager(context)
         coroutineScope {
             when (cmd) {
                 "TOGGLE_PLAY" -> {
-                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                        val mutable = prefs.toMutablePreferences()
-                        mutable[WidgetKeys.IS_PLAYING] = !(prefs[WidgetKeys.IS_PLAYING] ?: false)
-                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                        mutable
-                    }
-                    playbackWidgets.map { w -> async { runCatching { w.updateAll(context) } } }.awaitAll()
+                    val nextPlaying = !(context.getSharedPreferences("orng_widget_bridge", Context.MODE_PRIVATE).getBoolean("isPlaying", false))
+                    context.getSharedPreferences("orng_widget_bridge", Context.MODE_PRIVATE).edit().putBoolean("isPlaying", nextPlaying).apply()
+                    WidgetSyncManager.allWidgets.map { (clazz, widget) ->
+                        async(Dispatchers.IO) {
+                            runCatching {
+                                val ids = manager.getGlanceIds(clazz)
+                                for (id in ids) {
+                                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, id) { prefs ->
+                                        val mutable = prefs.toMutablePreferences()
+                                        mutable[WidgetKeys.IS_PLAYING] = nextPlaying
+                                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                                        mutable
+                                    }
+                                    widget.update(context, id)
+                                }
+                            }
+                        }
+                    }.awaitAll()
                 }
                 "TOGGLE_FAVORITE" -> {
-                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                        val mutable = prefs.toMutablePreferences()
-                        mutable[WidgetKeys.IS_FAVORITE] = !(prefs[WidgetKeys.IS_FAVORITE] ?: false)
-                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                        mutable
-                    }
-                    playbackWidgets.map { w -> async { runCatching { w.updateAll(context) } } }.awaitAll()
+                    WidgetSyncManager.allWidgets.map { (clazz, widget) ->
+                        async(Dispatchers.IO) {
+                            runCatching {
+                                val ids = manager.getGlanceIds(clazz)
+                                for (id in ids) {
+                                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, id) { prefs ->
+                                        val mutable = prefs.toMutablePreferences()
+                                        mutable[WidgetKeys.IS_FAVORITE] = !(prefs[WidgetKeys.IS_FAVORITE] ?: false)
+                                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                                        mutable
+                                    }
+                                    widget.update(context, id)
+                                }
+                            }
+                        }
+                    }.awaitAll()
                 }
                 "SHUFFLE" -> {
-                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                        val mutable = prefs.toMutablePreferences()
-                        mutable[WidgetKeys.SHUFFLE_ON] = !(prefs[WidgetKeys.SHUFFLE_ON] ?: false)
-                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                        mutable
-                    }
-                    playbackWidgets.map { w -> async { runCatching { w.updateAll(context) } } }.awaitAll()
+                    WidgetSyncManager.allWidgets.map { (clazz, widget) ->
+                        async(Dispatchers.IO) {
+                            runCatching {
+                                val ids = manager.getGlanceIds(clazz)
+                                for (id in ids) {
+                                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, id) { prefs ->
+                                        val mutable = prefs.toMutablePreferences()
+                                        mutable[WidgetKeys.SHUFFLE_ON] = !(prefs[WidgetKeys.SHUFFLE_ON] ?: false)
+                                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                                        mutable
+                                    }
+                                    widget.update(context, id)
+                                }
+                            }
+                        }
+                    }.awaitAll()
                 }
                 "PREV", "NEXT", "PLAY_ALBUM" -> {
-                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                        val mutable = prefs.toMutablePreferences()
-                        mutable[WidgetKeys.IS_PLAYING] = true
-                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                        mutable
-                    }
-                    playbackWidgets.map { w -> async { runCatching { w.updateAll(context) } } }.awaitAll()
+                    WidgetSyncManager.allWidgets.map { (clazz, widget) ->
+                        async(Dispatchers.IO) {
+                            runCatching {
+                                val ids = manager.getGlanceIds(clazz)
+                                for (id in ids) {
+                                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, id) { prefs ->
+                                        val mutable = prefs.toMutablePreferences()
+                                        mutable[WidgetKeys.IS_PLAYING] = true
+                                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                                        mutable
+                                    }
+                                    widget.update(context, id)
+                                }
+                            }
+                        }
+                    }.awaitAll()
                 }
                 "TOGGLE_TIMER" -> {
                     updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
@@ -875,11 +931,12 @@ object BounzeWidgetArtRenderer {
         val rawW = launcherSize?.width?.value?.takeIf { it >= 56f } ?: designW
         val rawH = launcherSize?.height?.value?.takeIf { it >= 56f } ?: designH
 
-        // Ultra-crisp QHD/AMOLED pixel budget (520,000 px) for razor-sharp text & borders
-        val maxPxBudget = 520_000f
-        val idealPxPerDp = sqrt(maxPxBudget / (rawW * rawH)).coerceIn(1.85f, 3.25f)
-        val wPx = (rawW * idealPxPerDp).roundToInt().coerceIn(260, 1280)
-        val hPx = (rawH * idealPxPerDp).roundToInt().coerceIn(180, 1280)
+        // Binder-safe HD pixel budget (~210,000 px = ~840 KB ARGB_8888, strictly under Android's 1 MB RemoteViews IPC limit!)
+        // Prevents silent launcher RemoteViews drops & stutter while keeping crisp edges and typography!
+        val maxPxBudget = 210_000f
+        val idealPxPerDp = sqrt(maxPxBudget / (rawW * rawH)).coerceIn(1.35f, 2.35f)
+        val wPx = (rawW * idealPxPerDp).roundToInt().coerceIn(220, 820)
+        val hPx = (rawH * idealPxPerDp).roundToInt().coerceIn(140, 820)
 
         val actualPxPerDp = wPx.toFloat() / rawW
         val unitScale = min(rawW / designW, rawH / designH).coerceIn(0.62f, 1.24f)

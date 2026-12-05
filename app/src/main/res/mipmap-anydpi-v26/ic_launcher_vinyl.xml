@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_bg_vinyl" />
-    <foreground android:drawable="@drawable/ic_bounze_fg_vinyl" />
+    <foreground android:drawable="@drawable/ic_bounze_fg_mascot_star_lime" />
+    <monochrome android:drawable="@drawable/ic_bounze_fg_mascot_mono" />
 </adaptive-icon>

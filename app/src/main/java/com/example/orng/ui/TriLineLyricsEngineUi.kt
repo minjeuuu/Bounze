@@ -103,9 +103,9 @@ import kotlin.math.abs
 
 enum class AudioLatencyPreset(val id: String, val label: String, val leadMs: Long) {
     RAW("raw", "RAW 0ms", 0L),
-    WIRED("wired", "WIRED +40ms", 40L),
+    WIRED("wired", "WIRED 0ms", 0L),
     SPEAKER("speaker", "SPEAKER 0ms", 0L),
-    BLUETOOTH("bluetooth", "BT +260ms", 260L);
+    BLUETOOTH("bluetooth", "BT -220ms", -220L);
 
     fun next(): AudioLatencyPreset {
         val all = entries

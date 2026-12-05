@@ -45,8 +45,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -55,6 +57,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -788,11 +794,22 @@ object BounzeCoachAnchorRegistry {
         }
     }
 
+    fun unregister(id: String) {
+        anchors.remove(id)
+    }
+
     fun get(id: String?): Rect? = if (id.isNullOrBlank()) null else anchors[id]
 }
 
-fun Modifier.coachAnchor(id: String): Modifier = this.onGloballyPositioned { coords ->
-    BounzeCoachAnchorRegistry.register(id, coords.boundsInRoot())
+fun Modifier.coachAnchor(id: String): Modifier = composed {
+    DisposableEffect(id) {
+        onDispose { BounzeCoachAnchorRegistry.unregister(id) }
+    }
+    this.onGloballyPositioned { coords ->
+        if (coords.isAttached) {
+            BounzeCoachAnchorRegistry.register(id, coords.boundsInWindow())
+        }
+    }
 }
 
 enum class CoachArrowDirection {
@@ -814,7 +831,8 @@ data class BounzeCoachStep(
 )
 
 object BounzeCoachMarkStore {
-    private const val PREF_NAME = "bounze_coach_marks_v2"
+    private const val PREF_NAME = "bounze_coach_marks_v3"
+    val globalResetCounter = mutableIntStateOf(0)
 
     fun hasSeen(context: Context, screenId: String): Boolean =
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -832,6 +850,7 @@ object BounzeCoachMarkStore {
             .edit()
             .clear()
             .apply()
+        globalResetCounter.intValue++
     }
 
     val librarySteps = listOf(
@@ -902,7 +921,7 @@ object BounzeCoachMarkStore {
     val exploreSteps = listOf(
         BounzeCoachStep(
             title = "BOUNZE! Replay, Radio & Live TV",
-            description = "Explore your 100% real BOUNZE! Replay story, 160+ World Radio stations, 32+ Live TV networks, Song Detector & 12 Arcade Games!",
+            description = "Explore your 100% real BOUNZE! Replay collector pack, World Radio, Live TV, Song Detector & Music Arcade!",
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "STUDIO HUB",
             anchorId = "coach_explore_header",
@@ -912,8 +931,8 @@ object BounzeCoachMarkStore {
 
     val playerSteps = listOf(
         BounzeCoachStep(
-            title = "30 Interactive Stage Styles",
-            description = "Tap this Stage pill to swap between Spinning Vinyl (stops right where paused!), Dual DJ Deck, Bauhaus Grid, Riso Halftone & Visualizers!",
+            title = "Interactive Stage Styles & Visualizers",
+            description = "Tap this Stage pill to swap between Spinning Vinyl (stops right where paused!), Dual DJ Deck, Bauhaus Grid, Riso Halftone & Poweramp Visualizers!",
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "STAGE",
             anchorId = "coach_player_stage_pill",
@@ -926,6 +945,28 @@ object BounzeCoachMarkStore {
             badge = "SEEKBAR",
             anchorId = "coach_player_seekbar",
             mascotMood = BounzyMood.DANCING_GROOVE
+        )
+    )
+
+    val creativeStudioSteps = listOf(
+        BounzeCoachStep(
+            title = "Artist Filter & Source Cover Picker",
+            description = "Pick an artist chip up top to keep tracks 100% artist-accurate, then search and pick any cover art for Receipts, Obi Strips, Posters & Photocards!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "CREATIVE LAB",
+            anchorId = "coach_creative_header",
+            mascotMood = BounzyMood.EXCITED_JUMP
+        )
+    )
+
+    val settingsSteps = listOf(
+        BounzeCoachStep(
+            title = "Live Studio Controls & App Visualizers",
+            description = "Every toggle here runs live — try App-Wide Visualizers, Full-Face Mascot Icons, DSP Headroom, Shake-to-Shuffle & Gesture Controls!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "SETTINGS",
+            anchorId = "coach_settings_header",
+            mascotMood = BounzyMood.WINK_GUIDE
         )
     )
 }
@@ -950,19 +991,36 @@ fun BounzeCoachMarkOverlay(
     val tokens = LocalOrngTokens.current
     val density = LocalDensity.current
 
-    var visible by remember(screenId, replayNonce) {
-        mutableStateOf(replayNonce > 0 || !BounzeCoachMarkStore.hasSeen(context, screenId))
+    val effectiveNonce = replayNonce + BounzeCoachMarkStore.globalResetCounter.intValue
+    var visible by remember(screenId, effectiveNonce) {
+        mutableStateOf(effectiveNonce > 0 || !BounzeCoachMarkStore.hasSeen(context, screenId))
     }
-    var stepIndex by remember(screenId, replayNonce) { mutableIntStateOf(0) }
+    var settled by remember(screenId, effectiveNonce) { mutableStateOf(false) }
+    var stepIndex by remember(screenId, effectiveNonce) { mutableIntStateOf(0) }
+    var overlayWindowOrigin by remember { mutableStateOf(Offset.Zero) }
+    var measuredCardH by remember { mutableFloatStateOf(with(density) { 196.dp.toPx() }) }
 
-    if (!visible) return
+    LaunchedEffect(screenId, effectiveNonce, visible) {
+        if (visible) {
+            settled = false
+            delay(280L) // Let screen/modal slide-in transitions finish so coordinates are pixel-locked!
+            settled = true
+        }
+    }
+
+    if (!visible || !settled) return
     val step = steps[stepIndex.coerceIn(0, steps.lastIndex)]
     val isLast = stepIndex >= steps.lastIndex
-    val anchorRect = BounzeCoachAnchorRegistry.get(step.anchorId)
+    val rawWindowAnchor = BounzeCoachAnchorRegistry.get(step.anchorId)
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    overlayWindowOrigin = coords.positionInWindow()
+                }
+            }
             .background(Color(0xBC090B12))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -979,39 +1037,65 @@ fun BounzeCoachMarkOverlay(
     ) {
         val rootW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val rootH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val safeTopPx = with(density) { 42.dp.toPx() }
+        val safeBottomPx = with(density) { 36.dp.toPx() }
+        val gapPx = with(density) { 64.dp.toPx() }
+
+        // Convert window-space anchor rect into this overlay's EXACT local canvas space
+        // and discard off-screen/scrolled anchors so arrows NEVER point off-screen!
+        val anchorRect = rawWindowAnchor?.let { r ->
+            val local = Rect(
+                left = r.left - overlayWindowOrigin.x,
+                top = r.top - overlayWindowOrigin.y,
+                right = r.right - overlayWindowOrigin.x,
+                bottom = r.bottom - overlayWindowOrigin.y
+            )
+            if (local.bottom > 8f && local.top < rootH - 8f && local.right > 8f && local.left < rootW - 8f) {
+                local
+            } else null
+        }
+
+        val spaceBelow = if (anchorRect != null) rootH - anchorRect.bottom - safeBottomPx else rootH * 0.5f
+        val spaceAbove = if (anchorRect != null) anchorRect.top - safeTopPx else rootH * 0.5f
         val placeCardBelow = if (anchorRect != null) {
-            anchorRect.center.y < rootH * 0.48f
+            spaceBelow >= spaceAbove
         } else {
             step.arrowDirection in setOf(CoachArrowDirection.UP_LEFT, CoachArrowDirection.UP_RIGHT, CoachArrowDirection.UP_CENTER)
         }
 
-        // Compute ideal card Y position so it NEVER collides with the spotlighted button!
-        val cardApproxH = with(density) { 215.dp.toPx() }
-        val gapPx = with(density) { 74.dp.toPx() }
+        val cardH = measuredCardH.coerceIn(with(density) { 130.dp.toPx() }, rootH * 0.55f)
         val cardTopPx = if (anchorRect != null) {
             if (placeCardBelow) {
-                (anchorRect.bottom + gapPx).coerceIn(rootH * 0.14f, (rootH - cardApproxH - 48f).coerceAtLeast(80f))
+                (anchorRect.bottom + gapPx).coerceIn(
+                    (anchorRect.bottom + with(density) { 28.dp.toPx() }).coerceAtMost(rootH - cardH - safeBottomPx),
+                    (rootH - cardH - safeBottomPx).coerceAtLeast(safeTopPx)
+                )
             } else {
-                (anchorRect.top - gapPx - cardApproxH).coerceIn(80f, (rootH - cardApproxH - 48f).coerceAtLeast(80f))
+                (anchorRect.top - gapPx - cardH).coerceIn(
+                    safeTopPx,
+                    (anchorRect.top - cardH - with(density) { 28.dp.toPx() }).coerceAtLeast(safeTopPx)
+                )
             }
         } else {
-            if (placeCardBelow) rootH * 0.24f else (rootH * 0.56f).coerceAtMost(rootH - cardApproxH - 80f)
+            ((rootH - cardH) * 0.5f).coerceIn(safeTopPx, (rootH - cardH - safeBottomPx).coerceAtLeast(safeTopPx))
         }
 
         // Draw Spotlight Ring around the EXACT real UI target + Exact Hand-Drawn Curved Bezier Arrow!
         Canvas(modifier = Modifier.fillMaxSize()) {
             val lime = Color(0xFFCCFF00)
             val pink = Color(0xFFFF9DE2)
-            val stroke = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val stroke = Stroke(width = 3.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
 
             if (anchorRect != null) {
-                val pad = 7.dp.toPx()
-                val spotTopLeft = Offset((anchorRect.left - pad).coerceAtLeast(4f), (anchorRect.top - pad).coerceAtLeast(4f))
-                val spotSize = Size(
-                    (anchorRect.width + pad * 2f).coerceAtMost(size.width - spotTopLeft.x - 4f),
-                    (anchorRect.height + pad * 2f).coerceAtMost(size.height - spotTopLeft.y - 4f)
+                val pad = 6.dp.toPx()
+                val spotTopLeft = Offset(
+                    (anchorRect.left - pad).coerceIn(3f, size.width - 12f),
+                    (anchorRect.top - pad).coerceIn(3f, size.height - 12f)
                 )
-                // Glowing Neo-Brutal cutout spotlight frame directly over the real target button!
+                val spotSize = Size(
+                    (anchorRect.width + pad * 2f).coerceIn(12f, size.width - spotTopLeft.x - 3f),
+                    (anchorRect.height + pad * 2f).coerceIn(12f, size.height - spotTopLeft.y - 3f)
+                )
                 drawRoundRect(
                     color = lime.copy(alpha = 0.18f),
                     topLeft = spotTopLeft,
@@ -1023,45 +1107,50 @@ fun BounzeCoachMarkOverlay(
                     topLeft = spotTopLeft,
                     size = spotSize,
                     cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
-                    style = Stroke(width = 3.2.dp.toPx())
+                    style = Stroke(width = 3.dp.toPx())
                 )
 
-                // Exact curved hand-drawn arrow from the tooltip card edge to the target button's nearest edge!
-                val startPt = Offset(
-                    x = (size.width * 0.5f + (anchorRect.center.x - size.width * 0.5f) * 0.35f).coerceIn(size.width * 0.2f, size.width * 0.8f),
-                    y = if (placeCardBelow) cardTopPx - 6.dp.toPx() else cardTopPx + cardApproxH + 6.dp.toPx()
-                )
-                val endPt = Offset(
-                    x = anchorRect.center.x.coerceIn(20.dp.toPx(), size.width - 20.dp.toPx()),
-                    y = if (placeCardBelow) (spotTopLeft.y + spotSize.height + 6.dp.toPx()) else (spotTopLeft.y - 6.dp.toPx())
-                )
-                val ctrlX = (startPt.x + endPt.x) * 0.5f + if (endPt.x >= startPt.x) -38.dp.toPx() else 38.dp.toPx()
-                val ctrlY = (startPt.y + endPt.y) * 0.5f
-                val arrowPath = Path().apply {
-                    moveTo(startPt.x, startPt.y)
-                    quadraticTo(ctrlX, ctrlY, endPt.x, endPt.y)
+                val cardBottomPx = cardTopPx + cardH
+                val cardIsActuallyBelow = cardTopPx >= spotTopLeft.y + spotSize.height - 4f
+                val cardIsActuallyAbove = cardBottomPx <= spotTopLeft.y + 4f
+
+                if (cardIsActuallyBelow || cardIsActuallyAbove) {
+                    val startPt = Offset(
+                        x = (size.width * 0.5f + (anchorRect.center.x - size.width * 0.5f) * 0.45f)
+                            .coerceIn(size.width * 0.18f, size.width * 0.82f),
+                        y = if (cardIsActuallyBelow) (cardTopPx - 6.dp.toPx()) else (cardBottomPx + 6.dp.toPx())
+                    )
+                    val endPt = Offset(
+                        x = (spotTopLeft.x + spotSize.width * 0.5f).coerceIn(18.dp.toPx(), size.width - 18.dp.toPx()),
+                        y = if (cardIsActuallyBelow) (spotTopLeft.y + spotSize.height + 6.dp.toPx()) else (spotTopLeft.y - 6.dp.toPx())
+                    )
+                    val ctrlX = (startPt.x + endPt.x) * 0.5f + if (endPt.x >= startPt.x) -30.dp.toPx() else 30.dp.toPx()
+                    val ctrlY = (startPt.y + endPt.y) * 0.5f
+                    val arrowPath = Path().apply {
+                        moveTo(startPt.x, startPt.y)
+                        quadraticTo(ctrlX, ctrlY, endPt.x, endPt.y)
+                    }
+                    drawPath(arrowPath, color = lime, style = stroke)
+
+                    val angle = atan2((endPt.y - ctrlY).toDouble(), (endPt.x - ctrlX).toDouble())
+                    val headLen = 14.dp.toPx()
+                    val spread = Math.toRadians(30.0)
+                    val w1 = Offset(
+                        endPt.x - (cos(angle - spread) * headLen).toFloat(),
+                        endPt.y - (sin(angle - spread) * headLen).toFloat()
+                    )
+                    val w2 = Offset(
+                        endPt.x - (cos(angle + spread) * headLen).toFloat(),
+                        endPt.y - (sin(angle + spread) * headLen).toFloat()
+                    )
+                    drawLine(lime, endPt, w1, strokeWidth = stroke.width, cap = StrokeCap.Round)
+                    drawLine(lime, endPt, w2, strokeWidth = stroke.width, cap = StrokeCap.Round)
+                    drawCircle(pink, radius = 4.8.dp.toPx(), center = startPt)
                 }
-                drawPath(arrowPath, color = lime, style = stroke)
-
-                // Compute exact tangent angle at arrowhead tip so the arrow wings ALWAYS point straight into the target!
-                val angle = atan2((endPt.y - ctrlY).toDouble(), (endPt.x - ctrlX).toDouble())
-                val headLen = 15.dp.toPx()
-                val spread = Math.toRadians(30.0)
-                val w1 = Offset(
-                    endPt.x - (cos(angle - spread) * headLen).toFloat(),
-                    endPt.y - (sin(angle - spread) * headLen).toFloat()
-                )
-                val w2 = Offset(
-                    endPt.x - (cos(angle + spread) * headLen).toFloat(),
-                    endPt.y - (sin(angle + spread) * headLen).toFloat()
-                )
-                drawLine(lime, endPt, w1, strokeWidth = stroke.width, cap = StrokeCap.Round)
-                drawLine(lime, endPt, w2, strokeWidth = stroke.width, cap = StrokeCap.Round)
-                drawCircle(pink, radius = 5.dp.toPx(), center = startPt)
             }
         }
 
-        // Tooltip Card Positioned Cleanly Above or Below the Real Target!
+        // Tooltip Card Positioned Cleanly Above or Below the Real Target (with live measured height!)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1069,7 +1158,14 @@ fun BounzeCoachMarkOverlay(
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.TopCenter
         ) {
-            Box(modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth()
+                    .onSizeChanged { sz ->
+                        if (sz.height > 40) measuredCardH = sz.height.toFloat()
+                    }
+            ) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()

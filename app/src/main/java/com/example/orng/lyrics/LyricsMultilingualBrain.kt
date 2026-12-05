@@ -667,16 +667,14 @@ object LyricsMultilingualBrain {
 
         val foreignTokenRatio = bestForeignTotal.toFloat() / tokens.size.toFloat()
 
-        // Strong unambiguous foreign song (e.g. Tagalog, Spanish, French, Romanized K-Pop/J-Pop)
-        if (bestForeignLang != null && bestForeignDistinct >= 4 && foreignTokenRatio >= 0.14f && foreignTokenRatio >= enTokenRatio * 0.40f) {
+        // Strong unambiguous foreign song (e.g. Tagalog/Taglish, Spanish, French, Romanized K-Pop/J-Pop)
+        if (bestForeignLang != null && bestForeignDistinct >= 3 && foreignTokenRatio >= 0.09f) {
             return bestForeignLang
         }
 
-        // Strong English song — lock to "en" so morphology/Greek/Dutch/Pinyin can NEVER hijack it!
-        if (enTokenRatio >= 0.45f && enLineRatio >= 0.55f && bestForeignDistinct <= 2) {
-            return "en"
-        }
-        if (enTokenRatio >= 0.62f && bestForeignDistinct <= 3) {
+        // Only lock to pure "en" when overwhelmingly English (>= 78% English lines & <= 1 foreign token)
+        // so mixed bilingual / K-Pop / J-Pop / OPM / Latin songs ALWAYS keep their 2-line & 3-line display!
+        if (enTokenRatio >= 0.65f && enLineRatio >= 0.78f && bestForeignDistinct <= 1) {
             return "en"
         }
         return null

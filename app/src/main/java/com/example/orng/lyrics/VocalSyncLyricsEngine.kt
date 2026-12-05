@@ -1137,10 +1137,15 @@ object VocalSyncLyricsEngine {
     ): TimedLyricLinePlan {
         val startMs = line.timestampMs.coerceAtLeast(0L)
         val rawSpan = (nextLineStartMs - startMs).coerceAtLeast(600L)
+        val fullLineEndMs = startMs + rawSpan
         val vocalSpanMs = when {
-            rawSpan > 7_500L -> (rawSpan * 0.72f).toLong().coerceAtLeast(2_000L)
-            rawSpan > 4_500L -> (rawSpan * 0.84f).toLong().coerceAtLeast(1_400L)
-            else -> (rawSpan * 0.93f).toLong().coerceAtLeast(550L)
+            line.words.isNotEmpty() -> {
+                val lastWordTs = line.words.last().timestampMs
+                max(rawSpan, (lastWordTs - startMs) + 450L)
+            }
+            rawSpan > 7_500L -> (rawSpan * 0.78f).toLong().coerceAtLeast(2_200L)
+            rawSpan > 4_500L -> (rawSpan * 0.88f).toLong().coerceAtLeast(1_500L)
+            else -> (rawSpan * 0.96f).toLong().coerceAtLeast(580L)
         }
         val endMs = startMs + vocalSpanMs
 
@@ -1151,9 +1156,11 @@ object VocalSyncLyricsEngine {
             line.words.forEachIndexed { wIdx, lw ->
                 val rawWord = lw.text.trim()
                 if (rawWord.isEmpty()) return@forEachIndexed
-                val wStart = lw.timestampMs.coerceIn(startMs, endMs)
-                val wEnd = (line.words.getOrNull(wIdx + 1)?.timestampMs ?: endMs)
-                    .coerceIn(wStart + 70L, max(endMs, wStart + 70L))
+                // NEVER crush real Enhanced LRC word timestamps against a shrunk endMs!
+                val wStart = lw.timestampMs.coerceIn(startMs, max(fullLineEndMs, lw.timestampMs))
+                val nextWordTs = line.words.getOrNull(wIdx + 1)?.timestampMs
+                val wEnd = (nextWordTs ?: max(fullLineEndMs, wStart + 320L))
+                    .coerceIn(wStart + 70L, max(endMs, wStart + 320L))
                 val trailingSpace = if (lw.text.endsWith(" ") || wIdx < line.words.lastIndex) " " else ""
 
                 val sylTexts = splitWordIntoSyllables(rawWord)

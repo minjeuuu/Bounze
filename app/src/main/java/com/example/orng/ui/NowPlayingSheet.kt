@@ -219,9 +219,13 @@ fun NowPlayingSheet(
                     )
                     AdFreeYouTubeVideoStage(
                         videoId = resolvedVid,
-                        directVideoUrl = track?.uriString?.takeIf {
-                            it.startsWith("http") && !it.contains("youtube.com/watch")
-                        },
+                        directVideoUrl = if (resolvedVid.isNullOrBlank()) {
+                            track?.uriString?.takeIf {
+                                it.startsWith("http") &&
+                                    !it.contains("youtube.com/watch") &&
+                                    !it.contains("googlevideo.com")
+                            }
+                        } else null,
                         trackTitle = track?.title ?: "BOUNZE Video",
                         trackArtist = track?.artist ?: "BOUNZE",
                         onCloseVideo = { isVideoMode = false },

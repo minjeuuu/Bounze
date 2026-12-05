@@ -190,7 +190,7 @@ import kotlin.math.roundToInt
 object ActiveNativePlayerCoordinator {
     private val lock = Any()
     private var activeVideoPlayerRef: WeakReference<ExoPlayer>? = null
-    private var backgroundAudioStopper: (() -> Unit)? = null
+    private val backgroundAudioStoppers = mutableListOf<() -> Unit>()
     private val generationCounter = AtomicLong(0L)
 
     fun nextGeneration(): Long = generationCounter.incrementAndGet()
@@ -199,7 +199,10 @@ object ActiveNativePlayerCoordinator {
 
     fun registerBackgroundAudioStopper(stopper: () -> Unit) {
         synchronized(lock) {
-            backgroundAudioStopper = stopper
+            if (backgroundAudioStoppers.size >= 4) {
+                backgroundAudioStoppers.removeAt(0)
+            }
+            backgroundAudioStoppers.add(stopper)
         }
     }
 
@@ -237,8 +240,8 @@ object ActiveNativePlayerCoordinator {
     }
 
     fun stopBackgroundAudioPlayer() {
-        val stopper = synchronized(lock) { backgroundAudioStopper }
-        runCatching { stopper?.invoke() }
+        val stoppers = synchronized(lock) { backgroundAudioStoppers.toList() }
+        stoppers.forEach { stopper -> runCatching { stopper.invoke() } }
     }
 }
 
@@ -2407,6 +2410,7 @@ fun AdFreeYouTubeVideoStage(
                 .setAllowVideoMixedMimeTypeAdaptiveness(true)
                 .setAllowAudioMixedMimeTypeAdaptiveness(true)
                 .setExceedVideoConstraintsIfNecessary(true)
+                .setExceedAudioConstraintsIfNecessary(true)
                 .build()
         }
     }
@@ -2545,6 +2549,8 @@ fun AdFreeYouTubeVideoStage(
             .setMaxAudioChannelCount(2)
             .setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264, MimeTypes.VIDEO_VP9)
             .setPreferredAudioMimeTypes(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_OPUS, MimeTypes.AUDIO_MPEG)
+            .setExceedVideoConstraintsIfNecessary(true)
+            .setExceedAudioConstraintsIfNecessary(true)
             .build()
 
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -2610,12 +2616,14 @@ fun AdFreeYouTubeVideoStage(
                 !sidecarAudio.isNullOrBlank() && sidecarAudio != chosenVariant.videoUrl &&
                 !chosenVariant.isHls -> {
                 val variantFactory = buildChunkedOkHttpFactory(chosenVariant.userAgent)
-                val videoSource = ProgressiveMediaSource.Factory(variantFactory)
+                val videoSource = DefaultMediaSourceFactory(variantFactory)
                     .setLoadErrorHandlingPolicy(resilientPolicy)
-                    .createMediaSource(MediaItem.fromUri(Uri.parse(chosenVariant.videoUrl)))
-                val audioSource = ProgressiveMediaSource.Factory(variantFactory)
+                    .createMediaSource(buildSmartMediaItem(chosenVariant.videoUrl, forceHls = false))
+                val audioIsHls = sidecarAudio.contains(".m3u8", ignoreCase = true) ||
+                    sidecarAudio.contains("/playlist/index.m3u8", ignoreCase = true)
+                val audioSource = DefaultMediaSourceFactory(variantFactory)
                     .setLoadErrorHandlingPolicy(resilientPolicy)
-                    .createMediaSource(MediaItem.fromUri(Uri.parse(sidecarAudio)))
+                    .createMediaSource(buildSmartMediaItem(sidecarAudio, forceHls = audioIsHls))
                 val merged = MergingMediaSource(
                     /* adjustPeriodTimeOffsets = */ true,
                     /* clipDurations = */ true,
@@ -2843,15 +2851,28 @@ fun AdFreeYouTubeVideoStage(
     }
 
     LaunchedEffect(isReadyState, audioOnlyMode, selectedVariantIndex, streamKey) {
-        if (isReadyState && !audioOnlyMode && localOfflineFile == null && directVideoUrl.isNullOrBlank()) {
-            delay(500L)
+        if (isReadyState && !audioOnlyMode && localOfflineFile == null) {
+            delay(450L)
             if (!isReadyState || audioOnlyMode) return@LaunchedEffect
+            if (!isMuted && exoPlayer.volume < 0.99f) {
+                exoPlayer.volume = 1f
+            }
             val tracks: Tracks = exoPlayer.currentTracks
             val hasSelectedVideo = tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
             val hasSelectedAudio = tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
-            if (hasSelectedVideo && !hasSelectedAudio && silentAudioFixCount < 2) {
+            if (hasSelectedVideo && !hasSelectedAudio && silentAudioFixCount < 3) {
                 silentAudioFixCount += 1
-                val hasSidecar = !resolvedStreams?.audioStreamUrl.isNullOrBlank()
+                // If streams weren't resolved yet (e.g. a video-only directVideoUrl), resolve full streams now!
+                if (resolvedStreams == null && !resolvedVideoId.isNullOrBlank()) {
+                    val fresh = withContext(Dispatchers.IO) {
+                        YouTubeMusicService.resolveStreams(resolvedVideoId!!, forceRefresh = true, requireVideo = true)
+                    }
+                    if (fresh != null) {
+                        resolvedStreams = fresh
+                    }
+                }
+                val hasSidecar = !resolvedStreams?.audioStreamUrl.isNullOrBlank() ||
+                    resolvedStreams?.videoVariants?.any { !it.audioUrl.isNullOrBlank() } == true
                 if (hasSidecar && !forceMergedAudioOverlay) {
                     forceMergedAudioOverlay = true
                     showGestureFeedback("RESTORING AUDIO TRACK...", Icons.Rounded.VolumeUp)

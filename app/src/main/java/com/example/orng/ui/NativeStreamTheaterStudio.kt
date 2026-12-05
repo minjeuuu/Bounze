@@ -186,7 +186,9 @@ fun NativeStreamTheaterOverlay(
 
     val activeItem = session.activeItem
     val activeVid = session.activeVideoId ?: activeItem?.videoId
-    val rawDirectUrl = session.resolvedStreams?.videoStreamUrl
+    // NEVER pass an adaptive video-only YouTube DASH URL as directVideoUrl when videoId is known!
+    // Doing so bypasses MergingMediaSource(video + audio) and causes silent video playback.
+    val rawDirectUrl = if (activeVid.isNullOrBlank()) session.resolvedStreams?.videoStreamUrl else null
     val isHlsStream = remember(rawDirectUrl) {
         rawDirectUrl != null && StreamPlaybackModeController.inferStreamMimeType(rawDirectUrl) != null
     }

@@ -485,8 +485,8 @@ fun PlayerTabScreen(
         }
     }
 
-    LaunchedEffect(track?.id, lyricsEntity?.lrcText, lyricsEntity?.translationText, showTranslation, targetLangCode) {
-        if (!showTranslation || triLineBundle.items.isEmpty()) {
+    LaunchedEffect(track?.id, lyricsEntity?.lrcText, lyricsEntity?.translationText, showTranslation, targetLangCode, lyricsFetchStatus.isLoading) {
+        if (!showTranslation || triLineBundle.items.isEmpty() || lyricsFetchStatus.isLoading) {
             isHealingMissingLines = false
             return@LaunchedEffect
         }
@@ -494,6 +494,9 @@ fun PlayerTabScreen(
             isHealingMissingLines = false
             return@LaunchedEffect
         }
+        // Let batch onTranslateLyrics finish cleanly before healing individual missing lines
+        // (prevents flooding Google Translate into 429 rate-limits!)
+        delay(1_800L)
         val missing = triLineBundle.items.filter { item ->
             item.line1Original.isNotBlank() &&
                 item.line3Translation.isBlank() &&
@@ -506,7 +509,7 @@ fun PlayerTabScreen(
             return@LaunchedEffect
         }
         isHealingMissingLines = true
-        val sem = Semaphore(5)
+        val sem = Semaphore(3)
         val srcHint = triLineBundle.detectedSourceCode.takeIf { !it.equals(targetLangCode, ignoreCase = true) } ?: "auto"
         coroutineScope {
             missing.map { item ->
@@ -522,7 +525,9 @@ fun PlayerTabScreen(
                             tr = LyricsTranslator.translateSingleLine(item.line1Original, "auto", targetLangCode)
                         }
                         if (tr.isNotBlank()) {
-                            healedTranslations[item.index] = tr
+                            withContext(Dispatchers.Main.immediate) {
+                                healedTranslations[item.index] = tr
+                            }
                         }
                     }
                 }
@@ -572,21 +577,38 @@ fun PlayerTabScreen(
     var playerActiveLinePlan by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf<com.example.orng.lyrics.TimedLyricLinePlan?>(null) }
     var playerVocalSnap by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf(com.example.orng.lyrics.LiveVocalSyncSnapshot()) }
     val offsetMs = lyricsEntity?.offsetMs ?: 0L
+    val latestPlaybackPosMs by rememberUpdatedState(playback.positionMs)
+    val latestIsPlaying by rememberUpdatedState(playback.isPlaying)
 
-    LaunchedEffect(track?.id, triLineBundle, isRadioStream, playback.isPlaying, offsetMs, lyricsLatencyPreset) {
+    LaunchedEffect(track?.id, triLineBundle, isRadioStream, offsetMs, lyricsLatencyPreset) {
         if (isRadioStream || !triLineBundle.parsed.isSynced) {
             playerAutoVocalOffsetMs = 0L
             playerActiveLinePlan = null
             playerVocalSnap = com.example.orng.lyrics.LiveVocalSyncSnapshot()
             return@LaunchedEffect
         }
+        var lastAnchorPosMs = latestPlaybackPosMs
+        var lastAnchorWallMs = System.nanoTime() / 1_000_000L
         while (isActive) {
-            val pos = playback.positionMs
-            val basePos = (pos + lyricsLatencyPreset.leadMs + offsetMs).coerceAtLeast(0L)
+            val playingNow = latestIsPlaying
+            val polledPos = latestPlaybackPosMs
+            val nowWallMs = System.nanoTime() / 1_000_000L
+            if (polledPos != lastAnchorPosMs) {
+                lastAnchorPosMs = polledPos
+                lastAnchorWallMs = nowWallMs
+            }
+            // Smooth 60fps micro-interpolated playback clock between 45ms ExoPlayer polls!
+            val smoothPosMs = if (playingNow) {
+                polledPos + (nowWallMs - lastAnchorWallMs).coerceIn(0L, 60L)
+            } else {
+                polledPos
+            }
+            val embeddedOff = triLineBundle.parsed.embeddedOffsetMs
+            val basePos = (smoothPosMs + lyricsLatencyPreset.leadMs + offsetMs + embeddedOff).coerceAtLeast(0L)
             val curIdx = LrcParser.activeLineIndex(
                 parsed = triLineBundle.parsed,
-                positionMs = basePos,
-                userOffsetMs = 0L,
+                positionMs = (smoothPosMs + lyricsLatencyPreset.leadMs).coerceAtLeast(0L),
+                userOffsetMs = offsetMs,
                 autoOffsetMs = playerAutoVocalOffsetMs
             )
             val curLine = triLineBundle.parsed.lines.getOrNull(curIdx)
@@ -596,9 +618,9 @@ fun PlayerTabScreen(
             } else null
             val snap = playerVocalTracker.step(
                 plan = plan,
-                positionMs = basePos,
+                positionMs = (basePos + playerAutoVocalOffsetMs).coerceAtLeast(0L),
                 telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
-                isPlaying = playback.isPlaying,
+                isPlaying = playingNow,
                 voiceSyncEnabled = true,
                 parsedLyrics = triLineBundle.parsed,
                 isRadioMode = false
@@ -609,7 +631,7 @@ fun PlayerTabScreen(
             if (singleOff != playerAutoVocalOffsetMs) {
                 playerAutoVocalOffsetMs = singleOff
             }
-            delay(if (playback.isPlaying) 18L else 90L)
+            delay(if (playingNow) 16L else 85L)
         }
     }
 
@@ -656,7 +678,7 @@ fun PlayerTabScreen(
     val effectiveLyricsPosMs = if (isRadioStream) {
         if (radioAutoSyncOn && (radioLockedByAudio || radioAnchorSongMs > 0L)) radioLiveClockMs else -1L
     } else {
-        (playback.positionMs + lyricsLatencyPreset.leadMs + offsetMs + playerAutoVocalOffsetMs).coerceAtLeast(0L)
+        (playback.positionMs + lyricsLatencyPreset.leadMs + offsetMs + triLineBundle.parsed.embeddedOffsetMs + playerAutoVocalOffsetMs).coerceAtLeast(0L)
     }
 
     val activeLyricIdx = remember(triLineBundle, playback.positionMs, offsetMs, playerAutoVocalOffsetMs, lyricsLatencyPreset, isRadioStream, radioAutoSyncOn, radioLiveClockMs, radioLockedByAudio) {
@@ -1056,9 +1078,13 @@ fun PlayerTabScreen(
                                         Box(modifier = Modifier.fillMaxWidth()) {
                                             AdFreeYouTubeVideoStage(
                                                 videoId = resolvedVid,
-                                                directVideoUrl = track?.uriString?.takeIf {
-                                                    it.startsWith("http") && !it.contains("youtube.com/watch")
-                                                },
+                                                directVideoUrl = if (resolvedVid.isNullOrBlank()) {
+                                                    track?.uriString?.takeIf {
+                                                        it.startsWith("http") &&
+                                                            !it.contains("youtube.com/watch") &&
+                                                            !it.contains("googlevideo.com")
+                                                    }
+                                                } else null,
                                                 trackTitle = track?.title ?: "BOUNZE Video",
                                                 trackArtist = track?.artist ?: "BOUNZE",
                                                 onCloseVideo = { mode = "DECK" },

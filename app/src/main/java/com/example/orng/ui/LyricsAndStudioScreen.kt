@@ -273,9 +273,10 @@ fun LyricsAndStudioScreen(
                 autoOffsetMs = if (voiceSyncEnabled) syncSnapshot.recommendedGlobalOffsetMs else 0L
             )
             val activePlan = linePlans.getOrNull(currentIdx)
+            val syncedPos = (latestPositionMs + offsetMs + parsed.embeddedOffsetMs).coerceAtLeast(0L)
             val snap = vocalTracker.step(
                 plan = activePlan,
-                positionMs = latestPositionMs,
+                positionMs = syncedPos,
                 telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
                 isPlaying = isPlaying,
                 voiceSyncEnabled = voiceSyncEnabled,
@@ -303,9 +304,10 @@ fun LyricsAndStudioScreen(
                     userOffsetMs = latestOffsetMs,
                     autoOffsetMs = if (voiceSyncEnabled) syncSnapshot.recommendedGlobalOffsetMs else 0L
                 )
+                val syncedLivePos = (nowPos + latestOffsetMs + parsed.embeddedOffsetMs + if (voiceSyncEnabled) syncSnapshot.recommendedGlobalOffsetMs else 0L).coerceAtLeast(0L)
                 val snap = vocalTracker.step(
                     plan = linePlans.getOrNull(preIdx),
-                    positionMs = nowPos,
+                    positionMs = syncedLivePos,
                     telemetry = liveAudio,
                     isPlaying = true,
                     voiceSyncEnabled = voiceSyncEnabled,
