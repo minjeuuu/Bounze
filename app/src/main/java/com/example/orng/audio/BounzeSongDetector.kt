@@ -1148,47 +1148,7 @@ object BounzeSongDetector {
         }
 
         if (clip != null) {
-            val wavBytes = encodeMonoPcmToWav(clip.samples, clip.sampleRate)
-            var auddMatch = recognizeViaAudD(wavBytes, auddApiToken)
-            if (auddMatch == null && clip.samples.size >= clip.sampleRate * 3) {
-                // Pass 2: Parallel Peak-Energy Vocal-Bandpass (noise-rejecting) + Humming/Offset engine!
-                val focused = AcousticSignalConditioner.extractHighestEnergyWindow(
-                    samples = clip.samples,
-                    windowSamples = (clip.sampleRate * 4.5f).toInt().coerceAtMost(clip.samples.size)
-                )
-                val vocalCleaned = AcousticSignalConditioner.normalizeRmsAgc(
-                    AcousticSignalConditioner.applyVocalBandpass(
-                        AcousticSignalConditioner.applyPreEmphasis(focused, coeff = 0.94f),
-                        clip.sampleRate
-                    ),
-                    targetRms = 0.22f
-                )
-                val retryWav = encodeMonoPcmToWav(vocalCleaned, clip.sampleRate)
-                val (peakHit, humHit) = coroutineScope {
-                    val d1 = async(Dispatchers.IO) { recognizeViaAudD(retryWav, auddApiToken) }
-                    val d2 = async(Dispatchers.IO) { recognizeViaAudDHumming(retryWav, auddApiToken) }
-                    d1.await() to d2.await()
-                }
-                auddMatch = peakHit ?: humHit
-            }
-            if (auddMatch == null && clip.samples.size >= clip.sampleRate * 4) {
-                // Pass 3: Tail window (skips radio DJ talkover/intro) + Sped-Up / Slowed+Reverb tempo-normalized recovery!
-                val tailStart = (clip.samples.size - clip.sampleRate * 4).coerceAtLeast(0)
-                val tailSlice = clip.samples.copyOfRange(tailStart, clip.samples.size)
-                val slowedRecovery = AcousticSignalConditioner.resampleBySpeedRatio(tailSlice, 0.84f)
-                val spedUpRecovery = AcousticSignalConditioner.resampleBySpeedRatio(tailSlice, 1.18f)
-                val (tailHit, speedHit) = coroutineScope {
-                    val dTail = async(Dispatchers.IO) {
-                        recognizeViaAudD(encodeMonoPcmToWav(tailSlice, clip.sampleRate), auddApiToken)
-                    }
-                    val dSpeed = async(Dispatchers.IO) {
-                        recognizeViaAudD(encodeMonoPcmToWav(slowedRecovery, clip.sampleRate), auddApiToken)
-                            ?: recognizeViaAudD(encodeMonoPcmToWav(spedUpRecovery, clip.sampleRate), auddApiToken)
-                    }
-                    dTail.await() to dSpeed.await()
-                }
-                auddMatch = tailHit ?: speedHit?.copy(matchSource = "Tempo-Normalized Acoustic Match")
-            }
+            val auddMatch = recognizeClipMultiPass(clip, auddApiToken)
             if (auddMatch != null) {
                 recognizedTitle = auddMatch.title
                 recognizedArtist = auddMatch.artist
@@ -1281,6 +1241,57 @@ object BounzeSongDetector {
     }
 
     private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+    private suspend fun recognizeClipMultiPass(
+        clip: PcmAudioClip,
+        auddApiToken: String
+    ): DetectedSongResult? {
+        val wavBytes = encodeMonoPcmToWav(clip.samples, clip.sampleRate)
+        val pass1 = recognizeViaAudD(wavBytes, auddApiToken)
+        if (pass1 != null) return pass1
+
+        if (clip.samples.size >= clip.sampleRate * 3) {
+            val focused = AcousticSignalConditioner.extractHighestEnergyWindow(
+                samples = clip.samples,
+                windowSamples = (clip.sampleRate * 4.5f).toInt().coerceAtMost(clip.samples.size)
+            )
+            val vocalCleaned = AcousticSignalConditioner.normalizeRmsAgc(
+                AcousticSignalConditioner.applyVocalBandpass(
+                    AcousticSignalConditioner.applyPreEmphasis(focused, coeff = 0.94f),
+                    clip.sampleRate
+                ),
+                targetRms = 0.22f
+            )
+            val retryWav = encodeMonoPcmToWav(vocalCleaned, clip.sampleRate)
+            val (peakHit, humHit) = coroutineScope {
+                val d1 = async(Dispatchers.IO) { recognizeViaAudD(retryWav, auddApiToken) }
+                val d2 = async(Dispatchers.IO) { recognizeViaAudDHumming(retryWav, auddApiToken) }
+                d1.await() to d2.await()
+            }
+            if (peakHit != null) return peakHit
+            if (humHit != null) return humHit
+        }
+
+        if (clip.samples.size >= clip.sampleRate * 4) {
+            val tailStart = (clip.samples.size - clip.sampleRate * 4).coerceAtLeast(0)
+            val tailSlice = clip.samples.copyOfRange(tailStart, clip.samples.size)
+            val slowedRecovery = AcousticSignalConditioner.resampleBySpeedRatio(tailSlice, 0.84f)
+            val spedUpRecovery = AcousticSignalConditioner.resampleBySpeedRatio(tailSlice, 1.18f)
+            val (tailHit, speedHit) = coroutineScope {
+                val dTail = async(Dispatchers.IO) {
+                    recognizeViaAudD(encodeMonoPcmToWav(tailSlice, clip.sampleRate), auddApiToken)
+                }
+                val dSpeed = async(Dispatchers.IO) {
+                    recognizeViaAudD(encodeMonoPcmToWav(slowedRecovery, clip.sampleRate), auddApiToken)
+                        ?: recognizeViaAudD(encodeMonoPcmToWav(spedUpRecovery, clip.sampleRate), auddApiToken)
+                }
+                dTail.await() to dSpeed.await()
+            }
+            if (tailHit != null) return tailHit
+            if (speedHit != null) return speedHit.copy(matchSource = "Tempo-Normalized Acoustic Match")
+        }
+        return null
+    }
 
     private fun recognizeViaAudD(wavBytes: ByteArray, apiToken: String): DetectedSongResult? = runCatching {
         val body = MultipartBody.Builder()
