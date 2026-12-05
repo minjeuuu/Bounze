@@ -3277,12 +3277,28 @@ private fun renderLightweightWidgetThumb(
                 }
             }
             c.drawCircle(cx, cy, r, discPaint)
-            c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = 5f })
             if (visualKind == "VINYL") {
-                val grooveP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(70, 255, 255, 255); style = Paint.Style.STROKE; strokeWidth = 1.6f }
-                c.drawCircle(cx, cy, r * 0.78f, grooveP)
-                c.drawCircle(cx, cy, r * 0.62f, grooveP)
+                // Authentic 180g vinyl glossy specular reflection sheen + micro-grooves (ZERO DJ dots!)
+                val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = SweepGradient(
+                        cx, cy,
+                        intArrayOf(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.argb(58, 255, 255, 255),
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.argb(40, 255, 245, 214),
+                            android.graphics.Color.TRANSPARENT
+                        ),
+                        null
+                    )
+                }
+                c.drawCircle(cx, cy, r * 0.96f, sheenPaint)
+                val grooveP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(66, 255, 255, 255); style = Paint.Style.STROKE; strokeWidth = 1.4f }
+                c.drawCircle(cx, cy, r * 0.86f, grooveP)
+                c.drawCircle(cx, cy, r * 0.74f, grooveP)
+                c.drawCircle(cx, cy, r * 0.60f, grooveP)
             }
+            c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = 5f })
             // Center album art label
             val lblR = r * 0.44f
             if (cover != null && !cover.isRecycled) {
@@ -3314,6 +3330,12 @@ private fun renderLightweightWidgetThumb(
             c.drawRoundRect(RectF(body.right - 4f, cy - 14f, body.right + 12f, cy + 14f), 7f, 7f, stroke)
             c.drawCircle(cx - 13f, cy - 4f, 5.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
             c.drawCircle(cx + 13f, cy - 4f, 5.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
+            c.drawCircle(cx - 14.5f, cy - 5.5f, 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
+            c.drawCircle(cx + 11.5f, cy - 5.5f, 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
+            // Rosy cartoon blush cheeks
+            val blush = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(140, 255, 77, 158) }
+            c.drawOval(RectF(cx - 26f, cy + 1f, cx - 15f, cy + 8f), blush)
+            c.drawOval(RectF(cx + 15f, cy + 1f, cx + 26f, cy + 8f), blush)
             c.drawArc(RectF(cx - 12f, cy + 2f, cx + 12f, cy + 18f), 15f, 150f, false, stroke)
         }
         "CASSETTE" -> {
@@ -3385,6 +3407,7 @@ private fun StudioSyncedGlanceBody(
     val playAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))
     val nextAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT"))
     val favAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_FAVORITE"))
+    val shuffleAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "SHUFFLE"))
     val timerAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_TIMER"))
     val resetTimerAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "RESET_TIMER"))
     val openApp = actionStartActivity<MainActivity>()
@@ -3775,20 +3798,61 @@ private fun StudioSyncedGlanceBody(
                             }
                         }
 
-                        Spacer(GlanceModifier.height(6.dp))
+                        val liveLyric = sanitizeWidgetLyric(state.lyricCurrent)
+                        if (liveLyric.isNotBlank()) {
+                            Spacer(GlanceModifier.height(4.dp))
+                            Box(
+                                modifier = GlanceModifier
+                                    .fillMaxWidth()
+                                    .background(ColorProvider(spec.innerPanelBg))
+                                    .cornerRadius(7.dp)
+                                    .clickable(openApp)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "♪ $liveLyric",
+                                    style = TextStyle(
+                                        color = ColorProvider(spec.primaryText),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                        }
 
-                        // Native Smooth Progress Bar + Tactile Mechanical Transport Row
+                        Spacer(GlanceModifier.height(5.dp))
+
+                        // Native Smooth Progress Bar + Tactile Mechanical Transport Row (with Shuffle!)
                         LinearProgressIndicator(
                             progress = state.progressFrac.coerceIn(0.02f, 1f),
                             modifier = GlanceModifier.fillMaxWidth().height(6.dp).cornerRadius(3.dp),
                             color = ColorProvider(spec.accentBg),
                             backgroundColor = ColorProvider(spec.innerPanelBg)
                         )
-                        Spacer(GlanceModifier.height(7.dp))
+                        Spacer(GlanceModifier.height(6.dp))
                         Row(
                             modifier = GlanceModifier.fillMaxWidth(),
                             verticalAlignment = Alignment.Vertical.CenterVertically
                         ) {
+                            Box(
+                                modifier = GlanceModifier
+                                    .size(34.dp)
+                                    .background(ColorProvider(if (state.shuffleOn) spec.accentBg else spec.innerPanelBg))
+                                    .cornerRadius(10.dp)
+                                    .clickable(shuffleAction),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "⇄",
+                                    style = TextStyle(
+                                        color = ColorProvider(if (state.shuffleOn) spec.accentInk else spec.primaryText),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                            Spacer(GlanceModifier.width(6.dp))
                             Box(
                                 modifier = GlanceModifier
                                     .defaultWeight()
@@ -3800,7 +3864,7 @@ private fun StudioSyncedGlanceBody(
                             ) {
                                 Text("⏮", style = TextStyle(color = ColorProvider(spec.primaryText), fontSize = 13.sp, fontWeight = FontWeight.Bold))
                             }
-                            Spacer(GlanceModifier.width(8.dp))
+                            Spacer(GlanceModifier.width(6.dp))
                             Box(
                                 modifier = GlanceModifier
                                     .defaultWeight()
@@ -3816,7 +3880,7 @@ private fun StudioSyncedGlanceBody(
                                     maxLines = 1
                                 )
                             }
-                            Spacer(GlanceModifier.width(8.dp))
+                            Spacer(GlanceModifier.width(6.dp))
                             Box(
                                 modifier = GlanceModifier
                                     .defaultWeight()

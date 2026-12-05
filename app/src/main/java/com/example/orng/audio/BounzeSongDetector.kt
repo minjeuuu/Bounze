@@ -158,7 +158,50 @@ object AcousticSignalConditioner {
         for (s in samples) sum += s
         val mean = (sum / samples.size).toFloat()
         if (abs(mean) < 1e-5f) return samples
-        return FloatArray(samples.size) { i -> (samples[i] - mean).coerceIn(-1f, 1f) }
+        return FloatArray(samples.size) { samples[it] - mean }
+    }
+
+    /**
+     * Room-noise rejecting vocal & melodic bandpass (260 Hz – 3,800 Hz):
+     * Suppresses AC hum, crowd rumble, and phone mic hiss so melody & vocals cut cleanly through noisy environments.
+     */
+    fun applyVocalBandpass(samples: FloatArray, sampleRate: Int): FloatArray {
+        if (samples.size < 4 || sampleRate <= 0) return samples
+        val hpRc = 1.0 / (2.0 * PI * 260.0)
+        val dt = 1.0 / sampleRate.toDouble()
+        val hpAlpha = (hpRc / (hpRc + dt)).toFloat()
+        val lpRc = 1.0 / (2.0 * PI * 3800.0)
+        val lpAlpha = (dt / (lpRc + dt)).toFloat()
+
+        val out = FloatArray(samples.size)
+        var prevIn = samples[0]
+        var hpY = 0f
+        var lpY = 0f
+        for (i in samples.indices) {
+            val x = samples[i]
+            hpY = hpAlpha * (hpY + x - prevIn)
+            prevIn = x
+            lpY += lpAlpha * (hpY - lpY)
+            out[i] = lpY
+        }
+        return out
+    }
+
+    /**
+     * Linear speed-ratio resampler to recover TikTok Sped-Up (ratio ~0.84) or Slowed+Reverb (ratio ~1.18) audio!
+     */
+    fun resampleBySpeedRatio(samples: FloatArray, speedRatio: Float): FloatArray {
+        if (samples.size < 8 || abs(speedRatio - 1.0f) < 0.02f) return samples
+        val outLen = (samples.size / speedRatio).toInt().coerceIn(8, samples.size * 2)
+        val out = FloatArray(outLen)
+        val maxIdx = samples.size - 1
+        for (i in 0 until outLen) {
+            val pos = i * speedRatio
+            val idx = pos.toInt().coerceIn(0, maxIdx - 1)
+            val frac = pos - idx
+            out[i] = samples[idx] * (1f - frac) + samples[idx + 1] * frac
+        }
+        return out
     }
 
     fun applyHighPassRumbleFilter(samples: FloatArray, sampleRate: Int, cutoffHz: Float = 85f): FloatArray {
@@ -931,17 +974,69 @@ object BounzeSongDetector {
         val clean = heardWords.trim()
         if (clean.length < 3) return@withContext emptyList()
 
-        val (ytHits, metaHits) = coroutineScope {
+        val (ytHits, metaHits, lrclibHits) = coroutineScope {
             val ytDef = async(Dispatchers.IO) {
                 runCatching { YouTubeMusicService.searchMusic("$clean lyrics", videosOnly = false) }.getOrDefault(emptyList())
             }
             val metaDef = async(Dispatchers.IO) {
                 runCatching { BounzeOnlineService.searchOnlineArtworkAndTags(clean, "") }.getOrDefault(emptyList())
             }
-            ytDef.await() to metaDef.await()
+            val lrcDef = async(Dispatchers.IO) {
+                runCatching {
+                    val enc = java.net.URLEncoder.encode(clean, "UTF-8")
+                    val req = Request.Builder()
+                        .url("https://lrclib.net/api/search?q=$enc")
+                        .header("User-Agent", UA)
+                        .get()
+                        .build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@runCatching emptyList<DetectedSongResult>()
+                        val arr = org.json.JSONArray(resp.body?.string() ?: "[]")
+                        buildList {
+                            for (i in 0 until min(arr.length(), 5)) {
+                                val o = arr.optJSONObject(i) ?: continue
+                                val t = o.optString("trackName").trim()
+                                val a = o.optString("artistName").trim()
+                                if (t.isNotBlank() && a.isNotBlank()) {
+                                    add(
+                                        DetectedSongResult(
+                                            title = t,
+                                            artist = a,
+                                            album = o.optString("albumName").ifBlank { "Single" },
+                                            confidencePercent = 94,
+                                            matchSource = "LRCLIB Exact Lyric Match"
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }.getOrDefault(emptyList())
+            }
+            Triple(ytDef.await(), metaDef.await(), lrcDef.await())
+        }
+
+        val cleanWords = clean.lowercase(Locale.US).split(Regex("\\s+")).filter { it.length >= 2 }
+        val localHits = localTracks.filter { tr ->
+            val hay = "${tr.title} ${tr.artist} ${tr.album}".lowercase(Locale.US)
+            cleanWords.isNotEmpty() && cleanWords.all { hay.contains(it) }
+        }.take(3).map { tr ->
+            DetectedSongResult(
+                title = tr.title,
+                artist = tr.artist,
+                album = tr.album,
+                releaseYear = tr.year,
+                genre = tr.genre,
+                artworkUrl = tr.artUri.orEmpty(),
+                matchedLocalTrackId = tr.id,
+                confidencePercent = 96,
+                matchSource = "Local Library Exact Match"
+            )
         }
 
         val combined = buildList {
+            addAll(localHits)
+            addAll(lrclibHits)
             metaHits.take(4).forEach { m ->
                 add(
                     DetectedSongResult(
@@ -1035,7 +1130,7 @@ object BounzeSongDetector {
                 context = context,
                 queryFingerprint = fingerprint,
                 localTracks = localTracks,
-                minSimilarity = 0.40f
+                minSimilarity = 0.34f
             )
             if (localHit != null) {
                 val (trk, sim) = localHit
@@ -1055,19 +1150,44 @@ object BounzeSongDetector {
         if (clip != null) {
             val wavBytes = encodeMonoPcmToWav(clip.samples, clip.sampleRate)
             var auddMatch = recognizeViaAudD(wavBytes, auddApiToken)
-            if (auddMatch == null && clip.samples.size >= clip.sampleRate * 4) {
-                // Pass 2: Extract highest-energy 4.5s vocal/chorus window with pre-emphasis & retry
+            if (auddMatch == null && clip.samples.size >= clip.sampleRate * 3) {
+                // Pass 2: Parallel Peak-Energy Vocal-Bandpass (noise-rejecting) + Humming/Offset engine!
                 val focused = AcousticSignalConditioner.extractHighestEnergyWindow(
                     samples = clip.samples,
-                    windowSamples = (clip.sampleRate * 4.5f).toInt()
+                    windowSamples = (clip.sampleRate * 4.5f).toInt().coerceAtMost(clip.samples.size)
                 )
-                val emphasized = AcousticSignalConditioner.normalizeRmsAgc(
-                    AcousticSignalConditioner.applyPreEmphasis(focused, coeff = 0.94f),
-                    targetRms = 0.21f
+                val vocalCleaned = AcousticSignalConditioner.normalizeRmsAgc(
+                    AcousticSignalConditioner.applyVocalBandpass(
+                        AcousticSignalConditioner.applyPreEmphasis(focused, coeff = 0.94f),
+                        clip.sampleRate
+                    ),
+                    targetRms = 0.22f
                 )
-                val retryWav = encodeMonoPcmToWav(emphasized, clip.sampleRate)
-                auddMatch = recognizeViaAudD(retryWav, auddApiToken)
-                    ?: recognizeViaAudDHumming(retryWav, auddApiToken)
+                val retryWav = encodeMonoPcmToWav(vocalCleaned, clip.sampleRate)
+                val (peakHit, humHit) = coroutineScope {
+                    val d1 = async(Dispatchers.IO) { recognizeViaAudD(retryWav, auddApiToken) }
+                    val d2 = async(Dispatchers.IO) { recognizeViaAudDHumming(retryWav, auddApiToken) }
+                    d1.await() to d2.await()
+                }
+                auddMatch = peakHit ?: humHit
+            }
+            if (auddMatch == null && clip.samples.size >= clip.sampleRate * 4) {
+                // Pass 3: Tail window (skips radio DJ talkover/intro) + Sped-Up / Slowed+Reverb tempo-normalized recovery!
+                val tailStart = (clip.samples.size - clip.sampleRate * 4).coerceAtLeast(0)
+                val tailSlice = clip.samples.copyOfRange(tailStart, clip.samples.size)
+                val slowedRecovery = AcousticSignalConditioner.resampleBySpeedRatio(tailSlice, 0.84f)
+                val spedUpRecovery = AcousticSignalConditioner.resampleBySpeedRatio(tailSlice, 1.18f)
+                val (tailHit, speedHit) = coroutineScope {
+                    val dTail = async(Dispatchers.IO) {
+                        recognizeViaAudD(encodeMonoPcmToWav(tailSlice, clip.sampleRate), auddApiToken)
+                    }
+                    val dSpeed = async(Dispatchers.IO) {
+                        recognizeViaAudD(encodeMonoPcmToWav(slowedRecovery, clip.sampleRate), auddApiToken)
+                            ?: recognizeViaAudD(encodeMonoPcmToWav(spedUpRecovery, clip.sampleRate), auddApiToken)
+                    }
+                    dTail.await() to dSpeed.await()
+                }
+                auddMatch = tailHit ?: speedHit?.copy(matchSource = "Tempo-Normalized Acoustic Match")
             }
             if (auddMatch != null) {
                 recognizedTitle = auddMatch.title

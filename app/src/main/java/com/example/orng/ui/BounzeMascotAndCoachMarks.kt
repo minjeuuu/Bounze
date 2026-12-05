@@ -1422,23 +1422,45 @@ data class BounzeCoachStep(
 object BounzeCoachMarkStore {
     private const val PREF_NAME = "bounze_coach_marks_v4"
     val globalResetCounter = mutableIntStateOf(0)
+    private val inMemorySeen = java.util.Collections.synchronizedSet(HashSet<String>())
 
-    fun hasSeen(context: Context, screenId: String): Boolean =
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getBoolean("seen_$screenId", false)
+    fun hasSeen(context: Context, screenId: String): Boolean {
+        val key = "seen_$screenId"
+        if (inMemorySeen.contains(key)) return true
+        val persisted = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(key, false)
+        if (persisted) inMemorySeen.add(key)
+        return persisted
+    }
 
     fun markSeen(context: Context, screenId: String) {
+        val key = "seen_$screenId"
+        inMemorySeen.add(key)
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putBoolean("seen_$screenId", true)
-            .apply()
+            .putBoolean(key, true)
+            .commit()
+    }
+
+    fun markScreenCompleted(context: Context, screenId: String, steps: List<BounzeCoachStep>) {
+        val editor = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+        val screenKey = "seen_$screenId"
+        inMemorySeen.add(screenKey)
+        editor.putBoolean(screenKey, true)
+        steps.forEach { s ->
+            val stepKey = "seen_${screenId}__${s.anchorId ?: s.title}"
+            inMemorySeen.add(stepKey)
+            editor.putBoolean(stepKey, true)
+        }
+        editor.commit()
     }
 
     fun resetAll(context: Context) {
+        inMemorySeen.clear()
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
             .clear()
-            .apply()
+            .commit()
         globalResetCounter.intValue++
     }
 
@@ -1802,6 +1824,14 @@ object BounzeCoachMarkStore {
         val extraSteps = when (destId.uppercase(java.util.Locale.US)) {
             "YOUTUBE_MUSIC" -> listOf(
                 BounzeCoachStep(
+                    title = "Home, Albums, Artists & Playlists",
+                    description = "Browse Featured Albums, Artist Discographies, Curated Playlists, Charts, Official Videos & Your Synced YT Library!",
+                    arrowDirection = CoachArrowDirection.UP_CENTER,
+                    badge = "YT MUSIC HUB",
+                    anchorId = "coach_yt_vault_actions",
+                    mascotMood = BounzyMood.UPBEAT_PARTY_JUMP
+                ),
+                BounzeCoachStep(
                     title = "Offline Vault & Stream Controls",
                     description = "Tap the pin icon to open your Offline Vault for saved tracks and videos anytime without internet!",
                     arrowDirection = CoachArrowDirection.UP_RIGHT,
@@ -1810,10 +1840,30 @@ object BounzeCoachMarkStore {
                     mascotMood = BounzyMood.CASSETTE_BOOGIE
                 )
             )
+            "RADIO" -> listOf(
+                BounzeCoachStep(
+                    title = "Worldwide Stations + Live Synced Lyrics",
+                    description = "Filter by country or genre, tap Load More Stations anytime, identify songs with Song Radar, and view synced Radio lyrics right in Now Playing!",
+                    arrowDirection = CoachArrowDirection.UP_CENTER,
+                    badge = "WORLD RADIO",
+                    anchorId = "coach_explore_sub_badge",
+                    mascotMood = BounzyMood.RADIO_TUNER
+                )
+            )
+            "ANALYTICS" -> listOf(
+                BounzeCoachStep(
+                    title = "Auto-Scheduled BOUNZE! Replay",
+                    description = "Weekly, Monthly, Quarterly & Yearly Replays pop up automatically on their release dates — each with its own Neo-Brutal theme!",
+                    arrowDirection = CoachArrowDirection.UP_CENTER,
+                    badge = "REPLAY",
+                    anchorId = "coach_explore_sub_badge",
+                    mascotMood = BounzyMood.CROWN_CHAMPION
+                )
+            )
             "THEMES", "WIDGETS" -> listOf(
                 BounzeCoachStep(
                     title = "Theme, Icon & 36-Widget Studio",
-                    description = "Switch between Built-in Themes, Custom Palette Builder, Fonts, Full-Face Mascot App Icons & 36 Approved Widgets!",
+                    description = "Switch between Built-in Themes, Custom Palette Builder, Fonts, Full-Face Mascot App Icons & 36 Approved Interactive Widgets!",
                     arrowDirection = CoachArrowDirection.UP_CENTER,
                     badge = "STUDIO TABS",
                     anchorId = "coach_theme_sections",
@@ -1886,10 +1936,16 @@ fun BounzeCoachMarkOverlay(
     val density = LocalDensity.current
 
     val effectiveNonce = replayNonce + BounzeCoachMarkStore.globalResetCounter.intValue
+    // Strictly show guide arrows ONLY on first visit — NEVER re-show on subsequent app startups!
+    if (effectiveNonce == 0 && BounzeCoachMarkStore.hasSeen(context, screenId)) return
+
     var dismissedKeys by remember(screenId, effectiveNonce) { mutableStateOf(emptySet<String>()) }
+    var screenDoneLocally by remember(screenId, effectiveNonce) { mutableStateOf(false) }
     var settled by remember(screenId, effectiveNonce) { mutableStateOf(false) }
     var overlayWindowOrigin by remember { mutableStateOf(Offset.Zero) }
     var measuredCardH by remember { mutableFloatStateOf(with(density) { 196.dp.toPx() }) }
+
+    if (screenDoneLocally) return
 
     LaunchedEffect(screenId, effectiveNonce) {
         settled = false
@@ -1955,6 +2011,10 @@ fun BounzeCoachMarkOverlay(
                     val stepKey = "${screenId}__${step.anchorId ?: step.title}"
                     BounzeCoachMarkStore.markSeen(context, stepKey)
                     dismissedKeys = dismissedKeys + stepKey
+                    if (isLast) {
+                        BounzeCoachMarkStore.markScreenCompleted(context, screenId, steps)
+                        screenDoneLocally = true
+                    }
                 }
         ) {
         // Convert window-space anchor rect into this overlay's EXACT local canvas space
@@ -2157,10 +2217,11 @@ fun BounzeCoachMarkOverlay(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {
-                                    // Mark ONLY currently visible steps as seen so newly expanded / scrolled-to controls still show their guide arrow!
-                                    val visibleKeys = activeSteps.map { "${screenId}__${it.anchorId ?: it.title}" }.toSet()
-                                    visibleKeys.forEach { BounzeCoachMarkStore.markSeen(context, it) }
-                                    dismissedKeys = dismissedKeys + visibleKeys
+                                    // Permanently mark this entire screen tour as completed so it NEVER reappears on future startups!
+                                    BounzeCoachMarkStore.markScreenCompleted(context, screenId, steps)
+                                    val allKeys = steps.map { "${screenId}__${it.anchorId ?: it.title}" }.toSet()
+                                    dismissedKeys = dismissedKeys + allKeys
+                                    screenDoneLocally = true
                                 }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         )
@@ -2185,6 +2246,10 @@ fun BounzeCoachMarkOverlay(
                                     val stepKey = "${screenId}__${step.anchorId ?: step.title}"
                                     BounzeCoachMarkStore.markSeen(context, stepKey)
                                     dismissedKeys = dismissedKeys + stepKey
+                                    if (isLast) {
+                                        BounzeCoachMarkStore.markScreenCompleted(context, screenId, steps)
+                                        screenDoneLocally = true
+                                    }
                                 }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
