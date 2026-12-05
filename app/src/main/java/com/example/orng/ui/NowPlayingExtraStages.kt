@@ -503,7 +503,7 @@ fun NeoBrutalArtStudioStage(
                     ) {
                         Icon(Icons.Rounded.GridView, null, tint = Color(0xFFCCFF00), modifier = Modifier.size(11.dp))
                         Text(
-                            "30",
+                            "${boards.size}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
                             color = Color(0xFFCCFF00)
                         )
@@ -540,6 +540,8 @@ fun NeoBrutalArtStudioStage(
                     val cx = w * 0.5f
                     val cy = h * 0.5f
                     val minD = size.minDimension
+                    val minDim = minD
+                    val bins = latestTelemetry.fftBins.ifEmpty { List(32) { 0.18f } }
                     val ink = pal.ink
                     val paper = pal.paperWhite
                     val lineCol = if (!isDarkBoard) ink else paper
@@ -1522,7 +1524,7 @@ fun NeoBrutalArtStudioStage(
                             }
 
                             // 30. PRINT PROOF 2x2 — Risograph contact sheet of 4 simultaneous graphic mini-posters
-                            else -> {
+                            29 -> {
                                 val pad = 16f; val gap = 10f
                                 val qw = (w - pad * 2f - gap) * 0.5f
                                 val qh = (h - pad * 2f - gap) * 0.5f

@@ -2527,12 +2527,13 @@ private fun VisualizationSettingsPage(
             checked = settings.appWideVisualizerBg
         ) { on -> onUpdateSettings { it.copy(appWideVisualizerBg = on) } }
         if (settings.appWideVisualizerBg) {
-            NeoSettingSlider(
+            NeoSettingSliderBlock(
                 title = "App-Wide Visualizer Opacity",
                 valueLabel = "${(settings.appWideVisualizerOpacity * 100).roundToInt()}%",
                 value = settings.appWideVisualizerOpacity.coerceIn(0.10f, 0.85f),
-                valueRange = 0.10f..0.85f
-            ) { v -> onUpdateSettings { it.copy(appWideVisualizerOpacity = v) } }
+                range = 0.10f..0.85f,
+                onValueChange = { v -> onUpdateSettings { it.copy(appWideVisualizerOpacity = v) } }
+            )
         }
         NeoSettingChoiceBlock(
             title = "Visualizer Layer",

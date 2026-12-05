@@ -624,7 +624,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         var lrcPaired = 0
 
         if (scanMediaStore) {
-            val (added, skipped) = scanDeviceMediaStore(onProgress)
+            val (added, skipped) = scanDeviceMediaStore(onProgress = onProgress)
             totalAdded += added
             totalSkipped += skipped
             lrcPaired += autoPairDeviceLrcFiles()
