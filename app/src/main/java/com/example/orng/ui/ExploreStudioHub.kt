@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -561,11 +562,19 @@ fun ExploreStudioHub(
                 else -> 2
             }
 
+            val exploreIsTablet = exploreScreenWidthDp >= 640
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
+                    .widthIn(max = 1120.dp)
                     .brutalElasticOverscroll(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = statusBarTop + 10.dp, bottom = navBarBottom + 200.dp),
+                contentPadding = PaddingValues(
+                    start = if (exploreIsTablet) 24.dp else 14.dp,
+                    end = if (exploreIsTablet) 24.dp else 14.dp,
+                    top = statusBarTop + 10.dp,
+                    bottom = navBarBottom + 200.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
@@ -892,6 +901,7 @@ fun ExploreStudioHub(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1524,12 +1534,20 @@ private fun LiveWebRadioScreen(
         else radioLyricsBundle.songTitle
     } else null
     val activeGenreLabel = genrePacks.firstOrNull { it.tag == selectedGenre }?.label?.uppercase(Locale.US) ?: "ALL"
+    val radioIsTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 640
 
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .widthIn(max = 1120.dp)
             .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = navBarBottom + 200.dp),
+        contentPadding = PaddingValues(
+            start = if (radioIsTablet) 24.dp else 14.dp,
+            end = if (radioIsTablet) 24.dp else 14.dp,
+            top = 12.dp,
+            bottom = navBarBottom + 200.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -2413,6 +2431,7 @@ private fun LiveWebRadioScreen(
             }
         }
     }
+    }
 
     if (showCountryPicker) {
         WorldwideCountryPickerModal(
@@ -2595,12 +2614,20 @@ private fun AestheticLiveTvScreen(
     }
 
     val activeCategoryLabel = categories.firstOrNull { it.first == selectedCategory }?.second?.uppercase(Locale.US) ?: "ALL WORLDWIDE"
+    val tvIsTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 640
 
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .widthIn(max = 1120.dp)
             .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = navBarBottom + 200.dp),
+        contentPadding = PaddingValues(
+            start = if (tvIsTablet) 24.dp else 14.dp,
+            end = if (tvIsTablet) 24.dp else 14.dp,
+            top = 12.dp,
+            bottom = navBarBottom + 200.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         activeChannel?.let { ch ->
@@ -3191,6 +3218,7 @@ private fun AestheticLiveTvScreen(
                 }
             }
         }
+    }
     }
 
     if (showCountryPicker) {

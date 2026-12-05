@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -219,13 +220,20 @@ fun ListeningAnalyticsDashboard(
         ReplayPeriod.YEARLY, ReplayPeriod.ALL_TIME -> Color(0xFFFFD23F)
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    val analyticsIsTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 640
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .widthIn(max = 1040.dp)
             .brutalElasticOverscroll()
             .testTag("listening_analytics_dashboard"),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 156.dp),
+        contentPadding = PaddingValues(
+            start = if (analyticsIsTablet) 24.dp else 14.dp,
+            end = if (analyticsIsTablet) 24.dp else 14.dp,
+            top = 10.dp,
+            bottom = 156.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 0. Auto-Scheduled Date-Driven BOUNZE! Replay Launcher Card

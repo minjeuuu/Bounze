@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -2448,11 +2449,16 @@ fun StreamAlbumDetailScreen(
         val videos = data?.musicVideos.orEmpty()
         val albumCover = YouTubeCatalogService.upgradeArtworkUrl(resolvedAlbum.thumbnailUrl, 800)
 
+        val albumScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        val albumIsTablet = albumScreenWidthDp >= 640
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 1060.dp),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
+                start = if (albumIsTablet) 24.dp else 16.dp,
+                end = if (albumIsTablet) 24.dp else 16.dp,
                 top = 10.dp,
                 bottom = navBarBottom + 220.dp
             ),
@@ -2660,6 +2666,7 @@ fun StreamAlbumDetailScreen(
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
+        }
     }
 }
 
@@ -2776,11 +2783,21 @@ fun StreamArtistDetailScreen(
             }
         }
 
+        val artistScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        val artistIsTablet = artistScreenWidthDp >= 640
+        val discogGridCols = when {
+            artistScreenWidthDp >= 960 -> 4
+            artistScreenWidthDp >= 640 -> 3
+            else -> 2
+        }
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 1080.dp),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
+                start = if (artistIsTablet) 24.dp else 16.dp,
+                end = if (artistIsTablet) 24.dp else 16.dp,
                 top = 6.dp,
                 bottom = navBarBottom + 220.dp
             ),
@@ -3431,17 +3448,21 @@ fun StreamArtistDetailScreen(
                             color = tokens.palette.ink
                         )
                     }
-                    items(filteredReleases.chunked(2), key = { pair -> "disc_row_${pair.first().browseId}" }) { pair ->
+                    items(filteredReleases.chunked(discogGridCols), key = { row -> "disc_row_${row.first().browseId}" }) { rowReleases ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            pair.forEach { rel ->
-                                Box(modifier = Modifier.weight(1f)) {
-                                    CatalogAlbumGridCard(album = rel, onClick = { onOpenAlbum(rel) })
-                                }
+                            rowReleases.forEach { rel ->
+                                CatalogAlbumCard(
+                                    album = rel,
+                                    onClick = { onOpenAlbum(rel) },
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            repeat((discogGridCols - rowReleases.size).coerceAtLeast(0)) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -3505,6 +3526,7 @@ fun StreamArtistDetailScreen(
             }
 
             item { Spacer(Modifier.height(24.dp)) }
+        }
         }
     }
 }

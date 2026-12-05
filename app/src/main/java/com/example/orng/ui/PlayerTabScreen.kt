@@ -60,6 +60,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -963,19 +964,32 @@ fun PlayerTabScreen(
     ) {
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {}
 
-        Column(modifier = Modifier.fillMaxSize()) {
+        val playerScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        val isTabletPlayer = playerScreenWidthDp >= 680
+        val playerMaxContentWidth = when {
+            !isTabletPlayer -> Dp.Unspecified
+            isFullScreenPanel -> 980.dp
+            else -> 680.dp
+        }
+
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             // 1. SOLID EDGE-TO-EDGE SYMMETRIC TOP BAR (true dead-center title + max 2 uniform 40dp actions)
             if (mode != "LYRICS") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(if (isFullScreenPanel) tokens.palette.surface else Color.Transparent)
-                        .statusBarsPadding()
+                        .statusBarsPadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .then(if (isTabletPlayer) Modifier.widthIn(max = 1080.dp) else Modifier)
+                            .padding(horizontal = if (isTabletPlayer) 24.dp else 16.dp, vertical = 8.dp)
                             .height(44.dp)
                             .pointerInput(Unit) {
                                 detectVerticalDragGestures(
@@ -1146,12 +1160,16 @@ fun PlayerTabScreen(
                 }
             }
 
-            // MAIN CONTENT AREA
+            // MAIN CONTENT AREA (Centered Studio Frame on Tablets & Foldables — zero double padding!)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (playerMaxContentWidth != Dp.Unspecified) Modifier.widthIn(max = playerMaxContentWidth) else Modifier)
                     .weight(1f)
-                    .then(if (mode == "LYRICS") Modifier else Modifier.padding(horizontal = 16.dp).padding(top = 4.dp)),
+                    .then(
+                        if (mode == "LYRICS") Modifier
+                        else Modifier.padding(horizontal = if (isTabletPlayer) 24.dp else 16.dp).padding(top = 4.dp)
+                    ),
                 verticalArrangement = Arrangement.spacedBy(if (isDominantHeroStage) 7.dp else 9.dp)
             ) {
                 if (mode == "DECK") {
@@ -1247,7 +1265,8 @@ fun PlayerTabScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
+                        .weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     val keepVideoAlive = videoSessionActive
                     PlayerPersistentVideoSlot(
@@ -3218,19 +3237,33 @@ private fun PlayerStageGridDialog(
                         NeoBrutalOptionPill(label = "SEEKBARS", selected = true, selectedColor = Color(0xFF7CD4FF), onClick = onOpenSeekbars)
                     }
                 )
+            val stageGridCols = when {
+                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 960 -> 4
+                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 640 -> 3
+                else -> 2
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
-                    modifier = Modifier.weight(1f).brutalElasticOverscroll(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = navBottomInset + 28.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 1060.dp)
+                        .brutalElasticOverscroll(),
+                    contentPadding = PaddingValues(
+                        start = if (stageGridCols > 2) 22.dp else 16.dp,
+                        end = if (stageGridCols > 2) 22.dp else 16.dp,
+                        top = 14.dp,
+                        bottom = navBottomInset + 28.dp
+                    ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     stageGroups.forEach { (groupTitle, items) ->
                         item {
                             Text(text = groupTitle, style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, letterSpacing = 1.sp), color = tokens.palette.accent, modifier = Modifier.padding(top = 4.dp))
                         }
-                        val pairs = items.chunked(2)
-                        itemsIndexed(pairs) { _, pair ->
+                        val rows = items.chunked(stageGridCols)
+                        itemsIndexed(rows) { _, rowItems ->
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                pair.forEach { item ->
+                                rowItems.forEach { item ->
                                     val isSelected = if (item.skinId != null) {
                                         settings.nowPlayingStageMode == "SKIN" && settings.activeSkinId == item.skinId
                                     } else {
@@ -3258,11 +3291,14 @@ private fun PlayerStageGridDialog(
                                         }
                                     }
                                 }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                repeat((stageGridCols - rowItems.size).coerceAtLeast(0)) {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -4440,7 +4476,7 @@ private fun PlayerDeckModePanel(
     var swipeDownY by remember { mutableFloatStateOf(0f) }
     var pinchAccum by remember { mutableFloatStateOf(1f) }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(track?.id) {
@@ -4466,6 +4502,18 @@ private fun PlayerDeckModePanel(
             },
         contentAlignment = Alignment.Center
     ) {
+        // Keep ALL 28 hardware/retro/poster/visualizer stages cleanly proportioned on wide tablets & foldables!
+        val boundedStageWidth = if (maxWidth > 540.dp) {
+            minOf(maxWidth, maxHeight * 1.18f).coerceIn(360.dp, 580.dp)
+        } else {
+            maxWidth
+        }
+        Box(
+            modifier = Modifier
+                .width(boundedStageWidth)
+                .fillMaxHeight(),
+            contentAlignment = Alignment.Center
+        ) {
         when {
             track == null -> {
                 OrngCard(containerColor = Color(0xFFFFD84D), onClick = onOpenLibrary) {
@@ -4860,6 +4908,7 @@ private fun PlayerDeckModePanel(
                     }
                 }
             }
+        }
         }
     }
 }

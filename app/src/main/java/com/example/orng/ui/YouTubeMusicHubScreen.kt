@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -518,12 +519,32 @@ fun YouTubeMusicHubScreen(
         if (heroSpotlight != null) displayedItems.drop(1) else displayedItems
     }
 
+    val ytScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val ytIsTablet = ytScreenWidthDp >= 640
+    val ytCatalogCols = when {
+        ytScreenWidthDp >= 960 -> 4
+        ytScreenWidthDp >= 640 -> 3
+        else -> 2
+    }
+    val ytMoodCols = when {
+        ytScreenWidthDp >= 960 -> 6
+        ytScreenWidthDp >= 640 -> 4
+        else -> 3
+    }
+
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .widthIn(max = 1120.dp)
             .brutalElasticOverscroll()
             .testTag("youtube_music_hub"),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = navBarBottom + 200.dp),
+        contentPadding = PaddingValues(
+            start = if (ytIsTablet) 22.dp else 14.dp,
+            end = if (ytIsTablet) 22.dp else 14.dp,
+            top = 10.dp,
+            bottom = navBarBottom + 200.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. STREAM STUDIO CONSOLE HEADER
@@ -970,7 +991,7 @@ fun YouTubeMusicHubScreen(
                                 ),
                                 color = tokens.palette.inkMuted
                             )
-                            moodCards.chunked(3).forEach { row ->
+                            moodCards.chunked(ytMoodCols).forEach { row ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1041,7 +1062,7 @@ fun YouTubeMusicHubScreen(
                                 ),
                                 color = tokens.palette.inkMuted
                             )
-                            chartPacks.chunked(2).forEach { row ->
+                            chartPacks.chunked(ytCatalogCols).forEach { row ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1394,19 +1415,21 @@ fun YouTubeMusicHubScreen(
                     }
                 }
             } else if (catalogAlbums.isNotEmpty()) {
-                items(catalogAlbums.chunked(2)) { pair ->
+                items(catalogAlbums.chunked(ytCatalogCols)) { rowAlbums ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        pair.forEach { alb ->
+                        rowAlbums.forEach { alb ->
                             CatalogAlbumCard(
                                 album = alb,
                                 onClick = { activeHubAlbum = alb },
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        repeat((ytCatalogCols - rowAlbums.size).coerceAtLeast(0)) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -1434,19 +1457,21 @@ fun YouTubeMusicHubScreen(
                     }
                 }
             } else if (catalogArtists.isNotEmpty()) {
-                items(catalogArtists.chunked(2)) { pair ->
+                items(catalogArtists.chunked(ytCatalogCols)) { rowArtists ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        pair.forEach { art ->
+                        rowArtists.forEach { art ->
                             CatalogArtistChipCard(
                                 artist = art,
                                 onClick = { activeHubArtist = art },
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        repeat((ytCatalogCols - rowArtists.size).coerceAtLeast(0)) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -2110,6 +2135,7 @@ fun YouTubeMusicHubScreen(
                 }
             }
         }
+    }
     }
 }
 
