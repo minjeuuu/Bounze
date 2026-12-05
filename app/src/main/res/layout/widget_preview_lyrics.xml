@@ -1,50 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_widget_preview_lyrics_outer"
-    android:orientation="vertical"
-    android:padding="13dp">
-
-    <TextView
+    android:padding="2dp">
+    <ImageView
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:fontFamily="monospace"
-        android:maxLines="1"
-        android:text="LYRICS · MIDNIGHT VELVET"
-        android:textColor="#CCFF00"
-        android:textSize="10sp"
-        android:textStyle="bold" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_weight="1"
-        android:background="@drawable/bg_widget_preview_lyrics_card"
-        android:gravity="center_vertical"
-        android:orientation="vertical"
-        android:padding="10dp">
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="2"
-            android:text="Synced lyric lines highlight live right on your home screen."
-            android:textColor="#141218"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Next lyric line queues up in real time…"
-            android:textColor="#A6141218"
-            android:textSize="10sp" />
-    </LinearLayout>
-</LinearLayout>
+        android:layout_height="match_parent"
+        android:src="@drawable/widget_prev_lyrics"
+        android:scaleType="fitCenter"
+        android:adjustViewBounds="true"
+        android:contentDescription="BOUNZE lyrics widget preview" />
+</FrameLayout>

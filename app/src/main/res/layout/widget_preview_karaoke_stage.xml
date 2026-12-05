@@ -1,39 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_wp_karaoke_stage"
-    android:orientation="vertical"
-    android:padding="13dp">
-
-    <TextView
+    android:padding="2dp">
+    <ImageView
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:fontFamily="monospace"
-        android:text="KARAOKE STAGE · LIVE SYNC"
-        android:textColor="#FF9DE2"
-        android:textSize="9sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="6dp"
-        android:layout_weight="1"
-        android:ellipsize="end"
-        android:gravity="center_vertical"
-        android:maxLines="2"
-        android:text="Synced lyric lines highlight live right on your home screen."
-        android:textColor="#FFFFFF"
-        android:textSize="14sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:text="Next line queues up automatically…"
-        android:textColor="#80FFFFFF"
-        android:textSize="10sp" />
-</LinearLayout>
+        android:layout_height="match_parent"
+        android:src="@drawable/widget_prev_karaoke_stage"
+        android:scaleType="fitCenter"
+        android:adjustViewBounds="true"
+        android:contentDescription="BOUNZE karaoke_stage widget preview" />
+</FrameLayout>

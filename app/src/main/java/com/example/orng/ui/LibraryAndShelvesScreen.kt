@@ -1120,7 +1120,19 @@ fun LibraryAndShelvesScreen(
                                     onAutoSort = onAutoSortShelves
                                 )
                             }
-                            items(shelves, key = { "root_shelf_${it.id}" }) { shelf ->
+                            val effectiveShelves = shelves.distinctBy { it.id }.ifEmpty {
+                                if (cleanTracks.isNotEmpty()) {
+                                    listOf(
+                                        ShelfEntity(
+                                            id = "virtual_all_books",
+                                            title = "My Vinyl & Book Shelf",
+                                            category = "All Tracks",
+                                            sortOrder = 0
+                                        )
+                                    )
+                                } else emptyList()
+                            }
+                            effectiveShelves.forEachIndexed { shelfIdx, shelf ->
                                 val itemsOnShelf = shelfItems
                                     .filter { it.shelfId == shelf.id }
                                     .filter {
@@ -1129,14 +1141,16 @@ fun LibraryAndShelvesScreen(
                                             it.artist.contains(shelfSearchQuery, ignoreCase = true)
                                     }
                                 val decorOnShelf = shelfDecor.filter { it.shelfId == shelf.id }
-                                ShelfDisplayCard(
+                                RenderLazyShelfCabinet(
+                                    keyPrefix = "root_sh_$shelfIdx",
                                     shelf = shelf,
                                     items = itemsOnShelf,
                                     allTracks = cleanTracks,
+                                    searchQuery = shelfSearchQuery,
                                     decor = decorOnShelf,
                                     shelfStyleId = shelfStyleId,
                                     spineView = spineViewEnabled,
-                                    sleevesPerRow = resolveShelfSleevesPerRow(shelvesViewMode, isTablet, isLargeTablet),
+                                    sleevesPerRow = resolveShelfSleevesPerRow(shelvesViewMode, isTablet, isLargeTablet).coerceAtLeast(2),
                                     onInspectItem = { inspectedItem = it },
                                     onPlayShelf = { shelfTracks ->
                                         shelfTracks.firstOrNull()?.let { onPlayTrack(it, shelfTracks) }
@@ -1696,7 +1710,19 @@ fun LibraryAndShelvesScreen(
                                         onAutoSort = onAutoSortShelves
                                     )
                                 }
-                                items(shelves, key = { it.id }) { shelf ->
+                                val effectiveShelves = shelves.distinctBy { it.id }.ifEmpty {
+                                    if (cleanTracks.isNotEmpty()) {
+                                        listOf(
+                                            ShelfEntity(
+                                                id = "virtual_all_books_tab",
+                                                title = "My Vinyl & Book Shelf",
+                                                category = "All Tracks",
+                                                sortOrder = 0
+                                            )
+                                        )
+                                    } else emptyList()
+                                }
+                                effectiveShelves.forEachIndexed { shelfIdx, shelf ->
                                     val itemsOnShelf = shelfItems
                                         .filter { it.shelfId == shelf.id }
                                         .filter {
@@ -1705,14 +1731,16 @@ fun LibraryAndShelvesScreen(
                                                 it.artist.contains(shelfSearchQuery, ignoreCase = true)
                                         }
                                     val decorOnShelf = shelfDecor.filter { it.shelfId == shelf.id }
-                                    ShelfDisplayCard(
+                                    RenderLazyShelfCabinet(
+                                        keyPrefix = "tab_sh_$shelfIdx",
                                         shelf = shelf,
                                         items = itemsOnShelf,
                                         allTracks = cleanTracks,
+                                        searchQuery = shelfSearchQuery,
                                         decor = decorOnShelf,
                                         shelfStyleId = shelfStyleId,
                                         spineView = spineViewEnabled,
-                                        sleevesPerRow = resolveShelfSleevesPerRow(shelvesViewMode, isTablet, isLargeTablet),
+                                        sleevesPerRow = resolveShelfSleevesPerRow(shelvesViewMode, isTablet, isLargeTablet).coerceAtLeast(2),
                                         onInspectItem = { inspectedItem = it },
                                         onPlayShelf = { shelfTracks ->
                                             shelfTracks.firstOrNull()?.let { onPlayTrack(it, shelfTracks) }
@@ -4141,11 +4169,12 @@ private fun ShelfLedgeWithBrackets(
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
-@Composable
-private fun ShelfDisplayCard(
+private fun LazyListScope.RenderLazyShelfCabinet(
+    keyPrefix: String,
     shelf: ShelfEntity,
     items: List<ShelfItemEntity>,
     allTracks: List<TrackEntity>,
+    searchQuery: String,
     decor: List<ShelfDecorEntity>,
     shelfStyleId: String,
     spineView: Boolean,
@@ -4154,40 +4183,45 @@ private fun ShelfDisplayCard(
     onPlayShelf: (List<TrackEntity>) -> Unit = {},
     onUnlockDecor: (ShelfDecorEntity) -> Unit
 ) {
-    val tokens = LocalOrngTokens.current
-    val (ledgeTop, ledgeBottom, cabinetBg, headerBg) = when (shelfStyleId) {
-        ShelfStyle.BRUTAL_GRID.id -> listOf(Color(0xFFCCFF00), Color(0xFF9AC700), tokens.palette.surface, Color(0xFF14151D))
-        ShelfStyle.PASTEL_WOOD.id -> listOf(Color(0xFFEBD4BD), Color(0xFFC29B74), Color(0xFFFFFAF2), Color(0xFF3E2C1E))
-        ShelfStyle.FROSTED_GLASS.id -> listOf(Color(0xFFE0F2FE), Color(0xFF93C5FD), Color(0xFFF5FAFF), Color(0xFF1E3A5F))
-        ShelfStyle.ACRYLIC_CD.id -> listOf(Color(0xFFEDE9FE), Color(0xFFC4B5FD), Color(0xFFFAF8FF), Color(0xFF2E1F4D))
-        ShelfStyle.VINYL_CRATE.id -> listOf(Color(0xFFD8A87C), Color(0xFF8C5B32), Color(0xFFFBF4EC), Color(0xFF2D1E14))
-        else -> listOf(Color(0xFFF1E0D0), Color(0xFFC8A98E), tokens.palette.surface, Color(0xFF14151D))
+    val safePerRow = sleevesPerRow.coerceIn(2, 6)
+    val tracksByAlbum = allTracks.groupBy { it.album }
+    val matchedFromItems = items
+        .flatMap { item -> sortAlbumTracks(tracksByAlbum[item.title].orEmpty()) }
+        .distinctBy { it.id }
+    val allShelfTracks = if (matchedFromItems.isNotEmpty()) {
+        matchedFromItems
+    } else if (shelf.id.startsWith("virtual_all_books")) {
+        allTracks.filter { trk ->
+            searchQuery.isBlank() ||
+                trk.title.contains(searchQuery, ignoreCase = true) ||
+                trk.artist.contains(searchQuery, ignoreCase = true) ||
+                trk.album.contains(searchQuery, ignoreCase = true)
+        }
+    } else {
+        emptyList()
     }
 
-    val tracksByAlbum = remember(allTracks) { allTracks.groupBy { it.album } }
-    val allShelfTracks = remember(items, tracksByAlbum) {
-        items.flatMap { item -> sortAlbumTracks(tracksByAlbum[item.title].orEmpty()) }
-    }
+    val perRowCount = if (spineView) (safePerRow * 2).coerceIn(5, 8) else safePerRow
+    val bookRows = allShelfTracks.chunked(perRowCount)
 
-    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 4.dp, y = 4.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(tokens.palette.ink)
-        )
+    // 1. Shelf Cabinet Header (lightweight lazy item)
+    item(key = "${keyPrefix}_header") {
+        val tokens = LocalOrngTokens.current
+        val (_, _, _, headerBg) = resolveShelfPalette(shelfStyleId, tokens.palette.surface)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(if (tokens.palette.isDark) tokens.palette.surface else cabinetBg)
-                .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .background(headerBg)
+                .border(
+                    2.2.dp,
+                    tokens.palette.borderColor,
+                    RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+                )
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(headerBg)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -4205,7 +4239,7 @@ private fun ShelfDisplayCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${items.size} EDITIONS · ${allShelfTracks.size} TRACKS · ${shelf.category.uppercase(Locale.US)}",
+                        text = "${allShelfTracks.size} BOOKS · ${items.size.coerceAtLeast(allShelfTracks.map { it.album }.distinct().size)} EDITIONS · ${shelf.category.uppercase(Locale.US)}",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
                         color = Color(0xFFCCFF00),
                         maxLines = 1,
@@ -4235,294 +4269,324 @@ private fun ShelfDisplayCard(
                         }
                     }
                     OrngPillBadge(
-                        text = if (spineView) "SPINE" else "SLEEVE",
+                        text = if (spineView) "SPINE" else "BOOK",
                         useMono = true,
                         bgColor = Color(0xFF7CD4FF),
                         contentColor = Color(0xFF111111)
                     )
                 }
             }
-            Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(tokens.palette.borderColor))
+        }
+    }
 
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (items.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(tokens.palette.surface2.copy(alpha = 0.6f))
-                            .padding(vertical = 22.dp, horizontal = 14.dp),
-                        contentAlignment = Alignment.Center
+    // 2. Empty shelf message OR Lazy row-by-row 3D Hardcover Bookshelf (ZERO Constraints overflow or OOM!)
+    if (bookRows.isEmpty()) {
+        item(key = "${keyPrefix}_empty") {
+            val tokens = LocalOrngTokens.current
+            val (ledgeTop, ledgeBottom, cabinetBg, _) = resolveShelfPalette(shelfStyleId, tokens.palette.surface)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (tokens.palette.isDark) tokens.palette.surface else cabinetBg)
+                    .border(2.2.dp, tokens.palette.borderColor)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                BounzeMascotCanvas(
+                    mood = BounzyMood.READING_BOOK,
+                    modifier = Modifier.size(72.dp),
+                    accentColor = Color(0xFFFFD84D)
+                )
+                Text(
+                    text = "No books on this shelf yet — import music to auto-shelve tracks here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.palette.inkMuted,
+                    textAlign = TextAlign.Center
+                )
+                ShelfLedgeWithBrackets(
+                    ledgeTop = ledgeTop,
+                    ledgeBottom = ledgeBottom,
+                    isDark = tokens.palette.isDark
+                )
+            }
+        }
+    } else {
+        itemsIndexed(
+            items = bookRows,
+            key = { rowIdx, _ -> "${keyPrefix}_row_$rowIdx" }
+        ) { _, rowTracks ->
+            val tokens = LocalOrngTokens.current
+            val (ledgeTop, ledgeBottom, cabinetBg, _) = resolveShelfPalette(shelfStyleId, tokens.palette.surface)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (tokens.palette.isDark) tokens.palette.surface else cabinetBg)
+                    .border(1.8.dp, tokens.palette.borderColor)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                if (spineView) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        Text(
-                            "No albums on this shelf yet — import music to auto-shelve albums here.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.palette.inkMuted,
-                            textAlign = TextAlign.Center
+                        val spineColors = listOf(
+                            Color(0xFFE07A5F), Color(0xFF3D405B), Color(0xFF81B29A),
+                            Color(0xFFF2CC8F), Color(0xFF7CD4FF), Color(0xFFFF9DE2),
+                            Color(0xFFCCFF00), Color(0xFFC7B8FF)
                         )
-                    }
-                } else if (spineView) {
-                    // REAL PHYSICAL BOOKSPINE BOOKSHELF (uses each individual track's own album cover crest!)
-                    val bookTracks = allShelfTracks.ifEmpty { allTracks.take(24) }
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        bookTracks.chunked((sleevesPerRow * 2).coerceAtLeast(6)).forEachIndexed { rowIdx, rowBooks ->
-                            Column {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalAlignment = Alignment.Bottom
+                        rowTracks.forEachIndexed { idx, trk ->
+                            val safeHash = trk.id.hashCode() and 0x7FFFFFFF
+                            val spineBg = spineColors[safeHash % spineColors.size]
+                            val spineInk = AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), spineBg)
+                            val h = (132 + ((trk.title.hashCode() and 0x7FFFFFFF) % 24)).dp
+                            val leanDeg = if (idx == rowTracks.lastIndex && rowTracks.size > 3) -3.5f else 0f
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(h)
+                                    .graphicsLayer { rotationZ = leanDeg }
+                                    .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                                    .background(spineBg)
+                                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                                    .bouncyClick { onPlayShelf(listOf(trk) + allShelfTracks.filter { it.id != trk.id }) }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .background(Color(0xFFFFF8E8))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = 8.dp)
+                                        .size(26.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color(0xFF14151D))
+                                        .border(1.2.dp, Color(0xFF111111), RoundedCornerShape(4.dp))
                                 ) {
-                                    rowBooks.forEachIndexed { idx, trk ->
-                                        val spineColors = listOf(
-                                            Color(0xFFE07A5F), Color(0xFF3D405B), Color(0xFF81B29A),
-                                            Color(0xFFF2CC8F), Color(0xFF7CD4FF), Color(0xFFFF9DE2),
-                                            Color(0xFFCCFF00), Color(0xFFC7B8FF)
+                                    if (!trk.artUri.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = trk.artUri,
+                                            contentDescription = trk.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
                                         )
-                                        val spineBg = spineColors[abs(trk.id.hashCode()) % spineColors.size]
-                                        val spineInk = AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), spineBg)
-                                        val h = (138 + (abs(trk.title.hashCode()) % 24)).dp
-                                        val w = (38 + (abs(trk.artist.hashCode()) % 8)).dp
-                                        val leanDeg = if (idx == rowBooks.lastIndex && rowBooks.size > 3) -4.5f else 0f
-                                        Box(
-                                            modifier = Modifier
-                                                .width(w)
-                                                .height(h)
-                                                .graphicsLayer { rotationZ = leanDeg }
-                                                .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
-                                                .background(spineBg)
-                                                .border(2.dp, Color(0xFF111111), RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
-                                                .bouncyClick { onPlayShelf(listOf(trk) + bookTracks.filter { it.id != trk.id }) }
-                                        ) {
-                                            // Top paper page-edge highlight
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopCenter)
-                                                    .fillMaxWidth()
-                                                    .height(4.dp)
-                                                    .background(Color(0xFFFFF8E8))
-                                            )
-                                            // Individual track album cover miniature crest on the spine!
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopCenter)
-                                                    .padding(top = 8.dp)
-                                                    .size(26.dp)
-                                                    .clip(RoundedCornerShape(4.dp))
-                                                    .background(Color(0xFF14151D))
-                                                    .border(1.2.dp, Color(0xFF111111), RoundedCornerShape(4.dp))
-                                            ) {
-                                                if (!trk.artUri.isNullOrBlank()) {
-                                                    AsyncImage(
-                                                        model = trk.artUri,
-                                                        contentDescription = trk.title,
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier.fillMaxSize()
-                                                    )
-                                                } else {
-                                                    GenerativeAlbumCover(track = trk, size = 26.dp, cornerRadius = 4.dp)
-                                                }
-                                            }
-                                            // Gold/ink embossed binding bands
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomCenter)
-                                                    .padding(bottom = 12.dp)
-                                                    .fillMaxWidth()
-                                                    .height(2.dp)
-                                                    .background(spineInk.copy(alpha = 0.45f))
-                                            )
-                                            Text(
-                                                text = trk.title.take(14),
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = tokens.monoFont,
-                                                    fontSize = 8.5.sp,
-                                                    fontWeight = FontWeight.Black
-                                                ),
-                                                color = spineInk,
-                                                modifier = Modifier
-                                                    .align(Alignment.Center)
-                                                    .padding(top = 24.dp)
-                                                    .graphicsLayer { rotationZ = -90f },
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
+                                    } else {
+                                        GenerativeAlbumCover(track = trk, size = 26.dp, cornerRadius = 4.dp)
                                     }
                                 }
-                                ShelfLedgeWithBrackets(
-                                    ledgeTop = ledgeTop,
-                                    ledgeBottom = ledgeBottom,
-                                    isDark = tokens.palette.isDark
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 12.dp)
+                                        .fillMaxWidth()
+                                        .height(2.dp)
+                                        .background(spineInk.copy(alpha = 0.45f))
+                                )
+                                Text(
+                                    text = trk.title.take(12),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = spineInk,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(top = 24.dp)
+                                        .graphicsLayer { rotationZ = -90f },
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
+                        }
+                        repeat((perRowCount - rowTracks.size).coerceAtLeast(0)) {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                 } else {
-                    // REAL 3D HARDCOVER BOOKSHELF — EACH INDIVIDUAL TRACK AS A REAL PHYSICAL BOOK WITH ITS OWN ALBUM COVER!
-                    val individualBooks = allShelfTracks.ifEmpty { allTracks.take(24) }
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        individualBooks.chunked(sleevesPerRow).forEach { rowTracks ->
-                            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                                    verticalAlignment = Alignment.Bottom
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        val ribbonColors = listOf(
+                            Color(0xFFFF595E), Color(0xFFCCFF00), Color(0xFF7CD4FF),
+                            Color(0xFFFFD84D), Color(0xFFFF9DE2)
+                        )
+                        rowTracks.forEach { trk ->
+                            val matchingShelfItem = items.firstOrNull { it.title.equals(trk.album, ignoreCase = true) }
+                            val safeHash = trk.id.hashCode() and 0x7FFFFFFF
+                            val ribbonColor = ribbonColors[safeHash % ribbonColors.size]
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .combinedClickable(
+                                        onClick = { onPlayShelf(listOf(trk) + allShelfTracks.filter { it.id != trk.id }) },
+                                        onLongClick = { matchingShelfItem?.let(onInspectItem) }
+                                    ),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                // Real 3D Hardcover Book (Binding Spine + Individual Track Cover + Cream Page Stack + Silk Ribbon)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(0.76f)
+                                        .padding(end = 5.dp, bottom = 3.dp)
                                 ) {
-                                    rowTracks.forEach { trk ->
-                                        val matchingShelfItem = items.firstOrNull { it.title.equals(trk.album, ignoreCase = true) }
-                                        val ribbonColors = listOf(Color(0xFFFF595E), Color(0xFFCCFF00), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFFF9DE2))
-                                        val ribbonColor = ribbonColors[abs(trk.id.hashCode()) % ribbonColors.size]
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .offset(x = 5.dp, y = 2.dp)
+                                            .clip(RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp, topStart = 2.dp, bottomStart = 2.dp))
+                                            .background(Color(0xFFF6EFE0))
+                                            .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp))
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .offset(x = 8.dp, y = 6.dp)
+                                            .width(10.dp)
+                                            .height(14.dp)
+                                            .clip(RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
+                                            .background(ribbonColor)
+                                            .border(1.2.dp, Color(0xFF111111), RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 8.dp, bottomEnd = 8.dp))
+                                            .background(Color(0xFF181A24))
+                                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 8.dp, bottomEnd = 8.dp))
+                                    ) {
+                                        if (!trk.artUri.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = trk.artUri,
+                                                contentDescription = trk.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            GenerativeAlbumCover(
+                                                track = trk,
+                                                size = 110.dp,
+                                                cornerRadius = 4.dp,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                        // Cloth spine binding crease
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxHeight()
+                                                .width(10.dp)
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        listOf(
+                                                            Color.Black.copy(alpha = 0.52f),
+                                                            Color.White.copy(alpha = 0.16f),
+                                                            Color.Black.copy(alpha = 0.28f),
+                                                            Color.Transparent
+                                                        )
+                                                    )
+                                                )
+                                        )
+                                        // Dust-jacket title band
                                         Column(
                                             modifier = Modifier
-                                                .weight(1f)
-                                                .combinedClickable(
-                                                    onClick = { onPlayShelf(listOf(trk) + individualBooks.filter { it.id != trk.id }) },
-                                                    onLongClick = { matchingShelfItem?.let(onInspectItem) }
-                                                ),
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            // Real 3D Hardcover Book Silhouette (Binding Spine + Front Jacket Cover + Cream Page Stack + Bookmark Ribbon)
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .aspectRatio(0.76f)
-                                                    .padding(end = 5.dp, bottom = 3.dp)
-                                            ) {
-                                                // Right-side cream paper page-block thickness (real hardcover depth!)
-                                                Box(
-                                                    modifier = Modifier
-                                                        .matchParentSize()
-                                                        .offset(x = 5.dp, y = 2.dp)
-                                                        .clip(RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp, topStart = 2.dp, bottomStart = 2.dp))
-                                                        .background(Color(0xFFF6EFE0))
-                                                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp))
-                                                )
-                                                // Hanging silk bookmark ribbon peeking from bottom
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.BottomCenter)
-                                                        .offset(x = 8.dp, y = 6.dp)
-                                                        .width(10.dp)
-                                                        .height(14.dp)
-                                                        .clip(RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
-                                                        .background(ribbonColor)
-                                                        .border(1.2.dp, Color(0xFF111111), RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
-                                                )
-                                                // Hardcover Front Jacket with Individual Track's Own Album Cover!
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .clip(RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 8.dp, bottomEnd = 8.dp))
-                                                        .background(Color(0xFF181A24))
-                                                        .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 8.dp, bottomEnd = 8.dp))
-                                                ) {
-                                                    if (!trk.artUri.isNullOrBlank()) {
-                                                        AsyncImage(
-                                                            model = trk.artUri,
-                                                            contentDescription = trk.title,
-                                                            contentScale = ContentScale.Crop,
-                                                            modifier = Modifier.fillMaxSize()
-                                                        )
-                                                    } else {
-                                                        GenerativeAlbumCover(
-                                                            track = trk,
-                                                            size = 110.dp,
-                                                            cornerRadius = 4.dp,
-                                                            modifier = Modifier.fillMaxSize()
-                                                        )
-                                                    }
-                                                    // Realistic vertical cloth book-spine crease on left edge
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .fillMaxHeight()
-                                                            .width(10.dp)
-                                                            .background(
-                                                                Brush.horizontalGradient(
-                                                                    listOf(
-                                                                        Color.Black.copy(alpha = 0.52f),
-                                                                        Color.White.copy(alpha = 0.16f),
-                                                                        Color.Black.copy(alpha = 0.28f),
-                                                                        Color.Transparent
-                                                                    )
-                                                                )
-                                                            )
+                                                .align(Alignment.BottomCenter)
+                                                .fillMaxWidth()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(Color.Transparent, Color(0xE60F111A))
                                                     )
-                                                    // Bottom dust-jacket title band
-                                                    Column(
-                                                        modifier = Modifier
-                                                            .align(Alignment.BottomCenter)
-                                                            .fillMaxWidth()
-                                                            .background(
-                                                                Brush.verticalGradient(
-                                                                    listOf(Color.Transparent, Color(0xE60F111A))
-                                                                )
-                                                            )
-                                                            .padding(start = 10.dp, end = 6.dp, top = 14.dp, bottom = 6.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = trk.title,
-                                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                                fontFamily = tokens.displayFont,
-                                                                fontWeight = FontWeight.Black,
-                                                                fontSize = 9.5.sp
-                                                            ),
-                                                            color = Color.White,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                        Text(
-                                                            text = trk.artist,
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                                                            color = Color(0xFFCCFF00),
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            Spacer(Modifier.height(4.dp))
+                                                )
+                                                .padding(start = 10.dp, end = 6.dp, top = 14.dp, bottom = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = trk.title,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = tokens.displayFont,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 9.5.sp
+                                                ),
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = trk.artist,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                                                color = Color(0xFFCCFF00),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
-                                    repeat(sleevesPerRow - rowTracks.size) {
-                                        Spacer(Modifier.weight(1f))
-                                    }
                                 }
-                                ShelfLedgeWithBrackets(
-                                    ledgeTop = ledgeTop,
-                                    ledgeBottom = ledgeBottom,
-                                    isDark = tokens.palette.isDark
-                                )
+                                Spacer(Modifier.height(4.dp))
                             }
+                        }
+                        repeat((perRowCount - rowTracks.size).coerceAtLeast(0)) {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
+                ShelfLedgeWithBrackets(
+                    ledgeTop = ledgeTop,
+                    ledgeBottom = ledgeBottom,
+                    isDark = tokens.palette.isDark
+                )
+            }
+        }
+    }
 
-                if (items.isEmpty()) {
-                    ShelfLedgeWithBrackets(
-                        ledgeTop = ledgeTop,
-                        ledgeBottom = ledgeBottom,
-                        isDark = tokens.palette.isDark
-                    )
-                }
-
-                if (decor.isNotEmpty()) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        decor.forEach { d ->
-                            OrngPillBadge(
-                                text = if (d.isUnlocked) "ON · ${d.label}" else d.label,
-                                modifier = Modifier.clickable { onUnlockDecor(d) },
-                                bgColor = if (d.isUnlocked) tokens.palette.accent2 else tokens.palette.surface2
-                            )
-                        }
+    // 3. Shelf Cabinet Footer + Decor Chips
+    item(key = "${keyPrefix}_footer") {
+        val tokens = LocalOrngTokens.current
+        val (_, _, cabinetBg, _) = resolveShelfPalette(shelfStyleId, tokens.palette.surface)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp)
+                .clip(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp))
+                .background(if (tokens.palette.isDark) tokens.palette.surface else cabinetBg)
+                .border(
+                    2.2.dp,
+                    tokens.palette.borderColor,
+                    RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                )
+                .padding(horizontal = 14.dp, vertical = if (decor.isNotEmpty()) 10.dp else 6.dp)
+        ) {
+            if (decor.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    decor.forEach { d ->
+                        OrngPillBadge(
+                            text = if (d.isUnlocked) "ON · ${d.label}" else d.label,
+                            modifier = Modifier.clickable { onUnlockDecor(d) },
+                            bgColor = if (d.isUnlocked) tokens.palette.accent2 else tokens.palette.surface2
+                        )
                     }
                 }
             }
         }
     }
+}
+
+private fun resolveShelfPalette(shelfStyleId: String, surfaceFallback: Color): List<Color> = when (shelfStyleId) {
+    ShelfStyle.BRUTAL_GRID.id -> listOf(Color(0xFFCCFF00), Color(0xFF9AC700), surfaceFallback, Color(0xFF14151D))
+    ShelfStyle.PASTEL_WOOD.id -> listOf(Color(0xFFEBD4BD), Color(0xFFC29B74), Color(0xFFFFFAF2), Color(0xFF3E2C1E))
+    ShelfStyle.FROSTED_GLASS.id -> listOf(Color(0xFFE0F2FE), Color(0xFF93C5FD), Color(0xFFF5FAFF), Color(0xFF1E3A5F))
+    ShelfStyle.ACRYLIC_CD.id -> listOf(Color(0xFFEDE9FE), Color(0xFFC4B5FD), Color(0xFFFAF8FF), Color(0xFF2E1F4D))
+    ShelfStyle.VINYL_CRATE.id -> listOf(Color(0xFFD8A87C), Color(0xFF8C5B32), Color(0xFFFBF4EC), Color(0xFF2D1E14))
+    else -> listOf(Color(0xFFF1E0D0), Color(0xFFC8A98E), surfaceFallback, Color(0xFF14151D))
 }
 
 @OptIn(ExperimentalLayoutApi::class)

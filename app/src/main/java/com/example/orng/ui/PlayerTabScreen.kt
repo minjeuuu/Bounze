@@ -564,10 +564,18 @@ fun PlayerTabScreen(
     var radioLiveClockMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(0L) }
     var radioLockedByAudio by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf(false) }
 
-    // Live Video Playback Position & Inline Video Lyrics Panel Toggle (view synced lyrics while watching video!)
+    // Live Video Playback Position & Persistent Video Session (keeps Video playing while viewing FULL Lyrics screen!)
     var videoLivePosMs by remember(track?.id) { mutableLongStateOf(playback.positionMs.coerceAtLeast(0L)) }
     var videoIsLivePlaying by remember(track?.id) { mutableStateOf(false) }
     var showVideoLyricsPanel by remember(track?.id) { mutableStateOf(true) }
+    var videoSessionActive by remember(track?.id) { mutableStateOf(false) }
+    LaunchedEffect(mode) {
+        if (mode == "VIDEO") {
+            videoSessionActive = true
+        } else if (mode == "DECK") {
+            videoSessionActive = false
+        }
+    }
 
     LaunchedEffect(isRadioStream, radioAutoSyncOn, triLineBundle, playback.isPlaying) {
         if (isRadioStream && triLineBundle.parsed.isSynced && radioAnchorSongMs <= 1L) {
@@ -674,7 +682,7 @@ fun PlayerTabScreen(
             )
             playerActiveLinePlan = plan
             playerVocalSnap = snap
-            val singleOff = snap.recommendedGlobalOffsetMs.coerceIn(-6_500L, 6_500L)
+            val singleOff = snap.recommendedGlobalOffsetMs.coerceIn(-15_000L, 15_000L)
             if (singleOff != playerAutoVocalOffsetMs) {
                 playerAutoVocalOffsetMs = singleOff
             }
@@ -722,15 +730,17 @@ fun PlayerTabScreen(
         }
     }
 
-    val effectiveLyricsPosMs = if (isRadioStream) {
-        if (radioAutoSyncOn && (radioLockedByAudio || radioAnchorSongMs > 0L)) radioLiveClockMs else -1L
-    } else {
-        (playback.positionMs + lyricsLatencyPreset.leadMs + offsetMs + triLineBundle.parsed.embeddedOffsetMs + playerAutoVocalOffsetMs).coerceAtLeast(0L)
+    val effectiveLyricsPosMs = when {
+        isRadioStream -> if (radioAutoSyncOn && (radioLockedByAudio || radioAnchorSongMs > 0L)) radioLiveClockMs else -1L
+        videoSessionActive -> (videoLivePosMs + offsetMs + triLineBundle.parsed.embeddedOffsetMs).coerceAtLeast(0L)
+        else -> (playback.positionMs + lyricsLatencyPreset.leadMs + offsetMs + triLineBundle.parsed.embeddedOffsetMs + playerAutoVocalOffsetMs).coerceAtLeast(0L)
     }
 
     val activeLyricIdx = remember(
         triLineBundle,
         playback.positionMs,
+        videoSessionActive,
+        videoLivePosMs,
         offsetMs,
         playerAutoVocalOffsetMs,
         playerActiveLinePlan?.lineIndex,
@@ -740,16 +750,23 @@ fun PlayerTabScreen(
         radioLiveClockMs,
         radioLockedByAudio
     ) {
-        if (isRadioStream) {
-            if (!radioAutoSyncOn || !triLineBundle.parsed.isSynced || (!radioLockedByAudio && radioAnchorSongMs <= 0L)) -1
-            else LrcParser.activeLineIndex(triLineBundle.parsed, radioLiveClockMs, 0L)
-        } else {
-            playerActiveLinePlan?.lineIndex ?: TriLineLyricsResolver.resolveActiveIndex(
-                bundle = triLineBundle,
-                positionMs = playback.positionMs,
-                offsetMs = offsetMs + playerAutoVocalOffsetMs,
-                latencyLeadMs = lyricsLatencyPreset.leadMs
-            )
+        when {
+            isRadioStream -> {
+                if (!radioAutoSyncOn || !triLineBundle.parsed.isSynced || (!radioLockedByAudio && radioAnchorSongMs <= 0L)) -1
+                else LrcParser.activeLineIndex(triLineBundle.parsed, radioLiveClockMs, 0L)
+            }
+            videoSessionActive -> {
+                if (!triLineBundle.parsed.isSynced) 0
+                else LrcParser.activeLineIndex(triLineBundle.parsed, videoLivePosMs, offsetMs, 0L)
+            }
+            else -> {
+                playerActiveLinePlan?.lineIndex ?: TriLineLyricsResolver.resolveActiveIndex(
+                    bundle = triLineBundle,
+                    positionMs = playback.positionMs,
+                    offsetMs = offsetMs + playerAutoVocalOffsetMs,
+                    latencyLeadMs = lyricsLatencyPreset.leadMs
+                )
+            }
         }
     }
     val activeLyricLine = triLineBundle.items.getOrNull(activeLyricIdx)?.line1Original.orEmpty()
@@ -1125,22 +1142,102 @@ fun PlayerTabScreen(
                     }
                 }
 
-                // 2. FLEXIBLE MAIN STAGE
-                Box(
+                // 2. FLEXIBLE MAIN STAGE (Persistent Video Stage stays alive when viewing FULL Lyrics!)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                 ) {
+                    val keepVideoAlive = videoSessionActive && (mode == "VIDEO" || mode == "LYRICS")
+                    if (keepVideoAlive) {
+                        val resolvedVid = remember(track?.id, track?.uriString) {
+                            track?.id?.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
+                                ?: track?.uriString?.let { u ->
+                                    Regex("""(?:[?&]v=|youtu\.be/)([A-Za-z0-9_-]{11})""").find(u)?.groupValues?.getOrNull(1)
+                                }
+                        }
+                        val isMiniDocked = mode == "LYRICS"
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = if (isMiniDocked) 6.dp else 8.dp, bottom = if (isMiniDocked) 6.dp else 4.dp, end = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .offset(x = 4.dp, y = 4.dp)
+                                    .clip(RoundedCornerShape(if (isMiniDocked) 14.dp else 18.dp))
+                                    .background(tokens.palette.ink)
+                            )
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                AdFreeYouTubeVideoStage(
+                                    videoId = resolvedVid,
+                                    directVideoUrl = if (resolvedVid.isNullOrBlank()) {
+                                        track?.uriString?.takeIf {
+                                            it.startsWith("http") &&
+                                                !it.contains("youtube.com/watch") &&
+                                                !it.contains("googlevideo.com")
+                                        }
+                                    } else null,
+                                    trackTitle = track?.title ?: "BOUNZE Video",
+                                    trackArtist = track?.artist ?: "BOUNZE",
+                                    onCloseVideo = {
+                                        videoSessionActive = false
+                                        mode = "DECK"
+                                    },
+                                    onDownloadVideo = { vid ->
+                                        onDownloadVideoById(vid)
+                                        onTriggerSlapStamp("SAVING MP4", Color(0xFF7CD4FF))
+                                    },
+                                    onPositionUpdate = { vPos, vPlaying ->
+                                        videoLivePosMs = vPos
+                                        videoIsLivePlaying = vPlaying
+                                    },
+                                    modifier = if (isMiniDocked) {
+                                        Modifier.fillMaxWidth().height(126.dp)
+                                    } else {
+                                        Modifier.fillMaxWidth().aspectRatio(16f / 10.2f)
+                                    }
+                                )
+                                if (!isMiniDocked) {
+                                    Box(modifier = Modifier.matchParentSize()) {
+                                        videoVectorBursts.forEach { burst ->
+                                            PlayerVideoBurstBadge(
+                                                burst = burst,
+                                                modifier = Modifier.align(Alignment.BottomEnd)
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(8.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xE6CCFF00))
+                                            .border(1.5.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                            .bouncyClick { mode = "VIDEO" }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "EXPAND VIDEO",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp),
+                                            color = Color(0xFF111111)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     AnimatedContent(
                         targetState = mode,
                         transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(130)) },
-                        label = "np_mode_switch"
+                        label = "np_mode_switch",
+                        modifier = Modifier.fillMaxWidth().weight(1f)
                     ) { activeMode ->
                         when (activeMode) {
                             "VIDEO" -> {
-                                val resolvedVid = remember(track?.id) {
-                                    track?.id?.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
-                                }
                                 val upNextTracks = remember(playback.queue, playback.queueIndex) {
                                     if (playback.queue.size <= 1) emptyList()
                                     else {
@@ -1155,53 +1252,9 @@ fun PlayerTabScreen(
                                         .fillMaxSize()
                                         .brutalElasticOverscroll()
                                         .verticalScroll(rememberScrollState())
-                                        .padding(top = 8.dp, bottom = 20.dp),
+                                        .padding(top = 6.dp, bottom = 20.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
-                                        Box(
-                                            modifier = Modifier
-                                                .matchParentSize()
-                                                .offset(x = 4.dp, y = 4.dp)
-                                                .clip(RoundedCornerShape(18.dp))
-                                                .background(tokens.palette.ink)
-                                        )
-                                        Box(modifier = Modifier.fillMaxWidth()) {
-                                            AdFreeYouTubeVideoStage(
-                                                videoId = resolvedVid,
-                                                directVideoUrl = if (resolvedVid.isNullOrBlank()) {
-                                                    track?.uriString?.takeIf {
-                                                        it.startsWith("http") &&
-                                                            !it.contains("youtube.com/watch") &&
-                                                            !it.contains("googlevideo.com")
-                                                    }
-                                                } else null,
-                                                trackTitle = track?.title ?: "BOUNZE Video",
-                                                trackArtist = track?.artist ?: "BOUNZE",
-                                                onCloseVideo = { mode = "DECK" },
-                                                onDownloadVideo = { vid ->
-                                                    onDownloadVideoById(vid)
-                                                    onTriggerSlapStamp("SAVING MP4", Color(0xFF7CD4FF))
-                                                },
-                                                onPositionUpdate = { vPos, vPlaying ->
-                                                    videoLivePosMs = vPos
-                                                    videoIsLivePlaying = vPlaying
-                                                },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .aspectRatio(16f / 10.2f)
-                                            )
-
-                                            Box(modifier = Modifier.matchParentSize()) {
-                                                videoVectorBursts.forEach { burst ->
-                                                    PlayerVideoBurstBadge(
-                                                        burst = burst,
-                                                        modifier = Modifier.align(Alignment.BottomEnd)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
 
                                     Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                                         Box(
@@ -1239,20 +1292,20 @@ fun PlayerTabScreen(
                                                     Box(
                                                         modifier = Modifier
                                                             .clip(RoundedCornerShape(9.dp))
-                                                            .background(if (showVideoLyricsPanel) Color(0xFFCCFF00) else tokens.palette.surface2)
+                                                            .background(Color(0xFFCCFF00))
                                                             .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
                                                             .bouncyClick {
-                                                                showVideoLyricsPanel = !showVideoLyricsPanel
-                                                                if (showVideoLyricsPanel && triLineBundle.items.isEmpty() && track != null) {
+                                                                if (triLineBundle.items.isEmpty() && track != null) {
                                                                     onSelectLyricsProviderAndFetch(LyricsProvider.AUTO, track.title, track.artist)
                                                                 }
+                                                                mode = "LYRICS"
                                                             }
                                                             .padding(horizontal = 9.dp, vertical = 5.dp)
                                                     ) {
                                                         Text(
-                                                            text = if (showVideoLyricsPanel) "LYRICS ON" else "LYRICS",
+                                                            text = "FULL LYRICS",
                                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
-                                                            color = if (showVideoLyricsPanel) Color(0xFF111111) else tokens.palette.ink
+                                                            color = Color(0xFF111111)
                                                         )
                                                     }
                                                     VideoReactionIconChip(Icons.Rounded.Favorite, Color(0xFFFF6B8B)) {

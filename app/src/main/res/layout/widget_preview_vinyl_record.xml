@@ -1,66 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_wp_card_cream"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:padding="14dp">
-
-    <TextView
-        android:layout_width="76dp"
-        android:layout_height="76dp"
-        android:background="@drawable/bg_wp_circle_vinyl"
-        android:gravity="center"
-        android:text="●"
-        android:textColor="#FF6B57"
-        android:textSize="22sp" />
-
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:text="33 RPM · VINYL DECK"
-            android:textColor="#FF6B57"
-            android:textSize="9sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Midnight Velvet"
-            android:textColor="#1A1614"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="BOUNZE Studio"
-            android:textColor="#5A524C"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:background="@drawable/bg_wp_pill_dark"
-        android:fontFamily="monospace"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="6dp"
-        android:text="SPIN"
-        android:textColor="#FFFFFF"
-        android:textSize="10sp"
-        android:textStyle="bold" />
-</LinearLayout>
+    android:padding="2dp">
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:src="@drawable/widget_prev_vinyl_record"
+        android:scaleType="fitCenter"
+        android:adjustViewBounds="true"
+        android:contentDescription="BOUNZE vinyl_record widget preview" />
+</FrameLayout>

@@ -991,6 +991,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }
         updateArtTintForTrack(track)
         ensureOnlineLyricsForTrack(track)
+        autoEnrichTrackCreditsSilently(track)
         viewModelScope.launch {
             prefs.update { it.copy(activeTrackId = track.id) }
             track.eqPresetId?.let { applyNamedEqPreset(it) }
@@ -1956,6 +1957,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 updateArtTintForTrack(ytTrack)
                 ensureOnlineLyricsForTrack(ytTrack)
+                autoEnrichTrackCreditsSilently(ytTrack)
                 updatedQueue.getOrNull(qIdx + 1)?.let { prefetchStreamForVideoId(it.videoId) }
                 return@launch
             }
@@ -1973,6 +1975,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 updateArtTintForTrack(ytTrack)
                 ensureOnlineLyricsForTrack(ytTrack)
+                autoEnrichTrackCreditsSilently(ytTrack)
                 showToast("Audio stream unavailable right now — tap Retry or Watch Video")
             }
         }
@@ -2598,6 +2601,67 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 _playback.value = _playback.value.copy(currentTrack = updated)
             }
             showToast("Updated metadata for ${updated.title}")
+        }
+    }
+
+    private val autoEnrichedCreditTrackIds = mutableSetOf<String>()
+
+    /**
+     * Automatically fills rich Credits & Metadata (Composer, Producer, Label/Distributor, ISRC,
+     * Album Artist, Copyright, Release Album & Genre) in the background for BOTH Local AND Stream tracks!
+     */
+    private fun autoEnrichTrackCreditsSilently(track: TrackEntity) {
+        if (track.title.isBlank() || track.artist.isBlank() || track.isDemo) return
+        if (track.id.startsWith("stream_radio_") && track.artist.equals("Live Radio", ignoreCase = true)) return
+        val needsCredits = track.composer.isBlank() || track.producer.isBlank() ||
+            track.distributor.isBlank() || track.isrc.isBlank() || track.copyright.isBlank()
+        if (!needsCredits) return
+        if (!autoEnrichedCreditTrackIds.add(track.id)) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val credits = BounzeOnlineService.fetchExtendedTrackCredits(track.title, track.artist)
+                val official = if (!track.isLocalFile && (track.album.isBlank() || track.album.contains("YouTube", ignoreCase = true) || track.genre.isBlank())) {
+                    com.example.orng.online.YouTubeOfficialMetadataResolver.resolve(
+                        videoId = track.id.removePrefix("yt_"),
+                        rawTitle = track.title,
+                        rawChannel = track.artist,
+                        fallbackThumbnailUrl = track.artUri.orEmpty()
+                    )
+                } else null
+
+                val latestCurrent = _playback.value.currentTrack
+                val base = if (latestCurrent?.id == track.id) latestCurrent else track
+                val merged = base.copy(
+                    album = official?.album?.takeIf { it.isNotBlank() }?.takeIf {
+                        base.album.isBlank() || base.album.equals("YouTube Music", true) || base.album.equals("Single", true)
+                    } ?: base.album,
+                    genre = official?.genre?.takeIf { it.isNotBlank() }?.takeIf {
+                        base.genre.isBlank() || base.genre.equals("Online Stream", true) || base.genre.equals("YouTube Music", true)
+                    } ?: base.genre,
+                    year = official?.releaseYear?.take(4)?.toIntOrNull()?.takeIf { it in 1900..2030 && base.year <= 1900 } ?: base.year,
+                    albumArtist = credits.albumArtist.ifBlank { base.albumArtist.ifBlank { base.artist } },
+                    composer = credits.composer.ifBlank { base.composer },
+                    producer = credits.producer.ifBlank { base.producer },
+                    distributor = credits.distributor.ifBlank { base.distributor },
+                    isrc = credits.isrc.ifBlank { base.isrc },
+                    discNumber = credits.discNumber.ifBlank { base.discNumber },
+                    copyright = credits.copyright.ifBlank { base.copyright }
+                )
+                if (merged != base) {
+                    if (merged.isLocalFile) {
+                        db.trackDao().upsertTrack(merged)
+                    }
+                    withContext(Dispatchers.Main) {
+                        val cur = _playback.value
+                        val updatedQueue = cur.queue.map { if (it.id == merged.id) merged else it }
+                        _playback.value = cur.copy(
+                            currentTrack = if (cur.currentTrack?.id == merged.id) merged else cur.currentTrack,
+                            queue = updatedQueue
+                        )
+                    }
+                }
+            }
         }
     }
 

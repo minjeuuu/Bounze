@@ -2,6 +2,7 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:initialLayout="@layout/widget_preview_karaoke_stage"
+    android:previewImage="@drawable/widget_prev_karaoke_stage"
     android:previewLayout="@layout/widget_preview_karaoke_stage"
     android:minWidth="250dp"
     android:minHeight="110dp"

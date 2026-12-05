@@ -288,7 +288,7 @@ private class IntRingBuffer(private val capacity: Int) {
 private class AlphaBetaDriftFilter(
     private val alpha: Float = 0.36f,
     private val beta: Float = 0.06f,
-    private val maxAbsOffsetMs: Float = 12_000f
+    private val maxAbsOffsetMs: Float = 15_000f
 ) {
     var offsetMs: Float = 0f
         private set
@@ -1717,11 +1717,29 @@ class LiveVocalSyncTracker {
     // Compensates for ~155ms AudioTrack output buffer lead so DSP vocal attacks align with AUDIBLE speaker sound!
     private val telemetryDelayQueue = ArrayDeque<Pair<Long, AudioTelemetry>>()
     private val audibleOutputDelayMs = 155L
-    // Tracks sustained vocal onset after silence so bad-timing LRCs (vocal singing BEFORE lyrics by up to ±6.5s!) auto-lock!
+    // Tracks sustained vocal onset after silence so bad-timing LRCs (vocal singing BEFORE lyrics by up to ±15s!) auto-lock!
     private var continuousVoiceMs: Long = 0L
     private var lastPhraseBreakSilenceMs: Long = 0L
     private var phraseStartPosMs: Long = -1L
     private var phraseAlignLoggedForStartMs: Long = -1L
+
+    // Full-Song Cross-Correlation Local LRC Delay Aligner (±15,000 ms!):
+    // Solves heavily delayed/early local LRC files (e.g. piano/ballad intros with zero silence like "Voice of the Heart")!
+    private val xcorrBucketMs = 125L
+    private val xcorrMaxBuckets = 88 // 11.0 seconds sliding vocal-prominence window
+    private val xcorrLiveVocal = FloatRingBuffer(xcorrMaxBuckets)
+    private val xcorrLiveOnset = FloatRingBuffer(xcorrMaxBuckets)
+    private val xcorrScratchVocal = FloatArray(xcorrMaxBuckets)
+    private val xcorrScratchOnset = FloatArray(xcorrMaxBuckets)
+    private val xcorrScratchNorm = FloatArray(xcorrMaxBuckets)
+    private val xcorrScratchOnsetNorm = FloatArray(xcorrMaxBuckets)
+    private val xcorrScratchSilence = FloatArray(xcorrMaxBuckets)
+    private var xcorrFingerprint: SongVocalFingerprint? = null
+    private var xcorrLastSampleWallMs: Long = 0L
+    private var xcorrLastSearchWallMs: Long = 0L
+    private var xcorrPrevProminence: Float = 0f
+    private var xcorrTailPosMs: Long = 0L
+    private val xcorrRecentLags = FloatRingBuffer(7)
 
     fun reset() {
         onsetDetector.reset()
@@ -1760,6 +1778,14 @@ class LiveVocalSyncTracker {
         lastPhraseBreakSilenceMs = 0L
         phraseStartPosMs = -1L
         phraseAlignLoggedForStartMs = -1L
+        xcorrLiveVocal.clear()
+        xcorrLiveOnset.clear()
+        xcorrFingerprint = null
+        xcorrLastSampleWallMs = 0L
+        xcorrLastSearchWallMs = 0L
+        xcorrPrevProminence = 0f
+        xcorrTailPosMs = 0L
+        xcorrRecentLags.clear()
     }
 
     fun step(
@@ -1780,6 +1806,9 @@ class LiveVocalSyncTracker {
         val userSeekedForward = lastRawPositionMs >= 0L && positionMs > lastRawPositionMs + 1_200L
         if (userSeekedBackward || userSeekedForward) {
             telemetryDelayQueue.clear()
+            xcorrLiveVocal.clear()
+            xcorrLiveOnset.clear()
+            xcorrLastSampleWallMs = 0L
         }
         if (positionMs != lastRawPositionMs) {
             lastRawPositionMs = positionMs
@@ -1865,47 +1894,163 @@ class LiveVocalSyncTracker {
             sustainHoldMs = 0L
         }
 
-        // MULTI-SECOND GLOBAL VOCAL-ONSET ALIGNER:
-        // Fixes local LRCs whose timestamps are 0.5s–6.5s late/early ("vocal going on first before lyrics")!
-        // When real sustained singing enters after a clean pause/intro (>= 520ms) and lasts >= 160ms,
-        // align it with the nearest LRC line start within ±6,500ms!
+        // MULTI-SECOND GLOBAL VOCAL-ONSET + CROSS-CORRELATION ALIGNER (±15,000 ms):
+        // Fixes heavily delayed or early local synced LRC files (even ballads with piano/string intros!)
         if (voiceSyncEnabled && isPlaying && !isRadioMode && parsedLyrics != null && parsedLyrics.isSynced &&
-            parsedLyrics.lines.isNotEmpty() &&
-            lastPhraseBreakSilenceMs >= 520L &&
-            continuousVoiceMs in 160L..320L &&
-            phraseStartPosMs >= 0L &&
-            phraseStartPosMs != phraseAlignLoggedForStartMs
+            parsedLyrics.lines.isNotEmpty()
         ) {
-            phraseAlignLoggedForStartMs = phraseStartPosMs
-            val currentExpectedPos = phraseStartPosMs + calibratedDriftMs.toLong()
-            val nearestLine = parsedLyrics.lines.minByOrNull { abs(it.timestampMs - currentExpectedPos) }
-            if (nearestLine != null) {
-                // Positive rawLeadMs means LRC timestamp is AFTER real vocal (lyrics are LATE -> shift forward!)
-                val rawLeadMs = (nearestLine.timestampMs - phraseStartPosMs).toFloat()
-                if (abs(rawLeadMs) in 120f..6_500f) {
-                    // Verify this line actually follows a gap (or is the very first line) so we don't snap mid-verse wrongly
-                    val lineIdx = parsedLyrics.lines.indexOf(nearestLine)
-                    val prevLine = parsedLyrics.lines.getOrNull(lineIdx - 1)
-                    val gapBeforeLineMs = if (prevLine == null) 5_000L else (nearestLine.timestampMs - prevLine.timestampMs)
-                    if (lineIdx == 0 || gapBeforeLineMs >= 1_400L) {
-                        recentEntryDrifts.add(rawLeadMs)
-                        val medianDrift = recentEntryDrifts.median()
-                        // Snap fast on first verse entry after intro, then refine gently via median
-                        calibratedDriftMs = if (recentEntryDrifts.size <= 2) {
-                            (calibratedDriftMs * 0.25f + medianDrift * 0.75f).coerceIn(-6_500f, 6_500f)
-                        } else {
-                            val dtDriftSec = if (lastDriftUpdateWallMs == 0L) 1.0f else ((nowWall - lastDriftUpdateWallMs) / 1000f)
-                            lineDriftFilter.update(medianDrift, dtDriftSec).coerceIn(-6_500f, 6_500f)
+            // 1. Immediate First-Phrase / Post-Pause Vocal-Onset Snap (fast < 0.3s lock!)
+            val allowIntroEntrySnap = lastPhraseBreakSilenceMs >= 320L ||
+                (recentEntryDrifts.size == 0 && smoothPositionMs in 1_000L..32_000L)
+            if (allowIntroEntrySnap &&
+                continuousVoiceMs in 140L..420L &&
+                phraseStartPosMs >= 0L &&
+                phraseStartPosMs != phraseAlignLoggedForStartMs
+            ) {
+                phraseAlignLoggedForStartMs = phraseStartPosMs
+                val currentExpectedPos = phraseStartPosMs + calibratedDriftMs.toLong()
+                val nearestLine = parsedLyrics.lines.minByOrNull { abs(it.timestampMs - currentExpectedPos) }
+                if (nearestLine != null) {
+                    val rawLeadMs = (nearestLine.timestampMs - phraseStartPosMs).toFloat()
+                    if (abs(rawLeadMs) in 120f..15_000f) {
+                        val lineIdx = parsedLyrics.lines.indexOf(nearestLine)
+                        val prevLine = parsedLyrics.lines.getOrNull(lineIdx - 1)
+                        val gapBeforeLineMs = if (prevLine == null) 5_000L else (nearestLine.timestampMs - prevLine.timestampMs)
+                        if (lineIdx == 0 || gapBeforeLineMs >= 1_200L) {
+                            recentEntryDrifts.add(rawLeadMs)
+                            val medianDrift = recentEntryDrifts.median()
+                            calibratedDriftMs = if (recentEntryDrifts.size <= 2) {
+                                (calibratedDriftMs * 0.20f + medianDrift * 0.80f).coerceIn(-15_000f, 15_000f)
+                            } else {
+                                val dtDriftSec = if (lastDriftUpdateWallMs == 0L) 1.0f else ((nowWall - lastDriftUpdateWallMs) / 1000f)
+                                lineDriftFilter.update(medianDrift, dtDriftSec).coerceIn(-15_000f, 15_000f)
+                            }
+                            lastDriftUpdateWallMs = nowWall
                         }
-                        lastDriftUpdateWallMs = nowWall
+                    }
+                }
+            }
+
+            // 2. Continuous 8 Hz Vocal-Contour Cross-Correlator (±15,000 ms):
+            // Works even when piano/strings/orchestra play non-stop with ZERO silence!
+            val sig = parsedLyrics.lines.size * 31 +
+                (parsedLyrics.lines.firstOrNull()?.timestampMs?.hashCode() ?: 0) +
+                (parsedLyrics.lines.lastOrNull()?.timestampMs?.hashCode() ?: 0)
+            val fp = if (xcorrFingerprint?.signature == sig) {
+                xcorrFingerprint!!
+            } else {
+                xcorrLiveVocal.clear()
+                xcorrLiveOnset.clear()
+                xcorrRecentLags.clear()
+                SongVocalFingerprint.build(parsedLyrics, xcorrBucketMs).also { xcorrFingerprint = it }
+            }
+
+            if (features.hasValidSignal && (xcorrLastSampleWallMs == 0L || nowWall - xcorrLastSampleWallMs >= xcorrBucketMs)) {
+                xcorrLastSampleWallMs = nowWall
+                val vocalProm = if (features.isPercussionDominant) {
+                    features.f2PresenceEnergy * 0.22f
+                } else {
+                    (features.f2PresenceEnergy * (0.42f + features.spectralTonality * 0.58f) *
+                        (0.45f + features.vocalBandRatio * 0.55f) * (0.72f + features.harmonicClarity * 0.28f)).coerceIn(0f, 1f)
+                }
+                val onsetPulse = (vocalProm - xcorrPrevProminence).coerceAtLeast(0f)
+                xcorrPrevProminence = vocalProm
+                xcorrLiveVocal.add(vocalProm)
+                xcorrLiveOnset.add(onsetPulse)
+                xcorrTailPosMs = smoothPositionMs
+            }
+
+            if (xcorrLiveVocal.size >= 24 && fp.activityProfile.size >= 40 && nowWall - xcorrLastSearchWallMs >= 1_200L) {
+                xcorrLastSearchWallMs = nowWall
+                val wLen = xcorrLiveVocal.copyTo(xcorrScratchVocal)
+                xcorrLiveOnset.copyTo(xcorrScratchOnset)
+                var minV = Float.MAX_VALUE
+                var maxV = 0f
+                for (i in 0 until wLen) {
+                    val v = xcorrScratchVocal[i]
+                    if (v < minV) minV = v
+                    if (v > maxV) maxV = v
+                }
+                val spanV = maxV - minV
+                if (spanV >= 0.004f) {
+                    var wMean = 0f
+                    for (i in 0 until wLen) {
+                        val nv = ((xcorrScratchVocal[i] - minV) / spanV).coerceIn(0f, 1f)
+                        xcorrScratchNorm[i] = nv
+                        xcorrScratchOnsetNorm[i] = (xcorrScratchOnset[i] / spanV).coerceIn(0f, 1f)
+                        xcorrScratchSilence[i] = if (nv < 0.20f) 1f else 0f
+                        wMean += nv
+                    }
+                    wMean /= wLen
+                    var wVar = 0f
+                    for (i in 0 until wLen) {
+                        val d = xcorrScratchNorm[i] - wMean
+                        wVar += d * d
+                    }
+                    val maxOff = fp.activityProfile.size - wLen
+                    if (wVar >= 0.001f && maxOff > 0) {
+                        val zeroOff = ((xcorrTailPosMs / xcorrBucketMs).toInt() - wLen).coerceIn(0, maxOff)
+                        val maxLagBuckets = (15_000L / xcorrBucketMs).toInt() // ±15 seconds!
+                        val minSearch = (zeroOff - maxLagBuckets).coerceIn(0, maxOff)
+                        val maxSearch = (zeroOff + maxLagBuckets).coerceIn(minSearch, maxOff)
+
+                        fun scoreAt(off: Int): Float {
+                            val prof = fp.activityProfile
+                            val ent = fp.entryProfile
+                            val sil = fp.silenceProfile
+                            var sMean = 0f
+                            for (i in 0 until wLen) sMean += prof[off + i]
+                            sMean /= wLen
+                            var num = 0f
+                            var sVar = 0f
+                            var onsetA = 0f
+                            var silA = 0f
+                            for (i in 0 until wLen) {
+                                val dw = xcorrScratchNorm[i] - wMean
+                                val ds = prof[off + i] - sMean
+                                num += dw * ds
+                                sVar += ds * ds
+                                onsetA += xcorrScratchOnsetNorm[i] * ent[off + i]
+                                silA += xcorrScratchSilence[i] * sil[off + i]
+                            }
+                            val denom = sqrt(wVar * sVar)
+                            if (denom <= 0.0001f) return -1f
+                            val pearson = num / denom
+                            if (pearson < 0.14f) return pearson * 0.4f
+                            return pearson * 0.74f + (onsetA / wLen).coerceIn(0f, 0.24f) * 0.50f + (silA / wLen).coerceIn(0f, 0.20f) * 0.36f
+                        }
+
+                        val zeroScore = scoreAt(zeroOff)
+                        var bestOff = zeroOff
+                        var bestScore = zeroScore
+                        for (off in minSearch..maxSearch) {
+                            val sc = scoreAt(off)
+                            if (sc > bestScore) {
+                                bestScore = sc
+                                bestOff = off
+                            }
+                        }
+
+                        // Lock onto detected lag when correlation peak clearly beats zero-lag!
+                        val detectedLagMs = ((bestOff - zeroOff) * xcorrBucketMs).toFloat().coerceIn(-15_000f, 15_000f)
+                        if (bestScore >= 0.24f && (bestScore - zeroScore >= 0.075f || abs(detectedLagMs - calibratedDriftMs) <= 600f)) {
+                            xcorrRecentLags.add(detectedLagMs)
+                            val medLag = xcorrRecentLags.median()
+                            calibratedDriftMs = if (xcorrRecentLags.size <= 2) {
+                                (calibratedDriftMs * 0.22f + medLag * 0.78f).coerceIn(-15_000f, 15_000f)
+                            } else {
+                                (calibratedDriftMs * 0.55f + medLag * 0.45f).coerceIn(-15_000f, 15_000f)
+                            }
+                            lastDriftUpdateWallMs = nowWall
+                        }
                     }
                 }
             }
         }
 
-        // Allow up to ±6.5s auto-alignment so mistimed local LRC files lock right onto the singer's voice!
-        val totalAutoDriftMs = if (isRadioMode) 0L else calibratedDriftMs.toLong().coerceIn(-6_500L, 6_500L)
-        val confidence = (recentEntryDrifts.size / 4f).coerceIn(0f, 1f)
+        // Allow up to ±15s auto-alignment so even badly delayed local LRC files lock right onto the singer's voice!
+        val totalAutoDriftMs = if (isRadioMode) 0L else calibratedDriftMs.toLong().coerceIn(-15_000L, 15_000L)
+        val confidence = ((recentEntryDrifts.size + xcorrRecentLags.size) / 4f).coerceIn(0f, 1f)
 
         if (plan == null || plan.syllables.isEmpty()) {
             return LiveVocalSyncSnapshot(
@@ -1971,11 +2116,11 @@ class LiveVocalSyncTracker {
                 lineVocalEntered = true
                 if (!isRadioMode && abs(effectivePosMs - plan.startMs) <= 650L) {
                     val entryDeltaMs = (plan.startMs - smoothPositionMs).toFloat()
-                    if (abs(entryDeltaMs) <= 6_500f) {
+                    if (abs(entryDeltaMs) <= 15_000f) {
                         recentEntryDrifts.add(entryDeltaMs)
                         val dtDriftSec = if (lastDriftUpdateWallMs == 0L) 1.0f else ((nowWall - lastDriftUpdateWallMs) / 1000f)
                         lastDriftUpdateWallMs = nowWall
-                        calibratedDriftMs = lineDriftFilter.update(recentEntryDrifts.median(), dtDriftSec).coerceIn(-6_500f, 6_500f)
+                        calibratedDriftMs = lineDriftFilter.update(recentEntryDrifts.median(), dtDriftSec).coerceIn(-15_000f, 15_000f)
                     }
                 }
                 lastSyllableAttackWallMs = nowWall

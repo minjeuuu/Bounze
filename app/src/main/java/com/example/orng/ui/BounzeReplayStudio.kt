@@ -326,18 +326,85 @@ private data class WrappedSlideTheme(
 )
 
 /**
+ * Automatic End-of-Period Replay Popup Scheduler:
+ * Detects when a Weekly, Monthly, Quarterly, or Yearly (December / Year-End) Replay is ready
+ * and pops it up automatically ONCE per period when the user opens BOUNZE! with real listening history.
+ */
+object BounzeReplayAutoPopupScheduler {
+    private const val PREFS_NAME = "bounze_replay_auto_popup_v1"
+
+    data class ReadyReplayTrigger(
+        val period: ReplayPeriod,
+        val periodKey: String,
+        val year: Int
+    )
+
+    fun checkReadyReplay(
+        context: android.content.Context,
+        history: List<ListeningEventEntity>
+    ): ReadyReplayTrigger? {
+        if (history.size < 3) return null
+        val cal = Calendar.getInstance()
+        val year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH) // 0=Jan .. 11=Dec
+        val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
+        val maxDayOfMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
+        val weekOfYear = cal.get(Calendar.WEEK_OF_YEAR)
+
+        val candidates = mutableListOf<ReadyReplayTrigger>()
+
+        // 1. Yearly Replay: Ready starting December 1 through January 15!
+        if (month == Calendar.DECEMBER) {
+            candidates.add(ReadyReplayTrigger(ReplayPeriod.YEARLY, "yearly_$year", year))
+        } else if (month == Calendar.JANUARY && dayOfMonth <= 15) {
+            candidates.add(ReadyReplayTrigger(ReplayPeriod.YEARLY, "yearly_${year - 1}", year - 1))
+        }
+
+        // 2. Quarterly Replay: Ready at the end of each quarter (Mar/Jun/Sep/Dec last 3 days or first 4 days of next month)
+        val quarterEndMonths = setOf(Calendar.MARCH, Calendar.JUNE, Calendar.SEPTEMBER, Calendar.DECEMBER)
+        val quarterStartMonths = setOf(Calendar.APRIL, Calendar.JULY, Calendar.OCTOBER, Calendar.JANUARY)
+        if ((month in quarterEndMonths && dayOfMonth >= maxDayOfMonth - 2) ||
+            (month in quarterStartMonths && dayOfMonth <= 4)
+        ) {
+            val qNum = ((month / 3) + 1)
+            candidates.add(ReadyReplayTrigger(ReplayPeriod.QUARTERLY, "quarterly_${year}_Q$qNum", year))
+        }
+
+        // 3. Monthly Replay: Ready at the end of every month (last 2 days or first 3 days of new month)
+        if (dayOfMonth >= maxDayOfMonth - 1 || dayOfMonth <= 3) {
+            candidates.add(ReadyReplayTrigger(ReplayPeriod.MONTHLY, "monthly_${year}_$month", year))
+        }
+
+        // 4. Weekly Replay: Ready at the end of every week (Sunday or Monday)
+        if (dayOfWeek == Calendar.SUNDAY || dayOfWeek == Calendar.MONDAY) {
+            candidates.add(ReadyReplayTrigger(ReplayPeriod.WEEKLY, "weekly_${year}_W$weekOfYear", year))
+        }
+
+        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        return candidates.firstOrNull { cand -> !prefs.getBoolean(cand.periodKey, false) }
+    }
+
+    fun markShown(context: android.content.Context, periodKey: String) {
+        context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(periodKey, true)
+            .apply()
+    }
+}
+
+/**
  * Full-Screen Spotify-Wrapped-Grade Editorial "BOUNZE! Replay" Experience:
  *  - Stage 1: Interactive Holographic Foil Booster Pack tear-open intro
- *  - Stage 2: 8 Full-Bleed Kinetic Editorial Story Slides with vibrant dynamic color themes,
- *             massive kinetic typography, real album art, live animated audio aura, Song Detector
- *             radar showcase, smooth story progress bars, and tap left/right navigation
- *  - Clean minimal top bar (NO automatic share pill cluttering every slide!)
+ *  - Stage 2: 8 Full-Bleed Kinetic Editorial Story Slides (ZERO bottom nav buttons — pure tap left/right!)
+ *  - Clean minimal top story progress bar + pause/close icons only
  *  - Dedicated Finale Share Studio for 4 selectable 1080×1920 IG Story PNG layouts + Animated MP4 Clip
  */
 @Composable
 fun BounzeReplayStoryOverlay(
     tracks: List<TrackEntity>,
     history: List<ListeningEventEntity>,
+    initialPeriod: ReplayPeriod = ReplayPeriod.YEARLY,
     onPlayTrack: (TrackEntity) -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -348,7 +415,7 @@ fun BounzeReplayStoryOverlay(
     val scope = rememberCoroutineScope()
 
     val availableYears = remember(history) { BounzeReplayAnalyzer.availableYears(history) }
-    var selectedPeriod by remember { mutableStateOf(ReplayPeriod.YEARLY) }
+    var selectedPeriod by remember(initialPeriod) { mutableStateOf(initialPeriod) }
     var selectedYear by remember(availableYears) { mutableIntStateOf(availableYears.firstOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)) }
     val data = remember(tracks, history, selectedPeriod, selectedYear) {
         BounzeReplayAnalyzer.buildReplay(tracks, history, selectedPeriod, selectedYear)
@@ -783,106 +850,8 @@ fun BounzeReplayStoryOverlay(
                     }
                 }
 
-                // 4. SLEEK BOTTOM NAVIGATION ROW (when story is open)
-                if (packState == "STORY_OPEN") {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 540.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.12f))
-                                .border(1.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
-                                .bouncyClick { goPrevSlide() }
-                                .padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(
-                                    if (slideIndex == 0) Icons.Rounded.Refresh else Icons.Rounded.ChevronLeft,
-                                    contentDescription = "Previous",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = if (slideIndex == 0) "PACK" else "BACK",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-
-                        if (slideIndex < totalSlides - 1) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(activeTheme.accent)
-                                    .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
-                                    .bouncyClick { goNextSlide() }
-                                    .padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (slideIndex == totalSlides - 2) "SHARE STUDIO" else "NEXT CHAPTER",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Black,
-                                        letterSpacing = 0.8.sp
-                                    ),
-                                    color = activeTheme.inkOnAccent,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Icon(
-                                    Icons.Rounded.ChevronRight,
-                                    contentDescription = "Next",
-                                    tint = activeTheme.inkOnAccent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        } else {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0xFFCCFF00))
-                                    .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
-                                    .bouncyClick {
-                                        slideIndex = 0
-                                    }
-                                    .padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "REPLAY FROM START",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Black
-                                    ),
-                                    color = Color(0xFF111111),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
+                // Pure Full-Screen Editorial Story Experience: NO bottom button bar clutter!
+                // Tap left 30% for previous slide, tap right 70% for next slide, or tap top progress segments.
             }
         }
     }
@@ -1066,23 +1035,30 @@ private fun WrappedBoosterPackIntro(
             }
         }
 
-        BrutalMechanicalButton(
-            onClick = onTapOpen,
-            containerColor = Color(0xFFCCFF00),
-            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.12f))
+                .clickable(onClick = onTapOpen)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                Text(
-                    text = "START MY ${data.yearLabel} REPLAY",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFamily = tokens.monoFont,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.8.sp
-                    ),
-                    color = Color(0xFF111111)
-                )
-            }
+            BounzeMascotCanvas(
+                mood = BounzyMood.CELEBRATE,
+                accentColor = Color(0xFFCCFF00),
+                forceLightRim = true,
+                modifier = Modifier.size(26.dp)
+            )
+            Text(
+                text = "SWIPE OR TAP PACK TO UNSEAL ${data.periodLabel}",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                ),
+                color = Color.White.copy(alpha = 0.92f)
+            )
         }
     }
 }

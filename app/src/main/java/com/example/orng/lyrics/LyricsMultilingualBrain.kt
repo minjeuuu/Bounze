@@ -24,10 +24,11 @@ data class TrackLanguageContext(
     val title: String = "",
     val album: String = "",
     val genre: String = "",
-    val isrc: String = ""
+    val isrc: String = "",
+    val countryCode: String = ""
 ) {
     val isEmpty: Boolean
-        get() = artist.isBlank() && title.isBlank() && album.isBlank() && genre.isBlank() && isrc.isBlank()
+        get() = artist.isBlank() && title.isBlank() && album.isBlank() && genre.isBlank() && isrc.isBlank() && countryCode.isBlank()
 }
 
 object LyricsMultilingualBrain {
@@ -665,36 +666,90 @@ object LyricsMultilingualBrain {
             priors[lang] = (priors[lang] ?: 0) + weight
         }
 
-        // 1. ISRC 2-letter country registration code (ISO 3166-1 alpha-2)
-        val cleanIsrc = ctx.isrc.trim().uppercase(Locale.US)
-        if (cleanIsrc.length >= 2 && cleanIsrc[0].isLetter() && cleanIsrc[1].isLetter()) {
-            when (cleanIsrc.substring(0, 2)) {
-                "KR" -> add("ko", 10)
-                "JP" -> add("ja", 10)
-                "PH" -> add("tl", 10)
-                "ID" -> add("id", 10)
+        // 1. Country code from resolved artist country OR ISRC 2-letter country registration code (ISO 3166-1 alpha-2)
+        val effectiveCountry = ctx.countryCode.trim().uppercase(Locale.US).take(2).ifBlank {
+            val cleanIsrc = ctx.isrc.trim().uppercase(Locale.US)
+            if (cleanIsrc.length >= 2 && cleanIsrc[0].isLetter() && cleanIsrc[1].isLetter()) cleanIsrc.substring(0, 2) else ""
+        }
+        if (effectiveCountry.length == 2) {
+            when (effectiveCountry) {
+                "GE" -> add("ka", 18) // Georgia -> Georgian!
+                "AM" -> add("hy", 18) // Armenia -> Armenian!
+                "KZ" -> add("kk", 16) // Kazakhstan -> Kazakh!
+                "AZ" -> add("az", 14)
+                "KR" -> add("ko", 12)
+                "JP" -> add("ja", 12)
+                "PH" -> add("tl", 12)
+                "ID" -> add("id", 12)
                 "MY" -> add("ms", 10)
-                "CN", "TW", "HK", "SG" -> add("zh-CN", 8)
-                "TH" -> add("th", 10)
-                "VN" -> add("vi", 10)
-                "ES", "MX", "CO", "AR", "PR", "CL", "PE", "VE", "DO", "UY" -> add("es", 10)
-                "BR", "PT" -> add("pt", 10)
-                "FR", "MC" -> add("fr", 10)
-                "IT" -> add("it", 10)
-                "DE", "AT" -> add("de", 9)
-                "RU" -> add("ru", 10)
-                "UA" -> add("uk", 10)
-                "TR" -> add("tr", 10)
-                "PL" -> add("pl", 10)
-                "SE" -> add("sv", 9)
-                "NL" -> add("nl", 9)
-                "GR" -> add("el", 10)
-                "IN" -> add("hi", 8)
+                "CN", "TW", "HK", "SG" -> add("zh-CN", 10)
+                "TH" -> add("th", 12)
+                "VN" -> add("vi", 12)
+                "ES", "MX", "CO", "AR", "PR", "CL", "PE", "VE", "DO", "UY" -> add("es", 11)
+                "BR", "PT" -> add("pt", 11)
+                "FR", "MC" -> add("fr", 11)
+                "IT", "SM" -> add("it", 11)
+                "DE", "AT" -> add("de", 10)
+                "RU" -> add("ru", 11)
+                "UA" -> add("uk", 14)
+                "BY" -> add("be", 14)
+                "BG" -> add("bg", 14)
+                "RS", "ME", "BA", "HR" -> add("sr", 12)
+                "MK" -> add("mk", 14)
+                "AL", "XK" -> add("sq", 14)
+                "FI" -> add("fi", 14)
+                "EE" -> add("et", 14)
+                "LV" -> add("lv", 12)
+                "LT" -> add("lt", 12)
+                "SE" -> add("sv", 10)
+                "NO" -> add("no", 10)
+                "DK" -> add("da", 10)
+                "IS" -> add("is", 14)
+                "NL" -> add("nl", 10)
+                "PL" -> add("pl", 12)
+                "CZ" -> add("cs", 12)
+                "SK" -> add("sk", 12)
+                "HU" -> add("hu", 12)
+                "RO", "MD" -> add("ro", 12)
+                "TR" -> add("tr", 12)
+                "GR", "CY" -> add("el", 14)
+                "IL" -> add("iw", 14)
+                "IN" -> add("hi", 10)
+                "PK" -> add("ur", 12)
+                "IR" -> add("fa", 14)
+                "SA", "EG", "LB", "MA", "AE", "JO", "TN", "DZ" -> add("ar", 12)
+                "KE", "TZ" -> add("sw", 12)
             }
+        }
+
+        // 1b. Artist surname & naming morphology origin priors (catches tracks with no ISRC or offline!)
+        val artistLower = ctx.artist.lowercase(Locale.US)
+        if (Regex("\\b[a-z]{3,}(shvili|dze|iani|idze|ashvili|ishvili|oshvili|eshvili|ushvili)\\b").containsMatchIn(artistLower)) {
+            add("ka", 18) // Georgian surnames (e.g. Kipshidze, Beridze, Kvaratskhelia, etc.)
+        }
+        if (Regex("\\b[a-z]{3,}(yan|ian)\\b").containsMatchIn(artistLower) &&
+            !Regex("\\b(christian|julian|sebastian|adrian|damian|brian|ryan|ian|marian|fabian|vivian|lillian)\\b").containsMatchIn(artistLower)
+        ) {
+            add("hy", 10) // Armenian surnames
+        }
+        if (Regex("\\b[a-z]{3,}(opoulos|idis|iadis|akis|oglou)\\b").containsMatchIn(artistLower)) {
+            add("el", 14) // Greek surnames
+        }
+        if (Regex("\\b[a-z]{3,}(nen|koski|mäki|maki|järvi|jarvi|virta|salmi)\\b").containsMatchIn(artistLower)) {
+            add("fi", 12) // Finnish surnames
+        }
+        if (Regex("\\b[a-z]{3,}(enko|chuk|yuk|chenko)\\b").containsMatchIn(artistLower)) {
+            add("uk", 12) // Ukrainian surnames
         }
 
         // 2. Genre & album/title keywords
         val metaLower = "${ctx.genre} ${ctx.artist} ${ctx.title} ${ctx.album}".lowercase(Locale.US)
+        if (Regex("\\b(georgian|georgia|tbilisi|sakartvelo|kartuli|qartuli)\\b").containsMatchIn(metaLower)) add("ka", 14)
+        if (Regex("\\b(armenian|armenia|yerevan|hayastan)\\b").containsMatchIn(metaLower)) add("hy", 14)
+        if (Regex("\\b(kazakh|kazakhstan|almaty|astana)\\b").containsMatchIn(metaLower)) add("kk", 14)
+        if (Regex("\\b(finnish|finland|suomi|helsinki|umk)\\b").containsMatchIn(metaLower)) add("fi", 12)
+        if (Regex("\\b(greek|greece|athens|laiko|rebetiko)\\b").containsMatchIn(metaLower)) add("el", 12)
+        if (Regex("\\b(serbian|serbia|belgrade|balkan)\\b").containsMatchIn(metaLower)) add("sr", 10)
         if (Regex("\\b(k-?pop|k-?r&b|k-?indie|k-?hip ?hop|korean|seoul|ost)\\b").containsMatchIn(metaLower)) add("ko", 8)
         if (Regex("\\b(j-?pop|j-?rock|anime|vocaloid|city ?pop|japanese|tokyo|shibuya)\\b").containsMatchIn(metaLower)) add("ja", 8)
         if (Regex("\\b(opm|p-?pop|pinoy|tagalog|filipino|bisaya|manila|harana|kundiman)\\b").containsMatchIn(metaLower)) add("tl", 9)
@@ -717,6 +772,9 @@ object LyricsMultilingualBrain {
         for (ch in rawMeta) {
             val c = ch.code
             when {
+                c in 0x10A0..0x10FF || c in 0x1C90..0x1CBF -> add("ka", 8)
+                c in 0x0530..0x058F -> add("hy", 8)
+                c in 0x0370..0x03FF -> add("el", 6)
                 c in 0xAC00..0xD7AF -> add("ko", 4)
                 c in 0x3040..0x30FF -> add("ja", 5)
                 c in 0x4E00..0x9FFF -> add("zh-CN", 2)

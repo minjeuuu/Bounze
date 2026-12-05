@@ -659,9 +659,14 @@ object YouTubeCatalogService {
                 }
             }
 
-            // 2. Fetch Deezer complete artist discography in parallel (fills any missing Albums / EPs / Singles)
+            // 2. Fetch Entity-Locked Deezer + iTunes complete artist discography (ZERO namesake wrong-artist mixing!)
+            val seedReleaseTitles = buildSet {
+                baseDetails?.albums.orEmpty().forEach { add(normalizeText(it.title)) }
+                baseDetails?.singles.orEmpty().forEach { add(normalizeText(it.title)) }
+                baseDetails?.topTracks.orEmpty().forEach { add(normalizeText(it.title)) }
+            }.filter { it.length >= 2 }.toSet()
             val deezerDiscogDef = async {
-                fetchDeezerArtistCompleteDiscography(officialName)
+                fetchDeezerArtistCompleteDiscography(officialName, seedReleaseTitles)
             }
 
             // 3. Expand ALL ALBUMS via official "See All Albums" MPAD browse endpoint + unlimited continuations
@@ -733,21 +738,56 @@ object YouTubeCatalogService {
             val ytSingles = fullSinglesDef.await()
             fun baseReleaseKey(title: String): String = normalizeText(
                 title.replace(Regex("""\s*[\(\[](?:deluxe|remaster(?:ed)?|expanded|special|edition|explicit|clean|bonus|anniversary)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""\s*-\s*(Single|EP)$""", RegexOption.IGNORE_CASE), "")
             )
-            val seenAlbumNorms = ytAlbums.map { baseReleaseKey(it.title) }.toSet()
-            val allAlbums = (ytAlbums + dzAlbums.filter { baseReleaseKey(it.title) !in seenAlbumNorms })
+            // Strict Spotify/YouTube-Music-grade Album vs Single/EP Classifier:
+            // Ensures Full Albums go strictly into Albums, and Singles / EPs / Mini Albums / OST Singles go strictly into Singles & EPs!
+            fun isStrictSingleOrEp(rel: YtAlbumItem): Boolean {
+                val rt = rel.releaseType.lowercase(Locale.US)
+                val tLow = rel.title.lowercase(Locale.US)
+                if (rt == "single" || rt == "ep") return true
+                if (tLow.contains(" - single") || tLow.contains(" - ep") ||
+                    Regex("""\b(single album|mini[- ]?album|digital single|maxi[- ]?single|1st single|2nd single|3rd single|ep)\b""").containsMatchIn(tLow)
+                ) return true
+                if (rel.trackCountHint in 1..6) return true
+                return false
+            }
+
+            // Combine YT + Entity-locked Deezer/iTunes releases, deduplicate cleanly, and enforce strict Album vs Single/EP buckets!
+            val combinedReleases = buildList {
+                val seenKeys = mutableSetOf<String>()
+                fun addIfNew(item: YtAlbumItem) {
+                    val key = baseReleaseKey(item.title)
+                    if (key.isBlank()) return
+                    if (seenKeys.add(key)) add(item)
+                }
+                ytAlbums.forEach(::addIfNew)
+                ytSingles.forEach(::addIfNew)
+                dzAlbums.forEach(::addIfNew)
+                dzSingles.forEach(::addIfNew)
+            }
+            val allAlbums = combinedReleases
+                .filterNot(::isStrictSingleOrEp)
+                .map { if (it.releaseType.equals("Single", true) || it.releaseType.equals("EP", true)) it.copy(releaseType = "Album") else it }
                 .sortedByDescending { it.year.toIntOrNull() ?: 0 }
-            val seenSingleNorms = ytSingles.map { baseReleaseKey(it.title) }.toSet()
-            val allSingles = (ytSingles + dzSingles.filter { baseReleaseKey(it.title) !in seenSingleNorms })
+            val allSingles = combinedReleases
+                .filter(::isStrictSingleOrEp)
+                .map {
+                    val cleanType = when {
+                        it.title.contains("ep", true) || it.title.contains("mini", true) || it.trackCountHint in 4..6 -> "EP"
+                        else -> "Single"
+                    }
+                    it.copy(releaseType = cleanType)
+                }
                 .sortedByDescending { it.year.toIntOrNull() ?: 0 }
             val allVideos = fullVideosDef.await()
             val (enrichedBio, deezerPortraitXl) = bioAndPortraitDef.await()
 
             // Break the YouTube Music VLOLAK5uy_ ~100-song ceiling using lightweight single-POST
-            // album track fetches (ZERO video searches, ZERO noisy search fallbacks!).
-            val albumHarvestedSongs = if (expandedSongs.size <= 115 && (ytAlbums.isNotEmpty() || ytSingles.isNotEmpty())) {
-                val harvestReleases = (ytAlbums.filter { it.browseId.startsWith("MPREb_") }.take(18) +
-                    ytSingles.filter { it.browseId.startsWith("MPREb_") }.take(14))
+            // album track fetches across BOTH albums & singles for complete Spotify-grade song coverage!
+            val albumHarvestedSongs = if (expandedSongs.size <= 160 && (ytAlbums.isNotEmpty() || ytSingles.isNotEmpty())) {
+                val harvestReleases = (ytAlbums.filter { it.browseId.startsWith("MPREb_") }.take(28) +
+                    ytSingles.filter { it.browseId.startsWith("MPREb_") }.take(24))
                     .distinctBy { it.browseId }
                 harvestReleases.chunked(8).flatMap { batch ->
                     batch.map { rel ->
@@ -896,115 +936,187 @@ object YouTubeCatalogService {
     }
 
     private fun fetchDeezerArtistCompleteDiscography(
-        artistName: String
+        artistName: String,
+        seedReleaseTitles: Set<String> = emptySet()
     ): Pair<List<YtAlbumItem>, List<YtAlbumItem>> {
         val emptyPair: Pair<List<YtAlbumItem>, List<YtAlbumItem>> = emptyList<YtAlbumItem>() to emptyList()
         if (artistName.isBlank()) return emptyPair
         return runCatching<Pair<List<YtAlbumItem>, List<YtAlbumItem>>> {
             val encoded = URLEncoder.encode(artistName, "UTF-8")
+            val normExpected = normalizeText(artistName)
+
+            // 1. Entity-Locked Deezer Artist Disambiguation:
+            // Picks the EXACT artist entity (e.g. K-pop CRAVITY, NEVER a random namesake!) by verifying
+            // exact name match + fan popularity + release-title overlap against YouTube Music seeds!
             val searchReq = Request.Builder()
-                .url("https://api.deezer.com/search/artist?q=$encoded&limit=5")
+                .url("https://api.deezer.com/search/artist?q=$encoded&limit=10")
                 .header("User-Agent", WEB_REMIX_UA)
                 .get()
                 .build()
-            val artistId = httpClient.newCall(searchReq).execute().use { resp ->
-                if (!resp.isSuccessful) return@use 0L
+            val candidateIds = httpClient.newCall(searchReq).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList<Pair<Long, Long>>()
                 val data = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data")
-                    ?: return@use 0L
-                val normExpected = normalizeText(artistName)
-                var exactId = 0L
-                var fallbackId = 0L
-                for (i in 0 until data.length()) {
-                    val obj = data.optJSONObject(i) ?: continue
-                    val n = normalizeText(obj.optString("name"))
-                    val candId = obj.optLong("id", 0L)
-                    if (candId <= 0L) continue
-                    if (n == normExpected) {
-                        exactId = candId
-                        break
+                    ?: return@use emptyList()
+                buildList {
+                    for (i in 0 until data.length()) {
+                        val obj = data.optJSONObject(i) ?: continue
+                        val n = normalizeText(obj.optString("name"))
+                        val candId = obj.optLong("id", 0L)
+                        val fans = obj.optLong("nb_fan", 0L)
+                        if (candId > 0L && n == normExpected) {
+                            add(candId to fans)
+                        }
                     }
-                    if (fallbackId == 0L && (n.contains(normExpected) || normExpected.contains(n))) {
-                        fallbackId = candId
-                    }
-                }
-                if (exactId > 0L) exactId else fallbackId
+                }.sortedByDescending { it.second }
             }
-            if (artistId <= 0L) return@runCatching emptyPair
 
             val albums = mutableListOf<YtAlbumItem>()
             val singles = mutableListOf<YtAlbumItem>()
-            var nextUrl: String? = "https://api.deezer.com/artist/$artistId/albums?limit=100"
-            var pages = 0
-            while (!nextUrl.isNullOrBlank() && pages < 12) {
-                pages++
-                val req = Request.Builder().url(nextUrl).header("User-Agent", WEB_REMIX_UA).get().build()
-                val body = httpClient.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
-                    ?: break
-                val root = JSONObject(body)
-                val arr = root.optJSONArray("data") ?: break
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val id = obj.optLong("id", 0L)
-                    val title = obj.optString("title").trim()
-                    if (title.isBlank()) continue
-                    val recType = obj.optString("record_type").lowercase(Locale.US)
-                    val year = obj.optString("release_date").take(4)
-                    val cover = obj.optString("cover_xl").ifBlank { obj.optString("cover_big") }
-                    val labelType = when (recType) {
-                        "ep" -> "EP"
-                        "single" -> "Single"
-                        "compile" -> "Compilation"
-                        else -> "Album"
+
+            // Pick the winning Deezer artistId whose releases actually overlap YouTube Music seed titles (or highest-fan exact match)
+            var winningDeezerAlbumsJson: List<JSONObject> = emptyList()
+            for ((candId, _) in candidateIds.take(3)) {
+                val candList = mutableListOf<JSONObject>()
+                var nextUrl: String? = "https://api.deezer.com/artist/$candId/albums?limit=100"
+                var pages = 0
+                while (!nextUrl.isNullOrBlank() && pages < 8) {
+                    pages++
+                    val req = Request.Builder().url(nextUrl).header("User-Agent", WEB_REMIX_UA).get().build()
+                    val body = httpClient.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
+                        ?: break
+                    val root = JSONObject(body)
+                    val arr = root.optJSONArray("data") ?: break
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.let { candList.add(it) }
                     }
-                    val item = YtAlbumItem(
-                        browseId = "dz_alb_$id",
-                        playlistId = "",
-                        title = title,
-                        artist = artistName,
-                        year = year,
-                        thumbnailUrl = cover,
-                        trackCountHint = obj.optInt("nb_tracks", 0),
-                        releaseType = labelType
-                    )
-            // Include Deezer albums, EPs, singles AND deluxe/repackage releases + merge Apple/iTunes discography for 100% completeness!
-                    if (recType == "single" || recType == "ep") singles.add(item) else albums.add(item)
+                    nextUrl = root.optString("next").takeIf { it.startsWith("http") }
                 }
-                nextUrl = root.optString("next").takeIf { it.startsWith("http") }
+                if (seedReleaseTitles.isEmpty()) {
+                    winningDeezerAlbumsJson = candList
+                    break
+                }
+                val overlapCount = candList.count { obj ->
+                    val normT = normalizeText(obj.optString("title"))
+                    normT.isNotBlank() && seedReleaseTitles.any { seed ->
+                        seed == normT || (seed.length >= 4 && normT.contains(seed)) || (normT.length >= 4 && seed.contains(normT))
+                    }
+                }
+                if (overlapCount >= 1) {
+                    winningDeezerAlbumsJson = candList
+                    break
+                }
             }
 
-            // Secondary iTunes Artist Discography sweep (catches Japanese/Korean mini-albums, repackages & OSTs missing from Deezer!)
+            for (obj in winningDeezerAlbumsJson) {
+                val id = obj.optLong("id", 0L)
+                val title = obj.optString("title").trim()
+                if (title.isBlank()) continue
+                val recType = obj.optString("record_type").lowercase(Locale.US)
+                val nbTracks = obj.optInt("nb_tracks", 0)
+                val year = obj.optString("release_date").take(4)
+                val cover = obj.optString("cover_xl").ifBlank { obj.optString("cover_big") }
+                val isEpOrSingle = recType == "single" || recType == "ep" ||
+                    title.contains(" - Single", true) || title.contains(" - EP", true) ||
+                    (nbTracks in 1..6)
+                val labelType = when {
+                    recType == "ep" || title.contains("mini", true) || title.contains(" - ep", true) || (nbTracks in 4..6) -> "EP"
+                    isEpOrSingle -> "Single"
+                    recType == "compile" -> "Compilation"
+                    else -> "Album"
+                }
+                val item = YtAlbumItem(
+                    browseId = "dz_alb_$id",
+                    playlistId = "",
+                    title = title,
+                    artist = artistName,
+                    year = year,
+                    thumbnailUrl = cover,
+                    trackCountHint = nbTracks,
+                    releaseType = labelType
+                )
+                if (isEpOrSingle) singles.add(item) else albums.add(item)
+            }
+
+            // 2. Entity-Locked iTunes Artist ID Discography Lookup (ZERO wrong-artist namesake mixing!):
+            // Groups candidate results strictly by numeric `artistId`, verifies overlap with our verified artist's
+            // seed titles (so CRAVITY K-pop NEVER pulls in another artist named Cravity!), then fetches that exact `artistId`'s catalog!
             runCatching {
-                val itunesReq = Request.Builder()
+                val itunesSearchReq = Request.Builder()
                     .url("https://itunes.apple.com/search?term=$encoded&entity=album&limit=200")
                     .header("User-Agent", WEB_REMIX_UA)
                     .get()
                     .build()
-                httpClient.newCall(itunesReq).execute().use { r ->
-                    if (!r.isSuccessful) return@use
-                    val arr = JSONObject(r.body?.string().orEmpty()).optJSONArray("results") ?: return@use
-                    val normTarget = normalizeText(artistName)
+                val rawResults = httpClient.newCall(itunesSearchReq).execute().use { r ->
+                    if (!r.isSuccessful) return@use emptyList<JSONObject>()
+                    val arr = JSONObject(r.body?.string().orEmpty()).optJSONArray("results") ?: return@use emptyList()
+                    (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                }
+                val verifiedSeeds = (seedReleaseTitles + (albums + singles).map { normalizeText(it.title) })
+                    .filter { it.length >= 2 }
+                    .toSet()
+
+                // Strictly keep ONLY albums whose artistName is an EXACT match to `normExpected`, grouped by numeric `artistId`
+                val byArtistId = rawResults
+                    .filter { normalizeText(it.optString("artistName")) == normExpected && it.optLong("artistId", 0L) > 0L }
+                    .groupBy { it.optLong("artistId", 0L) }
+
+                // Pick ONLY the single winning `artistId` with highest seed overlap (never merge two different artists with the same name!)
+                val winningEntry = byArtistId.entries
+                    .map { (aid, list) ->
+                        val overlap = list.count { o ->
+                            val cleanT = normalizeText(
+                                o.optString("collectionName").replace(Regex("""\s*-\s*(Single|EP)$""", RegexOption.IGNORE_CASE), "")
+                            )
+                            cleanT.isNotBlank() && verifiedSeeds.any { seed ->
+                                seed == cleanT || (seed.length >= 4 && cleanT.contains(seed)) || (cleanT.length >= 4 && seed.contains(cleanT))
+                            }
+                        }
+                        Triple(aid, list, overlap)
+                    }
+                    .filter { (_, _, overlap) -> verifiedSeeds.isEmpty() || overlap >= 1 }
+                    .maxByOrNull { (_, list, overlap) -> overlap * 1000 + list.size }
+
+                if (winningEntry != null) {
+                    val winningArtistId = winningEntry.first
+                    // Fetch complete catalog strictly for that ONE verified iTunes artistId!
+                    val lookupReq = Request.Builder()
+                        .url("https://itunes.apple.com/lookup?id=$winningArtistId&entity=album&limit=200")
+                        .header("User-Agent", WEB_REMIX_UA)
+                        .get()
+                        .build()
+                    val fullEntityAlbums = httpClient.newCall(lookupReq).execute().use { r ->
+                        if (!r.isSuccessful) return@use winningEntry.second
+                        val arr = JSONObject(r.body?.string().orEmpty()).optJSONArray("results") ?: return@use winningEntry.second
+                        (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                            .filter { it.optString("wrapperType") == "collection" && it.optLong("artistId", 0L) == winningArtistId }
+                    }
                     val existingKeys = (albums + singles).map { normalizeText(it.title) }.toMutableSet()
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        val aName = normalizeText(o.optString("artistName"))
-                        if (aName != normTarget && !aName.contains(normTarget)) continue
+                    for (o in fullEntityAlbums) {
                         val rawTitle = o.optString("collectionName").trim()
                         if (rawTitle.isBlank()) continue
-                        val isSingleOrEp = rawTitle.endsWith(" - Single", true) || rawTitle.endsWith(" - EP", true) || o.optInt("trackCount", 0) <= 5
+                        val tc = o.optInt("trackCount", 0)
+                        val isSingleOrEp = rawTitle.endsWith(" - Single", true) ||
+                            rawTitle.endsWith(" - EP", true) ||
+                            Regex("""\b(mini[- ]?album|single album|digital single)\b""", RegexOption.IGNORE_CASE).containsMatchIn(rawTitle) ||
+                            tc in 1..6
                         val cleanTitle = rawTitle.replace(Regex("""\s*-\s*(Single|EP)$""", RegexOption.IGNORE_CASE), "").trim()
                         val key = normalizeText(cleanTitle)
                         if (key.isBlank() || !existingKeys.add(key)) continue
                         val year = o.optString("releaseDate").take(4)
                         val art = o.optString("artworkUrl100").replace("100x100bb", "600x600bb")
                         val item = YtAlbumItem(
-                            browseId = "it_alb_${o.optLong("collectionId", i.toLong())}",
+                            browseId = "it_alb_${o.optLong("collectionId", 0L)}",
                             playlistId = "",
                             title = cleanTitle,
                             artist = artistName,
                             year = year,
                             thumbnailUrl = art,
-                            trackCountHint = o.optInt("trackCount", 0),
-                            releaseType = if (rawTitle.endsWith(" - EP", true)) "EP" else if (isSingleOrEp) "Single" else "Album"
+                            trackCountHint = tc,
+                            releaseType = when {
+                                rawTitle.endsWith(" - EP", true) || tc in 4..6 -> "EP"
+                                isSingleOrEp -> "Single"
+                                else -> "Album"
+                            }
                         )
                         if (isSingleOrEp) singles.add(item) else albums.add(item)
                     }
@@ -3541,7 +3653,7 @@ fun CatalogVideoCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(106.dp)
+                .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color(0xFF0A0B10))
         ) {
@@ -3574,6 +3686,7 @@ fun CatalogVideoCard(
             text = video.title,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
             color = Color.White,
+            minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )

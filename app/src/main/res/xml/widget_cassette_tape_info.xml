@@ -2,6 +2,7 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:initialLayout="@layout/widget_preview_cassette_tape"
+    android:previewImage="@drawable/widget_prev_cassette_tape"
     android:previewLayout="@layout/widget_preview_cassette_tape"
     android:minWidth="250dp"
     android:minHeight="110dp"

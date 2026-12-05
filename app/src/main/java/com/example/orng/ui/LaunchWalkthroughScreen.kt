@@ -506,19 +506,27 @@ private fun WalkthroughWelcomeStep() {
             }
 
             Box(
-                modifier = Modifier.graphicsLayer {
-                    translationY = bob
-                    scaleX = tapScale
-                    scaleY = tapScale
-                }
+                modifier = Modifier
+                    .size(164.dp)
+                    .graphicsLayer {
+                        translationY = bob
+                        scaleX = tapScale
+                        scaleY = tapScale
+                    }
+                    .clip(CircleShape)
+                    .background(Color(0xFFFFFBF0))
+                    .border(3.5.dp, Color(0xFFCCFF00), CircleShape),
+                contentAlignment = Alignment.Center
             ) {
                 val wtMoods = remember {
                     listOf(
+                        BounzyMood.WAVE_GREETING,
                         BounzyMood.EXCITED_JUMP,
                         BounzyMood.DANCING_GROOVE,
+                        BounzyMood.SINGING_KARAOKE,
                         BounzyMood.DJ_SCRATCH,
                         BounzyMood.ROCK_HYPE,
-                        BounzyMood.LISTENING_VIBE,
+                        BounzyMood.PAINTING_STUDIO,
                         BounzyMood.CELEBRATE
                     )
                 }
@@ -526,7 +534,8 @@ private fun WalkthroughWelcomeStep() {
                     mood = wtMoods[tapCount % wtMoods.size],
                     accentColor = Color(0xFFCCFF00),
                     secondaryColor = Color(0xFFFF9DE2),
-                    modifier = Modifier.size(128.dp)
+                    forceLightRim = false,
+                    modifier = Modifier.size(144.dp)
                 )
             }
 

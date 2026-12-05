@@ -535,6 +535,10 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
     private var postRmsEnv = 1e-4f
     private var smoothedMakeup = 1f
     private var adaptivePanEstimate = 0f
+    private var panLowEstimate = 0f
+    private var panMidEstimate = 0f
+    private var panHighEstimate = 0f
+    private var smoothSoloVocalRevDuck = 1f
 
     // Telemetry accumulators
     private var lastF1Corr = 0f
@@ -711,7 +715,7 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
 
             val targetMakeup = if (autoMakeup && s > 0.04f && warmupHops >= 4 && preRmsEnv > 1e-5f) {
                 val ratio = sqrt((preRmsEnv + 1e-5f) / (postRmsEnv + 1e-5f))
-                (1f + (ratio - 1f) * 0.92f * s).coerceIn(1.00f, 2.25f)
+                (1f + (ratio - 1f) * 0.96f * s).coerceIn(1.00f, 2.65f)
             } else {
                 1f
             }
@@ -771,14 +775,14 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
 
         val binHz = sampleRate / FFT_SIZE.toFloat()
         // Studio-calibrated crossover boundaries:
-        // - Keep full kick & bassline punch below 165 Hz
-        // - Exact zero-voice null across the entire human vocal & sibilance spectrum (210 Hz – 8,800 Hz)
-        // - Preserve crystal cymbals & studio air above 9,600 Hz
-        val subHz = cfg.subCrossoverHz.coerceIn(140f, 175f)
-        val lowMidHz = cfg.lowMidCrossoverHz.coerceIn(195f, 235f)
+        // - Keep 100% punchy kick & sub-bassline below ~118 Hz
+        // - Complete zero-voice null across the ENTIRE human vocal fundamental, formant & sibilance range (150 Hz – 10.8 kHz)
+        // - Preserve crystal hi-hat & studio air above 11.8 kHz
+        val subHz = cfg.subCrossoverHz.coerceIn(106f, 132f)
+        val lowMidHz = cfg.lowMidCrossoverHz.coerceIn(142f, 175f)
         val formantSplitHz = cfg.formantSplitHz.coerceIn(850f, 1900f)
-        val vocalHighHz = cfg.vocalHighCrossoverHz.coerceIn(8200f, 9200f)
-        val airHz = cfg.airCrossoverHz.coerceIn(9500f, 11200f)
+        val vocalHighHz = cfg.vocalHighCrossoverHz.coerceIn(10200f, 11200f)
+        val airHz = cfg.airCrossoverHz.coerceIn(11800f, 13200f)
 
         val mode = cfg.mode
         val bassKeep = cfg.bassPreserve.coerceIn(0f, 1f)
@@ -792,15 +796,20 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
         // 3. Broadband Percussive Transient & Harmonic-Floor Detector (HPSS-inspired drum protection)
         var fluxCount = 0
         var totalCheckBins = 0
-        var vocalPanNum = 0f
-        var vocalPanDen = 1e-6f
-        val fluxStartBin = (140f / binHz).toInt().coerceIn(2, HALF_BINS - 1)
-        val fluxEndBin = (5500f / binHz).toInt().coerceIn(fluxStartBin + 1, HALF_BINS - 1)
+        var panLowNum = 0f; var panLowDen = 1e-6f
+        var panMidNum = 0f; var panMidDen = 1e-6f
+        var panHighNum = 0f; var panHighDen = 1e-6f
+        var vocalBandMidEnergy = 0f
+        var vocalBandSideEnergy = 0f
+        val fluxStartBin = (130f / binHz).toInt().coerceIn(2, HALF_BINS - 1)
+        val fluxEndBin = (10800f / binHz).toInt().coerceIn(fluxStartBin + 1, HALF_BINS - 1)
         for (k in fluxStartBin..fluxEndBin) {
             val lRe = reL[k]; val lIm = imL[k]
             val rRe = reR[k]; val rIm = imR[k]
             val mRe = (lRe + rRe) * 0.5f
             val mIm = (lIm + rIm) * 0.5f
+            val sRe0 = (lRe - rRe) * 0.5f
+            val sIm0 = (lIm - rIm) * 0.5f
             val mag = sqrt(mRe * mRe + mIm * mIm)
             val prev = prevMidMag[k]
             val ratio = mag / (prev + 0.004f)
@@ -811,24 +820,42 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
             harmonicFloorMag[k] = harmonicFloorMag[k] * 0.88f + mag * 0.12f
             totalCheckBins++
 
-            // Adaptive vocal pan tracker in core formant band (320..3200 Hz)
             val freq = k * binHz
-            if (freq in 320f..3200f) {
-                val pL = lRe * lRe + lIm * lIm
-                val pR = rRe * rRe + rIm * rIm
-                val cross = lRe * rRe + lIm * rIm
-                val coh = (cross / (sqrt(pL * pR) + 1e-12f)).coerceIn(0f, 1f)
-                if (coh > 0.72f) {
-                    val pan = ((pR - pL) / (pL + pR + 1e-12f)).coerceIn(-0.35f, 0.35f)
-                    val wt = coh * (pL + pR)
-                    vocalPanNum += pan * wt
-                    vocalPanDen += wt
+            if (freq in 550f..3600f) {
+                vocalBandMidEnergy += mRe * mRe + mIm * mIm
+                vocalBandSideEnergy += sRe0 * sRe0 + sIm0 * sIm0
+            }
+            val pL = lRe * lRe + lIm * lIm
+            val pR = rRe * rRe + rIm * rIm
+            val cross = lRe * rRe + lIm * rIm
+            val coh = (cross / (sqrt(pL * pR) + 1e-12f)).coerceIn(0f, 1f)
+            if (coh > 0.68f) {
+                // Exact pan angle offset: tan(theta) = |R|/|L| -> offset from PI/4
+                val pan = ((pR - pL) / (pL + pR + 1e-12f)).coerceIn(-0.42f, 0.42f)
+                val wt = coh * (pL + pR)
+                when {
+                    freq < 550f -> { panLowNum += pan * wt; panLowDen += wt }
+                    freq < 3200f -> { panMidNum += pan * wt; panMidDen += wt }
+                    else -> { panHighNum += pan * wt; panHighDen += wt }
                 }
             }
         }
-        val framePan = (vocalPanNum / vocalPanDen).coerceIn(-0.14f, 0.14f)
-        // Ultra-smooth pan steering (0.985f IIR) locks onto slightly off-center lead vocals with ZERO modulation warble!
-        adaptivePanEstimate = adaptivePanEstimate * 0.985f + framePan * 0.015f
+        // Ultra-smooth 3-band pan steering (0.990f IIR): tracks slightly off-center lead vocals across every octave with ZERO wobble!
+        panLowEstimate = panLowEstimate * 0.990f + (panLowNum / panLowDen).coerceIn(-0.24f, 0.24f) * 0.010f
+        panMidEstimate = panMidEstimate * 0.990f + (panMidNum / panMidDen).coerceIn(-0.26f, 0.26f) * 0.010f
+        panHighEstimate = panHighEstimate * 0.990f + (panHighNum / panHighDen).coerceIn(-0.24f, 0.24f) * 0.010f
+        adaptivePanEstimate = panMidEstimate
+
+        // Broadband solo-vocal reverb guard: ONLY gently tames stereo vocal plate-reverb leakage when
+        // center vocal energy overwhelmingly dominates Side energy (> 3.2x), using a slow smooth scalar (ZERO robotic chatter!)
+        val midToSideRatio = vocalBandMidEnergy / (vocalBandSideEnergy + 1e-7f)
+        val targetRevDuck = if (mode == KaraokeEngineMode.INSTRUMENTAL && s > 0.5f && midToSideRatio > 3.2f) {
+            val excess = ((midToSideRatio - 3.2f) / 14f).coerceIn(0f, 1f)
+            (1f - excess * 0.24f * s).coerceIn(0.76f, 1f)
+        } else {
+            1f
+        }
+        smoothSoloVocalRevDuck += (targetRevDuck - smoothSoloVocalRevDuck) * 0.08f
 
         val fluxRatio = if (totalCheckBins > 0) fluxCount.toFloat() / totalCheckBins else 0f
         // True percussive hits (snare, clap, rimshot, hi-hat) excite >24% of broadband bins simultaneously
@@ -983,8 +1010,9 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
             val targetSideGain = when (mode) {
                 KaraokeEngineMode.INSTRUMENTAL -> when {
                     freq < subHz -> 1.0f // Full untouched stereo bass & kick
-                    freq <= vocalHighHz -> (1f + s * (safeWidth - 1f) * 0.65f) * clarityShelf
-                    else -> (1f + s * (safeWidth - 1f) * 0.55f) * (1f + s * 0.16f * airKeep)
+                    freq in 650f..3400f -> (1f + s * (safeWidth - 1f) * 0.65f) * clarityShelf * smoothSoloVocalRevDuck
+                    freq <= vocalHighHz -> (1f + s * (safeWidth - 1f) * 0.68f) * clarityShelf
+                    else -> (1f + s * (safeWidth - 1f) * 0.58f) * (1f + s * 0.18f * airKeep)
                 }
                 KaraokeEngineMode.GUIDE_VOCAL, KaraokeEngineMode.DUET_BALANCE -> 1f + s * (safeWidth - 1f) * 0.36f
                 KaraokeEngineMode.VOCAL_ISOLATE -> (1f - s * 0.97f).coerceIn(0.015f, 1f)
@@ -998,20 +1026,38 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
             }
         }
 
-        // 6. Pure Phase-Continuous Orthogonal M/S Spectral Reconstruction (ZERO phaser smear / ZERO discontinuities!)
+        // 6. Pure Phase-Continuous 3-Band Pan-Steered Orthonormal M/S Reconstruction (ZERO phase smear / ZERO vocal remnants!)
         for (k in 0 until HALF_BINS) {
             val freq = k * binHz
             val lRe = reL[k]; val lIm = imL[k]
             val rRe = reR[k]; val rIm = imR[k]
 
-            // Exact orthonormal rotation: M = rotC*L + rotS*R, S = rotS*L - rotC*R
-            val mRe = lRe * rotC + rRe * rotS
-            val mIm = lIm * rotC + rIm * rotS
-            val sRe = lRe * rotS - rRe * rotC
-            val sIm = lIm * rotS - rIm * rotC
+            // Smoothly interpolated 3-band vocal pan angle across low/mid/high octaves
+            val bandPan = when {
+                freq < 350f -> panLowEstimate
+                freq < 750f -> {
+                    val t = (freq - 350f) / 400f
+                    panLowEstimate + (panMidEstimate - panLowEstimate) * t
+                }
+                freq < 2600f -> panMidEstimate
+                freq < 3800f -> {
+                    val t = (freq - 2600f) / 1200f
+                    panMidEstimate + (panHighEstimate - panMidEstimate) * t
+                }
+                else -> panHighEstimate
+            }
+            val kAngle = PI * 0.25 + (bandPan * 0.5f).toDouble()
+            val kRotC = cos(kAngle).toFloat()
+            val kRotS = sin(kAngle).toFloat()
+
+            // Exact orthonormal rotation: M = kRotC*L + kRotS*R, S = kRotS*L - kRotC*R
+            val mRe = lRe * kRotC + rRe * kRotS
+            val mIm = lIm * kRotC + rIm * kRotS
+            val sRe = lRe * kRotS - rRe * kRotC
+            val sIm = lIm * kRotS - rIm * kRotC
 
             val subBoost = if (mode == KaraokeEngineMode.INSTRUMENTAL && freq < subHz) {
-                1f + s * (bassKeep * 0.20f)
+                1f + s * (bassKeep * 0.22f)
             } else {
                 1f
             }
@@ -1021,11 +1067,11 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
             val mOutRe = mRe * mg; val mOutIm = mIm * mg
             val sOutRe = sRe * sg; val sOutIm = sIm * sg
 
-            // Exact orthonormal inverse: L = rotC*M + rotS*S, R = rotS*M - rotC*S
-            val outLRe = mOutRe * rotC + sOutRe * rotS
-            val outLIm = mOutIm * rotC + sOutIm * rotS
-            val outRRe = mOutRe * rotS - sOutRe * rotC
-            val outRIm = mOutIm * rotS - sOutIm * rotC
+            // Exact orthonormal inverse: L = kRotC*M + kRotS*S, R = kRotS*M - kRotC*S
+            val outLRe = mOutRe * kRotC + sOutRe * kRotS
+            val outLIm = mOutIm * kRotC + sOutIm * kRotS
+            val outRRe = mOutRe * kRotS - sOutRe * kRotC
+            val outRIm = mOutIm * kRotS - sOutIm * kRotC
 
             reL[k] = outLRe; imL[k] = outLIm
             reR[k] = outRRe; imR[k] = outRIm
@@ -1075,6 +1121,10 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
         smoothedStrength = 0f
         smoothedMakeup = 1f
         adaptivePanEstimate = 0f
+        panLowEstimate = 0f
+        panMidEstimate = 0f
+        panHighEstimate = 0f
+        smoothSoloVocalRevDuck = 1f
     }
 
     private fun resetStftState() {

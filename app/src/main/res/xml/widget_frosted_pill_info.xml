@@ -2,6 +2,7 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:initialLayout="@layout/widget_preview_frosted_pill"
+    android:previewImage="@drawable/widget_prev_frosted_pill"
     android:previewLayout="@layout/widget_preview_frosted_pill"
     android:minWidth="250dp"
     android:minHeight="110dp"

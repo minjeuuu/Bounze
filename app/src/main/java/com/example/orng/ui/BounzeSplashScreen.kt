@@ -444,20 +444,41 @@ fun BounzeSplashScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFFCCFF00)),
+                .background(Color(0xFF0E1019)),
             contentAlignment = Alignment.Center
         ) {
-            // Animated Diagonal Dot-Grid + Expanding Beat Shockwaves
+            // Bold Editorial Midnight + Acid-Lime Rotating Sunburst Rays + Animated Halftone Grid + Shockwaves
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val step = 26.dp.toPx()
+                val center = Offset(size.width * 0.5f, size.height * 0.43f)
+                val maxDiag = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat()
+
+                // Rotating Acid-Lime Sunburst Wedges
+                val rayCount = 12
+                for (rIdx in 0 until rayCount) {
+                    val baseAngle = (starSpin * 0.35f + rIdx * (360f / rayCount)) * (PI / 180.0).toFloat()
+                    val halfSpan = (11f * PI / 180.0).toFloat()
+                    val rayPath = Path().apply {
+                        moveTo(center.x, center.y)
+                        lineTo(center.x + cos(baseAngle - halfSpan) * maxDiag, center.y + sin(baseAngle - halfSpan) * maxDiag)
+                        lineTo(center.x + cos(baseAngle + halfSpan) * maxDiag, center.y + sin(baseAngle + halfSpan) * maxDiag)
+                        close()
+                    }
+                    drawPath(
+                        path = rayPath,
+                        color = if (rIdx % 2 == 0) Color(0x1FCCFF00) else Color(0x127CD4FF)
+                    )
+                }
+
+                // Scrolling halftone print-zine dots
+                val step = 28.dp.toPx()
                 val shift = gridScroll * step
                 var y = -step + shift
                 while (y < size.height + step) {
                     var x = -step + shift
                     while (x < size.width + step) {
                         drawCircle(
-                            color = Color(0x28111111),
-                            radius = 2.2.dp.toPx(),
+                            color = Color(0x1AFFFFFF),
+                            radius = 1.9.dp.toPx(),
                             center = Offset(x, y)
                         )
                         x += step
@@ -465,17 +486,17 @@ fun BounzeSplashScreen(
                     y += step
                 }
 
-                val center = Offset(size.width * 0.5f, size.height * 0.44f)
-                val maxR = size.minDimension * 0.54f
-                for (i in 0..1) {
-                    val phase = (ringExpand + i * 0.5f) % 1f
-                    val radius = size.minDimension * 0.16f + phase * maxR
-                    val alpha = (1f - phase) * 0.40f
+                // Expanding electric neon beat shockwaves
+                val maxR = size.minDimension * 0.58f
+                for (i in 0..2) {
+                    val phase = (ringExpand + i * 0.33f) % 1f
+                    val radius = size.minDimension * 0.18f + phase * maxR
+                    val alpha = (1f - phase) * 0.55f
                     drawCircle(
-                        color = Color(0xFF111111).copy(alpha = alpha),
+                        color = (if (i % 2 == 0) Color(0xFFCCFF00) else Color(0xFFFF4D9E)).copy(alpha = alpha),
                         radius = radius,
                         center = center,
-                        style = Stroke(width = 3.dp.toPx())
+                        style = Stroke(width = 2.8.dp.toPx())
                     )
                 }
             }
@@ -594,17 +615,30 @@ fun BounzeSplashScreen(
                         modifier = Modifier.size(236.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        // Spinning Vinyl Record Pedestal behind official full-body Bounzy Mascot!
                         Canvas(
                             modifier = Modifier
-                                .size(230.dp)
-                                .graphicsLayer { rotationZ = starSpin }
+                                .size(252.dp)
+                                .graphicsLayer { rotationZ = starSpin * 1.4f }
                         ) {
                             val cx = size.width / 2f
                             val cy = size.height / 2f
-                            val outerR = size.minDimension * 0.49f
-                            val innerR = size.minDimension * 0.40f
+                            val discR = size.minDimension * 0.49f
+                            drawCircle(Color(0xFF1A1D2B), radius = discR, center = Offset(cx, cy))
+                            drawCircle(Color(0xFFCCFF00), radius = discR, center = Offset(cx, cy), style = Stroke(3.2.dp.toPx()))
+                            for (g in 1..4) {
+                                drawCircle(
+                                    Color.White.copy(alpha = 0.12f),
+                                    radius = discR * (0.62f + g * 0.08f),
+                                    center = Offset(cx, cy),
+                                    style = Stroke(1.3.dp.toPx())
+                                )
+                            }
+                            // Spinning Acid-Lime Starburst Ring
+                            val outerR = discR * 0.88f
+                            val innerR = discR * 0.78f
                             val path = Path()
-                            val pts = 16
+                            val pts = 18
                             for (i in 0 until pts * 2) {
                                 val ang = (i * PI / pts).toFloat()
                                 val r = if (i % 2 == 0) outerR else innerR
@@ -619,25 +653,25 @@ fun BounzeSplashScreen(
 
                         Box(
                             modifier = Modifier
-                                .size(190.dp)
-                                .offset(x = 9.dp, y = 9.dp)
-                                .clip(RoundedCornerShape(36.dp))
-                                .background(Color(0xFF111111))
+                                .size(196.dp)
+                                .offset(x = 8.dp, y = 8.dp)
+                                .clip(RoundedCornerShape(42.dp))
+                                .background(Color(0xFFCCFF00))
                         )
 
                         Box(
                             modifier = Modifier
-                                .size(190.dp)
-                                .clip(RoundedCornerShape(36.dp))
+                                .size(196.dp)
+                                .clip(RoundedCornerShape(42.dp))
                                 .background(Color(0xFFFFFBF0))
-                                .border(3.8.dp, Color(0xFF111111), RoundedCornerShape(36.dp)),
+                                .border(4.dp, Color(0xFF111111), RoundedCornerShape(42.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(bottom = 20.dp)
-                                    .width(86.dp)
+                                    .padding(bottom = 16.dp)
+                                    .width(92.dp)
                                     .height(14.dp)
                                     .graphicsLayer {
                                         scaleX = groundShadowScale
@@ -655,11 +689,16 @@ fun BounzeSplashScreen(
                                         scaleY = squashY
                                     }
                             ) {
+                                val splashMood = when {
+                                    progress.value < 0.35f -> BounzyMood.WAVE_GREETING
+                                    progress.value < 0.72f -> BounzyMood.EXCITED_JUMP
+                                    else -> BounzyMood.CELEBRATE
+                                }
                                 BounzeMascotCanvas(
-                                    mood = if (isWinking) BounzyMood.CELEBRATE else BounzyMood.EXCITED_JUMP,
+                                    mood = splashMood,
                                     accentColor = Color(0xFFCCFF00),
-                                    secondaryColor = Color(0xFFFF9DE2),
-                                    modifier = Modifier.size(148.dp)
+                                    secondaryColor = Color(0xFFFF4D9E),
+                                    modifier = Modifier.size(164.dp)
                                 )
                             }
                         }
@@ -777,28 +816,32 @@ fun BounzeSplashScreen(
                         }
                     }
 
-                    // Live Dancing 11-Bar Peak-Hold Mini EQ
+                    // Live Dancing 15-Bar Neon Spectrum VU Meter
                     Canvas(
                         modifier = Modifier
-                            .width(184.dp)
-                            .height(28.dp)
+                            .width(220.dp)
+                            .height(32.dp)
                     ) {
-                        val barCount = 11
-                        val gap = 5.dp.toPx()
+                        val barCount = 15
+                        val gap = 4.dp.toPx()
                         val barW = (size.width - gap * (barCount - 1)) / barCount
                         for (i in 0 until barCount) {
-                            val hFrac = (0.24f + 0.72f * abs(sin(beatPhase * 2 * PI + i * 0.68))).toFloat()
+                            val hFrac = (0.22f + 0.74f * abs(sin(beatPhase * 2 * PI + i * 0.58))).toFloat()
                             val h = size.height * hFrac
                             val x = i * (barW + gap)
                             drawRoundRect(
-                                color = if (i % 3 == 0) Color(0xFF111111) else Color(0xFF1E202B),
+                                color = when (i % 3) {
+                                    0 -> Color(0xFFCCFF00)
+                                    1 -> Color(0xFF7CD4FF)
+                                    else -> Color(0xFFFF9DE2)
+                                },
                                 topLeft = Offset(x, size.height - h),
                                 size = Size(barW, h),
                                 cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
                             )
                             val capY = (size.height - h - 4.dp.toPx()).coerceAtLeast(0f)
                             drawRoundRect(
-                                color = Color(0xFFFF4D9E),
+                                color = Color.White,
                                 topLeft = Offset(x, capY),
                                 size = Size(barW, 2.5.dp.toPx()),
                                 cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
@@ -823,7 +866,7 @@ fun BounzeSplashScreen(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black
                             ),
-                            color = Color(0xFF111111)
+                            color = Color(0xFFCCFF00)
                         )
                         Text(
                             text = "${(progress.value * 100).toInt()}%",
@@ -831,7 +874,7 @@ fun BounzeSplashScreen(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black
                             ),
-                            color = Color(0xFF111111)
+                            color = Color.White
                         )
                     }
 

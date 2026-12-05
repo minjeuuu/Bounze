@@ -106,7 +106,13 @@ enum class BounzyMood(val label: String) {
     WINK_GUIDE("GUIDE"),
     CELEBRATE("PARTY!"),
     SAD_CRYING("FEELS"),
-    ROCK_HYPE("ROCK ON!")
+    ROCK_HYPE("ROCK ON!"),
+    SINGING_KARAOKE("SINGING!"),
+    READING_BOOK("READING"),
+    SEARCH_DETECTIVE("FINDING"),
+    FLOATING_ZEN("ZEN FOCUS"),
+    PAINTING_STUDIO("CREATING"),
+    WAVE_GREETING("HELLO!")
 }
 
 /**
@@ -153,6 +159,7 @@ fun BounzeMascotCanvas(
     mood: BounzyMood = BounzyMood.HAPPY_BOUNCE,
     accentColor: Color = Color(0xFFCCFF00),
     secondaryColor: Color = Color(0xFFFF9DE2),
+    forceLightRim: Boolean = false,
     modifier: Modifier = Modifier.size(72.dp)
 ) {
     val inf = rememberInfiniteTransition(label = "bounzy_anim")
@@ -195,7 +202,7 @@ fun BounzeMascotCanvas(
     )
 
     val tokens = LocalOrngTokens.current
-    val isDarkMode = tokens.palette.isDark
+    val isDarkMode = tokens.palette.isDark || forceLightRim
 
     Canvas(modifier = modifier) {
         val w = size.width
@@ -213,10 +220,14 @@ fun BounzeMascotCanvas(
             BounzyMood.EXCITED_JUMP -> unit * 0.14f
             BounzyMood.ROCK_HYPE -> unit * 0.13f
             BounzyMood.CELEBRATE -> unit * 0.12f
+            BounzyMood.SINGING_KARAOKE -> unit * 0.10f
             BounzyMood.RUNNING -> unit * 0.09f
+            BounzyMood.WAVE_GREETING -> unit * 0.085f
+            BounzyMood.FLOATING_ZEN -> unit * 0.075f
             BounzyMood.ANGRY_STOMP -> unit * 0.05f
             BounzyMood.SAD_CRYING -> unit * 0.028f
             BounzyMood.SLEEPY_ZZZ -> unit * 0.025f
+            BounzyMood.READING_BOOK -> unit * 0.022f
             BounzyMood.DANCING_GROOVE -> unit * 0.08f
             BounzyMood.LISTENING_VIBE -> unit * 0.075f
             else -> unit * 0.065f
@@ -312,8 +323,11 @@ fun BounzeMascotCanvas(
             BounzyMood.ANGRY_STOMP -> Color(0xFFFF6B57)
             BounzyMood.ROCK_HYPE -> Color(0xFFFF8C42)
             BounzyMood.SAD_CRYING -> Color(0xFF7CD4FF)
-            BounzyMood.SLEEPY_ZZZ -> Color(0xFFC7B8FF)
-            BounzyMood.DJ_SCRATCH -> Color(0xFF7CD4FF)
+            BounzyMood.SLEEPY_ZZZ, BounzyMood.FLOATING_ZEN -> Color(0xFFC7B8FF)
+            BounzyMood.DJ_SCRATCH, BounzyMood.SEARCH_DETECTIVE -> Color(0xFF7CD4FF)
+            BounzyMood.SINGING_KARAOKE -> Color(0xFFFF9DE2)
+            BounzyMood.READING_BOOK -> Color(0xFFFFD84D)
+            BounzyMood.PAINTING_STUDIO -> Color(0xFF8CFF9B)
             else -> accentColor
         }
         // Never allow a dark/black accentColor to vanish Bounzy's body in dark mode!
@@ -348,6 +362,22 @@ fun BounzeMascotCanvas(
                 BounzyMood.ANGRY_STOMP -> {
                     drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.12f, armY + unit * 0.08f), 1.15f)
                     drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.12f, armY + unit * 0.08f), 1.15f)
+                }
+                BounzyMood.WAVE_GREETING -> {
+                    // Enthusiastic high wave with right hand + hip pose on left!
+                    val waveY = -unit * 0.22f + rawWave * unit * 0.07f
+                    drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.09f, armY + unit * 0.07f))
+                    drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.16f, armY + waveY), 1.15f)
+                }
+                BounzyMood.SINGING_KARAOKE -> {
+                    // Holding retro mic near mouth + other arm raised!
+                    drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.14f, armY - unit * 0.12f + rawWave * unit * 0.06f))
+                    drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.12f, armY - unit * 0.04f))
+                }
+                BounzyMood.FLOATING_ZEN -> {
+                    // Peaceful floating meditation pose
+                    drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.12f, armY + unit * 0.06f))
+                    drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.12f, armY + unit * 0.06f))
                 }
                 else -> {
                     drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.09f, armY + unit * 0.04f))
@@ -465,7 +495,7 @@ fun BounzeMascotCanvas(
                     drawLine(Color.White, Offset(lLeft + lensW * 0.22f, lTop + lensH * 0.72f), Offset(lLeft + lensW * 0.58f, lTop + lensH * 0.22f), strokeW * 0.55f, StrokeCap.Round)
                     drawLine(Color.White, Offset(rLeft + lensW * 0.22f, lTop + lensH * 0.72f), Offset(rLeft + lensW * 0.58f, lTop + lensH * 0.22f), strokeW * 0.55f, StrokeCap.Round)
                 }
-                BounzyMood.SLEEPY_ZZZ -> {
+                BounzyMood.SLEEPY_ZZZ, BounzyMood.FLOATING_ZEN -> {
                     // Relaxed closed curved eyelids
                     listOf(cx - eyeSep, cx + eyeSep).forEach { ex ->
                         val p = Path().apply {
@@ -607,6 +637,55 @@ fun BounzeMascotCanvas(
                 drawCircle(color = ink, radius = unit * 0.065f, center = Offset(noteX, noteY), style = Stroke(width = strokeW * 0.65f))
                 drawCircle(color = ink, radius = unit * 0.02f, center = Offset(noteX, noteY))
             }
+            BounzyMood.SINGING_KARAOKE -> {
+                // Retro Studio Microphone + floating glowing music sparkles!
+                val micX = cx + unit * 0.36f
+                val micY = cy - unit * 0.02f + rawWave * unit * 0.03f
+                drawLine(if (isDarkMode) limbStrokeColor else ink, Offset(micX, micY + unit * 0.04f), Offset(micX - unit * 0.06f, micY + unit * 0.16f), strokeW * 0.85f, StrokeCap.Round)
+                drawCircle(Color(0xFFCBD5E1), radius = unit * 0.07f, center = Offset(micX, micY))
+                drawCircle(ink, radius = unit * 0.07f, center = Offset(micX, micY), style = Stroke(strokeW * 0.65f))
+                val sparkY = cy - unit * 0.30f - abs(rawWave) * unit * 0.07f
+                drawCircle(Color(0xFFCCFF00), radius = unit * 0.04f, center = Offset(cx - unit * 0.34f, sparkY))
+            }
+            BounzyMood.READING_BOOK -> {
+                // Open Hardcover Book held right in front of Bounzy!
+                val bkW = unit * 0.34f
+                val bkH = unit * 0.18f
+                val bkLeft = cx - bkW * 0.5f
+                val bkTop = cy + unit * 0.11f
+                drawRoundRect(Color(0xFFFDF8EE), Offset(bkLeft, bkTop), Size(bkW, bkH), CornerRadius(unit * 0.03f, unit * 0.03f))
+                drawRoundRect(ink, Offset(bkLeft, bkTop), Size(bkW, bkH), CornerRadius(unit * 0.03f, unit * 0.03f), style = Stroke(strokeW * 0.7f))
+                drawLine(ink, Offset(cx, bkTop), Offset(cx, bkTop + bkH), strokeW * 0.65f)
+            }
+            BounzyMood.SEARCH_DETECTIVE -> {
+                // Sweeping Magnifying Glass!
+                val gx = cx + unit * 0.34f + rawCos * unit * 0.06f
+                val gy = cy - unit * 0.04f + rawWave * unit * 0.05f
+                drawLine(if (isDarkMode) limbStrokeColor else ink, Offset(gx + unit * 0.06f, gy + unit * 0.06f), Offset(gx + unit * 0.15f, gy + unit * 0.16f), strokeW * 0.9f, StrokeCap.Round)
+                drawCircle(Color(0x997CD4FF), radius = unit * 0.09f, center = Offset(gx, gy))
+                drawCircle(if (isDarkMode) limbStrokeColor else ink, radius = unit * 0.09f, center = Offset(gx, gy), style = Stroke(strokeW * 0.75f))
+            }
+            BounzyMood.FLOATING_ZEN -> {
+                // Levitating Zen Halo Ripples!
+                val rWave = unit * (0.38f + abs(rawWave) * 0.08f)
+                drawCircle(Color(0xFFCCFF00).copy(alpha = 0.55f), radius = rWave, center = Offset(cx, cy), style = Stroke(strokeW * 0.55f))
+            }
+            BounzyMood.PAINTING_STUDIO -> {
+                // Artist Paintbrush + neon color paint dots!
+                val px = cx + unit * 0.36f
+                val py = cy - unit * 0.06f + rawWave * unit * 0.07f
+                drawLine(Color(0xFFFFD84D), Offset(px - unit * 0.08f, py + unit * 0.12f), Offset(px + unit * 0.06f, py - unit * 0.08f), strokeW * 0.85f, StrokeCap.Round)
+                drawCircle(Color(0xFFFF4D9E), radius = unit * 0.055f, center = Offset(px + unit * 0.08f, py - unit * 0.10f))
+                drawCircle(Color(0xFF7CD4FF), radius = unit * 0.032f, center = Offset(cx - unit * 0.36f, cy - unit * 0.22f))
+            }
+            BounzyMood.WAVE_GREETING -> {
+                // Joyful sparkling burst by waving hand!
+                val sx = cx + unit * 0.40f
+                val sy = cy - unit * 0.22f + rawWave * unit * 0.05f
+                val sr = unit * 0.065f
+                drawLine(Color(0xFFFFD84D), Offset(sx - sr, sy), Offset(sx + sr, sy), strokeW * 0.7f, StrokeCap.Round)
+                drawLine(Color(0xFFFFD84D), Offset(sx, sy - sr), Offset(sx, sy + sr), strokeW * 0.7f, StrokeCap.Round)
+            }
             else -> Unit
         }
     }
@@ -628,12 +707,20 @@ fun InteractiveBounzyBuddy(
     val cycleOrder = remember {
         listOf(
             BounzyMood.HAPPY_BOUNCE,
+            BounzyMood.WAVE_GREETING,
             BounzyMood.RUNNING,
             BounzyMood.LISTENING_VIBE,
             BounzyMood.DANCING_GROOVE,
+            BounzyMood.SINGING_KARAOKE,
             BounzyMood.DJ_SCRATCH,
+            BounzyMood.ROCK_HYPE,
             BounzyMood.SHADES_COOL,
+            BounzyMood.READING_BOOK,
+            BounzyMood.SEARCH_DETECTIVE,
+            BounzyMood.PAINTING_STUDIO,
+            BounzyMood.FLOATING_ZEN,
             BounzyMood.EXCITED_JUMP,
+            BounzyMood.SAD_CRYING,
             BounzyMood.SLEEPY_ZZZ
         )
     }
@@ -1026,7 +1113,7 @@ object BounzeCoachMarkStore {
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "SEARCH",
             anchorId = "coach_search_bar",
-            mascotMood = BounzyMood.EXCITED_JUMP
+            mascotMood = BounzyMood.SEARCH_DETECTIVE
         ),
         BounzeCoachStep(
             title = "Filter Tabs Stay Locked Cleanly",
@@ -1138,7 +1225,7 @@ object BounzeCoachMarkStore {
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "CREATIVE LAB",
             anchorId = "coach_creative_header",
-            mascotMood = BounzyMood.EXCITED_JUMP
+            mascotMood = BounzyMood.PAINTING_STUDIO
         )
     )
 
@@ -1175,37 +1262,21 @@ fun BounzeCoachMarkOverlay(
     val density = LocalDensity.current
 
     val effectiveNonce = replayNonce + BounzeCoachMarkStore.globalResetCounter.intValue
-    var visible by remember(screenId, effectiveNonce) {
-        mutableStateOf(effectiveNonce > 0 || !BounzeCoachMarkStore.hasSeen(context, screenId))
-    }
+    var dismissedKeys by remember(screenId, effectiveNonce) { mutableStateOf(emptySet<String>()) }
     var settled by remember(screenId, effectiveNonce) { mutableStateOf(false) }
-    var stepIndex by remember(screenId, effectiveNonce) { mutableIntStateOf(0) }
     var overlayWindowOrigin by remember { mutableStateOf(Offset.Zero) }
     var measuredCardH by remember { mutableFloatStateOf(with(density) { 196.dp.toPx() }) }
 
-    LaunchedEffect(screenId, effectiveNonce, visible) {
-        if (visible) {
-            settled = false
-            delay(280L) // Let screen/modal slide-in transitions finish so coordinates are pixel-locked!
-            settled = true
-        }
+    LaunchedEffect(screenId, effectiveNonce) {
+        settled = false
+        delay(280L) // Let screen/modal slide-in transitions finish so coordinates are pixel-locked!
+        settled = true
     }
 
-    if (!visible || !settled) return
+    if (!settled) return
 
-    // CRITICAL ACCURACY CHECK: Only show coach steps whose real target anchor is currently mounted & visible on screen!
-    // Prevents floating arrows for un-scrolled controls (like Bass/Treble knobs before scrolling down).
-    val activeSteps = steps.filter { s ->
-        val aid = s.anchorId ?: return@filter true
-        val r = BounzeCoachAnchorRegistry.get(aid) ?: return@filter false
-        r.width > 4f && r.height > 4f && r.bottom > 8f && r.right > 8f
-    }
-    if (activeSteps.isEmpty()) return
-
-    val step = activeSteps[stepIndex.coerceIn(0, activeSteps.lastIndex)]
-    val isLast = stepIndex >= activeSteps.lastIndex
-    val rawWindowAnchor = BounzeCoachAnchorRegistry.get(step.anchorId)
-
+    // Measure actual visible viewport FIRST so un-scrolled off-screen controls (like Bass/Treble knobs
+    // below the fold!) NEVER trigger early — they appear automatically ONLY once scrolled cleanly into view!
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -1214,28 +1285,55 @@ fun BounzeCoachMarkOverlay(
                     overlayWindowOrigin = coords.positionInWindow()
                 }
             }
-            .background(Color(0xBC090B12))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                if (isLast) {
-                    BounzeCoachMarkStore.markSeen(context, screenId)
-                    visible = false
-                } else {
-                    stepIndex++
-                }
-            }
     ) {
         val rootW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val rootH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val safeTopPx = with(density) { 42.dp.toPx() }
         val safeBottomPx = with(density) { 36.dp.toPx() }
+        val safeViewportBottomPx = rootH - with(density) { 96.dp.toPx() }
         val gapPx = with(density) { 64.dp.toPx() }
 
+        val visibleUnseenSteps = steps.filter { s ->
+            val stepKey = "${screenId}__${s.anchorId ?: s.title}"
+            val alreadySeen = stepKey in dismissedKeys ||
+                (effectiveNonce == 0 && (BounzeCoachMarkStore.hasSeen(context, stepKey) || BounzeCoachMarkStore.hasSeen(context, screenId)))
+            if (alreadySeen) return@filter false
+            val aid = s.anchorId ?: return@filter true
+            val r = BounzeCoachAnchorRegistry.get(aid) ?: return@filter false
+            if (r.width <= 4f || r.height <= 4f) return@filter false
+            val localTop = r.top - overlayWindowOrigin.y
+            val localBottom = r.bottom - overlayWindowOrigin.y
+            val localLeft = r.left - overlayWindowOrigin.x
+            val localRight = r.right - overlayWindowOrigin.x
+            // Require at least 80% of the target button/knob to be comfortably INSIDE the safe viewport!
+            val visTop = maxOf(localTop, safeTopPx * 0.5f)
+            val visBottom = minOf(localBottom, safeViewportBottomPx)
+            val visibleFrac = ((visBottom - visTop) / r.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            visibleFrac >= 0.80f && localRight > 12f && localLeft < rootW - 12f
+        }
+        if (visibleUnseenSteps.isEmpty()) return@BoxWithConstraints
+
+        val step = visibleUnseenSteps.first()
+        val isLast = visibleUnseenSteps.size <= 1
+        val stepIndex = 0
+        val activeSteps = visibleUnseenSteps
+        val rawWindowAnchor = BounzeCoachAnchorRegistry.get(step.anchorId)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xBC090B12))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    val stepKey = "${screenId}__${step.anchorId ?: step.title}"
+                    BounzeCoachMarkStore.markSeen(context, stepKey)
+                    dismissedKeys = dismissedKeys + stepKey
+                }
+        ) {
         // Convert window-space anchor rect into this overlay's EXACT local canvas space
-        // and discard off-screen/scrolled anchors so arrows NEVER point off-screen!
         val anchorRect = rawWindowAnchor?.let { r ->
             val local = Rect(
                 left = r.left - overlayWindowOrigin.x,
@@ -1436,7 +1534,9 @@ fun BounzeCoachMarkOverlay(
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {
                                     BounzeCoachMarkStore.markSeen(context, screenId)
-                                    visible = false
+                                    val allKeys = steps.map { "${screenId}__${it.anchorId ?: it.title}" }.toSet()
+                                    allKeys.forEach { BounzeCoachMarkStore.markSeen(context, it) }
+                                    dismissedKeys = dismissedKeys + allKeys
                                 }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         )
@@ -1458,12 +1558,9 @@ fun BounzeCoachMarkOverlay(
                                 .background(Color(0xFFCCFF00))
                                 .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
                                 .bouncyClick {
-                                    if (isLast) {
-                                        BounzeCoachMarkStore.markSeen(context, screenId)
-                                        visible = false
-                                    } else {
-                                        stepIndex++
-                                    }
+                                    val stepKey = "${screenId}__${step.anchorId ?: step.title}"
+                                    BounzeCoachMarkStore.markSeen(context, stepKey)
+                                    dismissedKeys = dismissedKeys + stepKey
                                 }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
@@ -1479,6 +1576,7 @@ fun BounzeCoachMarkOverlay(
                     }
                 }
             }
+        }
         }
     }
 }

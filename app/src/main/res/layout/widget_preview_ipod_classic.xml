@@ -1,101 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_wp_ipod_silver"
-    android:gravity="center_horizontal"
-    android:orientation="vertical"
-    android:padding="12dp">
-
-    <LinearLayout
+    android:padding="2dp">
+    <ImageView
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="@drawable/bg_wp_lcd_blue"
-        android:orientation="vertical"
-        android:padding="8dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:fontFamily="monospace"
-                android:text="▶ Now Playing"
-                android:textColor="#1E3A8A"
-                android:textSize="8sp"
-                android:textStyle="bold" />
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:text="100%"
-                android:textColor="#15803D"
-                android:textSize="8sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Midnight Velvet"
-            android:textColor="#0F172A"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="BOUNZE Studio"
-            android:textColor="#475569"
-            android:textSize="10sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="5dp"
-            android:layout_marginTop="10dp"
-            android:background="#2563EB"
-            android:text="" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="114dp"
-        android:layout_height="114dp"
-        android:layout_marginTop="12dp"
-        android:background="@drawable/bg_wp_circle_wheel"
-        android:gravity="center"
-        android:orientation="vertical">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:text="MENU"
-            android:textColor="#64748B"
-            android:textSize="8sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginVertical="8dp"
-            android:background="@drawable/bg_wp_ipod_silver"
-            android:gravity="center"
-            android:text="" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="▶❚❚"
-            android:textColor="#64748B"
-            android:textSize="9sp" />
-    </LinearLayout>
-</LinearLayout>
+        android:layout_height="match_parent"
+        android:src="@drawable/widget_prev_ipod_classic"
+        android:scaleType="fitCenter"
+        android:adjustViewBounds="true"
+        android:contentDescription="BOUNZE ipod_classic widget preview" />
+</FrameLayout>

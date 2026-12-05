@@ -1,65 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_wp_cd_case"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:padding="13dp">
-
-    <TextView
-        android:layout_width="74dp"
-        android:layout_height="74dp"
-        android:background="@drawable/bg_wp_cd_disc"
-        android:gravity="center"
-        android:text="◎"
-        android:textColor="#111111"
-        android:textSize="26sp"
-        android:textStyle="bold" />
-
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:text="COMPACT DISC · 24-BIT"
-            android:textColor="#7CD4FF"
-            android:textSize="9sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Midnight Velvet"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="BOUNZE Studio"
-            android:textColor="#CBD5E1"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <TextView
-        android:layout_width="38dp"
-        android:layout_height="38dp"
-        android:background="@drawable/bg_wp_pill_lime"
-        android:gravity="center"
-        android:text="▶"
-        android:textColor="#111111"
-        android:textSize="15sp"
-        android:textStyle="bold" />
-</LinearLayout>
+    android:padding="2dp">
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:src="@drawable/widget_prev_cd_jewel"
+        android:scaleType="fitCenter"
+        android:adjustViewBounds="true"
+        android:contentDescription="BOUNZE cd_jewel widget preview" />
+</FrameLayout>

@@ -643,7 +643,20 @@ private fun RetroMuseRootApp(
     var editingTrack by remember { mutableStateOf<TrackEntity?>(null) }
     var isNavBarVisible by remember { mutableStateOf(true) }
     var showSplash by remember { mutableStateOf(true) }
+    var autoPopupReplay by remember { mutableStateOf<com.example.orng.ui.BounzeReplayAutoPopupScheduler.ReadyReplayTrigger?>(null) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
+
+    // Automatically pop up Weekly / Monthly / Quarterly / Yearly (December) Replay when ready!
+    LaunchedEffect(showSplash, settings.walkthroughCompleted, listeningEvents.size, isInPipMode) {
+        if (!showSplash && settings.walkthroughCompleted && !isInPipMode && autoPopupReplay == null && listeningEvents.size >= 3) {
+            kotlinx.coroutines.delay(900L)
+            val ready = com.example.orng.ui.BounzeReplayAutoPopupScheduler.checkReadyReplay(context, listeningEvents)
+            if (ready != null) {
+                com.example.orng.ui.BounzeReplayAutoPopupScheduler.markShown(context, ready.periodKey)
+                autoPopupReplay = ready
+            }
+        }
+    }
 
     LaunchedEffect(commandPaletteTrigger) {
         if (commandPaletteTrigger > 0L) {
@@ -2204,6 +2217,20 @@ private fun RetroMuseRootApp(
                 BounzeSplashScreen(
                     visible = showSplash,
                     onFinished = { showSplash = false }
+                )
+            }
+
+            autoPopupReplay?.let { trigger ->
+                com.example.orng.ui.BounzeReplayStoryOverlay(
+                    tracks = tracks,
+                    history = listeningEvents,
+                    initialPeriod = trigger.period,
+                    onPlayTrack = { trk ->
+                        autoPopupReplay = null
+                        vm.playTrack(trk, tracks)
+                        isNowPlayingOpen = true
+                    },
+                    onDismiss = { autoPopupReplay = null }
                 )
             }
 

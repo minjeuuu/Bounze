@@ -2,6 +2,7 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:initialLayout="@layout/widget_preview_cd_jewel"
+    android:previewImage="@drawable/widget_prev_cd_jewel"
     android:previewLayout="@layout/widget_preview_cd_jewel"
     android:minWidth="250dp"
     android:minHeight="110dp"

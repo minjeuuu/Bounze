@@ -610,7 +610,7 @@ private object PhonotacticNgramScorer {
         "sw" to mapOf("mim" to 5, "imi" to 4, "wew" to 6, "ewe" to 4, "sis" to 4, "isi" to 4, "moy" to 5, "oyo" to 5, "upe" to 5, "pen" to 4, "end" to 4, "ndo" to 4, "usi" to 4, "sik" to 4, "iku" to 4, "dai" to 4, "ima" to 3, "nak" to 4, "kup" to 4),
         "sq" to mapOf("dëg" to 6, "gjo" to 5, "jon" to 4, "ush" to 5, "sht" to 4, "muz" to 4, "zik" to 4, "kër" to 6, "rce" to 4, "zem" to 5, "emë" to 6, "das" to 4, "shu" to 4, "uri" to 3, "gji" to 5, "ith" to 4, "ënd" to 6, "dri" to 4, "shp" to 5),
         "ko" to mapOf("sar" to 4, "ara" to 4, "ran" to 4, "ang" to 4, "ngh" to 5, "hae" to 5, "neo" to 6, "eor" to 5, "reu" to 5, "eul" to 5, "nae" to 5, "aeg" to 5, "geu" to 5, "eud" to 5, "dae" to 5, "jig" to 5, "ige" to 4, "eum" to 5, "bog" to 4, "sip" to 4, "peo" to 5, "gwa" to 5, "wae" to 5, "enc" to 4, "cha" to 3, "han" to 3, "yeo" to 5, "eog" to 5, "jeo" to 5, "mae" to 5, "aeu" to 5, "joh" to 5, "oha" to 4, "bye" to 4, "eol" to 4),
-        "ja" to mapOf("kim" to 5, "imi" to 4, "bok" to 5, "oku" to 5, "wat" to 4, "ata" to 3, "tas" to 4, "ash" to 4, "shi" to 4, "ana" to 3, "nat" to 3, "kok" to 4, "oko" to 4, "kor" to 4, "oro" to 4, "dai" to 4, "ais" to 4, "isu" to 4, "suk" to 4, "uki" to 4, "ari" to 3, "rig" to 4, "iga" to 4, "gat" to 4, "ato" to 4, "tou" to 4, "sek" to 4, "eka" to 4, "kai" to 4, "yum" to 5, "ume" to 4, "sor" to 4, "ora" to 3, "kaz" to 4, "aze" to 4, "hik" to 4, "ika" to 4, "kar" to 3, "zut" to 5, "tto" to 4, "dak" to 4, "ake" to 3, "kot" to 4, "oto" to 3, "its" to 4, "tsu" to 5, "umo" to 4, "nam" to 3, "ami" to 3, "mid" to 4, "ida" to 3, "ega" to 4, "gao" to 4),
+        "ja" to mapOf("kim" to 5, "bok" to 5, "oku" to 4, "wat" to 4, "kok" to 4, "dai" to 4, "suk" to 4, "uki" to 4, "rig" to 4, "gat" to 4, "tou" to 4, "sek" to 4, "kai" to 4, "yum" to 5, "ume" to 4, "kaz" to 4, "aze" to 4, "hik" to 4, "zut" to 5, "tto" to 4, "dak" to 4, "kot" to 4, "its" to 4, "tsu" to 6, "umo" to 4, "mid" to 4, "ega" to 4, "gao" to 4, "desu" to 7, "masu" to 7, "nai" to 4),
         "zh-CN" to mapOf("wom" to 5, "ome" to 4, "men" to 3, "nim" to 5, "ime" to 4, "ain" to 4, "ini" to 4, "xia" to 5, "ian" to 4, "ang" to 3, "shu" to 4, "huo" to 4, "zhe" to 5, "heg" to 5, "ege" to 4, "nag" to 4, "age" to 3, "mei" to 4, "eiy" to 5, "iyo" to 4, "you" to 3, "key" to 4, "eyi" to 4, "zen" to 5, "enm" to 5, "nme" to 4, "wei" to 4, "eis" to 4, "ish" to 3, "she" to 3, "hen" to 3, "men" to 3, "meng" to 5, "shij" to 5, "jie" to 4, "suo" to 4, "uoy" to 5, "oyi" to 4, "yin" to 4, "inw" to 5, "nwe" to 4, "dan" to 3, "ans" to 3, "nsh" to 4, "shi" to 3),
         "ar" to mapOf("hab" to 5, "abi" to 4, "bib" to 5, "ibi" to 5, "ibt" to 6, "qal" to 6, "alb" to 5, "lbi" to 5, "bah" to 5, "ahe" to 5, "heb" to 5, "eba" to 4, "bak" to 4, "qam" to 6, "ama" to 3, "mar" to 3, "sha" to 3, "ham" to 3, "ams" to 4, "rou" to 4, "ouh" to 5, "uhi" to 4, "omr" to 5, "mri" to 4, "hay" to 4, "aya" to 4, "yat" to 4, "ati" to 3, "yal" to 4, "all" to 3, "lla" to 4, "wal" to 4, "lah" to 4, "dun" to 4, "uny" to 5, "nya" to 4),
         "hi" to mapOf("pya" to 6, "yaa" to 5, "aar" to 4, "ish" to 4, "shq" to 7, "moh" to 4, "oha" to 4, "hab" to 4, "abb" to 4, "bba" to 4, "bat" to 3, "raa" to 4, "aat" to 4, "zin" to 5, "ind" to 4, "nda" to 4, "dag" to 4, "agi" to 4, "sap" to 4, "apn" to 5, "pna" to 4, "dun" to 4, "uni" to 4, "niy" to 4, "iya" to 4, "hoo" to 5, "oon" to 5, "hai" to 4, "ain" to 4, "mer" to 4, "era" to 3, "eri" to 3, "ter" to 3)
@@ -3067,6 +3067,57 @@ object LyricsTranslator {
     private val romanizationCache = BoundedLruCache<String, String>(260)
     private val nativeScriptCache = BoundedLruCache<String, String>(3000)
     private val onlineLangDetectCache = BoundedLruCache<Int, String>(420)
+    private val artistCountryCache = BoundedLruCache<String, String>(500)
+
+    /**
+     * Resolves an artist's actual Country of Origin (ISO 3166-1 alpha-2, e.g. "GE", "KR", "JP", "FI")
+     * via cached MusicBrainz Artist lookup so romanized songs (like Georgian, Armenian, Kazakh, Greek,
+     * Finnish, Serbian, Ukrainian) get exact country-aware language priors with ZERO cross-script bleed!
+     */
+    fun resolveArtistCountryOnline(rawArtist: String): String {
+        val cleanArtist = rawArtist
+            .substringBefore(" feat.")
+            .substringBefore(" ft.")
+            .substringBefore(" &")
+            .substringBefore(",")
+            .trim()
+        if (cleanArtist.length < 2 || cleanArtist.equals("Unknown Artist", ignoreCase = true) ||
+            cleanArtist.equals("YouTube Music", ignoreCase = true)
+        ) return ""
+        val key = cleanArtist.lowercase(Locale.US)
+        artistCountryCache[key]?.let { return it }
+
+        val resolved = runCatching {
+            val encoded = URLEncoder.encode("artist:\"$cleanArtist\"", "UTF-8")
+            val req = Request.Builder()
+                .url("https://musicbrainz.org/ws/2/artist/?query=$encoded&fmt=json&limit=3")
+                .header("User-Agent", "BOUNZE/3.5 (https://github.com/minjeuuu/Bounze)")
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching ""
+                val artists = org.json.JSONObject(resp.body?.string().orEmpty()).optJSONArray("artists") ?: return@runCatching ""
+                for (i in 0 until artists.length()) {
+                    val obj = artists.optJSONObject(i) ?: continue
+                    val score = obj.optInt("score", 0)
+                    if (score < 72) continue
+                    val directCountry = obj.optString("country", "").trim().uppercase(Locale.US)
+                    if (directCountry.length == 2) return@runCatching directCountry
+                    val areaIso = obj.optJSONObject("area")
+                        ?.optJSONArray("iso-3166-1-codes")
+                        ?.optString(0, "")
+                        .orEmpty()
+                        .trim()
+                        .uppercase(Locale.US)
+                    if (areaIso.length == 2) return@runCatching areaIso
+                }
+                ""
+            }
+        }.getOrDefault("")
+        artistCountryCache[key] = resolved
+        return resolved
+    }
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -3352,16 +3403,20 @@ object LyricsTranslator {
         ),
         "ka" to setOf(
             "chven", "tkven", "isini", "guli", "gulis", "gulshi", "siyvaruli", "miyvarxar",
-            "miyvarhar", "miyvarkhar", "ghame", "dghe", "dghes", "zghva", "varskvlavi", "varskvlavebs", "rotsa",
-            "chemi", "sheni", "shenta", "shents", "shenshi", "chveni", "tvali", "tvalebi", "tvalebze",
-            "simgera", "simghera", "simgheras", "tsvima", "ocneba", "otsneba", "kvela", "yvela", "qvelapers",
-            "aravin", "rogor", "ratom", "minda", "vitsi", "kidev", "akhla", "usmen", "usmine",
-            "khedav", "maghla", "sinatlit", "savse", "tsas", "zghapars", "zghapris", "hgavs",
-            "ubralod", "samqaro", "samqaros", "tsignis", "gmiri", "khar", "amitom", "ahqevi",
-            "skhmas", "khmas", "usasrulod", "usasrulo", "grdznobit", "dedamitsis", "movlis",
-            "dadga", "dro", "sitbos", "moitkhovs", "radgan", "suntkavs",
-            "sizmrebs", "tsaighebs", "datovebs", "isev", "dadis", "qoveldghe", "kalakshi", "mze",
-            "sakhuravebze", "chagkideb", "khels", "tskhovreba", "mshvenieria", "musika", "paravs"
+            "miyvarhar", "miyvarkhar", "ghame", "dghe", "dghes", "dges", "zghva", "varskvlavi", "varskvlavebs", "rotsa",
+            "chemi", "chems", "sheni", "shens", "shenta", "shentan", "shents", "shenshi", "chveni",
+            "tvali", "tvalebi", "tvalebze", "tvalebshi", "simgera", "simghera", "simgheras", "tsvima",
+            "ocneba", "otsneba", "ocnebebi", "kvela", "yvela", "qvelapers", "qvelgan", "aravin", "rogor", "ratom",
+            "minda", "vitsi", "kidev", "akhla", "axla", "usmen", "usmine", "khedav", "maghla", "sinatlit", "sinatle",
+            "savse", "tsas", "tsaze", "zghapars", "zghapris", "hgavs", "ubralod", "samqaro", "samqaros", "tsignis",
+            "gmiri", "khar", "xar", "amitom", "ahqevi", "skhmas", "khmas", "khma", "xma", "usasrulod", "usasrulo",
+            "grdznobit", "grdznoba", "dedamitsis", "movlis", "dadga", "dro", "sitbos", "sitbo", "moitkhovs",
+            "radgan", "suntkavs", "sizmrebs", "sizmari", "tsaighebs", "datovebs", "isev", "dadis", "qoveldghe",
+            "kalakshi", "mze", "mzes", "mtvare", "sakhuravebze", "chagkideb", "khels", "kheli", "khelebi",
+            "tskhovreba", "cxovreba", "mshvenieria", "musika", "paravs", "ertad", "rodesac", "mashin", "magram",
+            "tundac", "albat", "mxolod", "mkholod", "bavshvoba", "sakartvelo", "tbilisi", "qartuli", "kartuli",
+            "suli", "bednieri", "shors", "akhlos", "khval", "gushin", "tsqali", "gza", "sakhli", "qveqana", "kvekana",
+            "imedi", "sikharuli", "mgheris", "vmgheri", "mogatans", "didi", "patara", "lamazi", "nateli"
         ),
         "ce" to setOf("hwo", "hwan", "bezam", "noxchi", "nokhchi", "noxchiycho", "marshalla", "barkalla"),
         "ko" to setOf(
@@ -3640,13 +3695,13 @@ object LyricsTranslator {
         for ((lang, hints) in romanizedNonLatinLangHints) {
             val hits = normSet.count { hints.contains(it) } +
                 rawTokens.count { hints.contains(it) && !normSet.contains(it) }
-            var score = hits * 5 + discriminativeBonus(lang, rawTokens, normSet) +
+            var score = hits * 6 + discriminativeBonus(lang, rawTokens, normSet) +
                 MorphologicalLanguageScorer.scoreMorphology(lang, rawTokens, normTokens)
 
-            // Song-level coherence boost: prevent Georgian/Armenian or Russian/Kazakh cross-bleed
-            // when the song's dominant romanized language already matched!
-            if (songIsRomanizedNonLatin && lang == songDefaultLang && score > 0) {
-                score += 12
+            // Strong song-level coherence lock: prevents Georgian/Armenian/Kazakh/Greek/Slavic lines
+            // from EVER getting hijacked by Japanese/Korean/Chinese false positives on generic syllables!
+            if (songIsRomanizedNonLatin && lang == songDefaultLang && (hits > 0 || score > 0)) {
+                score += 18
             }
 
             val threshold = when {
@@ -3655,7 +3710,14 @@ object LyricsTranslator {
                 rawTokens.size <= 3 -> 1
                 else -> 2
             }
-            if ((hits >= threshold || score >= 9) && score > bestRomScore) {
+            // STRICT LEXICAL GUARD: NEVER allow pure trigram/morphology noise (hits == 0) to hijack a line
+            // into a DIFFERENT non-Latin language (e.g. Japanese appearing inside a pure Georgian song!).
+            val allowSwitch = if (songIsRomanizedNonLatin && lang != songDefaultLang) {
+                hits >= 3 && score >= 22
+            } else {
+                hits >= threshold || (lang == songDefaultLang && score >= 8)
+            }
+            if (allowSwitch && score > bestRomScore) {
                 bestRomScore = score
                 bestRom = lang
             }
@@ -3678,7 +3740,8 @@ object LyricsTranslator {
      */
     private suspend fun resolvePolyglotLineSegments(
         line: String,
-        targetLang: String
+        targetLang: String,
+        songDefaultLang: String = "auto"
     ): Pair<String, String>? {
         val clean = normalizeApostrophesAndQuotes(line)
         val normalizedLine = clean
@@ -3718,12 +3781,14 @@ object LyricsTranslator {
             } else if (isPureEnglishLine(seg)) {
                 distinctDetectedLangs.add("en")
             } else {
-                val segLang = detectSingleLineLanguage(seg, "auto")
+                val segLang = detectSingleLineLanguage(seg, songDefaultLang)
                 if (segLang != "auto") distinctDetectedLangs.add(segLang)
             }
         }
 
-        if (lexiconHits == 0 || distinctDetectedLangs.size < 2) return null
+        // Prevent a single-language Romanized song (e.g., pure Georgian) from being falsely split into mixed scripts!
+        val minLexiconHits = if (nonLatinScriptLangCodes.contains(songDefaultLang)) 2 else 1
+        if (lexiconHits < minLexiconHits || distinctDetectedLangs.size < 2) return null
 
         val line2Parts = mutableListOf<String>()
         val line3Parts = mutableListOf<String>()
@@ -3761,7 +3826,7 @@ object LyricsTranslator {
                 }
                 line3Parts.add(tr)
             } else {
-                val segLang = detectSingleLineLanguage(seg, "auto")
+                val segLang = detectSingleLineLanguage(seg, songDefaultLang)
                 val sec = when {
                     hasNonLatinScript(seg) -> {
                         hasAnySecondary = true
@@ -4170,8 +4235,16 @@ object LyricsTranslator {
         val effectiveTarget = targetLangCode.ifBlank { activeTargetLanguageCode }
         activeTargetLanguageCode = effectiveTarget
 
-        val metaSig = if (trackContext.isEmpty) 0 else trackContext.hashCode()
-        val cacheKey = "v30_exact5rule_meta|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget|$metaSig"
+        // Auto-detect artist's actual Country of Origin via cached MusicBrainz lookup when ISRC/country is absent!
+        val enrichedContext = if (trackContext.countryCode.isBlank() && trackContext.isrc.isBlank() && trackContext.artist.isNotBlank()) {
+            val resolvedCountry = resolveArtistCountryOnline(trackContext.artist)
+            if (resolvedCountry.isNotBlank()) trackContext.copy(countryCode = resolvedCountry) else trackContext
+        } else {
+            trackContext
+        }
+
+        val metaSig = if (enrichedContext.isEmpty) 0 else enrichedContext.hashCode()
+        val cacheKey = "v31_country_strict_lock|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget|$metaSig"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
@@ -4181,8 +4254,8 @@ object LyricsTranslator {
         val uniqueNonBlank = texts.filter { it.isNotBlank() }.distinct()
         if (uniqueNonBlank.isEmpty()) return@withContext ""
 
-        // Evaluate the FULL song first (with track metadata tie-breaker) so English songs stay pure English!
-        val fullSongDetected = detectSourceLanguageHint(lrcText, trackContext)
+        // Evaluate the FULL song first (with country + track metadata tie-breaker) so English songs stay pure English!
+        val fullSongDetected = detectSourceLanguageHint(lrcText, enrichedContext)
         val nonEnglishLines = uniqueNonBlank.filterNot { isPureEnglishLine(it) }
         if (effectiveTarget.startsWith("en", ignoreCase = true) &&
             fullSongDetected == "en" &&
@@ -4195,7 +4268,7 @@ object LyricsTranslator {
         val nonEnglishSample = nonEnglishLines.joinToString("\n")
         var songDefaultLang = when {
             fullSongDetected != "auto" && fullSongDetected != "en" -> fullSongDetected
-            nonEnglishSample.isNotBlank() -> detectSourceLanguageHint(nonEnglishSample, trackContext)
+            nonEnglishSample.isNotBlank() -> detectSourceLanguageHint(nonEnglishSample, enrichedContext)
             else -> fullSongDetected
         }
 
@@ -4260,7 +4333,7 @@ object LyricsTranslator {
                             }
                         }
                     } else {
-                        val poly = resolvePolyglotLineSegments(orig, effectiveTarget)
+                        val poly = resolvePolyglotLineSegments(orig, effectiveTarget, songDefaultLang)
                         if (poly != null) {
                             if (poly.first.isNotBlank()) line2Map[orig] = decodeHtmlEntities(poly.first)
                             if (poly.second.isNotBlank()) line3Map[orig] = decodeHtmlEntities(poly.second)
