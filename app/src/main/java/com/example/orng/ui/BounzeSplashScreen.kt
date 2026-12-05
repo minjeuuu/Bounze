@@ -425,15 +425,15 @@ fun BounzeSplashScreen(
             }
         }
 
-        progress.animateTo(0.24f, tween(640, easing = FastOutSlowInEasing))
-        statusLabel = "INDEXING HI-RES LIBRARY..."
-        progress.animateTo(0.54f, tween(740, easing = FastOutSlowInEasing))
-        statusLabel = "WARMING NATIVE EXOPLAYER..."
-        progress.animateTo(0.84f, tween(740, easing = FastOutSlowInEasing))
-        statusLabel = "CALIBRATING 10-BAND DSP..."
-        progress.animateTo(1f, tween(480, easing = FastOutSlowInEasing))
-        statusLabel = "READY TO BOUNZE!"
-        delay(580L)
+        progress.animateTo(0.24f, tween(580, easing = FastOutSlowInEasing))
+        statusLabel = "WAKING UP BOUNZY..."
+        progress.animateTo(0.54f, tween(680, easing = FastOutSlowInEasing))
+        statusLabel = "SPINNING UP HI-RES DECKS..."
+        progress.animateTo(0.84f, tween(680, easing = FastOutSlowInEasing))
+        statusLabel = "TUNING 10-BAND STUDIO DSP..."
+        progress.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
+        statusLabel = "LET'S BOUNZE!"
+        delay(540L)
         onFinished()
     }
 
@@ -447,18 +447,18 @@ fun BounzeSplashScreen(
                 .background(Color(0xFFCCFF00)),
             contentAlignment = Alignment.Center
         ) {
-            // Crisp Iconic Acid-Lime (#CCFF00) Neo-Brutalist Poster Grid (Zero spinning clutter!)
+            // Super-Fun Kinetic Acid-Lime (#CCFF00) Neo-Brutalist Playground Backdrop (ZERO spinning vinyl circle!)
             Canvas(modifier = Modifier.fillMaxSize()) {
-                // Subtle architectural halftone dot grid
+                // Scrolling comic halftone print-zine dots
                 val step = 28.dp.toPx()
-                val shift = gridScroll * step * 0.35f
+                val shift = gridScroll * step
                 var y = -step + shift
                 while (y < size.height + step) {
                     var x = -step + shift
                     while (x < size.width + step) {
                         drawCircle(
-                            color = Color(0x1C111111),
-                            radius = 1.6.dp.toPx(),
+                            color = Color(0x22111111),
+                            radius = 1.9.dp.toPx(),
                             center = Offset(x, y)
                         )
                         x += step
@@ -466,15 +466,65 @@ fun BounzeSplashScreen(
                     y += step
                 }
 
-                // Minimalist Neo-Brutalist poster margin frame lines
-                val inset = 14.dp.toPx()
-                drawRoundRect(
-                    color = Color(0xFF111111),
-                    topLeft = Offset(inset, inset),
-                    size = Size(size.width - inset * 2f, size.height - inset * 2f),
-                    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
-                    style = Stroke(width = 2.4.dp.toPx())
+                // Playful rhythmic floating Neo-Brutalist confetti shapes & comic sparkles bobbing to the beat!
+                val confettiSpecs = listOf(
+                    Triple(0.11f, 0.19f, Color(0xFFFF4D9E)),
+                    Triple(0.88f, 0.17f, Color(0xFF7CD4FF)),
+                    Triple(0.14f, 0.45f, Color(0xFFFFD84D)),
+                    Triple(0.89f, 0.43f, Color(0xFFC7B8FF)),
+                    Triple(0.10f, 0.72f, Color(0xFF7CD4FF)),
+                    Triple(0.88f, 0.70f, Color(0xFFFF4D9E)),
+                    Triple(0.24f, 0.14f, Color(0xFFFFFBF0)),
+                    Triple(0.76f, 0.76f, Color(0xFFFFD84D))
                 )
+                confettiSpecs.forEachIndexed { idx, (fx, fy, col) ->
+                    val bob = sin(beatPhase * 2 * PI + idx * 1.15).toFloat() * 10.dp.toPx()
+                    val cx = size.width * fx
+                    val cy = size.height * fy + bob
+                    val r = (if (idx % 2 == 0) 9.dp else 7.dp).toPx()
+                    when (idx % 3) {
+                        0 -> {
+                            // Bouncing Neo-Brutal circle dot with hard ink ring
+                            drawCircle(Color(0xFF111111), radius = r, center = Offset(cx + 2.dp.toPx(), cy + 2.dp.toPx()))
+                            drawCircle(col, radius = r, center = Offset(cx, cy))
+                            drawCircle(Color(0xFF111111), radius = r, center = Offset(cx, cy), style = Stroke(2.dp.toPx()))
+                        }
+                        1 -> {
+                            // Playful tilted Neo-Brutal diamond sparkle
+                            val dPath = Path().apply {
+                                moveTo(cx, cy - r * 1.25f)
+                                lineTo(cx + r * 1.05f, cy)
+                                lineTo(cx, cy + r * 1.25f)
+                                lineTo(cx - r * 1.05f, cy)
+                                close()
+                            }
+                            drawPath(dPath, col)
+                            drawPath(dPath, Color(0xFF111111), style = Stroke(2.dp.toPx()))
+                        }
+                        else -> {
+                            // Playful squiggle pill
+                            drawRoundRect(
+                                color = Color(0xFF111111),
+                                topLeft = Offset(cx - r + 2.dp.toPx(), cy - r * 0.45f + 2.dp.toPx()),
+                                size = Size(r * 2f, r * 0.9f),
+                                cornerRadius = CornerRadius(r, r)
+                            )
+                            drawRoundRect(
+                                color = col,
+                                topLeft = Offset(cx - r, cy - r * 0.45f),
+                                size = Size(r * 2f, r * 0.9f),
+                                cornerRadius = CornerRadius(r, r)
+                            )
+                            drawRoundRect(
+                                color = Color(0xFF111111),
+                                topLeft = Offset(cx - r, cy - r * 0.45f),
+                                size = Size(r * 2f, r * 0.9f),
+                                cornerRadius = CornerRadius(r, r),
+                                style = Stroke(2.dp.toPx())
+                            )
+                        }
+                    }
+                }
             }
 
             Column(
@@ -483,12 +533,12 @@ fun BounzeSplashScreen(
                     .widthIn(max = 560.dp)
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 26.dp, vertical = 24.dp),
+                    .padding(horizontal = 24.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Clean Editorial Top Spec Strip
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Playful Top Studio Spec Strip + Live Pop Pills
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -496,12 +546,12 @@ fun BounzeSplashScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(9.dp))
                                 .background(Color(0xFF111111))
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = "BOUNZE AUDIO // 24-BIT",
+                                text = "BOUNZE! STUDIO // 24-BIT",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black,
@@ -513,9 +563,9 @@ fun BounzeSplashScreen(
                         }
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFFFFFBF0))
-                                .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFFFF9DE2))
+                                .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(
@@ -530,18 +580,27 @@ fun BounzeSplashScreen(
                             )
                         }
                     }
-                    Box(
+                    // Playful multi-color Neo-Brutal accent rail (clean, zero hazard clutter!)
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(2.4.dp)
-                            .background(Color(0xFF111111))
-                    )
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(4.dp))
+                    ) {
+                        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF111111)))
+                        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFFF4D9E)))
+                        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF7CD4FF)))
+                        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFFFD84D)))
+                        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFFFFBF0)))
+                    }
                 }
 
-                // Clean Center Hero Mascot Frame (NO spinning circle behind the frame!) + Kinetic Wordmark
+                // SUPER-FUN FRAMELESS CENTER HERO STAGE: Giant Free-Bouncing Bounzy + Dancing Candy EQ Stage!
+                // (ZERO boring square box frame, ZERO spinning vinyl circle!)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                     modifier = Modifier.graphicsLayer {
                         scaleX = heroScale.value
                         scaleY = heroScale.value
@@ -549,98 +608,170 @@ fun BounzeSplashScreen(
                     }
                 ) {
                     Box(
-                        modifier = Modifier.size(236.dp),
+                        modifier = Modifier.size(264.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        // Crisp Neo-Brutal Hard Offset Shadow
-                        Box(
-                            modifier = Modifier
-                                .size(204.dp)
-                                .offset(x = 9.dp, y = 9.dp)
-                                .clip(RoundedCornerShape(36.dp))
-                                .background(Color(0xFF111111))
-                        )
-                        // Clean Cream Architectural Hero Frame
-                        Box(
-                            modifier = Modifier
-                                .size(204.dp)
-                                .clip(RoundedCornerShape(36.dp))
-                                .background(Color(0xFFFFFBF0))
-                                .border(3.8.dp, Color(0xFF111111), RoundedCornerShape(36.dp)),
-                            contentAlignment = Alignment.BottomCenter
-                        ) {
-                            // Subtle editorial corner accents inside frame
-                            Canvas(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-                                val tick = 10.dp.toPx()
-                                val stroke = 2.dp.toPx()
-                                val c = Color(0x33111111)
-                                drawLine(c, Offset(0f, 0f), Offset(tick, 0f), stroke)
-                                drawLine(c, Offset(0f, 0f), Offset(0f, tick), stroke)
-                                drawLine(c, Offset(size.width, 0f), Offset(size.width - tick, 0f), stroke)
-                                drawLine(c, Offset(size.width, 0f), Offset(size.width, tick), stroke)
-                                drawLine(c, Offset(0f, size.height), Offset(tick, size.height), stroke)
-                                drawLine(c, Offset(0f, size.height), Offset(0f, size.height - tick), stroke)
-                                drawLine(c, Offset(size.width, size.height), Offset(size.width - tick, size.height), stroke)
-                                drawLine(c, Offset(size.width, size.height), Offset(size.width, size.height - tick), stroke)
+                        // Playful Live Dancing Candy-Color Neo-Brutal Soundwave Bars & Comic Action Burst behind Free-Bouncing Bounzy!
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val cx = size.width / 2f
+                            val cy = size.height * 0.54f
+                            // Crisp comic beat-burst lines radiating softly when Bounzy hops!
+                            val burstScale = 0.78f + liveBeatPulse * 0.24f
+                            val rayCols = listOf(Color(0xFF111111), Color(0xFFFF4D9E), Color(0xFF7CD4FF), Color(0xFFFFFBF0))
+                            for (r in 0 until 12) {
+                                val ang = (r * 30.0 * PI / 180.0).toFloat()
+                                val r0 = size.minDimension * 0.34f * burstScale
+                                val r1 = size.minDimension * (if (r % 2 == 0) 0.48f else 0.42f) * burstScale
+                                drawLine(
+                                    color = rayCols[r % rayCols.size],
+                                    start = Offset(cx + cos(ang) * r0, cy + sin(ang) * r0),
+                                    end = Offset(cx + cos(ang) * r1, cy + sin(ang) * r1),
+                                    strokeWidth = (if (r % 2 == 0) 3.4.dp else 2.4.dp).toPx(),
+                                    cap = StrokeCap.Round
+                                )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .padding(bottom = 18.dp)
-                                    .width(88.dp)
-                                    .height(12.dp)
-                                    .graphicsLayer {
-                                        scaleX = groundShadowScale
-                                        scaleY = groundShadowScale
-                                    }
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF111111).copy(alpha = 0.20f))
+
+                            // Bouncing Candy-Color EQ Pillars rising right behind Bounzy's feet (frameless stage!)
+                            val eqBars = 7
+                            val barGap = 8.dp.toPx()
+                            val totalW = size.width * 0.78f
+                            val barW = (totalW - barGap * (eqBars - 1)) / eqBars
+                            val startX = (size.width - totalW) / 2f
+                            val baseY = size.height * 0.88f
+                            val barCols = listOf(
+                                Color(0xFFFF4D9E),
+                                Color(0xFF7CD4FF),
+                                Color(0xFFFFD84D),
+                                Color(0xFFFFFBF0),
+                                Color(0xFFC7B8FF),
+                                Color(0xFF7CD4FF),
+                                Color(0xFFFF4D9E)
                             )
+                            for (b in 0 until eqBars) {
+                                val wave = abs(sin(beatPhase * 2 * PI + b * 0.85)).toFloat()
+                                val barH = (26.dp.toPx() + wave * 54.dp.toPx())
+                                val bx = startX + b * (barW + barGap)
+                                drawRoundRect(
+                                    color = Color(0xFF111111),
+                                    topLeft = Offset(bx + 3.dp.toPx(), baseY - barH + 3.dp.toPx()),
+                                    size = Size(barW, barH),
+                                    cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx())
+                                )
+                                drawRoundRect(
+                                    color = barCols[b % barCols.size],
+                                    topLeft = Offset(bx, baseY - barH),
+                                    size = Size(barW, barH),
+                                    cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx())
+                                )
+                                drawRoundRect(
+                                    color = Color(0xFF111111),
+                                    topLeft = Offset(bx, baseY - barH),
+                                    size = Size(barW, barH),
+                                    cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
+                                    style = Stroke(2.2.dp.toPx())
+                                )
+                            }
                         }
 
-                        // UNCLIPPED Full-Body Official Bounzy Mascot
+                        // Dynamic Elastic Ground Shadow directly beneath Free-Bouncing Bounzy!
                         Box(
                             modifier = Modifier
-                                .offset(y = (mascotHopDp * 0.8f).dp)
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 14.dp)
+                                .width(126.dp)
+                                .height(16.dp)
+                                .graphicsLayer {
+                                    scaleX = groundShadowScale
+                                    scaleY = groundShadowScale
+                                }
+                                .clip(CircleShape)
+                                .background(Color(0xFF111111).copy(alpha = 0.28f))
+                        )
+
+                        // GIANT FRAMELESS Full-Body Bounzy Bouncing Freely & Cycling Through 4 Joyful Moods!
+                        Box(
+                            modifier = Modifier
+                                .offset(y = (mascotHopDp * 1.15f).dp)
                                 .graphicsLayer {
                                     scaleX = squashX
                                     scaleY = squashY
                                 }
                         ) {
                             val splashMood = when {
-                                progress.value < 0.35f -> BounzyMood.WAVE_GREETING
-                                progress.value < 0.72f -> BounzyMood.EXCITED_JUMP
-                                else -> BounzyMood.CELEBRATE
+                                progress.value < 0.28f -> BounzyMood.WAVE_GREETING
+                                progress.value < 0.56f -> BounzyMood.DANCING_GROOVE
+                                progress.value < 0.84f -> BounzyMood.UPBEAT_PARTY_JUMP
+                                else -> BounzyMood.FIREWORKS_FINALE
                             }
                             BounzeMascotCanvas(
                                 mood = splashMood,
-                                accentColor = Color(0xFFCCFF00),
+                                accentColor = Color(0xFFFFFBF0),
                                 secondaryColor = Color(0xFFFF4D9E),
                                 forceLightRim = false,
-                                modifier = Modifier.size(164.dp)
+                                modifier = Modifier.size(214.dp)
                             )
                         }
 
-                        // Single Crisp Tilted Corner Edition Stamp
+                        // Playful Top-Right Comic Speech Pop ("HEY!" -> "VIBE!" -> "GO!!")
+                        val popCallout = when {
+                            progress.value < 0.34f -> "HEY!"
+                            progress.value < 0.70f -> "VIBE!"
+                            else -> "GO!!"
+                        }
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .offset(x = (-2).dp, y = 4.dp)
-                                .graphicsLayer { rotationZ = 6f + stickerTilt * 0.25f }
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0xFF111111))
-                                .border(2.2.dp, Color(0xFFFFFBF0), RoundedCornerShape(9.dp))
-                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                .offset(x = 2.dp, y = 4.dp)
+                                .graphicsLayer {
+                                    rotationZ = 9f + stickerTilt * 0.5f
+                                    scaleX = 0.96f + liveBeatPulse * 0.14f
+                                    scaleY = 0.96f + liveBeatPulse * 0.14f
+                                }
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFFFD84D))
+                                .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 11.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = "HI-FI",
+                                text = popCallout,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = tokens.monoFont,
+                                    fontFamily = tokens.displayFont,
                                     fontWeight = FontWeight.Black,
-                                    fontSize = 9.5.sp,
+                                    fontSize = 12.sp,
                                     letterSpacing = 0.8.sp
                                 ),
-                                color = Color(0xFFCCFF00)
+                                color = Color(0xFF111111)
                             )
+                        }
+
+                        // Playful Bottom-Left Bouncing Vector Music Note Medallion
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .offset(x = (-2).dp, y = (-8).dp + (sin(beatPhase * 2 * PI) * 7.5f).toFloat().dp)
+                                .graphicsLayer { rotationZ = -11f - stickerTilt * 0.45f }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .offset(x = 3.dp, y = 3.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF111111))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF4D9E))
+                                    .border(2.6.dp, Color(0xFF111111), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                NeoBrutalVectorMusicNote(
+                                    size = 24.dp,
+                                    fillColor = Color(0xFFCCFF00),
+                                    inkColor = Color(0xFF111111)
+                                )
+                            }
                         }
                     }
 

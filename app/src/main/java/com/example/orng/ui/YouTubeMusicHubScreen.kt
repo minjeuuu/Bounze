@@ -1440,7 +1440,7 @@ fun YouTubeMusicHubScreen(
                 }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(personalLib.subscribedArtists, key = { "sub_art_${it.channelId}_${it.title}" }) { sub ->
+                        itemsIndexed(personalLib.subscribedArtists, key = { idx, it -> "sub_art_${idx}_${it.channelId}_${it.title}" }) { _, sub ->
                             val asArtist = YtArtistItem(browseId = sub.channelId, name = sub.title, thumbnailUrl = sub.thumbnailUrl)
                             CatalogArtistChipCard(
                                 artist = asArtist,
@@ -1897,7 +1897,7 @@ fun YouTubeMusicHubScreen(
                     }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(catalogAlbums.take(10), key = { "home_alb_${it.browseId}_${it.title}" }) { alb ->
+                            itemsIndexed(catalogAlbums.take(10), key = { idx, it -> "home_alb_${idx}_${it.browseId}_${it.title}" }) { _, alb ->
                                 CatalogAlbumCard(album = alb, onClick = { activeHubAlbum = alb })
                             }
                         }
@@ -1928,7 +1928,7 @@ fun YouTubeMusicHubScreen(
                     }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(catalogArtists.take(10), key = { "home_art_${it.browseId}_${it.name}" }) { art ->
+                            itemsIndexed(catalogArtists.take(10), key = { idx, it -> "home_art_${idx}_${it.browseId}_${it.name}" }) { _, art ->
                                 CatalogArtistChipCard(artist = art, onClick = { activeHubArtist = art })
                             }
                         }
@@ -1958,7 +1958,7 @@ fun YouTubeMusicHubScreen(
                 }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(curatedMixes, key = { "home_pl_${it.first}" }) { mix ->
+                        itemsIndexed(curatedMixes, key = { idx, it -> "home_pl_${idx}_${it.first}" }) { _, mix ->
                             Box(
                                 modifier = Modifier
                                     .width(154.dp)
@@ -2018,7 +2018,7 @@ fun YouTubeMusicHubScreen(
                 item {
                     OrngPillBadge(text = "YOUR YOUTUBE PLAYLISTS (${personalLib.playlists.size})", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
                 }
-                items(personalLib.playlists.take(6), key = { "pl_tab_${it.id}" }) { pl ->
+                itemsIndexed(personalLib.playlists.take(6), key = { idx, it -> "pl_tab_${idx}_${it.id}" }) { _, pl ->
                     PersonalPlaylistCard(
                         playlist = pl,
                         onOpen = {

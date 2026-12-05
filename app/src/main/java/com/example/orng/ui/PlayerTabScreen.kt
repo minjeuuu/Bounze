@@ -529,14 +529,15 @@ fun PlayerTabScreen(
         }
     }
 
-    val activeDisplayLrcText = if (videoSessionActive && videoAlignedLyrics != null) {
-        videoAlignedLyrics!!.alignedLrc
+    val alignedSnapshot = videoAlignedLyrics
+    val activeDisplayLrcText = if (videoSessionActive && alignedSnapshot != null) {
+        alignedSnapshot.alignedLrc
     } else safeLrcText
-    val activeDisplayTransText = if (videoSessionActive && videoAlignedLyrics != null && videoAlignedLyrics!!.alignedTranslationLrc.isNotBlank()) {
-        videoAlignedLyrics!!.alignedTranslationLrc
+    val activeDisplayTransText = if (videoSessionActive && alignedSnapshot != null && alignedSnapshot.alignedTranslationLrc.isNotBlank()) {
+        alignedSnapshot.alignedTranslationLrc
     } else safeTransText
-    val activeDisplayPronText = if (videoSessionActive && videoAlignedLyrics != null && videoAlignedLyrics!!.alignedPronunciationLrc.isNotBlank()) {
-        videoAlignedLyrics!!.alignedPronunciationLrc
+    val activeDisplayPronText = if (videoSessionActive && alignedSnapshot != null && alignedSnapshot.alignedPronunciationLrc.isNotBlank()) {
+        alignedSnapshot.alignedPronunciationLrc
     } else pronunciationLrc
 
     // Unified 3-Line Resolver (handles atomic `Line2 ||| Line3` + fallback pronunciation/Baybayin)

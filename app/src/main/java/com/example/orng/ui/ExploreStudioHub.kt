@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1316,7 +1317,7 @@ private fun LiveWebRadioScreen(
                 tag = tag,
                 query = query,
                 countryCode = countryCode,
-                limit = 1000,
+                limit = 500,
                 offset = 0
             )
             isLoading = false
@@ -1329,7 +1330,7 @@ private fun LiveWebRadioScreen(
             apiOffset = 0
             visibleCount = 80
             remoteExhausted = false
-            stations = BounzeOnlineService.fetchTopVotedRadioStations(limit = 1000)
+            stations = BounzeOnlineService.fetchTopVotedRadioStations(limit = 500)
             isLoading = false
         }
     }
@@ -1339,7 +1340,7 @@ private fun LiveWebRadioScreen(
         scope.launch {
             isLoadingMore = true
             val existingUrls = stations.map { it.streamUrl }.toHashSet()
-            val pageStep = 1000
+            val pageStep = 500
             val nextOffset = apiOffset + pageStep
             val sortOrders = listOf("clickcount", "votes", "clicktrend", "bitrate", "name")
             val pageIdx = (nextOffset / pageStep).coerceAtLeast(1)
@@ -1354,9 +1355,8 @@ private fun LiveWebRadioScreen(
                 order = chosenOrder
             ).filter { it.streamUrl !in existingUrls }
 
-            // Multi-wave global expansion (Radio-Browser rotating orders + Icecast 10,000+ directory + global genres)
-            // so Radio scales smoothly into thousands of real live stations instead of capping at ~465!
-            if (fetched.size < 120) {
+            // Memory-safe multi-wave expansion (rotating Radio-Browser orders + streaming Icecast + genre waves)
+            if (fetched.size < 80) {
                 val extraWaves = buildList {
                     addAll(fetched)
                     addAll(
@@ -1364,17 +1364,17 @@ private fun LiveWebRadioScreen(
                             tag = "all",
                             query = "",
                             countryCode = if (selectedCountry.code != "ALL") selectedCountry.code else "ALL",
-                            limit = 1000,
+                            limit = 500,
                             offset = nextOffset,
                             order = sortOrders[(pageIdx + 1) % sortOrders.size]
                         )
                     )
-                    addAll(
-                        BounzeOnlineService.fetchIcecastDirectory(3500)
-                            .drop((pageIdx * 400).coerceAtMost(3000))
-                            .take(600)
-                    )
                     if (selectedCountry.code == "ALL") {
+                        addAll(
+                            BounzeOnlineService.fetchIcecastDirectory(800)
+                                .drop(((pageIdx - 1) * 200).coerceAtMost(600))
+                                .take(250)
+                        )
                         val globalWaveTags = listOf("pop", "rock", "jazz", "electronic", "hiphop", "classical", "news", "chill", "hits", "dance", "lofi", "indie", "ambient", "rnb", "metal", "latin", "kpop", "country", "soul", "house")
                         val waveTag = globalWaveTags[pageIdx % globalWaveTags.size]
                         addAll(
@@ -1382,14 +1382,14 @@ private fun LiveWebRadioScreen(
                                 tag = waveTag,
                                 query = "",
                                 countryCode = "ALL",
-                                limit = 800,
+                                limit = 400,
                                 offset = 0,
                                 order = "votes"
                             )
                         )
                     }
                 }.distinctBy { it.streamUrl }.filter { it.streamUrl !in existingUrls }
-                fetched = extraWaves.take(1000)
+                fetched = extraWaves.take(500)
             }
 
             if (fetched.isNotEmpty()) {
@@ -2276,7 +2276,7 @@ private fun LiveWebRadioScreen(
                 }
             }
         } else {
-            items(displayedStations, key = { "${it.id}_${it.streamUrl.hashCode()}" }) { station ->
+            itemsIndexed(displayedStations, key = { idx, it -> "rad_${idx}_${it.id}_${it.streamUrl.hashCode()}" }) { _, station ->
                 val isActive = currentStreamUrl == station.streamUrl || currentStreamTitle == station.name
                 val isFav = favoriteStationIds.contains(station.id)
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
@@ -3107,7 +3107,7 @@ private fun AestheticLiveTvScreen(
                 }
             }
         } else {
-            items(displayedChannels, key = { "${it.id}_${it.streamUrl.hashCode()}" }) { ch ->
+            itemsIndexed(displayedChannels, key = { idx, it -> "tv_${idx}_${it.id}_${it.streamUrl.hashCode()}" }) { _, ch ->
                 val isSelected = activeChannel?.streamUrl == ch.streamUrl
                 val isFav = favoriteChannelIds.contains(ch.id)
                 val isSecureHls = ch.streamUrl.startsWith("https://") && ch.streamUrl.contains(".m3u8", ignoreCase = true)

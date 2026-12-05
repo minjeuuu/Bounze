@@ -2137,7 +2137,7 @@ fun SearchTabScreen(
                                 }
                             } else {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    items(onlineArtists, key = { "on_art_${it.browseId}_${it.name}" }) { art ->
+                                    itemsIndexed(onlineArtists, key = { idx, it -> "on_art_${idx}_${it.browseId}_${it.name}" }) { _, art ->
                                         CatalogArtistChipCard(
                                             artist = art,
                                             onClick = {
@@ -2172,7 +2172,7 @@ fun SearchTabScreen(
                         }
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(onlineAlbums, key = { "on_alb_${it.browseId}_${it.title}" }) { alb ->
+                                itemsIndexed(onlineAlbums, key = { idx, it -> "on_alb_${idx}_${it.browseId}_${it.title}" }) { _, alb ->
                                     CatalogAlbumCard(
                                         album = alb,
                                         onClick = {
@@ -2230,7 +2230,7 @@ fun SearchTabScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     contentPadding = PaddingValues(bottom = 12.dp)
                                 ) {
-                                    items(onlineVideos.take(10), key = { "on_vid_card_${it.videoId}" }) { video ->
+                                    itemsIndexed(onlineVideos.take(10), key = { idx, it -> "on_vid_card_${idx}_${it.videoId}" }) { _, video ->
                                         val videoItem = video.copy(isVideo = true)
                                         CatalogVideoCard(
                                             video = videoItem,

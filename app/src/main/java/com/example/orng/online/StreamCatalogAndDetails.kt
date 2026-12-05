@@ -2658,7 +2658,7 @@ fun StreamAlbumDetailScreen(
                 }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(videos, key = { "alb_vid_${it.videoId}" }) { video ->
+                        itemsIndexed(videos, key = { idx, it -> "alb_vid_${idx}_${it.videoId}" }) { _, video ->
                             CatalogVideoCard(video = video, onClick = { onPlayVideo(video) })
                         }
                     }
@@ -3245,7 +3245,7 @@ fun StreamArtistDetailScreen(
                         }
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(albums, key = { "art_alb_${it.browseId}_${it.title}_${it.year}" }) { album ->
+                                itemsIndexed(albums, key = { idx, it -> "art_alb_${idx}_${it.browseId}_${it.title}_${it.year}" }) { _, album ->
                                     CatalogAlbumCard(album = album, onClick = { onOpenAlbum(album) })
                                 }
                             }
@@ -3291,7 +3291,7 @@ fun StreamArtistDetailScreen(
                         }
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(pureEps, key = { "art_ep_${it.browseId}_${it.title}_${it.year}" }) { ep ->
+                                itemsIndexed(pureEps, key = { idx, it -> "art_ep_${idx}_${it.browseId}_${it.title}_${it.year}" }) { _, ep ->
                                     CatalogAlbumCard(album = ep, onClick = { onOpenAlbum(ep) })
                                 }
                             }
@@ -3334,7 +3334,7 @@ fun StreamArtistDetailScreen(
                         }
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(pureSingles, key = { "art_sng_${it.browseId}_${it.title}_${it.year}" }) { single ->
+                                itemsIndexed(pureSingles, key = { idx, it -> "art_sng_${idx}_${it.browseId}_${it.title}_${it.year}" }) { _, single ->
                                     CatalogAlbumCard(album = single, onClick = { onOpenAlbum(single) })
                                 }
                             }
@@ -3379,7 +3379,7 @@ fun StreamArtistDetailScreen(
                         }
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(videos, key = { "art_vid_${it.videoId}" }) { video ->
+                                itemsIndexed(videos, key = { idx, it -> "art_vid_${idx}_${it.videoId}" }) { _, video ->
                                     CatalogVideoCard(video = video, onClick = { onPlayVideo(video) })
                                 }
                             }
@@ -3399,7 +3399,7 @@ fun StreamArtistDetailScreen(
                         }
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(related, key = { "art_rel_${it.browseId}" }) { rel ->
+                                itemsIndexed(related, key = { idx, it -> "art_rel_${idx}_${it.browseId}" }) { _, rel ->
                                     CatalogArtistChipCard(
                                         artist = rel,
                                         onClick = {
@@ -3448,7 +3448,7 @@ fun StreamArtistDetailScreen(
                             color = tokens.palette.ink
                         )
                     }
-                    items(filteredReleases.chunked(discogGridCols), key = { row -> "disc_row_${row.first().browseId}" }) { rowReleases ->
+                    itemsIndexed(filteredReleases.chunked(discogGridCols), key = { idx, row -> "disc_row_${idx}_${row.firstOrNull()?.browseId.orEmpty()}" }) { _, rowReleases ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -3478,7 +3478,7 @@ fun StreamArtistDetailScreen(
                             color = tokens.palette.ink
                         )
                     }
-                    items(videos, key = { "art_all_vid_${it.videoId}" }) { video ->
+                    itemsIndexed(videos, key = { idx, it -> "art_all_vid_${idx}_${it.videoId}" }) { _, video ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

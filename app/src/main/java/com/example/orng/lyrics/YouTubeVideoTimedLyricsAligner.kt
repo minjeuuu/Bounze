@@ -78,13 +78,35 @@ object YouTubeVideoTimedLyricsAligner {
         studioPronunciationLrc: String = "",
         studioTrackDurationMs: Long = 0L
     ): VideoAlignedLyricsResult? = withContext(Dispatchers.IO) {
+        try {
+            alignForMusicVideoInternal(
+                videoId = videoId,
+                studioLrc = studioLrc,
+                studioTranslationLrc = studioTranslationLrc,
+                studioPronunciationLrc = studioPronunciationLrc,
+                studioTrackDurationMs = studioTrackDurationMs
+            )
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun alignForMusicVideoInternal(
+        videoId: String,
+        studioLrc: String,
+        studioTranslationLrc: String,
+        studioPronunciationLrc: String,
+        studioTrackDurationMs: Long
+    ): VideoAlignedLyricsResult? {
         val cleanVid = videoId.trim()
-        if (cleanVid.length != 11) return@withContext null
+        if (cleanVid.length != 11) return null
 
         val cacheKey = "$cleanVid|${studioLrc.hashCode()}|${studioTranslationLrc.hashCode()}"
-        alignmentCache[cacheKey]?.let { return@withContext it }
+        alignmentCache[cacheKey]?.let { return it }
 
-        val meta = fetchVideoPlayerTimingMeta(cleanVid) ?: return@withContext null
+        val meta = fetchVideoPlayerTimingMeta(cleanVid) ?: return null
         val parsedStudio = LrcParser.parse(studioLrc)
         val syncedLines = parsedStudio.lines.filter { it.timestampMs >= 0L && it.text.isNotBlank() }
 
@@ -105,7 +127,7 @@ object YouTubeVideoTimedLyricsAligner {
                     strategyLabel = "VIDEO CAPTIONS SYNC"
                 )
                 cacheResult(cacheKey, res)
-                return@withContext res
+                return res
             }
 
             val anchors = computeMonotonicAnchors(syncedLines, cues)
@@ -129,7 +151,7 @@ object YouTubeVideoTimedLyricsAligner {
                     strategyLabel = "MV PIECEWISE SYNC (${anchors.size} ANCHORS)"
                 )
                 cacheResult(cacheKey, res)
-                return@withContext res
+                return res
             }
         }
 
@@ -148,11 +170,11 @@ object YouTubeVideoTimedLyricsAligner {
                 strategyLabel = "MV CHAPTER INTRO +${shiftMs / 1000L}s"
             )
             cacheResult(cacheKey, res)
-            return@withContext res
+            return res
         }
 
         // 3. No caption or chapter divergence found — keep original studio timing intact
-        null
+        return null
     }
 
     private fun cacheResult(key: String, value: VideoAlignedLyricsResult) {

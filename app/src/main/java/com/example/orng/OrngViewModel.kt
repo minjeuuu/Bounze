@@ -99,6 +99,7 @@ import com.example.ui.theme.OrngThemePalette
 import com.example.ui.theme.OrngThemes
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -779,6 +780,10 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private var lastAutoplayTrackId: String = ""
     private var lastAutoplayWallMs: Long = 0L
 
+    private val safeCoroutineHandler = CoroutineExceptionHandler { _, throwable ->
+        android.util.Log.e("OrngViewModel", "Guarded coroutine exception prevented crash", throwable)
+    }
+
     /**
      * Discovers nonstop similar tracks for a streamed song using YouTube Music's real Radio Mix (`RDAMVM<vid>`)
      * + official YouTube Music catalog songs fallback so playback NEVER stops after 1 track!
@@ -856,7 +861,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         seedGenre: String,
         expectedToken: Long
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(safeCoroutineHandler) {
             val session = _nativeStreamSession.value
             val curIdx = session.streamQueue.indexOfFirst { it.videoId == seedVideoId }
             val remainingAhead = if (curIdx >= 0) (session.streamQueue.lastIndex - curIdx) else 0
@@ -918,7 +923,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         // 2. Otherwise discover fresh similar radio tracks right away!
-        viewModelScope.launch {
+        viewModelScope.launch(safeCoroutineHandler) {
             val discovered = discoverNonstopSimilarStreamTracks(
                 seedVideoId = curVid,
                 seedTitle = finishedTrack.title,
@@ -1923,7 +1928,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        ytPlayJob = viewModelScope.launch {
+        ytPlayJob = viewModelScope.launch(safeCoroutineHandler) {
             val initialVideoId = item.videoId.takeIf { it.isNotBlank() && !it.startsWith("search_") }
             // Instant Offline-First Playback: if this track/video is already saved in the Offline Vault,
             // play the verified local file & offline synced lyrics immediately without touching the network!
