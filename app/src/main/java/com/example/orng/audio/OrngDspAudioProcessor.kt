@@ -244,9 +244,10 @@ private class SmoothBiquad64 {
             setBypass(immediate)
             return
         }
-        val f = freqHz.coerceIn(20.0, sr * 0.45)
+        val safeSr = sr.coerceAtLeast(8000.0)
+        val f = freqHz.coerceIn(20.0, safeSr * 0.45)
         val a = 10.0.pow(gainDb / 40.0)
-        val w0 = 2.0 * PI * f / sr
+        val w0 = 2.0 * PI * f / safeSr
         val cosW = cos(w0)
         val alpha = sin(w0) / (2.0 * q.coerceAtLeast(0.2))
         val a0 = 1.0 + alpha / a
@@ -264,9 +265,10 @@ private class SmoothBiquad64 {
             setBypass(immediate)
             return
         }
-        val f = freqHz.coerceIn(25.0, sr * 0.40)
+        val safeSr = sr.coerceAtLeast(8000.0)
+        val f = freqHz.coerceIn(25.0, safeSr * 0.40)
         val a = 10.0.pow(gainDb / 40.0)
-        val w0 = 2.0 * PI * f / sr
+        val w0 = 2.0 * PI * f / safeSr
         val cosW = cos(w0)
         val sinW = sin(w0)
         val alpha = sinW * 0.7071067811865476
@@ -286,9 +288,10 @@ private class SmoothBiquad64 {
             setBypass(immediate)
             return
         }
-        val f = freqHz.coerceIn(1000.0, sr * 0.44)
+        val safeSr = sr.coerceAtLeast(8000.0)
+        val f = freqHz.coerceIn(1000.0, safeSr * 0.44)
         val a = 10.0.pow(gainDb / 40.0)
-        val w0 = 2.0 * PI * f / sr
+        val w0 = 2.0 * PI * f / safeSr
         val cosW = cos(w0)
         val sinW = sin(w0)
         val alpha = sinW * 0.7071067811865476
@@ -304,8 +307,9 @@ private class SmoothBiquad64 {
     }
 
     fun setLowPass(sr: Double, freqHz: Double, q: Double = 0.7071067811865476, immediate: Boolean = false) {
-        val f = freqHz.coerceIn(20.0, sr * 0.45)
-        val w0 = 2.0 * PI * f / sr
+        val safeSr = sr.coerceAtLeast(8000.0)
+        val f = freqHz.coerceIn(20.0, safeSr * 0.45)
+        val w0 = 2.0 * PI * f / safeSr
         val cosW = cos(w0)
         val alpha = sin(w0) / (2.0 * q.coerceAtLeast(0.2))
         val a0 = 1.0 + alpha
@@ -319,8 +323,9 @@ private class SmoothBiquad64 {
     }
 
     fun setHighPass(sr: Double, freqHz: Double, q: Double = 0.7071067811865476, immediate: Boolean = false) {
-        val f = freqHz.coerceIn(20.0, sr * 0.45)
-        val w0 = 2.0 * PI * f / sr
+        val safeSr = sr.coerceAtLeast(8000.0)
+        val f = freqHz.coerceIn(20.0, safeSr * 0.45)
+        val w0 = 2.0 * PI * f / safeSr
         val cosW = cos(w0)
         val alpha = sin(w0) / (2.0 * q.coerceAtLeast(0.2))
         val a0 = 1.0 + alpha
@@ -969,11 +974,13 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             peakHoldEnvL = max(peakL, peakHoldEnvL * 0.965f)
             peakHoldEnvR = max(peakR, peakHoldEnvR * 0.965f)
 
-            publishTelemetry(
-                leftVu = vuEnvL.coerceIn(0f, 1f),
-                rightVu = vuEnvR.coerceIn(0f, 1f),
-                isClipping = clipped
-            )
+            runCatching {
+                publishTelemetry(
+                    leftVu = vuEnvL.coerceIn(0f, 1f),
+                    rightVu = vuEnvR.coerceIn(0f, 1f),
+                    isClipping = clipped
+                )
+            }
         }
 
         out.flip()

@@ -57,6 +57,39 @@ object LyricsTranslatorProEngine {
         "https://translate.plausibility.cloud"
     )
 
+    private val hyphenBabbleTokenRx = Regex(
+        """(?i)\b[a-z]{1,4}(?:-[a-z]{1,4}){2,}\b"""
+    )
+
+    private val pureMelismaSyllableRx = Regex(
+        """^[\p{L}]{1,3}(?:-[\p{L}]{1,3})+$"""
+    )
+
+    private fun isPureVocalizationLine(text: String): Boolean {
+        val clean = text.trim()
+        if (clean.isBlank()) return false
+        val tokens = clean.split(Regex("""[\s,!?.;:()]+""")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return false
+        val melismaTokens = setOf(
+            "ah", "aah", "aaah", "oh", "ooh", "oooh", "eh", "eeh", "uh", "uuh",
+            "ay", "aye", "hey", "na", "la", "da", "pa", "ba", "ma", "ya", "ha",
+            "woah", "whoa", "oo", "aa", "ee", "mm", "hmm", "mmm", "o", "a"
+        )
+        return tokens.all { tok ->
+            val low = tok.lowercase(Locale.US)
+            low in melismaTokens ||
+                pureMelismaSyllableRx.matches(low) ||
+                low.split("-").all { seg -> seg.length <= 3 && (seg in melismaTokens || seg.all { it == seg.first() }) }
+        }
+    }
+
+    private fun hasGarbledMelismaBabble(translation: String): Boolean {
+        return hyphenBabbleTokenRx.findAll(translation).any { m ->
+            val parts = m.value.lowercase(Locale.US).split("-")
+            parts.size >= 3 && parts.count { it.length <= 3 } >= 2
+        }
+    }
+
     fun looksLikeWeakTranslation(
         sourceLine: String,
         translation: String,
@@ -64,14 +97,26 @@ object LyricsTranslatorProEngine {
     ): Boolean {
         val src = sourceLine.trim()
         val tr = translation.trim()
-        if (src.isBlank()) return false
+        if (src.isBlank() || src == "♪" || src == "♫") return false
         if (tr.isBlank()) return true
         if (!targetLang.startsWith("en", ignoreCase = true)) return false
-        if (tr.equals(src, ignoreCase = true) && isLikelyFilipino(src)) return true
+        if (hasGarbledMelismaBabble(tr)) return true
+        if (tr.equals(src, ignoreCase = true) && !isPureVocalizationLine(src) &&
+            (isLikelyFilipino(src) || src.any { it.code > 0x024F && it.isLetter() })
+        ) {
+            return true
+        }
+        // Non-Latin script leaked untouched into English translation
+        if (tr.any { it.code > 0x024F && it.isLetter() } && src.any { it.code > 0x024F && it.isLetter() }) {
+            return true
+        }
         if (Regex("""(?i)\b(because\s+)?(you|i|we|they)\s+the\b""").containsMatchIn(tr)) return true
         if (isLikelyFilipino(src) &&
             Regex("""(?i)\bat\b""").containsMatchIn(src) &&
-            Regex("""(?i)\b(light|joy|love|hope|peace|life|heart)\s+at\b""").containsMatchIn(tr)
+            Regex("""(?i)\b(light|joy|love|hope|peace|life|heart|world|dream|smile)\s+at\b""").containsMatchIn(tr)
+        ) return true
+        if (isLikelyFilipino(src) &&
+            Regex("""(?i)\b(ikaw|dahil|ligaya|liwanag|mahal|pasko|walang|hanggan|natin|namin)\b""").containsMatchIn(tr)
         ) return true
         val words = tr.split(Regex("""\s+""")).filter { it.isNotBlank() }
         if (words.size >= 3) {
@@ -81,6 +126,36 @@ object LyricsTranslatorProEngine {
             }
         }
         return false
+    }
+
+    /**
+     * Inspects a cached LRC + translation pair from Room DB to detect whether
+     * stored translations contain stale weak/offline-fallback/melisma-babble lines.
+     */
+    fun hasWeakTranslationLines(
+        lrcText: String,
+        translationText: String,
+        targetLang: String = "en"
+    ): Boolean {
+        if (lrcText.isBlank() || translationText.isBlank()) return false
+        if (!targetLang.startsWith("en", ignoreCase = true)) return false
+        val srcLines = lrcText.lines().map {
+            it.replace(Regex("""\[[^\]]*\]"""), "").replace(Regex("""<[^>]*>"""), "").trim()
+        }.filter { it.isNotBlank() && it != "♪" && it != "♫" }
+        val trLines = translationText.lines().map { raw ->
+            val stripped = raw.replace(Regex("""\[[^\]]*\]"""), "").trim()
+            if (stripped.contains("|||")) stripped.substringAfter("|||").trim() else stripped
+        }.filter { it.isNotBlank() }
+        val checkCount = minOf(srcLines.size, trLines.size, 24)
+        if (checkCount == 0) return false
+        var weakHits = 0
+        for (i in 0 until checkCount) {
+            if (looksLikeWeakTranslation(srcLines[i], trLines[i], targetLang)) {
+                weakHits++
+                if (weakHits >= 2) return true
+            }
+        }
+        return weakHits >= 1 && checkCount <= 4
     }
 
     fun clearCaches() {
@@ -783,37 +858,58 @@ object LyricsTranslatorProEngine {
     }
 
     fun postProcessTranslation(sourceLine: String, rawTranslation: String): String {
-        val vocalizeBabbleRx = Regex(
-            """^(?:[a-z]{1,2}-[a-z]{1,2}-)+[a-z]{2,4}(?:\s+(?:[a-z]{1,2}-[a-z]{1,2}-)*[a-z]{1,4})*$""",
-            RegexOption.IGNORE_CASE
+        val cleanSource = sourceLine.trim()
+        val decodedRaw = decodeHtmlEntities(rawTranslation).trim()
+
+        // Collapse garbled hyphenated melisma babble (e.g. "Ay-ay-ayl pay-ay-ayly", "pa-a-a-a-ah")
+        val stretchedVowelChainRx = Regex(
+            """(?i)\b(?:a+y+|p+a+y+|a+h+|o+h+|e+h+|u+h+|a+a+l+|p+a+a+|l+a+l+a|n+a+n+a)(?:-(?:a+y+l?y?|p+a+y+l?y?|a+h+|o+h+|e+h+|u+h+|a+a+l+|p+a+a+|l+a+|n+a+))+\b"""
         )
-        val stretchedVowelChainRx = Regex("""(?i)\b(?:a+h+|o+h+|e+h+|u+h+|a+a+l+|p+a+a+|l+a+l+a)(?:-(?:a+h+|o+h+|e+h+|u+h+|a+a+l+|p+a+a+))+\b""")
-        val cleanedOut = rawTranslation.replace(stretchedVowelChainRx) { m ->
-            val tok = m.value.lowercase(Locale.US)
-            when {
-                tok.startsWith("p") -> "pa"
-                tok.startsWith("a") -> "ah"
-                tok.startsWith("o") -> "oh"
-                else -> tok.substringBefore("-")
+        val cleanedOut = decodedRaw
+            .replace(stretchedVowelChainRx) { m ->
+                val tok = m.value.lowercase(Locale.US)
+                when {
+                    tok.startsWith("pay") -> "pa-pa"
+                    tok.startsWith("ay") -> "ay-ay"
+                    tok.startsWith("p") -> "pa"
+                    tok.startsWith("a") -> "ah"
+                    tok.startsWith("o") -> "oh"
+                    tok.startsWith("l") -> "la-la"
+                    tok.startsWith("n") -> "na-na"
+                    else -> tok.substringBefore("-")
+                }
+            }
+            .replace(hyphenBabbleTokenRx) { m ->
+                val parts = m.value.split("-")
+                if (parts.size >= 3 && parts.count { it.length <= 3 } >= 2) {
+                    parts.take(2).joinToString("-")
+                } else {
+                    m.value
+                }
+            }
+
+        // Pure vocalization lines (e.g. "Ay-ay-ay", "Oh-oh-oh", "Այ-այ-այ"): never output garbled babble
+        if (isPureVocalizationLine(cleanSource)) {
+            val cleanLower = cleanedOut.trim()
+            if (cleanLower.isBlank() || hasGarbledMelismaBabble(decodedRaw)) {
+                return if (cleanSource.any { it.code > 0x024F && it.isLetter() }) {
+                    LyricsTranslator.offlinePhoneticTransliterate(cleanSource).ifBlank { cleanSource }
+                } else {
+                    cleanSource
+                }
             }
         }
-        if (vocalizeBabbleRx.matches(sourceLine.trim()) &&
-            vocalizeBabbleRx.matches(cleanedOut.trim())
-        ) {
-            return sourceLine
-        }
 
-        val sourceLine = sourceLine.trim()
-        val normSource = sourceLine.lowercase(Locale.US)
+        val normSource = cleanSource.lowercase(Locale.US)
             .replace(Regex("""[.!?]+$"""), "")
             .replace(Regex("""\s+"""), " ")
             .trim()
 
         exactFilipinoPhrases[normSource]?.let { return it }
 
-        var fixed = decodeHtmlEntities(rawTranslation).trim()
+        var fixed = cleanedOut.trim()
         if (fixed.isBlank()) {
-            return if (isLikelyFilipino(sourceLine)) fallbackSmartFilipinoTranslate(sourceLine) else sourceLine
+            return if (isLikelyFilipino(cleanSource)) fallbackSmartFilipinoTranslate(cleanSource) else cleanSource
         }
 
         // Universal punctuation & spacing cleanup
@@ -823,7 +919,7 @@ object LyricsTranslatorProEngine {
             .trim()
 
         // Filipino-specific grammar & particle collision fixes
-        if (isLikelyFilipino(sourceLine)) {
+        if (isLikelyFilipino(cleanSource)) {
             fixed = fixed
                 .replace(Regex("""(?i)\b(because\s+)?you\s+the\b""")) { m ->
                     if (m.groupValues[1].isNotBlank()) "Because you are the"
@@ -929,7 +1025,13 @@ object LyricsTranslatorProEngine {
             return@withContext exact
         }
         val cacheKey = "$resolvedSource|$targetLang|${clean.lowercase(Locale.US)}"
-        translationCache[cacheKey]?.let { return@withContext it }
+        translationCache[cacheKey]?.let { cached ->
+            if (!looksLikeWeakTranslation(clean, cached, targetLang)) {
+                return@withContext cached
+            } else {
+                translationCache.remove(cacheKey)
+            }
+        }
 
         if (targetLang.startsWith("en", ignoreCase = true) && resolvedSource == "tl") {
             val norm = clean.lowercase(Locale.US).replace(Regex("""[.!?]+$"""), "").replace(Regex("""\s+"""), " ").trim()
@@ -945,9 +1047,23 @@ object LyricsTranslatorProEngine {
 
         val finalResult = if (!remote.isNullOrBlank()) {
             val polished = postProcessTranslation(clean, remote)
-            putBounded(translationCache, cacheKey, polished)
-            polished
+            if (!looksLikeWeakTranslation(clean, polished, targetLang)) {
+                putBounded(translationCache, cacheKey, polished)
+                polished
+            } else {
+                // Retry with alternative engine if primary output looked weak
+                val alt = translateViaLingva(clean, resolvedSource, targetLang)
+                    ?: translateViaMyMemory(clean, resolvedSource, targetLang)
+                val altPolished = alt?.let { postProcessTranslation(clean, it) }.orEmpty()
+                if (altPolished.isNotBlank() && !looksLikeWeakTranslation(clean, altPolished, targetLang)) {
+                    putBounded(translationCache, cacheKey, altPolished)
+                    altPolished
+                } else {
+                    polished
+                }
+            }
         } else if (targetLang.startsWith("en", ignoreCase = true) && resolvedSource == "tl") {
+            // Never persist offline fallback into translationCache so it auto-upgrades once online!
             postProcessTranslation(clean, fallbackSmartFilipinoTranslate(clean))
         } else {
             clean
@@ -978,7 +1094,7 @@ object LyricsTranslatorProEngine {
         lines.forEachIndexed { idx, raw ->
             val clean = raw.trim()
             val key = "$detectedSongLang|$targetLang|${clean.lowercase(Locale.US)}"
-            val hit = translationCache[key]
+            val hit = translationCache[key]?.takeIf { !looksLikeWeakTranslation(clean, it, targetLang) }
             val curated = LyricsMultilingualBrain.lookupCuratedTranslation(clean, targetLang)
             when {
                 clean.isBlank() || clean == "♪" || clean == "♫" -> results[idx] = ""
@@ -1001,8 +1117,12 @@ object LyricsTranslatorProEngine {
                         idxChunk.forEachIndexed { pos, origIdx ->
                             val src = lines[origIdx].trim()
                             val cleaned = postProcessTranslation(src, split[pos])
-                            results[origIdx] = cleaned
-                            putBounded(translationCache, "$detectedSongLang|$targetLang|${src.lowercase(Locale.US)}", cleaned)
+                            if (!looksLikeWeakTranslation(src, cleaned, targetLang)) {
+                                results[origIdx] = cleaned
+                                putBounded(translationCache, "$detectedSongLang|$targetLang|${src.lowercase(Locale.US)}", cleaned)
+                            } else {
+                                results[origIdx] = translateLineFast(src, targetLang, detectedSongLang)
+                            }
                         }
                     } else {
                         // Exact per-line fallback if newline count drifted

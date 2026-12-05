@@ -1499,7 +1499,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                         ((buf[i - 2].toInt() and 0xFF) shl 8) or
                         (buf[i - 1].toInt() and 0xFF)
                     val textStart = dataIdx + 12
-                    val textLen = (atomSize - 24).coerceIn(0, len - textStart)
+                    val textLen = (atomSize - 24).coerceIn(0, (len - textStart).coerceAtLeast(0))
                     if (textLen > 0) {
                         val value = String(buf, textStart, textLen, Charsets.UTF_8).replace("\u0000", "").trim()
                         if (value.isNotBlank() && !map.containsKey(tag)) {

@@ -3,9 +3,9 @@ package com.example.orng.online
 import java.util.Locale
 
 /**
- * Prevents audio/album track resolution from swapping the user's chosen
- * language or release version (e.g. Polish/Eurovision -> English Version,
- * Original -> Acoustic/Remix/Live/Instrumental/Sped Up).
+ * Prevents audio/album/video resolution from swapping the user's chosen
+ * language or release version (e.g. Polish/Armenian/Eurovision -> English Version,
+ * Original -> Acoustic/Remix/Live/Instrumental/Sped Up/Slowed).
  */
 object TrackVersionGuard {
 
@@ -19,6 +19,18 @@ object TrackVersionGuard {
         RegexOption.IGNORE_CASE
     )
 
+    private val languageVariantKeys = setOf(
+        "english", "polish", "spanish", "korean", "japanese", "chinese",
+        "french", "italian", "german", "tagalog", "armenian", "russian",
+        "ukrainian", "portuguese", "turkish", "arabic", "hindi", "thai",
+        "vietnamese", "indonesian", "dutch", "swedish", "greek", "romanian",
+        "czech", "serbian", "croatian", "georgian", "hebrew"
+    )
+
+    private val strictStyleVariantKeys = setOf(
+        "acoustic", "live", "remix", "instrumental", "sped_up", "slowed", "piano"
+    )
+
     private val variantTokens: List<Pair<String, Regex>> = listOf(
         "english" to Regex("""\b(?:english|eng\.?\s*ver(?:sion)?)\b""", RegexOption.IGNORE_CASE),
         "polish" to Regex("""\b(?:polish|polska|polski|poland)\b""", RegexOption.IGNORE_CASE),
@@ -26,10 +38,29 @@ object TrackVersionGuard {
         "korean" to Regex("""\b(?:korean|kor\.?\s*ver(?:sion)?)\b""", RegexOption.IGNORE_CASE),
         "japanese" to Regex("""\b(?:japanese|jpn\.?\s*ver(?:sion)?)\b""", RegexOption.IGNORE_CASE),
         "chinese" to Regex("""\b(?:chinese|mandarin|cantonese)\b""", RegexOption.IGNORE_CASE),
-        "french" to Regex("""\b(?:french|français|francais)\b""", RegexOption.IGNORE_CASE),
-        "italian" to Regex("""\b(?:italian|italiano)\b""", RegexOption.IGNORE_CASE),
-        "german" to Regex("""\b(?:german|deutsch)\b""", RegexOption.IGNORE_CASE),
+        "french" to Regex("""\b(?:french|français|francais|france)\b""", RegexOption.IGNORE_CASE),
+        "italian" to Regex("""\b(?:italian|italiano|italy)\b""", RegexOption.IGNORE_CASE),
+        "german" to Regex("""\b(?:german|deutsch|germany)\b""", RegexOption.IGNORE_CASE),
         "tagalog" to Regex("""\b(?:tagalog|filipino)\b""", RegexOption.IGNORE_CASE),
+        "armenian" to Regex("""\b(?:armenian|armenia|hayastan)\b""", RegexOption.IGNORE_CASE),
+        "russian" to Regex("""\b(?:russian|russia|русск)\b""", RegexOption.IGNORE_CASE),
+        "ukrainian" to Regex("""\b(?:ukrainian|ukraine)\b""", RegexOption.IGNORE_CASE),
+        "portuguese" to Regex("""\b(?:portuguese|português|portugues|brazil)\b""", RegexOption.IGNORE_CASE),
+        "turkish" to Regex("""\b(?:turkish|türkçe|turkce)\b""", RegexOption.IGNORE_CASE),
+        "arabic" to Regex("""\b(?:arabic)\b""", RegexOption.IGNORE_CASE),
+        "hindi" to Regex("""\b(?:hindi)\b""", RegexOption.IGNORE_CASE),
+        "thai" to Regex("""\b(?:thai)\b""", RegexOption.IGNORE_CASE),
+        "vietnamese" to Regex("""\b(?:vietnamese)\b""", RegexOption.IGNORE_CASE),
+        "indonesian" to Regex("""\b(?:indonesian|bahasa)\b""", RegexOption.IGNORE_CASE),
+        "dutch" to Regex("""\b(?:dutch|nederlands)\b""", RegexOption.IGNORE_CASE),
+        "swedish" to Regex("""\b(?:swedish|svenska)\b""", RegexOption.IGNORE_CASE),
+        "greek" to Regex("""\b(?:greek|ελλην)\b""", RegexOption.IGNORE_CASE),
+        "romanian" to Regex("""\b(?:romanian|română|romana)\b""", RegexOption.IGNORE_CASE),
+        "czech" to Regex("""\b(?:czech|česk)\b""", RegexOption.IGNORE_CASE),
+        "serbian" to Regex("""\b(?:serbian|srpsk)\b""", RegexOption.IGNORE_CASE),
+        "croatian" to Regex("""\b(?:croatian|hrvatsk)\b""", RegexOption.IGNORE_CASE),
+        "georgian" to Regex("""\b(?:georgian|georgia)\b""", RegexOption.IGNORE_CASE),
+        "hebrew" to Regex("""\b(?:hebrew|israel)\b""", RegexOption.IGNORE_CASE),
         "eurovision" to Regex("""\b(?:junior\s+eurovision|eurovision|jesc|esc)\b""", RegexOption.IGNORE_CASE),
         "acoustic" to Regex("""\b(?:acoustic|unplugged)\b""", RegexOption.IGNORE_CASE),
         "live" to Regex("""\b(?:live|concert|tour|session|stage)\b""", RegexOption.IGNORE_CASE),
@@ -45,6 +76,12 @@ object TrackVersionGuard {
 
     fun looksLikeMusicVideoTitle(title: String): Boolean =
         mvTitleRx.containsMatchIn(title)
+
+    fun hasNonLatinScript(text: String): Boolean =
+        text.any { ch ->
+            val code = ch.code
+            code > 0x024F && ch.isLetter()
+        }
 
     fun extractVariants(title: String): Set<String> {
         val out = LinkedHashSet<String>()
@@ -68,17 +105,45 @@ object TrackVersionGuard {
         return "$artist $cleaned".replace(Regex("""\s+"""), " ").trim()
     }
 
-    fun isVersionCompatible(requestedTitle: String, candidateTitle: String): Boolean {
+    fun isVersionCompatible(
+        requestedTitle: String,
+        candidateTitle: String,
+        allowLiveForVideo: Boolean = false
+    ): Boolean {
         val reqVars = extractVariants(requestedTitle)
         val candVars = extractVariants(candidateTitle)
-        // Reject unrequested language/remix/acoustic/live/instrumental swaps
-        val unwanted = candVars - reqVars
-        if (unwanted.isNotEmpty()) return false
-        // If user explicitly asked for a language/edition, prefer it
-        val strictReq = reqVars.intersect(
-            setOf("english", "spanish", "korean", "japanese", "chinese", "french", "acoustic", "instrumental", "remix", "sped_up", "slowed")
+
+        // 1. Never allow an unrequested language swap (e.g. Polish/Armenian/original -> English Version)
+        val unwantedLangs = (candVars - reqVars).intersect(languageVariantKeys)
+        if (unwantedLangs.isNotEmpty()) return false
+
+        // 2. If requested title is in non-Latin script (e.g. Armenian/Korean/Russian) and candidate adds "english"
+        if (hasNonLatinScript(requestedTitle) && "english" in candVars && "english" !in reqVars) {
+            return false
+        }
+
+        // 3. Never allow unrequested style variants (Acoustic/Remix/Instrumental/Sped Up/Slowed/Live)
+        val unwantedStyles = (candVars - reqVars).intersect(strictStyleVariantKeys).let { s ->
+            if (allowLiveForVideo) s - "live" else s
+        }
+        if (unwantedStyles.isNotEmpty()) return false
+
+        // 4. If user explicitly requested a language or style variant, require candidate to match it
+        //    (soft contest/country tags like "polish"/"eurovision" may be omitted on the studio single title
+        //     as long as candidate doesn't introduce a conflicting language like "english"!)
+        val strictReqStyles = reqVars.intersect(strictStyleVariantKeys)
+        if (strictReqStyles.isNotEmpty() && !candVars.containsAll(strictReqStyles)) return false
+
+        val explicitVerLangs = reqVars.intersect(
+            setOf("english", "spanish", "korean", "japanese", "chinese", "french", "italian", "german", "tagalog")
         )
-        if (strictReq.isNotEmpty() && !candVars.containsAll(strictReq)) return false
+        if (explicitVerLangs.isNotEmpty() &&
+            Regex("""(?i)\bver(?:sion)?\b""").containsMatchIn(requestedTitle) &&
+            !candVars.containsAll(explicitVerLangs)
+        ) {
+            return false
+        }
+
         return true
     }
 
@@ -96,15 +161,17 @@ object TrackVersionGuard {
         // 1. Exact title match is king
         if (candLow == reqLow) score += 220
 
-        // 2. Hard penalty for unrequested variants (e.g. English Version when not requested)
+        // 2. Hard penalty for unrequested variants (especially language swaps like English Version!)
         val unwanted = candVars - reqVars
         if (unwanted.isNotEmpty()) {
-            score -= 160 * unwanted.size
+            val langPenalty = unwanted.intersect(languageVariantKeys).size * 280
+            val otherPenalty = (unwanted - languageVariantKeys).size * 165
+            score -= (langPenalty + otherPenalty)
         }
 
-        // 3. Strong reward for matching explicitly requested qualifiers
+        // 3. Strong reward for matching explicitly requested qualifiers (e.g. Poland, Eurovision, Acoustic)
         val matchedVars = reqVars.intersect(candVars)
-        score += 90 * matchedVars.size
+        score += 105 * matchedVars.size
         val missingVars = reqVars - candVars
         score -= 55 * missingVars.size
 
@@ -114,7 +181,7 @@ object TrackVersionGuard {
             .filter { it.length >= 3 }
             .toSet()
         for (w in reqParenWords) {
-            if (candLow.contains(w)) score += 35
+            if (candLow.contains(w)) score += 38
         }
 
         // 5. Prefer official Topic / audio over unofficial MVs
@@ -131,7 +198,7 @@ object TrackVersionGuard {
             .lowercase(Locale.US)
             .trim()
         if (cleanReqArtist.length >= 2 && artistLow.contains(cleanReqArtist)) {
-            score += 30
+            score += 32
         }
 
         return score
@@ -143,6 +210,8 @@ object TrackVersionGuard {
         candidates: List<YtMusicItem>
     ): YtMusicItem? {
         if (candidates.isEmpty()) return null
-        return candidates.maxByOrNull { scoreCandidate(requestedTitle, requestedArtist, it) }
+        val compatible = candidates.filter { isVersionCompatible(requestedTitle, it.title) }
+        val pool = compatible.ifEmpty { candidates }
+        return pool.maxByOrNull { scoreCandidate(requestedTitle, requestedArtist, it) }
     }
 }

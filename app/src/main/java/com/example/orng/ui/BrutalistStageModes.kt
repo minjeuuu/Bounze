@@ -480,7 +480,9 @@ fun DotMatrixOscilloscopeStage(
                         } else {
                             sin(i * 0.4f) * 0.06f
                         }
-                        val y = (cy - sample * amp).coerceIn(4f, size.height - 4f)
+                        val maxY = (size.height - 4f).coerceAtLeast(4f)
+                        val minY = minOf(4f, maxY)
+                        val y = (cy - sample * amp).coerceIn(minY, maxY)
                         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                     }
                     drawPath(

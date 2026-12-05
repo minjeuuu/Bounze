@@ -130,6 +130,7 @@ import kotlin.random.Random
 object NativePictureInPictureHelper {
     var isActivityInPipMode by mutableStateOf(false)
     var isPlayerTabVideoActive by mutableStateOf(false)
+    var isTheaterVideoLive by mutableStateOf(false)
 
     fun syncAutoEnterPiP(
         activity: Activity?,
@@ -211,6 +212,7 @@ fun NativeStreamTheaterOverlay(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
+    val theaterHostActivity = androidx.compose.ui.platform.LocalContext.current as? Activity
     val scope = rememberCoroutineScope()
     val reactions = remember { mutableStateListOf<StreamReactionBurst>() }
     var reactionCombo by remember { mutableIntStateOf(0) }
@@ -233,7 +235,25 @@ fun NativeStreamTheaterOverlay(
     }
     val displayTitle = activeItem?.title ?: session.resolvedStreams?.title ?: "Bounze Native Stream"
     val displayArtist = activeItem?.artist ?: session.resolvedStreams?.artist ?: "Bounze"
-    val preferExactVid = activeItem?.isVideo == true && !activeVid.isNullOrBlank()
+    val preferExactVid = !activeVid.isNullOrBlank() && (
+        activeItem?.isVideo == true ||
+            com.example.orng.online.ExactVideoSelectionLock.isLocked(activeVid)
+        )
+    val theaterPipReady = session.isTheaterOpen && session.isVideoMode && theaterVideoPlaying
+    androidx.compose.runtime.DisposableEffect(theaterPipReady, theaterHostActivity) {
+        NativePictureInPictureHelper.isTheaterVideoLive = theaterPipReady
+        NativePictureInPictureHelper.syncAutoEnterPiP(
+            theaterHostActivity,
+            enabled = theaterPipReady
+        )
+        onDispose {
+            NativePictureInPictureHelper.isTheaterVideoLive = false
+            NativePictureInPictureHelper.syncAutoEnterPiP(
+                theaterHostActivity,
+                enabled = NativePictureInPictureHelper.isPlayerTabVideoActive
+            )
+        }
+    }
 
     var theaterLyricsLrc by remember(activeVid, displayTitle, displayArtist) { mutableStateOf("") }
     var theaterLyricsLoading by remember(activeVid) { mutableStateOf(false) }
@@ -297,8 +317,9 @@ fun NativeStreamTheaterOverlay(
         }
     }
 
-    // TRUE VIDEO-ONLY PICTURE-IN-PICTURE MODE: Hide all app/theater chrome and fill 100% with video!
-    if (isInPipMode) {
+    // TRUE 100% BORDERLESS VIDEO-ONLY PICTURE-IN-PICTURE MODE: Hide all app/theater chrome & padding!
+    val effectivePip = isInPipMode || NativePictureInPictureHelper.isActivityInPipMode
+    if (effectivePip) {
         Box(
             modifier = modifier
                 .fillMaxSize()
@@ -315,6 +336,10 @@ fun NativeStreamTheaterOverlay(
                     onPreviousTrack = onPreviousStream,
                     onNextTrack = onNextStream,
                     onTrackEnded = onNextStream,
+                    onPositionUpdate = { vPos, vPlaying ->
+                        theaterVideoPosMs = vPos
+                        theaterVideoPlaying = vPlaying
+                    },
                     isInPipMode = true,
                     preferExactVideoId = preferExactVid,
                     modifier = Modifier.fillMaxSize()
@@ -340,6 +365,10 @@ fun NativeStreamTheaterOverlay(
                     trackArtist = displayArtist,
                     onCloseVideo = { isLocalFullscreen = false },
                     onDownloadVideo = onDownloadVideo,
+                    onPositionUpdate = { vPos, vPlaying ->
+                        theaterVideoPosMs = vPos
+                        theaterVideoPlaying = vPlaying
+                    },
                     preferExactVideoId = preferExactVid,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -1259,6 +1288,7 @@ fun NativeLiveRadioConsole(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
+    val theaterHostActivity = androidx.compose.ui.platform.LocalContext.current as? Activity
     val scope = rememberCoroutineScope()
     var selectedGenreTag by remember { mutableStateOf("all") }
     var stationFilter by remember { mutableStateOf("") }

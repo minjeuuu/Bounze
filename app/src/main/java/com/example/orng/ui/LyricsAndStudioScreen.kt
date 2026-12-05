@@ -292,11 +292,19 @@ fun LyricsAndStudioScreen(
         }
     }
 
-    // Ultra-responsive 45 Hz live vocal formant tracker loop reading live AudioAnalysisBus telemetry directly
+    // Ultra-responsive 60fps live vocal formant tracker loop with smooth wall-clock interpolation
     LaunchedEffect(track?.id, parsed, linePlans, isPlaying, voiceSyncEnabled, offsetMs) {
+        var lastAnchorPosMs = latestPositionMs
+        var lastAnchorWallMs = System.nanoTime() / 1_000_000L
         while (isActive) {
             if (isPlaying && parsed.isSynced && parsed.lines.isNotEmpty()) {
-                val nowPos = latestPositionMs
+                val polledPos = latestPositionMs
+                val nowWallMs = System.nanoTime() / 1_000_000L
+                if (polledPos != lastAnchorPosMs) {
+                    lastAnchorPosMs = polledPos
+                    lastAnchorWallMs = nowWallMs
+                }
+                val nowPos = polledPos + (nowWallMs - lastAnchorWallMs).coerceIn(0L, 180L)
                 val liveAudio = com.example.orng.audio.AudioAnalysisBus.telemetry.value
                 val preIdx = LrcParser.activeLineIndex(
                     parsed = parsed,
@@ -312,7 +320,8 @@ fun LyricsAndStudioScreen(
                     telemetry = liveAudio,
                     isPlaying = true,
                     voiceSyncEnabled = voiceSyncEnabled,
-                    parsedLyrics = parsed
+                    parsedLyrics = parsed,
+                    rawPositionMs = rawLivePos
                 )
                 syncSnapshot = snap
                 activeIdx = LrcParser.activeLineIndex(
@@ -322,7 +331,7 @@ fun LyricsAndStudioScreen(
                     autoOffsetMs = if (voiceSyncEnabled) snap.recommendedGlobalOffsetMs else 0L
                 )
             }
-            delay(22L)
+            delay(16L)
         }
     }
 

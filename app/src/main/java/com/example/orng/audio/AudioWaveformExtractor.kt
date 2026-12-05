@@ -159,7 +159,8 @@ object AudioWaveformExtractor {
 
             for (pt in 0 until samplePoints) {
                 val frac = (pt + 0.5f) / samplePoints.toFloat()
-                val targetUs = (durationUs * frac).toLong().coerceIn(0L, durationUs - 50_000L)
+                val maxTargetUs = (durationUs - 50_000L).coerceAtLeast(0L)
+                val targetUs = (durationUs * frac).toLong().coerceIn(0L, maxTargetUs)
                 extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                 codec.flush()
 

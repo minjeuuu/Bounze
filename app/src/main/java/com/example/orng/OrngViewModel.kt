@@ -404,7 +404,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
-        viewModelScope.launch {
+        viewModelScope.launch(safeCoroutineHandler) {
             DemoLibraryGenerator.ensureInitialized(db, context)
             runCatching {
                 db.trackDao().getAllTracksOnce()
@@ -417,9 +417,10 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             if (settings.value.autoScanOnLaunch) {
                 runAutoDiscovery(showFeedback = false)
             }
+            healWeakCachedTranslationsInBackground()
         }
 
-        viewModelScope.launch {
+        viewModelScope.launch(safeCoroutineHandler) {
             combine(playback, telemetry, settings, _isLyricsMode) { pb, tel, st, lyricsActive ->
                 Triple(pb, tel, st) to lyricsActive
             }.collect { (triple, lyricsActive) ->
@@ -659,8 +660,14 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             stopBackgroundPlaybackForVideo()
 
             if (currentItem != null) {
+                val alreadyLockedVideo = com.example.orng.online.ExactVideoSelectionLock.isLocked(currentItem.videoId)
                 if (currentItem.isVideo && currentItem.videoId.length == 11) {
-                    com.example.orng.online.ExactVideoSelectionLock.lock(currentItem.videoId)
+                    com.example.orng.online.ExactVideoSelectionLock.lock(
+                        videoId = currentItem.videoId,
+                        title = currentItem.title,
+                        artist = currentItem.artist,
+                        thumbnailUrl = currentItem.thumbnailUrl
+                    )
                 }
                 _nativeStreamSession.value = _nativeStreamSession.value.copy(
                     isTheaterOpen = true,
@@ -668,7 +675,11 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     isResolvingStream = true,
                     activeItem = currentItem.copy(isVideo = true)
                 )
-                viewModelScope.launch {
+                viewModelScope.launch(safeCoroutineHandler) {
+                    if (alreadyLockedVideo || (currentItem.isVideo && currentItem.videoId.length == 11)) {
+                        playYouTubeMusicItem(currentItem.copy(isVideo = true), openVideo = true)
+                        return@launch
+                    }
                     val officialMeta = withTimeoutOrNull(2500L) {
                         YouTubeOfficialMetadataResolver.resolve(
                             videoId = currentItem.videoId,
@@ -1864,6 +1875,17 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         onReadyOpenPlayer: (videoMode: Boolean) -> Unit = {}
     ) {
         if (items.isEmpty()) return
+        // Preserve explicit video-origin locks for every video item entering the queue!
+        items.forEach { qItem ->
+            if (qItem.isVideo && qItem.videoId.length == 11) {
+                com.example.orng.online.ExactVideoSelectionLock.lock(
+                    videoId = qItem.videoId,
+                    title = qItem.title,
+                    artist = qItem.artist,
+                    thumbnailUrl = qItem.thumbnailUrl
+                )
+            }
+        }
         val safeIdx = startIndex.coerceIn(0, items.lastIndex)
         _nativeStreamSession.value = _nativeStreamSession.value.copy(
             streamQueue = items,
@@ -2052,15 +2074,27 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (myToken != playbackRequestToken.get()) return@launch
 
-            // Strict Audio vs Video Routing:
-            // 1. If user explicitly clicked a specific YouTube video (official OR unofficial — cover, fancam, live, etc.),
-            //    respect and play THAT EXACT videoId without auto-switching!
+            // Strict Audio vs Video Routing & Explicit Video Selection Lock:
+            // 1. If user explicitly clicked or queued a specific YouTube video (official OR unofficial — cover, fancam, live, etc.),
+            //    lock its videoId and play THAT EXACT videoId without auto-switching!
             // 2. If switching from Audio -> Video (item.isVideo == false && openVideo == true), resolve the Official Music Video
             //    from the artist's Official Channel (never static album-cover audio!).
-            // 3. If playing Audio (openVideo == false), resolve the Official Studio Audio / Topic Art Track (never MV skits!).
-            val userExplicitlyClickedVideo = openVideo && item.isVideo && initialVideoId != null
+            // 3. If playing Audio (openVideo == false), resolve the Official Studio Audio / Topic Art Track (never MV skits!)
+            //    while strictly preserving language & edition variants via TrackVersionGuard.
+            val userExplicitlyLockedVideo = initialVideoId != null && (
+                item.isVideo ||
+                    com.example.orng.online.ExactVideoSelectionLock.isLocked(initialVideoId)
+                )
+            if (userExplicitlyLockedVideo && initialVideoId != null) {
+                com.example.orng.online.ExactVideoSelectionLock.lock(
+                    videoId = initialVideoId,
+                    title = item.title,
+                    artist = item.artist,
+                    thumbnailUrl = item.thumbnailUrl
+                )
+            }
             val routedItem = when {
-                userExplicitlyClickedVideo -> baseItem.copy(isVideo = true)
+                userExplicitlyLockedVideo -> baseItem.copy(isVideo = true)
                 openVideo -> {
                     withTimeoutOrNull(4500L) {
                         YouTubeStreamVersionRouter.resolveBestOfficialVideoItem(baseItem, officialMeta)
@@ -2101,26 +2135,55 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (myToken != playbackRequestToken.get()) return@launch
 
-            val finalTitle = officialMeta?.title?.takeIf { it.isNotBlank() }
-                ?: cleanTitle.ifBlank { resolved?.title.orEmpty() }
-            val finalArtist = officialMeta?.artist?.takeIf { it.isNotBlank() }
-                ?: cleanArtist.ifBlank { resolved?.artist.orEmpty() }
-            val finalAlbum = officialMeta?.album?.takeIf { it.isNotBlank() }
-                ?: item.album.ifBlank { "YouTube Music" }
-            val finalGenre = officialMeta?.genre?.takeIf { it.isNotBlank() }
-                ?: if (openVideo) "Music Video" else "YouTube Music"
-            val finalArtUrl = officialMeta?.artworkUrl?.takeIf { it.isNotBlank() }
-                ?: resolved?.thumbnailUrl?.takeIf { it.isNotBlank() }
-                ?: routedItem.thumbnailUrl
+            val metaTitleCompatible = officialMeta?.title?.takeIf {
+                it.isNotBlank() &&
+                    !userExplicitlyLockedVideo &&
+                    com.example.orng.online.TrackVersionGuard.isVersionCompatible(item.title, it)
+            }
+            val finalTitle = metaTitleCompatible
+                ?: if (userExplicitlyLockedVideo) item.title.ifBlank { cleanTitle.ifBlank { resolved?.title.orEmpty() } }
+                else cleanTitle.ifBlank { resolved?.title.orEmpty() }
+            val finalArtist = if (userExplicitlyLockedVideo) {
+                item.artist.ifBlank { cleanArtist.ifBlank { resolved?.artist.orEmpty() } }
+            } else {
+                officialMeta?.artist?.takeIf { it.isNotBlank() }
+                    ?: cleanArtist.ifBlank { resolved?.artist.orEmpty() }
+            }
+            val finalAlbum = if (userExplicitlyLockedVideo) {
+                item.album.ifBlank { "Music Video" }
+            } else {
+                officialMeta?.album?.takeIf { it.isNotBlank() }
+                    ?: item.album.ifBlank { "YouTube Music" }
+            }
+            val finalGenre = if (userExplicitlyLockedVideo || openVideo) {
+                "Music Video"
+            } else {
+                officialMeta?.genre?.takeIf { it.isNotBlank() } ?: "YouTube Music"
+            }
+            val finalArtUrl = if (userExplicitlyLockedVideo) {
+                item.thumbnailUrl.ifBlank { resolved?.thumbnailUrl.orEmpty() }
+            } else {
+                officialMeta?.artworkUrl?.takeIf { it.isNotBlank() }
+                    ?: resolved?.thumbnailUrl?.takeIf { it.isNotBlank() }
+                    ?: routedItem.thumbnailUrl
+            }
 
             val effectiveVideoId = resolved?.videoId?.takeIf { it.isNotBlank() } ?: routedItem.videoId
+            if (userExplicitlyLockedVideo && effectiveVideoId.length == 11) {
+                com.example.orng.online.ExactVideoSelectionLock.lock(
+                    videoId = effectiveVideoId,
+                    title = finalTitle,
+                    artist = finalArtist,
+                    thumbnailUrl = finalArtUrl
+                )
+            }
             val enrichedItem = routedItem.copy(
                 videoId = effectiveVideoId,
                 title = finalTitle,
                 artist = finalArtist,
                 album = finalAlbum,
                 thumbnailUrl = finalArtUrl,
-                isVideo = openVideo
+                isVideo = openVideo || userExplicitlyLockedVideo
             )
 
             val audioUrl = resolved?.audioStreamUrl
@@ -2140,7 +2203,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 bitDepth = 24,
                 bitrateKbps = 256,
                 artUri = finalArtUrl,
-                folderLabel = "YouTube Stream"
+                folderLabel = if (userExplicitlyLockedVideo || openVideo) "YouTube Video" else "YouTube Stream"
             )
 
             _nativeStreamSession.value = _nativeStreamSession.value.copy(
@@ -2501,8 +2564,15 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        val hasWeakCached = initialTranslation.isNotBlank() &&
+            com.example.orng.lyrics.LyricsTranslatorProEngine.hasWeakTranslationLines(
+                lrcText = lrcText,
+                translationText = initialTranslation,
+                targetLang = targetLang
+            )
         val needsAtomicRebuild = forceReTranslate ||
             initialTranslation.isBlank() ||
+            hasWeakCached ||
             (rule in setOf(
                 LyricDisplayRule.NON_LATIN_TRILINE,
                 LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE,
@@ -2537,6 +2607,42 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 translationText = finalTranslation
             )
         )
+    }
+
+    /**
+     * Background Room DB Cache Re-Healing Pass:
+     * Scans stored [LyricsEntity] rows after startup idle and upgrades stale weak/offline-fallback
+     * or melisma-babble translations once online without impacting startup speed.
+     */
+    private fun healWeakCachedTranslationsInBackground() {
+        viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
+            delay(6_500L)
+            val targetLang = settings.value.lyricsTranslationTargetLang.ifBlank { "en" }
+            val allRows = runCatching { db.lyricsDao().getAllLyricsOnce() }.getOrDefault(emptyList())
+            val staleRows = allRows.filter { row ->
+                row.lrcText.isNotBlank() &&
+                    row.translationText.isNotBlank() &&
+                    com.example.orng.lyrics.LyricsTranslatorProEngine.hasWeakTranslationLines(
+                        lrcText = row.lrcText,
+                        translationText = row.translationText,
+                        targetLang = targetLang
+                    )
+            }.take(12)
+
+            for (row in staleRows) {
+                runCatching {
+                    persistThreeLineLyricsForTrack(
+                        trackId = row.trackId,
+                        lrcText = row.lrcText,
+                        isWordSynced = row.isEnhanced,
+                        existingOffsetMs = row.offsetMs,
+                        initialTranslation = row.translationText,
+                        forceReTranslate = true
+                    )
+                }
+                delay(450L)
+            }
+        }
     }
 
     fun generatePronunciationForCurrentTrack() {

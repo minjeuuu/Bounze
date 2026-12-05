@@ -1187,7 +1187,9 @@ class OrngPlaybackService : MediaSessionService() {
             } else {
                 artEntry.bitmap
             }
-            builder.setLargeIcon(squareArt)
+            if (!squareArt.isRecycled) {
+                builder.setLargeIcon(squareArt)
+            }
         }
 
         // Full 8-Action Studio Control Deck:

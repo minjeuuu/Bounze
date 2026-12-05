@@ -705,6 +705,16 @@ object YouTubeStreamVersionRouter {
         sourceItem: YtMusicItem,
         officialMeta: OfficialTrackMetadata? = null
     ): RoutedStreamCandidate = withContext(Dispatchers.IO) {
+        // 1. Respect explicitly locked user picks (unofficial videos, covers, live stages, etc.) directly!
+        if (ExactVideoSelectionLock.isLocked(sourceItem.videoId)) {
+            return@withContext RoutedStreamCandidate(
+                item = sourceItem,
+                isOfficialAudioVersion = false,
+                isOfficialVideoVersion = sourceItem.isVideo,
+                qualityScore = 95,
+                tierBadge = "SELECTED AUDIO"
+            )
+        }
         // Respect user-clicked non-official audios (covers, live performances, remixes, slowed, acoustic, Eurovision, etc.)!
         if (sourceItem.videoId.length == 11 && isExplicitUserChosenNonOfficial(sourceItem.title)) {
             return@withContext RoutedStreamCandidate(
@@ -715,14 +725,18 @@ object YouTubeStreamVersionRouter {
                 tierBadge = "SELECTED AUDIO"
             )
         }
+        val rawRequestedTitle = sourceItem.title.ifBlank { officialMeta?.title.orEmpty() }
+        val rawRequestedArtist = sourceItem.artist.ifBlank { officialMeta?.artist.orEmpty() }
         val (cleanedTitle, cleanedArtist) = YouTubeOfficialMetadataResolver.cleanYouTubeTitleAndArtist(
-            officialMeta?.title?.takeIf { it.isNotBlank() } ?: sourceItem.title,
+            officialMeta?.title?.takeIf { it.isNotBlank() && TrackVersionGuard.isVersionCompatible(rawRequestedTitle, it) }
+                ?: sourceItem.title,
             officialMeta?.artist?.takeIf { it.isNotBlank() } ?: sourceItem.artist
         )
-        val cacheKey = "${YouTubeOfficialMetadataResolver.normalizeText(cleanedArtist)}|${YouTubeOfficialMetadataResolver.normalizeText(cleanedTitle)}"
+        val reqVariantsKey = TrackVersionGuard.extractVariants(rawRequestedTitle).sorted().joinToString(",")
+        val cacheKey = "${YouTubeOfficialMetadataResolver.normalizeText(cleanedArtist)}|${YouTubeOfficialMetadataResolver.normalizeText(cleanedTitle)}|$reqVariantsKey"
         audioVersionCache[cacheKey]?.let { return@withContext it }
 
-        val sourceScore = scoreAudioCandidate(sourceItem, cleanedTitle, cleanedArtist, sourceItem.durationSec)
+        val sourceScore = scoreAudioCandidate(sourceItem, cleanedTitle, cleanedArtist, sourceItem.durationSec, rawRequestedTitle)
         if (isTopicChannel(sourceItem.artist) && !looksLikeVideoTitle(sourceItem.title) && sourceScore >= 55) {
             return@withContext RoutedStreamCandidate(
                 item = sourceItem.copy(isVideo = false),
@@ -733,9 +747,12 @@ object YouTubeStreamVersionRouter {
             ).also { audioVersionCache[cacheKey] = it }
         }
 
-        val baseQuery = listOf(cleanedArtist, cleanedTitle)
-            .filter { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
-            .joinToString(" ")
+        val versionAwareQuery = TrackVersionGuard.buildVersionAwareQuery(rawRequestedTitle, rawRequestedArtist)
+        val baseQuery = versionAwareQuery.ifBlank {
+            listOf(cleanedArtist, cleanedTitle)
+                .filter { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
+                .joinToString(" ")
+        }
 
         // STRICT AUDIO MODE ROUTING:
         // 1. Query YouTube Music's dedicated SONGS catalog (pure official "- Topic" Art Tracks / Studio Masters) FIRST!
@@ -764,7 +781,9 @@ object YouTubeStreamVersionRouter {
         for (cand in pool) {
             // When switching FROM a Music Video to Audio mode, never pick the exact same MV videoId if a studio track exists
             if (sourceLooksLikeMv && cand.videoId == sourceItem.videoId) continue
-            val s = scoreAudioCandidate(cand, cleanedTitle, cleanedArtist, sourceItem.durationSec)
+            // Never swap to an unrequested language or edition variant (e.g. Polish/Armenian -> English Version)
+            if (!TrackVersionGuard.isVersionCompatible(rawRequestedTitle, cand.title)) continue
+            val s = scoreAudioCandidate(cand, cleanedTitle, cleanedArtist, sourceItem.durationSec, rawRequestedTitle)
             if (s > bestScore) {
                 bestScore = s
                 bestItem = cand
@@ -807,6 +826,16 @@ object YouTubeStreamVersionRouter {
         sourceItem: YtMusicItem,
         officialMeta: OfficialTrackMetadata? = null
     ): RoutedStreamCandidate = withContext(Dispatchers.IO) {
+        // 1. Respect explicitly locked user-chosen videos (official OR unofficial!) directly without EVER swapping!
+        if (ExactVideoSelectionLock.isLocked(sourceItem.videoId)) {
+            return@withContext RoutedStreamCandidate(
+                item = sourceItem.copy(isVideo = true),
+                isOfficialAudioVersion = false,
+                isOfficialVideoVersion = true,
+                qualityScore = 96,
+                tierBadge = "SELECTED VIDEO"
+            )
+        }
         // Respect user-clicked non-official videos (covers, fancams, live stages, lyric videos, remixes, etc.) directly!
         if (sourceItem.videoId.length == 11 && sourceItem.isVideo && isExplicitUserChosenNonOfficial(sourceItem.title)) {
             return@withContext RoutedStreamCandidate(
@@ -817,11 +846,14 @@ object YouTubeStreamVersionRouter {
                 tierBadge = "SELECTED VIDEO"
             )
         }
+        val rawRequestedTitle = sourceItem.title.ifBlank { officialMeta?.title.orEmpty() }
         val (cleanedTitle, cleanedArtist) = YouTubeOfficialMetadataResolver.cleanYouTubeTitleAndArtist(
-            officialMeta?.title?.takeIf { it.isNotBlank() } ?: sourceItem.title,
+            officialMeta?.title?.takeIf { it.isNotBlank() && TrackVersionGuard.isVersionCompatible(rawRequestedTitle, it) }
+                ?: sourceItem.title,
             officialMeta?.artist?.takeIf { it.isNotBlank() } ?: sourceItem.artist
         )
-        val cacheKey = "${YouTubeOfficialMetadataResolver.normalizeText(cleanedArtist)}|${YouTubeOfficialMetadataResolver.normalizeText(cleanedTitle)}|${sourceItem.videoId}|${sourceItem.isVideo}"
+        val reqVariantsKey = TrackVersionGuard.extractVariants(rawRequestedTitle).sorted().joinToString(",")
+        val cacheKey = "${YouTubeOfficialMetadataResolver.normalizeText(cleanedArtist)}|${YouTubeOfficialMetadataResolver.normalizeText(cleanedTitle)}|$reqVariantsKey|${sourceItem.videoId}|${sourceItem.isVideo}"
         videoVersionCache[cacheKey]?.let { return@withContext it }
 
         // ONLY keep sourceItem directly if it was ALREADY an actual Video stream (NEVER short-circuit an Audio Art Track!)
@@ -845,9 +877,12 @@ object YouTubeStreamVersionRouter {
             }
         }
 
-        val baseQuery = listOf(cleanedArtist, cleanedTitle)
-            .filter { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
-            .joinToString(" ")
+        val versionAwareQuery = TrackVersionGuard.buildVersionAwareQuery(rawRequestedTitle, cleanedArtist.ifBlank { sourceItem.artist })
+        val baseQuery = versionAwareQuery.ifBlank {
+            listOf(cleanedArtist, cleanedTitle)
+                .filter { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
+                .joinToString(" ")
+        }
 
         // STRICT VIDEO MODE ROUTING:
         // Whenever switching from Audio mode (!sourceItem.isVideo) or a "- Topic" Art Track,
@@ -978,11 +1013,13 @@ object YouTubeStreamVersionRouter {
         item: YtMusicItem,
         expectedTitle: String,
         expectedArtist: String,
-        targetDurationSec: Long
+        targetDurationSec: Long,
+        rawRequestedTitle: String = expectedTitle
     ): Int {
         val rawTitleLow = item.title.lowercase(Locale.US)
         val rawArtistLow = item.artist.lowercase(Locale.US)
         if (audioRejectKeywords.any { rawTitleLow.contains(it) }) return -100
+        if (!TrackVersionGuard.isVersionCompatible(rawRequestedTitle, item.title)) return -180
 
         val normTitle = YouTubeOfficialMetadataResolver.normalizeText(item.title)
         val normExpectedTitle = YouTubeOfficialMetadataResolver.normalizeText(expectedTitle)
@@ -1033,6 +1070,9 @@ object YouTubeStreamVersionRouter {
                 diff > 150L -> score -= 35
             }
         }
+        // Version & edition fidelity adjustment (e.g. preserves Polish/Eurovision/Acoustic vs English Version)
+        val versionAdj = TrackVersionGuard.scoreCandidate(rawRequestedTitle, expectedArtist, item)
+        score += (versionAdj / 6).coerceIn(-60, 50)
         return score
     }
 
@@ -1047,9 +1087,12 @@ object YouTubeStreamVersionRouter {
         val rawTitleLow = item.title.lowercase(Locale.US)
         val rawArtistLow = item.artist.lowercase(Locale.US)
 
-        // Never allow "- Topic" album-cover Art Tracks or audio-only uploads in Video mode
+        // Never allow "- Topic" album-cover Art Tracks, fan lyric/tekst uploads, or audio-only uploads in Video mode
         if (isTopicChannel(item.artist)) return -120
         if (videoRejectKeywords.any { rawTitleLow.contains(it) }) return -100
+        val filterScore = OfficialVideoFilter.scoreOfficialVideo(item, expectedArtist, expectedTitle)
+        if (filterScore <= -200) return -160
+        if (!TrackVersionGuard.isVersionCompatible(expectedTitle, item.title, allowLiveForVideo = true)) return -140
 
         val normTitle = YouTubeOfficialMetadataResolver.normalizeText(item.title)
         val normExpectedTitle = YouTubeOfficialMetadataResolver.normalizeText(expectedTitle)

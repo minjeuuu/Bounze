@@ -954,7 +954,9 @@ fun NeoBrutalArtStudioStage(
                                         val py = r * dy
                                         val dist = kotlin.math.hypot(px - cx, py - cy) / (minD * 0.65f)
                                         val wave = (sin(dist * 7f - phase * 2.4f) + 1f) * 0.5f
-                                        val rad = (min(dx, dy) * (0.12f + wave * (0.28f + bass * 0.24f))).coerceIn(2f, min(dx, dy) * 0.48f)
+                                        val maxRad = (min(dx, dy) * 0.48f).coerceAtLeast(1f)
+                                        val minRad = minOf(2f, maxRad)
+                                        val rad = (min(dx, dy) * (0.12f + wave * (0.28f + bass * 0.24f))).coerceIn(minRad, maxRad)
                                         val col = when {
                                             dist < 0.38f -> spotA
                                             dist < 0.72f -> ink
@@ -1482,7 +1484,8 @@ fun NeoBrutalArtStudioStage(
                                         var x = 16f - toothW + shift
                                         var toggle = true
                                         while (x < w - 16f + toothW) {
-                                            val nx = (x + toothW * 0.5f).coerceIn(16f, w - 16f)
+                                            val maxNx = (w - 16f).coerceAtLeast(16f)
+                                            val nx = (x + toothW * 0.5f).coerceIn(minOf(16f, maxNx), maxNx)
                                             lineTo(nx, if (toggle) yMid - amp else yMid + amp)
                                             x += toothW * 0.5f
                                             toggle = !toggle
@@ -1810,9 +1813,9 @@ fun NeoBrutalCanvasVisualizerStage(
 
                 val sampleLoud = ((sBass + sMid + sTreble) / 3f).coerceIn(0f, 1f)
                 val signedWave = ((t.leftVu - t.rightVu) * 0.7f + (sBass - sTreble) * 0.85f).coerceIn(-1f, 1f)
-                energyHistory.removeAt(0); energyHistory.add(sampleLoud)
-                bassHistory.removeAt(0); bassHistory.add(sBass)
-                trebleHistory.removeAt(0); trebleHistory.add(signedWave)
+                if (energyHistory.isNotEmpty()) energyHistory.removeAt(0); energyHistory.add(sampleLoud)
+                if (bassHistory.isNotEmpty()) bassHistory.removeAt(0); bassHistory.add(sBass)
+                if (trebleHistory.isNotEmpty()) trebleHistory.removeAt(0); trebleHistory.add(signedWave)
                 audioAngle = (audioAngle + 1.2f + sampleLoud * 8f + sBeat * 5f) % 360f
             } else {
                 sBass *= 0.85f; sMid *= 0.85f; sTreble *= 0.85f; sBeat *= 0.85f
@@ -1931,8 +1934,10 @@ fun NeoBrutalCanvasVisualizerStage(
                     when (safeIdx) {
                         0 -> {
                             val cols = 16; val cw = size.width / cols
+                            val maxH = (size.height * 0.92f).coerceAtLeast(1f)
+                            val minH = minOf(8f, maxH)
                             for (i in 0 until cols) {
-                                val h = (size.height * 0.88f * bandAt(i, cols)).coerceIn(8f, size.height * 0.92f)
+                                val h = (size.height * 0.88f * bandAt(i, cols)).coerceIn(minH, maxH)
                                 drawRect(palette[i % palette.size], Offset(i * cw + 3f, size.height - h), Size(cw - 6f, h))
                                 drawRect(Color(0xFF111111), Offset(i * cw + 3f, size.height - h), Size(cw - 6f, h), style = Stroke(3f))
                             }

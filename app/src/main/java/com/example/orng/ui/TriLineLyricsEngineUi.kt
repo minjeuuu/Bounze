@@ -234,6 +234,22 @@ object TriLineLyricsResolver {
             val resolvedL2: String
             val resolvedL3: String
 
+            fun cleanCachedLine3(src: String, candidate: String): String {
+                val raw = candidate.trim()
+                if (raw.isBlank()) return ""
+                val polished = if (targetIsEnglish) {
+                    com.example.orng.lyrics.LyricsTranslatorProEngine.postProcessTranslation(src, raw)
+                } else {
+                    raw
+                }
+                if (targetIsEnglish &&
+                    com.example.orng.lyrics.LyricsTranslatorProEngine.looksLikeWeakTranslation(src, polished, targetLangCode)
+                ) {
+                    return ""
+                }
+                return polished
+            }
+
             when (effectiveLineRule) {
                 LyricDisplayRule.ENGLISH_ONLY -> {
                     resolvedL2 = ""
@@ -244,9 +260,8 @@ object TriLineLyricsResolver {
 
                 LyricDisplayRule.LATIN_BILINGUAL -> {
                     resolvedL2 = ""
-                    resolvedL3 = if (targetIsEnglish && atomicL3.isNotBlank()) {
-                        com.example.orng.lyrics.LyricsTranslatorProEngine.postProcessTranslation(orig, atomicL3)
-                    } else atomicL3.ifBlank { atomicL2 }
+                    val rawL3 = atomicL3.ifBlank { atomicL2 }
+                    resolvedL3 = cleanCachedLine3(orig, rawL3)
                         .takeIf { !it.equals(orig, ignoreCase = true) }.orEmpty()
                 }
 
@@ -255,17 +270,13 @@ object TriLineLyricsResolver {
                         .ifBlank { pronFromCache }
                         .ifBlank { LyricsTranslator.offlinePhoneticTransliterate(orig) }
                     resolvedL2 = pronCandidate.takeIf { !it.equals(orig, ignoreCase = true) }.orEmpty()
-                    resolvedL3 = if (targetIsEnglish && atomicL3.isNotBlank()) {
-                        com.example.orng.lyrics.LyricsTranslatorProEngine.postProcessTranslation(orig, atomicL3)
-                    } else atomicL3
+                    resolvedL3 = cleanCachedLine3(orig, atomicL3)
                 }
 
                 LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE -> {
                     val nativeCandidate = atomicL2.ifBlank { pronFromCache }
                     resolvedL2 = nativeCandidate.takeIf { !it.equals(orig, ignoreCase = true) }.orEmpty()
-                    resolvedL3 = if (targetIsEnglish && atomicL3.isNotBlank()) {
-                        com.example.orng.lyrics.LyricsTranslatorProEngine.postProcessTranslation(orig, atomicL3)
-                    } else atomicL3
+                    resolvedL3 = cleanCachedLine3(orig, atomicL3)
                 }
 
                 LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> {
@@ -277,9 +288,7 @@ object TriLineLyricsResolver {
                     } else {
                         cachedBay
                     }
-                    resolvedL3 = if (targetIsEnglish && atomicL3.isNotBlank()) {
-                        com.example.orng.lyrics.LyricsTranslatorProEngine.postProcessTranslation(orig, atomicL3)
-                    } else atomicL3
+                    resolvedL3 = cleanCachedLine3(orig, atomicL3)
                 }
             }
 

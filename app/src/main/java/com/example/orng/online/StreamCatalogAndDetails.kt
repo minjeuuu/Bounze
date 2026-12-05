@@ -2449,6 +2449,7 @@ fun StreamAlbumDetailScreen(
         val videos = remember(data?.musicVideos, resolvedAlbum.artist) {
             OfficialVideoFilter.filterOfficialVideos(
                 items = data?.musicVideos.orEmpty(),
+                expectedArtist = resolvedAlbum.artist
             )
         }
         val albumCover = YouTubeCatalogService.upgradeArtworkUrl(resolvedAlbum.thumbnailUrl, 800)
@@ -2760,7 +2761,12 @@ fun StreamArtistDetailScreen(
         val allReleases = remember(albums, singles) {
             (albums + singles).distinctBy { it.browseId }.sortedByDescending { it.year.toIntOrNull() ?: 0 }
         }
-        val videos = data?.musicVideos.orEmpty()
+        val videos = remember(data?.musicVideos, resolvedArtist.name) {
+            OfficialVideoFilter.filterOfficialVideos(
+                items = data?.musicVideos.orEmpty(),
+                expectedArtist = resolvedArtist.name
+            )
+        }
         val related = data?.relatedArtists.orEmpty()
         val bioText = data?.description.orEmpty().trim()
         val avatarUrl = YouTubeCatalogService.upgradeArtworkUrl(resolvedArtist.thumbnailUrl, 1080, portraitFocus = true)

@@ -1,24 +1,57 @@
 package com.example.orng.online
 
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
+import java.util.LinkedHashMap
 
 /**
- * Tracks videoIds explicitly chosen by the user (official or unofficial)
- * so official-MV / Topic routers never overwrite an intentional video pick.
+ * Tracks videoIds explicitly chosen by the user (official or unofficial — covers,
+ * fan uploads, live performances, lyric videos, remixes) in an LRU-bounded thread-safe
+ * registry so official-MV / Topic routers and queue transitions NEVER overwrite an
+ * intentional video pick or lose its video-origin metadata.
  */
-object ExactVideoSelectionLock {
-    private val lockedIds = ConcurrentHashMap.newKeySet<String>()
+data class LockedVideoOrigin(
+    val videoId: String,
+    val title: String = "",
+    val artist: String = "",
+    val thumbnailUrl: String = ""
+)
 
-    fun lock(videoId: String?) {
+object ExactVideoSelectionLock {
+    private const val MAX_ENTRIES = 256
+
+    private val lockedOrigins: MutableMap<String, LockedVideoOrigin> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, LockedVideoOrigin>(MAX_ENTRIES + 1, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, LockedVideoOrigin>?
+            ): Boolean = size > MAX_ENTRIES
+        }
+    )
+
+    fun lock(
+        videoId: String?,
+        title: String = "",
+        artist: String = "",
+        thumbnailUrl: String = ""
+    ) {
         val clean = videoId?.trim().orEmpty()
         if (clean.length == 11) {
-            if (lockedIds.size > 240) lockedIds.clear()
-            lockedIds.add(clean)
+            val prev = lockedOrigins[clean]
+            lockedOrigins[clean] = LockedVideoOrigin(
+                videoId = clean,
+                title = title.ifBlank { prev?.title.orEmpty() },
+                artist = artist.ifBlank { prev?.artist.orEmpty() },
+                thumbnailUrl = thumbnailUrl.ifBlank { prev?.thumbnailUrl.orEmpty() }
+            )
         }
     }
 
     fun isLocked(videoId: String?): Boolean {
         val clean = videoId?.trim().orEmpty()
-        return clean.length == 11 && lockedIds.contains(clean)
+        return clean.length == 11 && lockedOrigins.containsKey(clean)
+    }
+
+    fun getOrigin(videoId: String?): LockedVideoOrigin? {
+        val clean = videoId?.trim().orEmpty()
+        return if (clean.length == 11) lockedOrigins[clean] else null
     }
 }

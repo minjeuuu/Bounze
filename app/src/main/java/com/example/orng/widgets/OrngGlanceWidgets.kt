@@ -994,8 +994,9 @@ object BounzeWidgetArtRenderer {
 
         val actualPxPerDp = wPx.toFloat() / rawW
         val unitScale = min(rawW / designW, rawH / designH).coerceIn(0.62f, 1.24f)
+        val maxCornerPx = (min(wPx, hPx) * 0.24f).coerceAtLeast(4f)
         val cornerPx = (state.cornerRadiusDp.coerceIn(8f, 28f) * unitScale * actualPxPerDp)
-            .coerceIn(10f, min(wPx, hPx) * 0.24f)
+            .coerceIn(minOf(10f, maxCornerPx), maxCornerPx)
 
         return WidgetCanvasMetrics(
             widthPx = wPx,

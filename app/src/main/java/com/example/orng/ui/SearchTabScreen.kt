@@ -2562,7 +2562,7 @@ fun SearchTabScreen(
                     onPlayYouTubeAudio(track)
                 },
                 onPlayVideo = { video ->
-                    onWatchYouTubeVideo(video)
+                    onWatchYouTubeVideo(video.copy(isVideo = true))
                 },
                 onOpenArtist = { artist ->
                     albumReturnArtist = null
@@ -2591,7 +2591,7 @@ fun SearchTabScreen(
                     activeOnlineAlbum = album
                 },
                 onPlayVideo = { video ->
-                    onWatchYouTubeVideo(video)
+                    onWatchYouTubeVideo(video.copy(isVideo = true))
                 },
                 onLongPressTrack = { track ->
                     longPressedItem = track

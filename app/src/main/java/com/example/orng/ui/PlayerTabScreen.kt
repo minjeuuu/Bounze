@@ -691,61 +691,79 @@ fun PlayerTabScreen(
         }
     }
 
-    // Real-Time 60fps Hybrid Vocal Syllable & Micro-Drift Sync Engine
-    val playerVocalTracker = remember(track?.id, lyricsEntity?.lrcText) { com.example.orng.lyrics.LiveVocalSyncTracker() }
-    var playerAutoVocalOffsetMs by remember(track?.id, lyricsEntity?.lrcText) { mutableLongStateOf(0L) }
-    var playerActiveLinePlan by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf<com.example.orng.lyrics.TimedLyricLinePlan?>(null) }
-    var playerVocalSnap by remember(track?.id, lyricsEntity?.lrcText) { mutableStateOf(com.example.orng.lyrics.LiveVocalSyncSnapshot()) }
+    // Real-Time 60fps Hybrid Vocal Syllable & Continuous Per-Phrase Drift Sync Engine
+    val playerVocalTracker = remember(safeTrackId, safeLrcText) { com.example.orng.lyrics.LiveVocalSyncTracker() }
+    var playerAutoVocalOffsetMs by remember(safeTrackId, safeLrcText) { mutableLongStateOf(0L) }
+    var playerActiveLinePlan by remember(safeTrackId, safeLrcText) { mutableStateOf<com.example.orng.lyrics.TimedLyricLinePlan?>(null) }
+    var playerVocalSnap by remember(safeTrackId, safeLrcText) { mutableStateOf(com.example.orng.lyrics.LiveVocalSyncSnapshot()) }
+    var liveSmoothLyricPosMs by remember(safeTrackId) { mutableLongStateOf(playback.positionMs.coerceAtLeast(0L)) }
     val offsetMs = lyricsEntity?.offsetMs ?: 0L
     val latestPlaybackPosMs by rememberUpdatedState(playback.positionMs)
     val latestIsPlaying by rememberUpdatedState(playback.isPlaying)
     val latestDurationMs by rememberUpdatedState(playback.durationMs)
+    val latestVideoSessionActive by rememberUpdatedState(videoSessionActive)
+    val latestVideoPosMs by rememberUpdatedState(videoLivePosMs)
+    val latestVideoPlaying by rememberUpdatedState(videoIsLivePlaying)
 
     val latestRadioClockMs by rememberUpdatedState(radioLiveClockMs)
     val latestRadioLocked by rememberUpdatedState(radioAutoSyncOn && (radioLockedByAudio || radioAnchorSongMs > 0L))
 
-    LaunchedEffect(track?.id, triLineBundle, isRadioStream, offsetMs, lyricsLatencyPreset) {
+    LaunchedEffect(safeTrackId, triLineBundle, isRadioStream, offsetMs, lyricsLatencyPreset) {
         if (!triLineBundle.parsed.isSynced) {
             playerAutoVocalOffsetMs = 0L
             playerActiveLinePlan = null
             playerVocalSnap = com.example.orng.lyrics.LiveVocalSyncSnapshot()
             return@LaunchedEffect
         }
-        var lastAnchorPosMs = if (isRadioStream) latestRadioClockMs else latestPlaybackPosMs
+        var lastAnchorPosMs = when {
+            isRadioStream -> latestRadioClockMs
+            latestVideoSessionActive -> latestVideoPosMs
+            else -> latestPlaybackPosMs
+        }
         var lastAnchorWallMs = System.nanoTime() / 1_000_000L
+        var lastWasVideo = latestVideoSessionActive
         var cachedPlanIdx = -2
         var cachedPlanTs = -1L
         var cachedPlan: com.example.orng.lyrics.TimedLyricLinePlan? = null
         while (isActive) {
-            val playingNow = latestIsPlaying
+            val videoNow = !isRadioStream && latestVideoSessionActive
+            val playingNow = if (videoNow) latestVideoPlaying else latestIsPlaying
             val radioReady = isRadioStream && latestRadioLocked
             if (isRadioStream && !radioReady) {
                 playerActiveLinePlan = null
                 delay(120L)
                 continue
             }
-            val polledPos = if (isRadioStream) latestRadioClockMs else latestPlaybackPosMs
+            val polledPos = when {
+                isRadioStream -> latestRadioClockMs
+                videoNow -> latestVideoPosMs
+                else -> latestPlaybackPosMs
+            }
             val nowWallMs = System.nanoTime() / 1_000_000L
-            if (polledPos != lastAnchorPosMs) {
+            if (polledPos != lastAnchorPosMs || videoNow != lastWasVideo) {
                 lastAnchorPosMs = polledPos
                 lastAnchorWallMs = nowWallMs
+                lastWasVideo = videoNow
             }
             val smoothPosMs = if (playingNow) {
-                polledPos + (nowWallMs - lastAnchorWallMs).coerceIn(0L, 240L)
+                polledPos + (nowWallMs - lastAnchorWallMs).coerceIn(0L, 180L)
             } else {
                 polledPos
             }
+            liveSmoothLyricPosMs = smoothPosMs
             val embeddedOff = triLineBundle.parsed.embeddedOffsetMs
-            val basePos = if (isRadioStream) {
-                smoothPosMs.coerceAtLeast(0L)
-            } else {
-                (smoothPosMs + lyricsLatencyPreset.leadMs + offsetMs + embeddedOff).coerceAtLeast(0L)
+            val appliedAutoOff = if (isRadioStream || videoNow) 0L else playerAutoVocalOffsetMs
+            val appliedLeadMs = if (isRadioStream || videoNow) 0L else lyricsLatencyPreset.leadMs
+            val basePos = when {
+                isRadioStream -> smoothPosMs.coerceAtLeast(0L)
+                videoNow -> (smoothPosMs + offsetMs + embeddedOff).coerceAtLeast(0L)
+                else -> (smoothPosMs + appliedLeadMs + offsetMs + embeddedOff).coerceAtLeast(0L)
             }
             val curIdx = LrcParser.activeLineIndex(
                 parsed = triLineBundle.parsed,
-                positionMs = if (isRadioStream) basePos else (smoothPosMs + lyricsLatencyPreset.leadMs).coerceAtLeast(0L),
+                positionMs = if (isRadioStream) basePos else (smoothPosMs + appliedLeadMs).coerceAtLeast(0L),
                 userOffsetMs = if (isRadioStream) 0L else offsetMs,
-                autoOffsetMs = if (isRadioStream) 0L else playerAutoVocalOffsetMs
+                autoOffsetMs = appliedAutoOff
             )
             val curLine = triLineBundle.parsed.lines.getOrNull(curIdx)
             val plan = if (curLine != null && curIdx >= 0) {
@@ -768,20 +786,24 @@ fun PlayerTabScreen(
                 cachedPlanTs = -1L
                 null
             }
-            val rawTrackPosMs = if (isRadioStream) basePos else (smoothPosMs + embeddedOff + offsetMs).coerceAtLeast(0L)
+            val rawTrackPosMs = when {
+                isRadioStream -> basePos
+                videoNow -> (smoothPosMs + offsetMs + embeddedOff).coerceAtLeast(0L)
+                else -> (smoothPosMs + embeddedOff + offsetMs).coerceAtLeast(0L)
+            }
             val snap = playerVocalTracker.step(
                 plan = plan,
                 positionMs = basePos,
                 telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
                 isPlaying = playingNow,
-                voiceSyncEnabled = true,
+                voiceSyncEnabled = !videoNow,
                 parsedLyrics = triLineBundle.parsed,
                 isRadioMode = isRadioStream,
                 rawPositionMs = rawTrackPosMs
             )
             playerActiveLinePlan = plan
             playerVocalSnap = snap
-            if (!isRadioStream) {
+            if (!isRadioStream && !videoNow) {
                 val targetOff = snap.recommendedGlobalOffsetMs.coerceIn(-15_000L, 20_000L)
                 val deltaOff = targetOff - playerAutoVocalOffsetMs
                 val nextOff = when {
@@ -839,13 +861,13 @@ fun PlayerTabScreen(
 
     val effectiveLyricsPosMs = when {
         isRadioStream -> if (radioAutoSyncOn && (radioLockedByAudio || radioAnchorSongMs > 0L)) radioLiveClockMs else -1L
-        videoSessionActive -> (videoLivePosMs + offsetMs + triLineBundle.parsed.embeddedOffsetMs).coerceAtLeast(0L)
-        else -> (playback.positionMs + lyricsLatencyPreset.leadMs + offsetMs + triLineBundle.parsed.embeddedOffsetMs + playerAutoVocalOffsetMs).coerceAtLeast(0L)
+        videoSessionActive -> (liveSmoothLyricPosMs + offsetMs + triLineBundle.parsed.embeddedOffsetMs).coerceAtLeast(0L)
+        else -> (liveSmoothLyricPosMs + lyricsLatencyPreset.leadMs + offsetMs + triLineBundle.parsed.embeddedOffsetMs + playerAutoVocalOffsetMs).coerceAtLeast(0L)
     }
 
     val activeLyricIdx = remember(
         triLineBundle,
-        playback.positionMs,
+        liveSmoothLyricPosMs,
         videoSessionActive,
         videoLivePosMs,
         offsetMs,
@@ -864,12 +886,13 @@ fun PlayerTabScreen(
             }
             videoSessionActive -> {
                 if (!triLineBundle.parsed.isSynced) 0
-                else LrcParser.activeLineIndex(triLineBundle.parsed, videoLivePosMs, offsetMs, 0L)
+                else playerActiveLinePlan?.lineIndex
+                    ?: LrcParser.activeLineIndex(triLineBundle.parsed, liveSmoothLyricPosMs, offsetMs, 0L)
             }
             else -> {
                 playerActiveLinePlan?.lineIndex ?: TriLineLyricsResolver.resolveActiveIndex(
                     bundle = triLineBundle,
-                    positionMs = playback.positionMs,
+                    positionMs = liveSmoothLyricPosMs,
                     offsetMs = offsetMs + playerAutoVocalOffsetMs,
                     latencyLeadMs = lyricsLatencyPreset.leadMs
                 )
@@ -953,11 +976,12 @@ fun PlayerTabScreen(
         )
 
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val isBorderlessVideoPip = NativePictureInPictureHelper.isActivityInPipMode && videoSessionActive
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(tokens.palette.bg)
+            .background(if (isBorderlessVideoPip) Color.Black else tokens.palette.bg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -966,16 +990,19 @@ fun PlayerTabScreen(
             .liquidGlassVisualizer(
                 telemetry = telemetry,
                 isPlaying = playback.isPlaying,
-                enabled = visActive && mode == "DECK" && settings.nowPlayingStageMode != "VISUALIZER",
+                enabled = !isBorderlessVideoPip && visActive && mode == "DECK" && settings.nowPlayingStageMode != "VISUALIZER",
                 intensity = if (settings.visualizerMode == "FULL_BLEED") 0.86f else 0.42f,
                 reducedMotion = settings.reducedMotion
             )
     ) {
-        OrngBackdrop(modifier = Modifier.fillMaxSize()) {}
+        if (!isBorderlessVideoPip) {
+            OrngBackdrop(modifier = Modifier.fillMaxSize()) {}
+        }
 
         val playerScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
         val isTabletPlayer = playerScreenWidthDp >= 680
         val playerMaxContentWidth = when {
+            isBorderlessVideoPip -> Dp.Unspecified
             !isTabletPlayer -> Dp.Unspecified
             isFullScreenPanel -> 980.dp
             else -> 680.dp
@@ -985,8 +1012,8 @@ fun PlayerTabScreen(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // 1. SOLID EDGE-TO-EDGE SYMMETRIC TOP BAR (true dead-center title + max 2 uniform 40dp actions)
-            if (mode != "LYRICS") {
+            // 1. SOLID EDGE-TO-EDGE SYMMETRIC TOP BAR (hidden in LYRICS and 100% borderless PiP mode!)
+            if (mode != "LYRICS" && !isBorderlessVideoPip) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1169,19 +1196,19 @@ fun PlayerTabScreen(
                 }
             }
 
-            // MAIN CONTENT AREA (Centered Studio Frame on Tablets & Foldables — zero double padding!)
+            // MAIN CONTENT AREA (Centered Studio Frame on Tablets & Foldables — 100% borderless in PiP!)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (playerMaxContentWidth != Dp.Unspecified) Modifier.widthIn(max = playerMaxContentWidth) else Modifier)
                     .weight(1f)
                     .then(
-                        if (mode == "LYRICS") Modifier
+                        if (mode == "LYRICS" || isBorderlessVideoPip) Modifier
                         else Modifier.padding(horizontal = if (isTabletPlayer) 24.dp else 16.dp).padding(top = 4.dp)
                     ),
-                verticalArrangement = Arrangement.spacedBy(if (isDominantHeroStage) 7.dp else 9.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isBorderlessVideoPip) 0.dp else if (isDominantHeroStage) 7.dp else 9.dp)
             ) {
-                if (mode == "DECK") {
+                if (mode == "DECK" && !isBorderlessVideoPip) {
                     val activeStageLabel = when (settings.nowPlayingStageMode) {
                         "COVER" -> "BRUTAL COVER"
                         "ZINE_POSTER" -> "ZINE POSTER"
@@ -1303,6 +1330,7 @@ fun PlayerTabScreen(
                         keepVideoAlive = keepVideoAlive,
                         videoIsLivePlaying = videoIsLivePlaying,
                         videoVectorBursts = videoVectorBursts,
+                        isBorderlessPip = isBorderlessVideoPip,
                         onOpenVideoMode = { mode = "VIDEO" },
                         onCloseVideo = {
                             videoSessionActive = false
@@ -1323,7 +1351,8 @@ fun PlayerTabScreen(
                         }
                     )
 
-                    AnimatedContent(
+                    if (!isBorderlessVideoPip) {
+                        AnimatedContent(
                         targetState = mode,
                         transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(130)) },
                         label = "np_mode_switch",
@@ -1520,11 +1549,12 @@ fun PlayerTabScreen(
                                 )
                             }
                         }
+                        }
                     }
                 }
 
                 // 3. TRACK TITLE CARD
-                if (!isFullScreenPanel && !isDominantIpodMode) {
+                if (!isFullScreenPanel && !isDominantIpodMode && !isBorderlessVideoPip) {
                     Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                         Box(
                             modifier = Modifier
@@ -4394,6 +4424,7 @@ private fun PlayerPersistentVideoSlot(
     keepVideoAlive: Boolean,
     videoIsLivePlaying: Boolean,
     videoVectorBursts: List<PlayerVideoVectorBurst>,
+    isBorderlessPip: Boolean = false,
     onOpenVideoMode: () -> Unit,
     onCloseVideo: () -> Unit,
     onDownloadVideoById: (String) -> Unit,
@@ -4454,10 +4485,10 @@ private fun PlayerPersistentVideoSlot(
 
     val resolvedVid = resolvedOfficialVideoId
     val isVideoScreen = mode == "VIDEO"
-    val isMiniDocked = mode == "LYRICS" && showMiniVideoInLyrics
-    val isHiddenBackgroundVideo = !isVideoScreen && !isMiniDocked
+    val isMiniDocked = !isBorderlessPip && mode == "LYRICS" && showMiniVideoInLyrics
+    val isHiddenBackgroundVideo = !isBorderlessPip && !isVideoScreen && !isMiniDocked
 
-    if (mode == "LYRICS") {
+    if (!isBorderlessPip && mode == "LYRICS") {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -4531,10 +4562,10 @@ private fun PlayerPersistentVideoSlot(
     }
 
     Box(
-        modifier = if (isHiddenBackgroundVideo) {
-            Modifier.size(1.dp).graphicsLayer { alpha = 0f }
-        } else {
-            Modifier
+        modifier = when {
+            isBorderlessPip -> Modifier.fillMaxSize().background(Color.Black)
+            isHiddenBackgroundVideo -> Modifier.size(1.dp).graphicsLayer { alpha = 0f }
+            else -> Modifier
                 .fillMaxWidth()
                 .padding(
                     start = if (isMiniDocked) 16.dp else 0.dp,
@@ -4544,7 +4575,7 @@ private fun PlayerPersistentVideoSlot(
                 )
         }
     ) {
-        if (!isHiddenBackgroundVideo) {
+        if (!isHiddenBackgroundVideo && !isBorderlessPip) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -4553,22 +4584,26 @@ private fun PlayerPersistentVideoSlot(
                     .background(tokens.palette.ink)
             )
         }
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = if (isBorderlessPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
             if (resolvingOfficialMv && resolvedVid.isNullOrBlank()) {
                 Box(
-                    modifier = (if (isHiddenBackgroundVideo) Modifier.size(1.dp) else if (isMiniDocked) Modifier.fillMaxWidth().height(132.dp) else Modifier.fillMaxWidth().aspectRatio(16f / 10.2f))
-                        .clip(RoundedCornerShape(if (isMiniDocked) 14.dp else 18.dp))
+                    modifier = (if (isBorderlessPip) Modifier.fillMaxSize() else if (isHiddenBackgroundVideo) Modifier.size(1.dp) else if (isMiniDocked) Modifier.fillMaxWidth().height(132.dp) else Modifier.fillMaxWidth().aspectRatio(16f / 10.2f))
+                        .clip(RoundedCornerShape(if (isBorderlessPip) 0.dp else if (isMiniDocked) 14.dp else 18.dp))
                         .background(Color(0xFF0E1019))
-                        .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(if (isMiniDocked) 14.dp else 18.dp)),
+                        .then(if (isBorderlessPip) Modifier else Modifier.border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(if (isMiniDocked) 14.dp else 18.dp))),
                     contentAlignment = Alignment.Center
                 ) {
                     BounzeMascotLoader(label = "FINDING OFFICIAL MUSIC VIDEO...")
                 }
             } else {
-        val isExplicitMvTrack = track?.let {
-            it.album.equals("Music Video", ignoreCase = true) || it.genre.equals("Music Video", ignoreCase = true)
-        } == true
-        AdFreeYouTubeVideoStage(
+                val isExplicitMvTrack = (!baseAudioVid.isNullOrBlank() &&
+                    com.example.orng.online.ExactVideoSelectionLock.isLocked(baseAudioVid)) ||
+                    (track?.let {
+                        it.album.contains("Video", ignoreCase = true) ||
+                            it.genre.contains("Video", ignoreCase = true) ||
+                            it.folderLabel.contains("Video", ignoreCase = true)
+                    } == true)
+                AdFreeYouTubeVideoStage(
                     videoId = resolvedVid,
                     directVideoUrl = if (resolvedVid.isNullOrBlank()) {
                         trackUri?.takeIf {
@@ -4585,15 +4620,17 @@ private fun PlayerPersistentVideoSlot(
                     },
                     onDownloadVideo = onDownloadVideoById,
                     onPositionUpdate = onPositionUpdate,
+                    isInPipMode = isBorderlessPip,
                     preferExactVideoId = !resolvedVid.isNullOrBlank() && (isExplicitMvTrack || resolvedVid != baseAudioVid),
                     modifier = when {
+                        isBorderlessPip -> Modifier.fillMaxSize()
                         isHiddenBackgroundVideo -> Modifier.size(1.dp)
                         isMiniDocked -> Modifier.fillMaxWidth().height(132.dp)
                         else -> Modifier.fillMaxWidth().aspectRatio(16f / 10.2f)
                     }
                 )
             }
-            if (isVideoScreen) {
+            if (isVideoScreen && !isBorderlessPip) {
                 Box(modifier = Modifier.matchParentSize()) {
                     videoVectorBursts.forEach { burst ->
                         PlayerVideoBurstBadge(

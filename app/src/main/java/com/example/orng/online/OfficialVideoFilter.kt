@@ -4,28 +4,39 @@ import java.util.Locale
 
 /**
  * Strictly filters auto-detected music videos, live performances, and
- * visualizers so unofficial fan lyric uploads, covers, reactions, edits,
+ * visualizers so unofficial fan lyric/tekst uploads, covers, reactions, edits,
  * and static "- Topic" audio tracks never pollute official video lists
  * or Audio->Video auto-switching.
  */
 object OfficialVideoFilter {
 
     private val hardUnofficialTitleRx = Regex(
-        """\b(?:tekst|lyrcis|color\s*coded|han/rom|rom/eng|karaoke|""" +
-            """minus\s*one|off\s*vocal|instrumental|nightcore|""" +
-            """sped\s*up|speed\s*up|slowed|8d\s*audio|bass\s*boosted|""" +
-            """reaction|reacts|mashup|fan\s*made|fanmade|fan\s*edit|""" +
-            """amv|gmv|ai\s*cover|chipmunk|1\s*hour|10\s*hours|""" +
-            """looped|tutorial|synthesia|piano\s*cover|guitar\s*cover|""" +
-            """drum\s*cover|violin\s*cover|vocal\s*cover|dance\s*cover|""" +
-            """mirrored|fancam|full\s*album|playlist|compilation|""" +
+        """\b(?:tekst|piosenki|lyrcis|paroles|letra|testo|traduzione|""" +
+            """lirik|terjemahan|subtitulada|sub\s*indo|color[\s-]*coded|""" +
+            """han/rom|han\s+rom|rom/eng|karaoke|minus\s*one|off\s*vocal|""" +
+            """instrumental|vocal\s*only|acapella|nightcore|sped\s*up|""" +
+            """speed\s*up|slowed|reverb|8d\s*audio|bass\s*boosted|tiktok\s*ver(?:sion)?|""" +
+            """edit\s*audio|reaction|reacts|mashup|fan\s*made|fanmade|""" +
+            """fan\s*edit|fan\s*video|fan\s*mv|unofficial|tribute|parody|remake|""" +
+            """amv|gmv|ai\s*cover|chipmunk|1\s*hour|10\s*hours|looped|""" +
+            """tutorial|synthesia|guitar\s*tab|fingerstyle|piano\s*cover|""" +
+            """guitar\s*cover|drum\s*cover|violin\s*cover|vocal\s*cover|""" +
+            """dance\s*cover|mirrored|fancam|full\s*album|playlist|compilation|""" +
             """audio\s*only|sub\s*español|sub\s*espanol|traducida)\b""",
         RegexOption.IGNORE_CASE
     )
 
+    private val hardUnofficialCjkRx = Regex("""(?:가사|歌詞|中字|繁中|简中|和訳|日本語字幕)""")
+
     private val genericCoverOrLyricRx = Regex(
         """\b(?:cover|lyrics?|lyric\s*video|subtitles?|subbed|""" +
             """english\s*sub|eng\s*sub|tagalog\s*sub|remix|bootleg)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val fanChannelBlockRx = Regex(
+        """\b(?:lyrics?|tekst|letras?|subs?|subtitl|fan|covers?|karaoke|""" +
+            """nightcore|edits?|tribute|traducid|color\s*coded|han\s*rom)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -52,17 +63,16 @@ object OfficialVideoFilter {
         RegexOption.IGNORE_CASE
     )
 
-    private val trustedChannelTokens = listOf(
-        "vevo", "official", "records", "music", "entertainment",
-        "universal", "sony", "warner", "atlantic", "republic",
-        "interscope", "columbia", "rca", "capitol", "island",
-        "def jam", "epic", "polydor", "parlophone", "emi",
-        "smtown", "hybe", "jyp", "yg", "starship", "cube", "pledis",
-        "1thek", "stone music", "genie music", "kakao", "avex",
-        "eurovision", "junior eurovision", "telewizja polska", "tvp",
-        "bbc", "mtv", "npr", "colors", "studio choom", "mnet",
-        "kbs", "sbs", "mbc", "the first take", "wish 107.5",
-        "abs-cbn", "star music", "gma", "viva records", "spinnin"
+    private val trustedLabelBroadcastTokens = listOf(
+        "vevo", "universal music", "sony music", "warner records", "warner music",
+        "atlantic records", "republic records", "interscope", "columbia records",
+        "rca records", "capitol records", "island records", "def jam", "epic records",
+        "polydor", "parlophone", "emi records", "smtown", "hybe labels", "jyp entertainment",
+        "yg entertainment", "starship", "cube entertainment", "pledis", "1thek",
+        "stone music", "genie music", "kakao", "avex", "eurovision song contest",
+        "junior eurovision", "telewizja polska", "tvp", "bbc radio", "mtv", "npr music",
+        "colors", "studio choom", "mnet", "kbs", "sbs", "mbc", "the first take",
+        "wish 107.5", "abs-cbn", "star music", "gma music", "viva records", "spinnin"
     )
 
     private fun norm(s: String): String = s
@@ -73,21 +83,29 @@ object OfficialVideoFilter {
 
     fun isTopicStaticAudio(item: YtMusicItem): Boolean {
         val ch = item.artist.trim().lowercase(Locale.US)
-        return ch.endsWith("- topic") || ch.endsWith("topic")
+        return ch.endsWith("- topic") ||
+            ch.endsWith("– topic") ||
+            ch.endsWith("— topic") ||
+            ch.contains(" - topic")
     }
 
     fun isTrustedChannel(
         channelName: String,
         expectedArtist: String
     ): Boolean {
-        val ch = norm(channelName)
-        if (ch.isBlank()) return false
-        if (channelName.trim().lowercase(Locale.US).endsWith("- topic")) {
+        val rawLow = channelName.trim().lowercase(Locale.US)
+        if (rawLow.isBlank()) return false
+        if (rawLow.endsWith("- topic") || rawLow.endsWith("– topic") || rawLow.contains(" - topic")) {
             return false
         }
+        // Reject fan/lyric/tekst/sub/cover channels even if they slap "Official" or "Music" in their name
+        if (fanChannelBlockRx.containsMatchIn(channelName)) return false
+
+        val ch = norm(channelName)
+        if (ch.isBlank()) return false
         val art = norm(
             expectedArtist.replace(
-                Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE),
+                Regex("""\s*[-–—]\s*Topic$""", RegexOption.IGNORE_CASE),
                 ""
             )
         )
@@ -99,7 +117,7 @@ object OfficialVideoFilter {
                 return true
             }
         }
-        return trustedChannelTokens.any { token -> ch.contains(token) }
+        return trustedLabelBroadcastTokens.any { token -> ch.contains(token) }
     }
 
     fun scoreOfficialVideo(
@@ -115,7 +133,10 @@ object OfficialVideoFilter {
         if (isTopicStaticAudio(item)) return -350
 
         // Reject obvious fan / unofficial uploads immediately
-        if (hardUnofficialTitleRx.containsMatchIn(title)) return -400
+        if (hardUnofficialTitleRx.containsMatchIn(title) || hardUnofficialCjkRx.containsMatchIn(title)) {
+            return -400
+        }
+        if (fanChannelBlockRx.containsMatchIn(channel)) return -380
 
         // Reject absurdly long compilations (> 18 min)
         if (item.durationSec > 1080L) return -260
@@ -128,35 +149,50 @@ object OfficialVideoFilter {
 
         // Reject non-official covers / fan lyric videos / random remixes
         if (genericCoverOrLyricRx.containsMatchIn(title)) {
-            val isOfficialLyric = hasVis && (trustedCh || hasOfficialWord)
+            val isOfficialLyric = hasVis && trustedCh
             if (!isOfficialLyric) return -320
         }
 
-        // If neither the channel nor the title carries any official signal,
-        // reject random unofficial reuploads
+        // Require at least an official channel or genuine official MV/Perf/Visualizer signal
         if (!trustedCh && !hasMv && !hasPerf && !hasVis && !hasOfficialWord) {
             return -220
         }
 
         var score = 0
-        if (trustedCh) score += 110
+        if (trustedCh) score += 120
         if (hasMv) score += 130
         if (hasPerf) score += 95
         if (hasVis) score += 75
-        if (hasOfficialWord) score += 45
+        if (hasOfficialWord) score += 40
 
-        // Verify artist / title relevance when provided
-        val normTitle = norm(title)
-        val normExpTitle = norm(
-            expectedTitle.replace(Regex("""[\(\[].*?[\)\]]"""), " ")
-        )
-        if (normExpTitle.length >= 2) {
-            if (normTitle.contains(normExpTitle)) {
-                score += 65
+        // If expectedArtist is supplied and channel is neither artist nor trusted label/broadcast, penalize heavily
+        if (expectedArtist.isNotBlank() && !trustedCh) {
+            val normTitle = norm(title)
+            val normArt = norm(expectedArtist)
+            if (normArt.length >= 2 && !normTitle.contains(normArt)) {
+                score -= 140
             } else {
-                val words = normExpTitle.split(" ").filter { it.length >= 3 }
-                val hits = words.count { normTitle.contains(it) }
-                if (words.isNotEmpty() && hits == 0) score -= 120
+                score -= 55
+            }
+        }
+
+        // Verify title relevance & version compatibility when provided
+        if (expectedTitle.isNotBlank()) {
+            if (!TrackVersionGuard.isVersionCompatible(expectedTitle, title, allowLiveForVideo = true)) {
+                score -= 180
+            }
+            val normTitle = norm(title)
+            val normExpTitle = norm(
+                expectedTitle.replace(Regex("""[\(\[].*?[\)\]]"""), " ")
+            )
+            if (normExpTitle.length >= 2) {
+                if (normTitle.contains(normExpTitle)) {
+                    score += 65
+                } else {
+                    val words = normExpTitle.split(" ").filter { it.length >= 3 }
+                    val hits = words.count { normTitle.contains(it) }
+                    if (words.isNotEmpty() && hits == 0) score -= 120
+                }
             }
         }
 
@@ -192,7 +228,7 @@ object OfficialVideoFilter {
             .map { it.first }
         if (strict.isNotEmpty()) return strict
 
-        // Relaxed fallback: still strictly blocks fan lyric/cover/unofficial junk
+        // Relaxed fallback: still strictly blocks fan lyric/tekst/cover/unofficial junk
         return scored
             .filter { it.second > -100 }
             .sortedByDescending { it.second }

@@ -331,7 +331,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        NativePictureInPictureHelper.syncAutoEnterPiP(this, enabled = false)
+        val videoActiveNow = NativePictureInPictureHelper.isTheaterVideoLive ||
+            NativePictureInPictureHelper.isPlayerTabVideoActive
+        NativePictureInPictureHelper.syncAutoEnterPiP(this, enabled = videoActiveNow)
         syncDeviceVolumeFromSystem()
     }
 
@@ -349,19 +351,20 @@ class MainActivity : ComponentActivity() {
         isInPipModeState.value = isInPictureInPictureMode
         NativePictureInPictureHelper.isActivityInPipMode = isInPictureInPictureMode
         if (!isInPictureInPictureMode) {
-            NativePictureInPictureHelper.syncAutoEnterPiP(this, enabled = false)
+            val videoActiveNow = NativePictureInPictureHelper.isTheaterVideoLive ||
+                NativePictureInPictureHelper.isPlayerTabVideoActive
+            NativePictureInPictureHelper.syncAutoEnterPiP(this, enabled = videoActiveNow)
         }
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val session = runCatching { viewModel.nativeStreamSession.value }.getOrNull()
-        val isPlaying = runCatching { viewModel.playback.value.isPlaying }.getOrDefault(false)
         val theaterVideoLive = session != null &&
             session.isTheaterOpen &&
             session.isVideoMode &&
             StreamPlaybackModeController.isVideoTheaterActive &&
-            isPlaying
+            NativePictureInPictureHelper.isTheaterVideoLive
         val playerVideoLive = NativePictureInPictureHelper.isPlayerTabVideoActive
         if (theaterVideoLive || playerVideoLive) {
             NativePictureInPictureHelper.enterNativePiP(this, 16, 9)
@@ -434,6 +437,20 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Persist uncaught runtime stack traces locally for instant on-device crash diagnosis
+        val prevCrashHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+                val report = buildString {
+                    append("TIME: ").append(stamp).append('\n')
+                    append("THREAD: ").append(thread.name).append('\n')
+                    append(throwable.stackTraceToString())
+                }
+                File(filesDir, "last_crash.txt").writeText(report)
+            }
+            prevCrashHandler?.uncaughtException(thread, throwable)
+        }
         enableEdgeToEdge()
         syncDeviceVolumeFromSystem()
 
@@ -2135,7 +2152,7 @@ private fun RetroMuseRootApp(
                                 isPlayingAudio = playback.isPlaying,
                                 onSelectStream = { item ->
                                     playClickFeedback()
-                                    vm.playYouTubeMusicItem(item, openVideo = true)
+                                    vm.playYouTubeMusicItem(item.copy(isVideo = true), openVideo = true)
                                 },
                                 onNextStream = {
                                     playClickFeedback()

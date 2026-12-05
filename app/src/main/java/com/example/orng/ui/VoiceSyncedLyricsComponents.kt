@@ -281,9 +281,9 @@ fun VoiceSyncedSyllableLine(
 
     val progress = snapshot.voiceAdjustedProgress
     val horizontalArrangement = when (textAlign) {
-        TextAlign.Center -> Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
-        TextAlign.End -> Arrangement.spacedBy(5.dp, Alignment.End)
-        else -> Arrangement.spacedBy(5.dp, Alignment.Start)
+        TextAlign.Center -> Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+        TextAlign.End -> Arrangement.spacedBy(6.dp, Alignment.End)
+        else -> Arrangement.spacedBy(6.dp, Alignment.Start)
     }
 
     FlowRow(
@@ -306,14 +306,13 @@ fun VoiceSyncedSyllableLine(
             if (granularity == VoiceSyncGranularity.WORD) {
                 Box(
                     modifier = Modifier
-                        .padding(end = if (word.trailingSpace.isNotEmpty()) 5.dp else 0.dp)
                         .graphicsLayer {
                             scaleX = wordScale
                             scaleY = wordScale
                         }
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(7.dp))
                         .background(if (wordIsActive) activePillBg else Color.Transparent)
-                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
                 ) {
                     Text(
                         text = word.text,
@@ -331,50 +330,44 @@ fun VoiceSyncedSyllableLine(
                     )
                 }
             } else {
+                // Whole-word highlight pill + smooth internal syllable illumination:
+                // Eliminates mid-syllable BackgroundColorSpan glyph clipping and kerning jitter (e.g. "Qa|mi")!
                 val styledWord = buildAnnotatedString {
                     word.syllables.forEach { syl ->
                         val sylSung = progress >= syl.endFrac
                         val sylActive = progress >= syl.startFrac && progress < syl.endFrac
-                        when {
-                            sylActive -> withStyle(
-                                SpanStyle(
-                                    color = activePillInk,
-                                    background = activePillBg,
-                                    fontWeight = FontWeight.Black
-                                )
-                            ) { append(syl.text) }
-
-                            sylSung -> withStyle(
-                                SpanStyle(
-                                    color = activeColor,
-                                    fontWeight = FontWeight.Black
-                                )
-                            ) { append(syl.text) }
-
-                            else -> withStyle(
-                                SpanStyle(
-                                    color = upcomingColor,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            ) { append(syl.text) }
+                        val sylColor = when {
+                            wordIsActive && (sylSung || sylActive) -> activePillInk
+                            wordIsActive -> activePillInk.copy(alpha = 0.42f)
+                            wordIsSung || sylSung -> activeColor
+                            else -> upcomingColor
+                        }
+                        val sylWeight = if (wordIsActive || wordIsSung || sylSung) FontWeight.Black else FontWeight.Bold
+                        withStyle(SpanStyle(color = sylColor, fontWeight = sylWeight)) {
+                            append(syl.text)
                         }
                     }
                 }
 
-                Text(
-                    text = styledWord,
+                Box(
                     modifier = Modifier
-                        .padding(end = if (word.trailingSpace.isNotEmpty()) 5.dp else 0.dp)
                         .graphicsLayer {
                             scaleX = wordScale
                             scaleY = wordScale
-                        },
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = tokens.displayFont,
-                        fontSize = fontSize,
-                        lineHeight = fontSize * 1.24f
+                        }
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (wordIsActive) activePillBg else Color.Transparent)
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = styledWord,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = tokens.displayFont,
+                            fontSize = fontSize,
+                            lineHeight = fontSize * 1.24f
+                        )
                     )
-                )
+                }
             }
         }
     }

@@ -337,10 +337,14 @@ private fun DrawScope.drawBrutalBars(
         drawLine(BrutalInk, Offset(padX - 6f, h * 0.5f), Offset(w - padX + 6f, h * 0.5f), strokeWidth = 4f)
     }
 
+    val maxBarH = (h * 0.76f).coerceAtLeast(1f)
+    val minBarH = minOf(14f, maxBarH)
+    val maxPeakH = (h * 0.78f).coerceAtLeast(1f)
+    val minPeakH = minOf(14f, maxPeakH)
     for (i in 0 until count) {
         val bin = bins[i % bins.size]
         val peak = peaks[i % peaks.size]
-        val barH = (maxH * (0.12f + bin * 0.88f * (0.65f + energy * 0.42f))).coerceIn(14f, h * 0.76f)
+        val barH = (maxH * (0.12f + bin * 0.88f * (0.65f + energy * 0.42f))).coerceIn(minBarH, maxBarH)
         val x = padX + i * step + (step - barW) * 0.5f
         val y = if (mirror) (h - barH) * 0.5f else baseY - barH
         val c = colors[i % colors.size]
@@ -363,7 +367,7 @@ private fun DrawScope.drawBrutalBars(
         drawRoundRect(BrutalInk, Offset(x, y), Size(barW, barH), rad, style = Stroke(width = 2.8f))
 
         // Floating gravity peak-hold cap
-        val peakH = (maxH * (0.12f + peak * 0.88f * (0.65f + energy * 0.42f))).coerceIn(14f, h * 0.78f)
+        val peakH = (maxH * (0.12f + peak * 0.88f * (0.65f + energy * 0.42f))).coerceIn(minPeakH, maxPeakH)
         val peakY = if (mirror) ((h - peakH) * 0.5f - 9f).coerceAtLeast(10f) else (baseY - peakH - 9f).coerceAtLeast(10f)
         drawRoundRect(BrutalInk, Offset(x + 2.5f, peakY + 2.5f), Size(barW, 6f), CornerRadius(3f, 3f))
         drawRoundRect(BrutalCream, Offset(x, peakY), Size(barW, 6f), CornerRadius(3f, 3f))

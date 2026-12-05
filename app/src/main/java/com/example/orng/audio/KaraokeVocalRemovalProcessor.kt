@@ -670,7 +670,7 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
 
             // Process STFT hop BEFORE draining the new ready hop -> ZERO 1-sample drift, ZERO boundary crackle!
             if (inHopCount == HOP_SIZE) {
-                processSpectralFrame(cfg, s)
+                runCatching { processSpectralFrame(cfg, s) }
                 System.arraycopy(inRingL, HOP_SIZE, inRingL, 0, tailOffset)
                 System.arraycopy(inRingR, HOP_SIZE, inRingR, 0, tailOffset)
                 inHopCount = 0

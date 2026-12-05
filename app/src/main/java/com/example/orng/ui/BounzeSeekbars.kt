@@ -828,7 +828,8 @@ fun BrutalHatchedSlabSeekbar(
             }
 
             val thumbW = if (scrubbing) 10.dp.toPx() else 7.dp.toPx()
-            val tx = (fillW - thumbW * 0.5f).coerceIn(0f, size.width - thumbW)
+            val maxTx = (size.width - thumbW).coerceAtLeast(0f)
+            val tx = (fillW - thumbW * 0.5f).coerceIn(0f, maxTx)
             drawRect(color = tokens.palette.ink, topLeft = Offset(tx, 0f), size = Size(thumbW, size.height))
         }
     }
