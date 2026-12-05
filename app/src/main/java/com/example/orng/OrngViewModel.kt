@@ -567,8 +567,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             val disableVideoTrack = !StreamPlaybackModeController.isVideoTheaterActive
             mc.trackSelectionParameters = mc.trackSelectionParameters
                 .buildUpon()
-                .setMaxAudioChannelCount(2)
-                .setExceedAudioConstraintsIfNecessary(true)
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disableVideoTrack)
                 .setPreferredAudioMimeTypes(
                     MimeTypes.AUDIO_AAC,

@@ -261,7 +261,7 @@ object WidgetPickerPreviewPublisher {
 object WidgetSyncManager {
     private const val PREF_NAME = "orng_widget_bridge"
 
-    private val allWidgets: List<Pair<Class<out GlanceAppWidget>, GlanceAppWidget>> by lazy {
+    internal val allWidgets: List<Pair<Class<out GlanceAppWidget>, GlanceAppWidget>> by lazy {
         listOf(
             NowPlayingGlanceWidget::class.java to NowPlayingGlanceWidget(),
             StudioDeckProGlanceWidget::class.java to StudioDeckProGlanceWidget(),
