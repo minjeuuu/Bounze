@@ -607,7 +607,8 @@ fun ExploreStudioHub(
                             NeoBrutalCircleButton(
                                 onClick = onOpenQuickJump,
                                 bgColor = if (isDarkTheme) Color(0xFF7CD4FF) else tokens.palette.cardHighlight,
-                                size = 42.dp
+                                size = 42.dp,
+                                modifier = Modifier.coachAnchor("coach_explore_quickjump")
                             ) {
                                 val searchBg = if (isDarkTheme) Color(0xFF7CD4FF) else tokens.palette.cardHighlight
                                 val searchTint = com.example.ui.theme.AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), searchBg)
@@ -616,7 +617,8 @@ fun ExploreStudioHub(
                             NeoBrutalCircleButton(
                                 onClick = onOpenSettings,
                                 bgColor = tokens.palette.accent,
-                                size = 42.dp
+                                size = 42.dp,
+                                modifier = Modifier.coachAnchor("coach_explore_settings")
                             ) {
                                 Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = tokens.palette.onAccent, modifier = Modifier.size(20.dp))
                             }
@@ -628,6 +630,7 @@ fun ExploreStudioHub(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .coachAnchor("coach_explore_account")
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xFF14151D))
                             .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
@@ -685,6 +688,7 @@ fun ExploreStudioHub(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .coachAnchor("coach_explore_creative_banner")
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(Color(0xFFCCFF00))
                                 .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
@@ -694,6 +698,13 @@ fun ExploreStudioHub(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            BounzeMascotCanvas(
+                                mood = BounzyMood.PAINTING_STUDIO,
+                                accentColor = Color(0xFFFF9DE2),
+                                secondaryColor = Color(0xFF7CD4FF),
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 text = "CREATIVE EXPORT LAB",
                                 style = MaterialTheme.typography.titleMedium.copy(
@@ -749,7 +760,8 @@ fun ExploreStudioHub(
                 item {
                     NeoBrutal3DCard(
                         faceColor = tokens.palette.surface,
-                        extrudeColor = tokens.palette.accent2
+                        extrudeColor = tokens.palette.accent2,
+                        modifier = Modifier.coachAnchor("coach_explore_quickpills")
                     ) {
                         FlowRow(
                             modifier = Modifier

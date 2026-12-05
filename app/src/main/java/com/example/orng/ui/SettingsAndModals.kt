@@ -1133,6 +1133,11 @@ fun SettingsFullScreen(
                                 )
                             }
 
+                            InteractiveBounzyBuddy(
+                                defaultMood = BounzyMood.WINK_GUIDE,
+                                size = 42.dp
+                            )
+
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -3869,6 +3874,10 @@ fun QueueManagerFullScreen(
                             modifier = Modifier.size(22.dp)
                         )
                     }
+                    InteractiveBounzyBuddy(
+                        defaultMood = BounzyMood.CASSETTE_BOOGIE,
+                        size = 42.dp
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "PLAYBACK QUEUE",
@@ -3891,6 +3900,7 @@ fun QueueManagerFullScreen(
                 FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .coachAnchor("coach_queue_actions")
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

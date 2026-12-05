@@ -257,7 +257,9 @@ fun DspAndToolsScreen(
                                 faceColor = Color(0xFFCCFF00),
                                 extrudeColor = Color(0xFF111111),
                                 onClick = { showPresetManager = true },
-                                modifier = Modifier.testTag("open_eq_preset_manager")
+                                modifier = Modifier
+                                    .coachAnchor("coach_dsp_presets")
+                                    .testTag("open_eq_preset_manager")
                             ) {
                                 Column(
                                     modifier = Modifier.padding(14.dp),
@@ -549,6 +551,7 @@ fun DspAndToolsScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .coachAnchor("coach_dsp_lock_eq")
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(tokens.palette.surface2)
                                             .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
@@ -573,7 +576,8 @@ fun DspAndToolsScreen(
                             NeoBrutal3DCard(
                                 faceColor = tokens.palette.surface,
                                 extrudeColor = tokens.palette.cardHighlight,
-                                onClick = onOpenAudioInfo
+                                onClick = onOpenAudioInfo,
+                                modifier = Modifier.coachAnchor("coach_dsp_signal_chain")
                             ) {
                                 Column(
                                     modifier = Modifier.padding(12.dp),
@@ -642,13 +646,26 @@ fun DspAndToolsScreen(
                     "EFFECTS" -> {
                         item {
                             val speedCard: @Composable () -> Unit = {
-                                OrngCard(windowTitle = "SPEED & VIBE PRESETS") {
+                                OrngCard(
+                                    windowTitle = "SPEED & VIBE PRESETS",
+                                    modifier = Modifier.coachAnchor("coach_dsp_speed")
+                                ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text(
-                                            "Speed, Pitch & Vibe Presets",
-                                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                            color = tokens.palette.ink
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            InteractiveBounzyBuddy(
+                                                defaultMood = BounzyMood.SYNTH_KEYTAR,
+                                                size = 42.dp
+                                            )
+                                            Text(
+                                                "Speed, Pitch & Vibe Presets",
+                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                                color = tokens.palette.ink
+                                            )
+                                        }
                                         FlowRow(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -690,7 +707,10 @@ fun DspAndToolsScreen(
                             }
 
                             val spatialCard: @Composable () -> Unit = {
-                                OrngCard(windowTitle = "SPATIAL & REVERB") {
+                                OrngCard(
+                                    windowTitle = "SPATIAL & REVERB",
+                                    modifier = Modifier.coachAnchor("coach_dsp_karaoke")
+                                ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(Icons.Rounded.Mic, contentDescription = null, tint = tokens.palette.accent)
@@ -789,7 +809,10 @@ fun DspAndToolsScreen(
                                     animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
                                     label = "study_ring"
                                 )
-                                OrngCard(windowTitle = "STUDIO FOCUS DESK TIMER") {
+                                OrngCard(
+                                    windowTitle = "STUDIO FOCUS DESK TIMER",
+                                    modifier = Modifier.coachAnchor("coach_dsp_focus_timer")
+                                ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -802,7 +825,7 @@ fun DspAndToolsScreen(
                                                 modifier = Modifier.weight(1f)
                                             ) {
                                                 BounzeMascotCanvas(
-                                                    mood = if (playback.pomodoroRunning) BounzyMood.LISTENING_VIBE else BounzyMood.HAPPY_BOUNCE,
+                                                    mood = if (playback.pomodoroRunning) BounzyMood.BUBBLE_CHILL else BounzyMood.STAR_GAZER,
                                                     accentColor = if (playback.pomodoroRunning) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
                                                     secondaryColor = Color(0xFFFF9DE2),
                                                     modifier = Modifier.size(46.dp)
@@ -897,7 +920,7 @@ fun DspAndToolsScreen(
 
                                         // 4 Quick Focus Duration Presets
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth().coachAnchor("coach_dsp_focus_presets"),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             listOf(

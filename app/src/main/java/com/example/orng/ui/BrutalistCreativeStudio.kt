@@ -508,6 +508,10 @@ fun BrutalistCreativeStudioScreen(
                         ) {
                             Icon(Icons.Rounded.Close, contentDescription = "Close Studio", tint = Color(0xFFCCFF00))
                         }
+                        InteractiveBounzyBuddy(
+                            defaultMood = BounzyMood.PAINTING_STUDIO,
+                            size = 42.dp
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "CREATIVE EXPORT LAB",
@@ -539,6 +543,7 @@ fun BrutalistCreativeStudioScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .coachAnchor("coach_creative_templates")
                         .background(tokens.palette.surface)
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)

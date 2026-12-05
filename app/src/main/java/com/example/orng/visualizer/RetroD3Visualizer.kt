@@ -57,7 +57,9 @@ private val d3VisualizerModes = listOf(
     "RADIAL" to "SUNBURST",
     "RADAR" to "RADAR",
     "MIRROR" to "MIRROR",
-    "MATRIX" to "MATRIX"
+    "MATRIX" to "MATRIX",
+    "WOOFER" to "WOOFER",
+    "BOLT" to "ZINE BOLT"
 )
 
 /**
@@ -364,17 +366,77 @@ fun RetroD3VisualizerStage(
                         val bw = step * 0.72f
                         val cy = size.height * 0.5f
                         val halfMax = (size.height * 0.42f) - 6f
-                        drawLine(ink, Offset(pad, cy), Offset(size.width - pad, cy), strokeWidth = 3f)
+                        drawLine(ink, Offset(pad, cy), Offset(size.width - pad, cy), strokeWidth = 3.5f)
                         bins.forEachIndexed { i, d ->
                             val x = pad + i * step + (step - bw) / 2f
                             val hh = (d * halfMax).coerceAtLeast(5f)
                             val col = palette[i % palette.size]
-                            // Upper reflection
+                            // Upper reflection with hard drop shadow
+                            drawRoundRect(ink, Offset(x + 2.5f, cy - hh + 2.5f), Size(bw, hh), CornerRadius(3f, 3f))
                             drawRoundRect(col, Offset(x, cy - hh), Size(bw, hh), CornerRadius(3f, 3f))
-                            drawRoundRect(ink, Offset(x, cy - hh), Size(bw, hh), CornerRadius(3f, 3f), style = Stroke(2f))
+                            drawRoundRect(ink, Offset(x, cy - hh), Size(bw, hh), CornerRadius(3f, 3f), style = Stroke(2.2f))
                             // Lower reflection
-                            drawRoundRect(col.copy(alpha = 0.65f), Offset(x, cy + 2f), Size(bw, hh * 0.82f), CornerRadius(3f, 3f))
-                            drawRoundRect(ink, Offset(x, cy + 2f), Size(bw, hh * 0.82f), CornerRadius(3f, 3f), style = Stroke(1.8f))
+                            drawRoundRect(col.copy(alpha = 0.72f), Offset(x, cy + 3f), Size(bw, hh * 0.82f), CornerRadius(3f, 3f))
+                            drawRoundRect(ink, Offset(x, cy + 3f), Size(bw, hh * 0.82f), CornerRadius(3f, 3f), style = Stroke(2f))
+                        }
+                    }
+
+                    "WOOFER" -> {
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val bass = bins.take(5).average().toFloat()
+                        val outerR = size.minDimension * (0.34f + bass * 0.08f)
+                        if (shockwaveRadius > 0f) {
+                            drawCircle(
+                                color = Color(0xFFFF3B5C).copy(alpha = (1f - shockwaveRadius).coerceIn(0f, 0.8f)),
+                                radius = outerR + shockwaveRadius * (size.minDimension * 0.24f),
+                                center = Offset(cx, cy),
+                                style = Stroke(width = 4f)
+                            )
+                        }
+                        drawCircle(ink, outerR, Offset(cx + 6f, cy + 6f))
+                        drawCircle(palette[0], outerR, Offset(cx, cy))
+                        drawCircle(ink, outerR, Offset(cx, cy), style = Stroke(4.2f))
+                        drawCircle(Color(0xFF1A1D2B), outerR * 0.74f, Offset(cx, cy))
+                        drawCircle(ink, outerR * 0.74f, Offset(cx, cy), style = Stroke(3.2f))
+                        for (ring in 1..3) {
+                            drawCircle(palette[ring % palette.size], outerR * (0.64f - ring * 0.13f), Offset(cx, cy), style = Stroke(2.6f))
+                        }
+                        val capR = outerR * (0.28f + bass * 0.09f)
+                        drawCircle(ink, capR, Offset(cx + 3f, cy + 3f))
+                        drawCircle(palette[2], capR, Offset(cx, cy))
+                        drawCircle(ink, capR, Offset(cx, cy), style = Stroke(3.2f))
+                        drawCircle(Color.White, capR * 0.24f, Offset(cx - capR * 0.28f, cy - capR * 0.28f))
+                    }
+
+                    "BOLT" -> {
+                        val availW = size.width - pad * 2f
+                        val cy = size.height * 0.5f
+                        val shadowPath = Path()
+                        val mainPath = Path()
+                        val pts = bins.mapIndexed { i, d ->
+                            val x = pad + (i / (bins.size - 1f)) * availW
+                            val sign = if (i % 2 == 0) -1f else 1f
+                            val y = cy + sign * (12f + d * size.height * 0.36f)
+                            Offset(x, y)
+                        }
+                        pts.forEachIndexed { i, p ->
+                            if (i == 0) {
+                                shadowPath.moveTo(p.x + 5f, p.y + 5f)
+                                mainPath.moveTo(p.x, p.y)
+                            } else {
+                                shadowPath.lineTo(p.x + 5f, p.y + 5f)
+                                mainPath.lineTo(p.x, p.y)
+                            }
+                        }
+                        drawPath(shadowPath, ink, style = Stroke(width = 11f, cap = StrokeCap.Round))
+                        drawPath(mainPath, ink, style = Stroke(width = 11f, cap = StrokeCap.Round))
+                        drawPath(mainPath, Color(0xFFCCFF00), style = Stroke(width = 6f, cap = StrokeCap.Round))
+                        pts.forEachIndexed { i, p ->
+                            val r = 5.5f + bins[i] * 6f
+                            drawCircle(ink, r, Offset(p.x + 2.5f, p.y + 2.5f))
+                            drawCircle(palette[i % palette.size], r, p)
+                            drawCircle(ink, r, p, style = Stroke(2.2f))
                         }
                     }
 
@@ -415,16 +477,16 @@ fun RetroD3VisualizerStage(
                 }
             }
 
-            // Compact 2-Row Mode Selector (Zero Horizontal Scroll)
+            // Compact 2-Row Neo-Brutal Mode Selector (4x2 Grid, Hard Drop Shadow, Zero Horizontal Scroll)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(tokens.palette.surface)
-                    .border(1.5.dp, tokens.palette.borderColor)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .border(2.dp, tokens.palette.borderColor)
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                d3VisualizerModes.chunked(3).forEach { rowModes ->
+                d3VisualizerModes.chunked(4).forEach { rowModes ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -435,25 +497,41 @@ fun RetroD3VisualizerStage(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (sel) Color(0xFFCCFF00) else tokens.palette.surface2)
-                                    .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(8.dp))
-                                    .bouncyClick { visMode = id }
-                                    .padding(vertical = 6.dp)
-                                    .testTag("retro_d3_mode_${id.lowercase(Locale.US)}"),
-                                contentAlignment = Alignment.Center
+                                    .padding(end = if (sel) 2.dp else 0.dp, bottom = if (sel) 2.dp else 0.dp)
                             ) {
-                                Text(
-                                    text = lbl,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 9.sp
-                                    ),
-                                    color = if (sel) Color(0xFF111111) else tokens.palette.ink,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                if (sel) {
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .offset(x = 2.dp, y = 2.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(tokens.palette.ink)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (sel) Color(0xFFCCFF00) else tokens.palette.surface2)
+                                        .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                                        .bouncyClick { visMode = id }
+                                        .padding(vertical = 6.dp)
+                                        .testTag("retro_d3_mode_${id.lowercase(Locale.US)}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = lbl,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 8.5.sp
+                                        ),
+                                        color = if (sel) Color(0xFF111111) else tokens.palette.ink,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }

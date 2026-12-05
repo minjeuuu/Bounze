@@ -507,15 +507,11 @@ private fun WalkthroughWelcomeStep() {
 
             Box(
                 modifier = Modifier
-                    .size(164.dp)
                     .graphicsLayer {
                         translationY = bob
                         scaleX = tapScale
                         scaleY = tapScale
-                    }
-                    .clip(CircleShape)
-                    .background(Color(0xFFFFFBF0))
-                    .border(3.5.dp, Color(0xFFCCFF00), CircleShape),
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 val wtMoods = remember {
@@ -534,8 +530,8 @@ private fun WalkthroughWelcomeStep() {
                     mood = wtMoods[tapCount % wtMoods.size],
                     accentColor = Color(0xFFCCFF00),
                     secondaryColor = Color(0xFFFF9DE2),
-                    forceLightRim = false,
-                    modifier = Modifier.size(144.dp)
+                    forceLightRim = true,
+                    modifier = Modifier.size(160.dp)
                 )
             }
 

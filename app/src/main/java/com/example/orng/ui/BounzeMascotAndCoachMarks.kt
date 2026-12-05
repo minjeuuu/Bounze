@@ -120,7 +120,17 @@ enum class BounzyMood(val label: String) {
     HEART_EYES_LOVE("IN LOVE!"),
     DISCO_FEVER("DISCO!"),
     RAINY_LOFI("LO-FI RAIN"),
-    CROWN_CHAMPION("CHAMPION!")
+    CROWN_CHAMPION("CHAMPION!"),
+    SYNTH_KEYTAR("SYNTH JAM!"),
+    CASSETTE_BOOGIE("TAPE JAM"),
+    MOONWALK_SLIDE("MOONWALK!"),
+    DRUMMER_BEAT("DRUM SOLO!"),
+    RADIO_TUNER("ON AIR!"),
+    STAR_GAZER("STAR GAZE"),
+    FIRE_FLAME_HYPE("ON FIRE!"),
+    BUBBLE_CHILL("BUBBLY!"),
+    CAST_BEAM("CASTING!"),
+    VINYL_CRATE("DIGGIN'!")
 }
 
 /**
@@ -153,12 +163,17 @@ object BounzyMusicReactor {
         return when {
             sadKeywords.containsMatchIn(meta) || (bpm in 45..76 && energy < 0.34f) -> BounzyMood.SAD_CRYING
             rainLofiKeywords.containsMatchIn(meta) -> BounzyMood.RAINY_LOFI
-            rockKeywords.containsMatchIn(meta) -> if (energy >= 0.62f) BounzyMood.GUITAR_SHRED else BounzyMood.ROCK_HYPE
-            discoKeywords.containsMatchIn(meta) -> BounzyMood.DISCO_FEVER
+            rockKeywords.containsMatchIn(meta) -> when {
+                energy >= 0.72f -> BounzyMood.FIRE_FLAME_HYPE
+                energy >= 0.58f -> BounzyMood.GUITAR_SHRED
+                else -> BounzyMood.DRUMMER_BEAT
+            }
+            discoKeywords.containsMatchIn(meta) -> if (energy >= 0.55f) BounzyMood.SYNTH_KEYTAR else BounzyMood.DISCO_FEVER
             loveKeywords.containsMatchIn(meta) && track.isFavorite -> BounzyMood.HEART_EYES_LOVE
-            bpm >= 145 || (bass >= 0.72f && energy >= 0.66f) -> BounzyMood.ROCK_HYPE
-            danceKeywords.containsMatchIn(meta) || bpm in 112..144 || telemetry.beatPulse >= 0.52f -> BounzyMood.DANCING_GROOVE
-            chillKeywords.containsMatchIn(meta) -> BounzyMood.FLOATING_ZEN
+            bpm >= 145 || (bass >= 0.72f && energy >= 0.66f) -> BounzyMood.FIRE_FLAME_HYPE
+            danceKeywords.containsMatchIn(meta) || bpm in 112..144 || telemetry.beatPulse >= 0.52f ->
+                if (bpm in 116..126) BounzyMood.MOONWALK_SLIDE else BounzyMood.DANCING_GROOVE
+            chillKeywords.containsMatchIn(meta) -> if (energy < 0.30f) BounzyMood.STAR_GAZER else BounzyMood.BUBBLE_CHILL
             track.playCount >= 25 -> BounzyMood.CROWN_CHAMPION
             else -> if (energy >= 0.48f) BounzyMood.DANCING_GROOVE else BounzyMood.LISTENING_VIBE
         }
@@ -188,13 +203,13 @@ fun BounzeMascotCanvas(
                 durationMillis = when (mood) {
                     BounzyMood.RUNNING -> 460
                     BounzyMood.ANGRY_STOMP -> 320
-                    BounzyMood.ROCK_HYPE -> 340
-                    BounzyMood.EXCITED_JUMP -> 520
-                    BounzyMood.DANCING_GROOVE -> 620
-                    BounzyMood.LOADING_SPIN -> 720
+                    BounzyMood.ROCK_HYPE, BounzyMood.FIRE_FLAME_HYPE, BounzyMood.DRUMMER_BEAT -> 340
+                    BounzyMood.EXCITED_JUMP, BounzyMood.SYNTH_KEYTAR -> 520
+                    BounzyMood.DANCING_GROOVE, BounzyMood.MOONWALK_SLIDE, BounzyMood.CASSETTE_BOOGIE -> 620
+                    BounzyMood.LOADING_SPIN, BounzyMood.RADIO_TUNER, BounzyMood.CAST_BEAM -> 720
                     BounzyMood.CELEBRATE -> 580
-                    BounzyMood.SAD_CRYING -> 1950
-                    BounzyMood.SLEEPY_ZZZ -> 2200
+                    BounzyMood.SAD_CRYING, BounzyMood.STAR_GAZER -> 1950
+                    BounzyMood.SLEEPY_ZZZ, BounzyMood.BUBBLE_CHILL -> 2200
                     else -> 1080
                 },
                 easing = LinearEasing
@@ -252,8 +267,9 @@ fun BounzeMascotCanvas(
         val lift = -abs(rawWave) * bounceAmp
         val shakeX = when (mood) {
             BounzyMood.ANGRY_STOMP -> rawWave * unit * 0.045f
-            BounzyMood.ROCK_HYPE -> rawWave * unit * 0.055f
-            BounzyMood.DANCING_GROOVE -> rawCos * unit * 0.06f
+            BounzyMood.ROCK_HYPE, BounzyMood.FIRE_FLAME_HYPE -> rawWave * unit * 0.055f
+            BounzyMood.DANCING_GROOVE, BounzyMood.SYNTH_KEYTAR -> rawCos * unit * 0.06f
+            BounzyMood.MOONWALK_SLIDE -> rawCos * unit * 0.11f
             else -> 0f
         }
         val squashX = 1f + rawWave * when (mood) {
@@ -338,13 +354,15 @@ fun BounzeMascotCanvas(
         val bodyCorner = CornerRadius(unit * 0.17f, unit * 0.17f)
         val rawBodyColor = when (mood) {
             BounzyMood.ANGRY_STOMP -> Color(0xFFFF6B57)
-            BounzyMood.ROCK_HYPE -> Color(0xFFFF8C42)
-            BounzyMood.SAD_CRYING -> Color(0xFF7CD4FF)
-            BounzyMood.SLEEPY_ZZZ, BounzyMood.FLOATING_ZEN -> Color(0xFFC7B8FF)
-            BounzyMood.DJ_SCRATCH, BounzyMood.SEARCH_DETECTIVE -> Color(0xFF7CD4FF)
-            BounzyMood.SINGING_KARAOKE -> Color(0xFFFF9DE2)
-            BounzyMood.READING_BOOK -> Color(0xFFFFD84D)
-            BounzyMood.PAINTING_STUDIO -> Color(0xFF8CFF9B)
+            BounzyMood.ROCK_HYPE, BounzyMood.FIRE_FLAME_HYPE -> Color(0xFFFF8C42)
+            BounzyMood.SAD_CRYING, BounzyMood.BUBBLE_CHILL -> Color(0xFF7CD4FF)
+            BounzyMood.SLEEPY_ZZZ, BounzyMood.FLOATING_ZEN, BounzyMood.STAR_GAZER -> Color(0xFFC7B8FF)
+            BounzyMood.DJ_SCRATCH, BounzyMood.SEARCH_DETECTIVE, BounzyMood.CAST_BEAM -> Color(0xFF7CD4FF)
+            BounzyMood.SINGING_KARAOKE, BounzyMood.SYNTH_KEYTAR -> Color(0xFFFF9DE2)
+            BounzyMood.READING_BOOK, BounzyMood.CASSETTE_BOOGIE, BounzyMood.VINYL_CRATE -> Color(0xFFFFD84D)
+            BounzyMood.PAINTING_STUDIO, BounzyMood.RADIO_TUNER -> Color(0xFF8CFF9B)
+            BounzyMood.DRUMMER_BEAT -> Color(0xFFFF5C8A)
+            BounzyMood.MOONWALK_SLIDE -> Color(0xFFCCFF00)
             else -> accentColor
         }
         // Never allow a dark/black accentColor to vanish Bounzy's body in dark mode!
@@ -366,7 +384,8 @@ fun BounzeMascotCanvas(
                     drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.13f, armY + rawWave * unit * 0.12f))
                     drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.13f, armY - rawWave * unit * 0.12f))
                 }
-                BounzyMood.DANCING_GROOVE, BounzyMood.CELEBRATE, BounzyMood.EXCITED_JUMP, BounzyMood.ROCK_HYPE -> {
+                BounzyMood.DANCING_GROOVE, BounzyMood.CELEBRATE, BounzyMood.EXCITED_JUMP, BounzyMood.ROCK_HYPE,
+                BounzyMood.FIRE_FLAME_HYPE, BounzyMood.DRUMMER_BEAT, BounzyMood.MOONWALK_SLIDE -> {
                     val leftUp = -unit * 0.16f + rawWave * unit * 0.09f
                     val rightUp = -unit * 0.16f - rawWave * unit * 0.09f
                     drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.15f, armY + leftUp))
@@ -755,6 +774,115 @@ fun BounzeMascotCanvas(
                 drawCircle(Color(0xFFCCFF00), radius = unit * 0.048f, center = Offset(starX, starY))
                 drawCircle(ink, radius = unit * 0.048f, center = Offset(starX, starY), style = Stroke(strokeW * 0.5f))
             }
+            BounzyMood.SYNTH_KEYTAR -> {
+                // Diagonal neon synth keytar across Bounzy's torso with piano keys!
+                val kx = cx - unit * 0.24f
+                val ky = cy + unit * 0.12f
+                drawRoundRect(Color(0xFFFF4D9E), Offset(kx, ky), Size(unit * 0.48f, unit * 0.13f), CornerRadius(4f, 4f))
+                drawRoundRect(ink, Offset(kx, ky), Size(unit * 0.48f, unit * 0.13f), CornerRadius(4f, 4f), style = Stroke(strokeW * 0.65f))
+                for (k in 0..4) {
+                    val xk = kx + unit * 0.05f + k * unit * 0.08f
+                    drawRect(Color.White, Offset(xk, ky + unit * 0.03f), Size(unit * 0.055f, unit * 0.08f))
+                    drawRect(ink, Offset(xk, ky + unit * 0.03f), Size(unit * 0.055f, unit * 0.08f), style = Stroke(1.4f))
+                }
+            }
+            BounzyMood.CASSETTE_BOOGIE -> {
+                // Mini bouncing retro cassette tape floating next to Bounzy!
+                val tx = cx + unit * 0.28f
+                val ty = cy - unit * 0.24f + rawWave * unit * 0.04f
+                drawRoundRect(Color(0xFFCCFF00), Offset(tx, ty), Size(unit * 0.20f, unit * 0.13f), CornerRadius(4f, 4f))
+                drawRoundRect(ink, Offset(tx, ty), Size(unit * 0.20f, unit * 0.13f), CornerRadius(4f, 4f), style = Stroke(strokeW * 0.55f))
+                drawCircle(ink, unit * 0.025f, Offset(tx + unit * 0.06f, ty + unit * 0.065f))
+                drawCircle(ink, unit * 0.025f, Offset(tx + unit * 0.14f, ty + unit * 0.065f))
+            }
+            BounzyMood.MOONWALK_SLIDE -> {
+                // Sparkling moonwalk slide stars at feet!
+                for (s in 0..2) {
+                    val sx = cx - unit * 0.26f + s * unit * 0.12f - rawCos * unit * 0.05f
+                    val sy = h * 0.84f - (s % 2) * unit * 0.04f
+                    drawCircle(Color(0xFFFFD84D), unit * 0.032f, Offset(sx, sy))
+                    drawCircle(ink, unit * 0.032f, Offset(sx, sy), style = Stroke(1.4f))
+                }
+            }
+            BounzyMood.DRUMMER_BEAT -> {
+                // Twin bouncing drumsticks with comic snare sparks!
+                val stickL = Offset(cx - unit * 0.36f, cy - unit * 0.16f + rawWave * unit * 0.09f)
+                val stickR = Offset(cx + unit * 0.36f, cy - unit * 0.16f - rawWave * unit * 0.09f)
+                drawLine(Color(0xFFFFD84D), Offset(cx - unit * 0.20f, cy + unit * 0.04f), stickL, strokeW * 0.72f, StrokeCap.Round)
+                drawLine(Color(0xFFFFD84D), Offset(cx + unit * 0.20f, cy + unit * 0.04f), stickR, strokeW * 0.72f, StrokeCap.Round)
+                drawCircle(Color(0xFFCCFF00), unit * 0.04f, stickL)
+                drawCircle(Color(0xFFFF4D9E), unit * 0.04f, stickR)
+            }
+            BounzyMood.RADIO_TUNER -> {
+                // Pulsing FM broadcast arcs above headphones!
+                for (arcIdx in 1..2) {
+                    val r = unit * (0.20f + arcIdx * 0.10f + abs(rawWave) * 0.04f)
+                    drawArc(
+                        color = if (arcIdx == 1) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
+                        startAngle = 220f,
+                        sweepAngle = 100f,
+                        useCenter = false,
+                        topLeft = Offset(cx - r, bodyTop - r * 0.9f),
+                        size = Size(r * 2f, r * 2f),
+                        style = Stroke(width = strokeW * 0.65f, cap = StrokeCap.Round)
+                    )
+                }
+            }
+            BounzyMood.STAR_GAZER -> {
+                // Orbiting golden dreamy stars overhead!
+                for (i in 0..2) {
+                    val ang = (spinDeg * PI.toFloat() / 180f) + i * 2.09f
+                    val sx = cx + cos(ang) * unit * 0.36f
+                    val sy = bodyTop - unit * 0.08f + sin(ang) * unit * 0.09f
+                    drawCircle(Color(0xFFFFD84D), unit * 0.042f, Offset(sx, sy))
+                    drawCircle(ink, unit * 0.042f, Offset(sx, sy), style = Stroke(1.5f))
+                }
+            }
+            BounzyMood.FIRE_FLAME_HYPE -> {
+                // Blazing cartoon hype sparks shooting upward!
+                for (f in 0..2) {
+                    val fx = cx - unit * 0.26f + f * unit * 0.26f
+                    val fy = bodyTop - unit * 0.10f - abs(sin(bouncePhase + f)) * unit * 0.12f
+                    drawCircle(Color(0xFFFF3B5C), unit * 0.055f, Offset(fx, fy))
+                    drawCircle(Color(0xFFFFD84D), unit * 0.030f, Offset(fx, fy + unit * 0.01f))
+                }
+            }
+            BounzyMood.BUBBLE_CHILL -> {
+                // Rising cartoon iridescent soap bubbles!
+                for (b in 0..2) {
+                    val bx = cx + (b - 1) * unit * 0.24f + sin(bouncePhase + b) * unit * 0.04f
+                    val by = cy - unit * 0.22f - ((bouncePhase / (2f * PI.toFloat()) + b * 0.33f) % 1f) * unit * 0.24f
+                    val br = unit * (0.045f + (b % 2) * 0.02f)
+                    drawCircle(Color(0x887CD4FF), br, Offset(bx, by))
+                    drawCircle(ink, br, Offset(bx, by), style = Stroke(1.6f))
+                    drawCircle(Color.White, br * 0.3f, Offset(bx - br * 0.3f, by - br * 0.3f))
+                }
+            }
+            BounzyMood.CAST_BEAM -> {
+                // Wireless TV cast signal rings radiating to top-right!
+                val ox = cx + unit * 0.24f
+                val oy = bodyTop - unit * 0.04f
+                for (k in 1..3) {
+                    val rr = unit * (0.06f * k + abs(rawWave) * 0.03f)
+                    drawArc(
+                        color = Color(0xFFCCFF00),
+                        startAngle = 270f,
+                        sweepAngle = 90f,
+                        useCenter = false,
+                        topLeft = Offset(ox - rr, oy - rr),
+                        size = Size(rr * 2f, rr * 2f),
+                        style = Stroke(strokeW * 0.6f, cap = StrokeCap.Round)
+                    )
+                }
+            }
+            BounzyMood.VINYL_CRATE -> {
+                // Mini crate of colorful vinyl sleeves held below!
+                val cw = unit * 0.36f
+                val ch = unit * 0.16f
+                drawRoundRect(Color(0xFFFF9DE2), Offset(cx - cw * 0.42f, cy + unit * 0.09f), Size(cw * 0.84f, ch * 0.7f), CornerRadius(3f, 3f))
+                drawRoundRect(Color(0xFFFFD84D), Offset(cx - cw * 0.5f, cy + unit * 0.14f), Size(cw, ch), CornerRadius(4f, 4f))
+                drawRoundRect(ink, Offset(cx - cw * 0.5f, cy + unit * 0.14f), Size(cw, ch), CornerRadius(4f, 4f), style = Stroke(strokeW * 0.65f))
+            }
             else -> Unit
         }
     }
@@ -796,6 +924,16 @@ fun InteractiveBounzyBuddy(
             BounzyMood.RAINY_LOFI,
             BounzyMood.CONDUCTOR_MAESTRO,
             BounzyMood.VINYL_SPIN_HUG,
+            BounzyMood.SYNTH_KEYTAR,
+            BounzyMood.CASSETTE_BOOGIE,
+            BounzyMood.MOONWALK_SLIDE,
+            BounzyMood.DRUMMER_BEAT,
+            BounzyMood.RADIO_TUNER,
+            BounzyMood.STAR_GAZER,
+            BounzyMood.FIRE_FLAME_HYPE,
+            BounzyMood.BUBBLE_CHILL,
+            BounzyMood.CAST_BEAM,
+            BounzyMood.VINYL_CRATE,
             BounzyMood.EXCITED_JUMP,
             BounzyMood.SAD_CRYING,
             BounzyMood.SLEEPY_ZZZ
@@ -1104,7 +1242,7 @@ data class BounzeCoachStep(
 )
 
 object BounzeCoachMarkStore {
-    private const val PREF_NAME = "bounze_coach_marks_v3"
+    private const val PREF_NAME = "bounze_coach_marks_v4"
     val globalResetCounter = mutableIntStateOf(0)
 
     fun hasSeen(context: Context, screenId: String): Boolean =
@@ -1129,15 +1267,39 @@ object BounzeCoachMarkStore {
     val librarySteps = listOf(
         BounzeCoachStep(
             title = "Albums, Folders & Artist Photos",
-            description = "Browse Songs, Albums, Artists, CD Rack & Folders! Folder covers power Albums while every song keeps its own embedded art.",
+            description = "Browse Songs, Albums, Artists, 3D Bookshelf & Folders! Tap Bounzy anytime for 38 cartoon animations!",
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "LIBRARY",
             anchorId = "coach_library_top",
             mascotMood = BounzyMood.HAPPY_BOUNCE
         ),
         BounzeCoachStep(
+            title = "Quick Mix & Creative Export Studio",
+            description = "Tap the sparkle icon to jump straight into Instant Mixes, Receipts, Photocards & Print Posters!",
+            arrowDirection = CoachArrowDirection.UP_RIGHT,
+            badge = "STUDIO",
+            anchorId = "coach_library_studio_btn",
+            mascotMood = BounzyMood.PAINTING_STUDIO
+        ),
+        BounzeCoachStep(
+            title = "Instant Light / Dark Theme Flip",
+            description = "Toggle between high-contrast Neo-Brutal Light and Dark palettes in 1 tap!",
+            arrowDirection = CoachArrowDirection.UP_RIGHT,
+            badge = "THEME",
+            anchorId = "coach_library_dark_btn",
+            mascotMood = BounzyMood.STAR_GAZER
+        ),
+        BounzeCoachStep(
+            title = "Library Layout, Sort & Scan Options",
+            description = "Open Library Options to change Grid/List/Shelf density, sort order, or trigger a full device audio scan!",
+            arrowDirection = CoachArrowDirection.UP_RIGHT,
+            badge = "OPTIONS",
+            anchorId = "coach_library_options_btn",
+            mascotMood = BounzyMood.VINYL_CRATE
+        ),
+        BounzeCoachStep(
             title = "Tap Mini Player to Open Stage",
-            description = "Tap the Now Playing bar below for Spinning Vinyl, Dual DJ Decks, Live Syllable-Synced Lyrics, and Studio FX!",
+            description = "Tap the Now Playing bar below for Spinning Vinyl, Dual DJ Decks, Live Syllable-Synced Lyrics & Visualizers!",
             arrowDirection = CoachArrowDirection.DOWN_CENTER,
             badge = "NOW PLAYING",
             anchorId = "coach_mini_player",
@@ -1166,20 +1328,76 @@ object BounzeCoachMarkStore {
 
     val dspSteps = listOf(
         BounzeCoachStep(
-            title = "10-Band Studio EQ & Karaoke",
-            description = "Switch between EQ, Tone, Reverb, Spatial 8D, and Study Focus Timer up top with zero audio clicks.",
+            title = "EQ, Effects & Study Focus Tabs",
+            description = "Switch between 10-Band EQ, Speed/Karaoke/Spatial FX, and the Studio Focus Timer up top with zero audio clicks.",
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "RACK TABS",
             anchorId = "coach_dsp_tabs",
-            mascotMood = BounzyMood.LISTENING_VIBE
+            mascotMood = BounzyMood.SYNTH_KEYTAR
+        ),
+        BounzeCoachStep(
+            title = "Pro EQ Preset Manager",
+            description = "Tap this card to browse 30+ headphone-tuned EQ curves or save your own custom presets!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "PRESETS",
+            anchorId = "coach_dsp_presets",
+            mascotMood = BounzyMood.DRUMMER_BEAT
         ),
         BounzeCoachStep(
             title = "True 360° Rotary Bass & Treble Knobs",
             description = "Spin your finger circularly anywhere on the knob for razor-accurate Bass & Treble shaping! Double-tap any knob to reset.",
             arrowDirection = CoachArrowDirection.UP_CENTER,
-            badge = "DSP STUDIO",
+            badge = "TONE KNOBS",
             anchorId = "coach_dsp_knobs",
             mascotMood = BounzyMood.DJ_SCRATCH
+        ),
+        BounzeCoachStep(
+            title = "Per-Song EQ Memory Lock",
+            description = "Lock your current EQ + Tone curve to this exact song so BOUNZE! recalls it automatically next play!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "AUTO LOCK",
+            anchorId = "coach_dsp_lock_eq",
+            mascotMood = BounzyMood.CASSETTE_BOOGIE
+        ),
+        BounzeCoachStep(
+            title = "Hi-Res Audio Signal Chain",
+            description = "Inspect live sample rate, bit depth, output route & jump straight into Audio Engine tuning!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "SIGNAL PATH",
+            anchorId = "coach_dsp_signal_chain",
+            mascotMood = BounzyMood.RADIO_TUNER
+        ),
+        BounzeCoachStep(
+            title = "Speed, Nightcore & Slowed+Reverb",
+            description = "Apply 1-tap Vibe presets or dial custom playback speed, pitch lock, gapless & crossfade transitions!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "SPEED FX",
+            anchorId = "coach_dsp_speed",
+            mascotMood = BounzyMood.MOONWALK_SLIDE
+        ),
+        BounzeCoachStep(
+            title = "Studio Karaoke, 8D Pan & Reverb",
+            description = "Dial the 3-band pan-steered Karaoke Vocal Remover, Stereo Widener, 8D Auto-Panner & Concert Reverb!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "KARAOKE + 8D",
+            anchorId = "coach_dsp_karaoke",
+            mascotMood = BounzyMood.SINGING_KARAOKE
+        ),
+        BounzeCoachStep(
+            title = "Studio Focus Desk Timer",
+            description = "Run Pomodoro deep-focus sessions paired with your music & ambient rain/cafe soundscapes!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "FOCUS TIMER",
+            anchorId = "coach_dsp_focus_timer",
+            mascotMood = BounzyMood.STAR_GAZER
+        ),
+        BounzeCoachStep(
+            title = "Quick Focus Sprint Presets",
+            description = "Pick 15m Sprint, 25m Classic, 50m Deep, or 90m Flow — Bounzy tracks your daily streak!",
+            arrowDirection = CoachArrowDirection.DOWN_CENTER,
+            badge = "DURATIONS",
+            anchorId = "coach_dsp_focus_presets",
+            mascotMood = BounzyMood.BUBBLE_CHILL
         )
     )
 
@@ -1205,30 +1423,94 @@ object BounzeCoachMarkStore {
     val exploreSteps = listOf(
         BounzeCoachStep(
             title = "BOUNZE! Replay, Radio & Live TV",
-            description = "Explore your 100% real BOUNZE! Replay collector pack, World Radio, Live TV, Song Detector & Music Arcade!",
+            description = "Explore your real BOUNZE! Replay collector pack, World Radio, Live TV, YouTube Music Hub, Song Detector & Arcade!",
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "STUDIO HUB",
             anchorId = "coach_explore_header",
             mascotMood = BounzyMood.CELEBRATE
+        ),
+        BounzeCoachStep(
+            title = "Quick Jump & Instant Search",
+            description = "Jump directly to any song, album, artist, lyric, or setting from anywhere in Studio Hub!",
+            arrowDirection = CoachArrowDirection.UP_RIGHT,
+            badge = "QUICK JUMP",
+            anchorId = "coach_explore_quickjump",
+            mascotMood = BounzyMood.SEARCH_DETECTIVE
+        ),
+        BounzeCoachStep(
+            title = "All 14 Studio Settings Categories",
+            description = "Customize audio engines, gestures, headset buttons, full-face mascot app icons, and app-wide visualizers!",
+            arrowDirection = CoachArrowDirection.UP_RIGHT,
+            badge = "SETTINGS",
+            anchorId = "coach_explore_settings",
+            mascotMood = BounzyMood.WINK_GUIDE
+        ),
+        BounzeCoachStep(
+            title = "Cloud Sync & Listening Library Status",
+            description = "Tap here to sign in and sync your playlists, liked tracks & lyrics stats seamlessly!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "ACCOUNT",
+            anchorId = "coach_explore_account",
+            mascotMood = BounzyMood.STAR_GAZER
+        ),
+        BounzeCoachStep(
+            title = "Creative Export Print Studio",
+            description = "Turn your listening into ultra-HD Receipts, Photocards, Obi Strips, Zine Posters & real scannable Barcodes!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "PRINT LAB",
+            anchorId = "coach_explore_creative_banner",
+            mascotMood = BounzyMood.PAINTING_STUDIO
+        ),
+        BounzeCoachStep(
+            title = "1-Tap Shortcuts to Every Tool",
+            description = "Jump straight into Live TV, World Radio, Video & Stream, Audio Info, Queue, Gestures & Lyrics Sources!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "SHORTCUTS",
+            anchorId = "coach_explore_quickpills",
+            mascotMood = BounzyMood.MOONWALK_SLIDE
         )
     )
 
     val playerSteps = listOf(
         BounzeCoachStep(
-            title = "Quick Tools: Detector, Visualizer & Output",
-            description = "Tap this menu for Song Detector Radar, Full-Screen Visualizer, Audio Output Switcher, Export Lab & Track Options!",
+            title = "Minimize Player or Go Back",
+            description = "Tap or swipe down anywhere on the top bar to collapse smoothly back to the Mini Player!",
+            arrowDirection = CoachArrowDirection.UP_LEFT,
+            badge = "BACK",
+            anchorId = "coach_player_collapse",
+            mascotMood = BounzyMood.WAVE_GREETING
+        ),
+        BounzeCoachStep(
+            title = "Quick Tools: Detector, Visualizer, TV Cast & Output",
+            description = "Tap this menu for Song Detector Radar, 60fps Neo-Brutal Visualizer, Smart TV Cast, Output Switcher & A-B Loop!",
             arrowDirection = CoachArrowDirection.UP_RIGHT,
             badge = "TOOLS",
             anchorId = "coach_player_tools",
-            mascotMood = BounzyMood.EXCITED_JUMP
+            mascotMood = BounzyMood.CAST_BEAM
         ),
         BounzeCoachStep(
-            title = "Interactive Stage Styles & Visualizers",
-            description = "Tap this Stage pill to swap between Spinning Vinyl (stops right where paused!), Dual DJ Deck, Bauhaus Grid, Riso Halftone & Visualizers!",
+            title = "Switch Official Audio <-> Official Music Video",
+            description = "Tap the Video icon to switch smoothly to the Official Music Video with persistent lyrics & PiP support!",
+            arrowDirection = CoachArrowDirection.UP_RIGHT,
+            badge = "VIDEO",
+            anchorId = "coach_player_video_btn",
+            mascotMood = BounzyMood.FIRE_FLAME_HYPE
+        ),
+        BounzeCoachStep(
+            title = "20+ Interactive Stage Styles & Visualizers",
+            description = "Tap this Stage pill to swap between Spinning Vinyl, Dual DJ Deck, Boombox, Cassette, Retro D3 & Neo-Brutal Visualizers!",
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "STAGE",
             anchorId = "coach_player_stage_pill",
             mascotMood = BounzyMood.DJ_SCRATCH
+        ),
+        BounzeCoachStep(
+            title = "Quick Light / Dark Stage Toggle",
+            description = "Flip the Now Playing stage between crisp Light and obsidian Dark themes instantaneously!",
+            arrowDirection = CoachArrowDirection.UP_RIGHT,
+            badge = "THEME",
+            anchorId = "coach_player_dark_toggle",
+            mascotMood = BounzyMood.STAR_GAZER
         ),
         BounzeCoachStep(
             title = "Audio-Structure Waveform Seekbar",
@@ -1237,6 +1519,46 @@ object BounzeCoachMarkStore {
             badge = "SEEKBAR",
             anchorId = "coach_player_seekbar",
             mascotMood = BounzyMood.DANCING_GROOVE
+        ),
+        BounzeCoachStep(
+            title = "Smart Shuffle & Autoplay",
+            description = "Shuffle your queue — and when Repeat One is off, BOUNZE! keeps streaming fresh related Official Audio nonstop!",
+            arrowDirection = CoachArrowDirection.DOWN_LEFT,
+            badge = "SHUFFLE",
+            anchorId = "coach_player_shuffle",
+            mascotMood = BounzyMood.MOONWALK_SLIDE
+        ),
+        BounzeCoachStep(
+            title = "Mechanical Play / Pause Deck",
+            description = "Crisp tactile Neo-Brutal transport synced to your live vinyl spin, waveform, and syllable lyrics!",
+            arrowDirection = CoachArrowDirection.DOWN_CENTER,
+            badge = "TRANSPORT",
+            anchorId = "coach_player_play",
+            mascotMood = BounzyMood.DRUMMER_BEAT
+        ),
+        BounzeCoachStep(
+            title = "Repeat Off / Queue / Repeat One",
+            description = "Cycle between Endless Autoplay, Loop Queue, or Repeat One for your favorite tracks!",
+            arrowDirection = CoachArrowDirection.DOWN_RIGHT,
+            badge = "REPEAT",
+            anchorId = "coach_player_repeat",
+            mascotMood = BounzyMood.CASSETTE_BOOGIE
+        ),
+        BounzeCoachStep(
+            title = "3-Line Live Syllable-Synced Lyrics",
+            description = "Tap Lyrics for real-time vocal-synced lines with original script, romanization/Baybayin & English translation!",
+            arrowDirection = CoachArrowDirection.DOWN_CENTER,
+            badge = "LYRICS",
+            anchorId = "coach_player_dock_lyrics",
+            mascotMood = BounzyMood.SINGING_KARAOKE
+        ),
+        BounzeCoachStep(
+            title = "Up Next Queue, Live FX & Track Info",
+            description = "Use the bottom dock to jump directly into Up Next Queue, quick DSP Effects, or full Track Credits & Metadata!",
+            arrowDirection = CoachArrowDirection.DOWN_RIGHT,
+            badge = "DOCK",
+            anchorId = "coach_player_dock_queue",
+            mascotMood = BounzyMood.VINYL_CRATE
         )
     )
 
@@ -1258,7 +1580,15 @@ object BounzeCoachMarkStore {
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "UP NEXT",
             anchorId = "coach_queue_header",
-            mascotMood = BounzyMood.DANCING_GROOVE
+            mascotMood = BounzyMood.CASSETTE_BOOGIE
+        ),
+        BounzeCoachStep(
+            title = "Shuffle, Dedupe & Save Queue",
+            description = "1-tap Shuffle, remove duplicate songs automatically, or export your queue straight into a saved playlist!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "QUEUE TOOLS",
+            anchorId = "coach_queue_actions",
+            mascotMood = BounzyMood.VINYL_CRATE
         )
     )
 
@@ -1269,7 +1599,15 @@ object BounzeCoachMarkStore {
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "SONG RADAR",
             anchorId = "coach_radar_header",
-            mascotMood = BounzyMood.LISTENING_VIBE
+            mascotMood = BounzyMood.RADIO_TUNER
+        ),
+        BounzeCoachStep(
+            title = "Live Bounzy Signal Buddy",
+            description = "Tap Bounzy anytime to cycle 38 cartoon animations while listening for tracks!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "BOUNZY",
+            anchorId = "coach_radar_mascot",
+            mascotMood = BounzyMood.FIRE_FLAME_HYPE
         )
     )
 
@@ -1279,9 +1617,32 @@ object BounzeCoachMarkStore {
             "LIVE_TV" -> "Watch live worldwide music & broadcast channels with full-screen and PiP support."
             "YOUTUBE_MUSIC" -> "Browse official music videos, high-res audio streams, trending charts & complete artist catalogs."
             "ANALYTICS" -> "Inspect your real listening stats and launch your Spotify-Wrapped-grade BOUNZE! Replay story."
-            "THEMES", "WIDGETS" -> "Customize Neo-Brutal themes, dark palettes, fonts, and 36 live home-screen widget decks."
+            "THEMES", "WIDGETS" -> "Customize Neo-Brutal themes, dark palettes, fonts, full-face mascot icons, and all 36 approved home-screen widgets."
             "ARCADE" -> "Play beat-reactive mini games synced to your own music library and level up Bounzy!"
             else -> "Tap MENU anytime on the left to jump back to Studio Hub, or explore live tools right here."
+        }
+        val extraSteps = when (destId.uppercase(java.util.Locale.US)) {
+            "YOUTUBE_MUSIC" -> listOf(
+                BounzeCoachStep(
+                    title = "Offline Vault & Stream Controls",
+                    description = "Tap the pin icon to open your Offline Vault for saved tracks and videos anytime without internet!",
+                    arrowDirection = CoachArrowDirection.UP_RIGHT,
+                    badge = "OFFLINE VAULT",
+                    anchorId = "coach_yt_vault",
+                    mascotMood = BounzyMood.CASSETTE_BOOGIE
+                )
+            )
+            "THEMES", "WIDGETS" -> listOf(
+                BounzeCoachStep(
+                    title = "Theme, Icon & 36-Widget Studio",
+                    description = "Switch between Built-in Themes, Custom Palette Builder, Fonts, Full-Face Mascot App Icons & 36 Approved Widgets!",
+                    arrowDirection = CoachArrowDirection.UP_CENTER,
+                    badge = "STUDIO TABS",
+                    anchorId = "coach_theme_sections",
+                    mascotMood = BounzyMood.STAR_GAZER
+                )
+            )
+            else -> emptyList()
         }
         return listOf(
             BounzeCoachStep(
@@ -1292,7 +1653,7 @@ object BounzeCoachMarkStore {
                 anchorId = "coach_explore_sub_badge",
                 mascotMood = BounzyMood.CELEBRATE
             )
-        )
+        ) + extraSteps
     }
 
     val creativeStudioSteps = listOf(
@@ -1303,6 +1664,14 @@ object BounzeCoachMarkStore {
             badge = "CREATIVE LAB",
             anchorId = "coach_creative_header",
             mascotMood = BounzyMood.PAINTING_STUDIO
+        ),
+        BounzeCoachStep(
+            title = "8 Brutalist Print Templates",
+            description = "Switch between Receipt, Photocard, Obi Strip, Poster, Cassette J-Card, Vinyl Label, Ticket Stub & Lyric Card!",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "TEMPLATES",
+            anchorId = "coach_creative_templates",
+            mascotMood = BounzyMood.SYNTH_KEYTAR
         )
     )
 
@@ -1610,10 +1979,10 @@ fun BounzeCoachMarkOverlay(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {
-                                    BounzeCoachMarkStore.markSeen(context, screenId)
-                                    val allKeys = steps.map { "${screenId}__${it.anchorId ?: it.title}" }.toSet()
-                                    allKeys.forEach { BounzeCoachMarkStore.markSeen(context, it) }
-                                    dismissedKeys = dismissedKeys + allKeys
+                                    // Mark ONLY currently visible steps as seen so newly expanded / scrolled-to controls still show their guide arrow!
+                                    val visibleKeys = activeSteps.map { "${screenId}__${it.anchorId ?: it.title}" }.toSet()
+                                    visibleKeys.forEach { BounzeCoachMarkStore.markSeen(context, it) }
+                                    dismissedKeys = dismissedKeys + visibleKeys
                                 }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         )

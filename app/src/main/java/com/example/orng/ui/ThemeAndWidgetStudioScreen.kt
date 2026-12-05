@@ -303,24 +303,34 @@ fun ThemeAndWidgetStudioScreen(
     ) {
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().coachAnchor("coach_theme_header"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "BOUNZE STUDIO",
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontFamily = tokens.displayFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = tokens.palette.ink
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    InteractiveBounzyBuddy(
+                        defaultMood = BounzyMood.STAR_GAZER,
+                        size = 44.dp
                     )
-                    Text(
-                        text = "Active: ${tokens.palette.name}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                        color = tokens.palette.inkMuted
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "BOUNZE STUDIO",
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = tokens.palette.ink
+                        )
+                        Text(
+                            text = "Active: ${tokens.palette.name}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                            color = tokens.palette.inkMuted
+                        )
+                    }
                 }
                 OrngPillBadge(
                     text = "${OrngThemes.allBuiltIn.size} Themes",
@@ -333,7 +343,7 @@ fun ThemeAndWidgetStudioScreen(
 
         item {
             FlowRow(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().coachAnchor("coach_theme_sections"),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {

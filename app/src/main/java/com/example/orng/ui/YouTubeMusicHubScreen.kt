@@ -504,10 +504,15 @@ fun YouTubeMusicHubScreen(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.coachAnchor("coach_yt_vault_actions"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
+                                    .coachAnchor("coach_yt_vault")
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(if (section == "VAULT") Color(0xFFFF9DE2) else tokens.palette.surface2)
                                     .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp))

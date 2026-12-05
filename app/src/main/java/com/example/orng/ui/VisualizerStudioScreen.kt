@@ -132,36 +132,54 @@ fun VisualizerTunerSheetContent(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "In-Player Visuals",
-                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont),
-                        color = tokens.palette.ink
-                    )
-                    Text(
-                        "${VisualizerRegistry.totalCombinations} live combinations · Full-bleed inside Player",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.palette.inkMuted
-                    )
+        Box(modifier = Modifier.fillMaxWidth()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        InteractiveBounzyBuddy(
+                            defaultMood = if (isPlaying) BounzyMood.SYNTH_KEYTAR else BounzyMood.DISCO_FEVER,
+                            size = 48.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "NEO-BRUTAL VISUALS",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = tokens.palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${VisualizerRegistry.totalCombinations} live combos · 26 Brutal Engines",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.palette.inkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    OrngPillBadge(text = "60 FPS", bgColor = Color(0xFFCCFF00))
                 }
-                OrngPillBadge(text = "60 FPS FFT", bgColor = tokens.palette.cardHighlight)
             }
-        }
 
         // Poweramp-Style App-Wide Visualizer Background Control
         item {
-            OrngCard {
+            OrngCard(modifier = Modifier.coachAnchor("coach_vis_appwide")) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -201,26 +219,56 @@ fun VisualizerTunerSheetContent(
                             onChange = { onSetAppWideOpacity(it.coerceIn(0.10f, 0.85f)) }
                         )
                     }
-                    Button(
-                        onClick = { theaterMode = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("LAUNCH FULL-SCREEN POWERAMP VISUALIZER")
+                    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .offset(x = 4.dp, y = 4.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(tokens.palette.ink)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .coachAnchor("coach_vis_launch")
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFCCFF00))
+                                .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                                .bouncyClick { theaterMode = true }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Fullscreen, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "LAUNCH FULL-SCREEN VISUALIZER",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFF111111),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Player Overlay Blend Mode (Off / Dim / Full-Bleed)
+        // Player Overlay Blend Mode (Off / Subtle / Full-Bleed)
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf("OFF" to "Off", "DIM" to "Subtle", "FULL_BLEED" to "Full-Bleed").forEach { (id, label) ->
-                    FilterChip(
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().coachAnchor("coach_vis_blend")
+            ) {
+                listOf("OFF" to "OFF", "DIM" to "SUBTLE", "FULL_BLEED" to "FULL-BLEED").forEach { (id, label) ->
+                    BrutalVisChip(
+                        label = label,
                         selected = visualizerMode == id,
                         onClick = { onSetVisualizerMode(id) },
-                        label = { Text(label) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -229,11 +277,11 @@ fun VisualizerTunerSheetContent(
 
         // Live Preview + Theater Trigger
         item {
-            OrngCard {
+            OrngCard(modifier = Modifier.coachAnchor("coach_vis_preview")) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(180.dp)
+                        .height(190.dp)
                         .clip(RoundedCornerShape(tokens.cardRadius))
                 ) {
                     VisualizerCanvas(
@@ -251,7 +299,8 @@ fun VisualizerTunerSheetContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         OrngPillBadge(
-                            text = "Theater",
+                            text = "THEATER",
+                            bgColor = Color(0xFFCCFF00),
                             modifier = Modifier
                                 .testTag("visualizer_theater_button")
                                 .clickable { theaterMode = true }
@@ -261,46 +310,96 @@ fun VisualizerTunerSheetContent(
             }
         }
 
-        // Quick Action Bar: Surprise Me, Save, Share Code, Auto-Cycle
+        // Quick Action Bar: Surprise Me, Save, Share Code
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth().coachAnchor("coach_vis_surprise"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(
-                    onClick = {
-                        onUpdateConfig {
-                            it.copy(
-                                geometryId = VisualizerRegistry.geometries.random().id,
-                                motionId = VisualizerRegistry.motions.random().id,
-                                paletteId = VisualizerRegistry.palettes.random().id,
-                                reactivityId = VisualizerRegistry.reactivities.random().id
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f).testTag("visualizer_surprise_button")
+                Box(modifier = Modifier.weight(1f).padding(end = 3.dp, bottom = 3.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .offset(x = 3.dp, y = 3.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(tokens.palette.ink)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFFF9DE2))
+                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                            .bouncyClick {
+                                onUpdateConfig {
+                                    it.copy(
+                                        geometryId = VisualizerRegistry.geometries.random().id,
+                                        motionId = VisualizerRegistry.motions.random().id,
+                                        paletteId = VisualizerRegistry.palettes.random().id,
+                                        reactivityId = VisualizerRegistry.reactivities.random().id
+                                    )
+                                }
+                            }
+                            .padding(vertical = 11.dp)
+                            .testTag("visualizer_surprise_button"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Casino, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "SURPRISE ME!",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(tokens.palette.surface2)
+                        .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
+                        .bouncyClick { showSaveDialog = true },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Casino, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Surprise Me")
+                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save Favorite", tint = tokens.palette.ink)
                 }
-                OutlinedButton(onClick = { showSaveDialog = true }) {
-                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save Favorite")
-                }
-                OutlinedButton(onClick = { showCodeDialog = true }) {
-                    Icon(Icons.Rounded.QrCode, contentDescription = "Preset Code")
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(tokens.palette.surface2)
+                        .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
+                        .bouncyClick { showCodeDialog = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.QrCode, contentDescription = "Preset Code", tint = tokens.palette.ink)
                 }
             }
         }
 
         item {
-            OrngCard {
+            OrngCard(modifier = Modifier.coachAnchor("coach_vis_autocycle")) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Auto-Cycle every 8 seconds", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "AUTO-CYCLE EVERY 8 SECONDS",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = tokens.palette.ink
+                    )
                     Switch(checked = autoCycle, onCheckedChange = { autoCycle = it })
                 }
             }
@@ -343,9 +442,14 @@ fun VisualizerTunerSheetContent(
             }
         }
 
-        // All 22 Geometries — 100% Free & Unlocked
+        // All 26 Neo-Brutalist Geometries — 100% Free & Unlocked
         item {
-            Text("Geometry (${VisualizerRegistry.geometries.size} Free)", style = MaterialTheme.typography.labelLarge)
+            Text(
+                "GEOMETRY ENGINE (${VisualizerRegistry.geometries.size} BRUTAL)",
+                style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                color = tokens.palette.ink,
+                modifier = Modifier.coachAnchor("coach_vis_geometry")
+            )
             Spacer(Modifier.height(6.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -353,10 +457,10 @@ fun VisualizerTunerSheetContent(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 VisualizerRegistry.geometries.forEach { geom ->
-                    FilterChip(
+                    BrutalVisChip(
+                        label = geom.name,
                         selected = config.geometryId == geom.id,
-                        onClick = { onUpdateConfig { it.copy(geometryId = geom.id) } },
-                        label = { Text(geom.name) }
+                        onClick = { onUpdateConfig { it.copy(geometryId = geom.id) } }
                     )
                 }
             }
@@ -364,7 +468,12 @@ fun VisualizerTunerSheetContent(
 
         // 15 Motions
         item {
-            Text("Motion Modifier (${VisualizerRegistry.motions.size})", style = MaterialTheme.typography.labelLarge)
+            Text(
+                "MOTION MODIFIER (${VisualizerRegistry.motions.size})",
+                style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                color = tokens.palette.ink,
+                modifier = Modifier.coachAnchor("coach_vis_motion")
+            )
             Spacer(Modifier.height(6.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -372,18 +481,23 @@ fun VisualizerTunerSheetContent(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 VisualizerRegistry.motions.forEach { mot ->
-                    FilterChip(
+                    BrutalVisChip(
+                        label = mot.name,
                         selected = config.motionId == mot.id,
-                        onClick = { onUpdateConfig { it.copy(motionId = mot.id) } },
-                        label = { Text(mot.name) }
+                        onClick = { onUpdateConfig { it.copy(motionId = mot.id) } }
                     )
                 }
             }
         }
 
-        // 14 Palettes
+        // 20 Palettes with Live Color Swatch Dots
         item {
-            Text("Palette (${VisualizerRegistry.palettes.size})", style = MaterialTheme.typography.labelLarge)
+            Text(
+                "COLOR PALETTE (${VisualizerRegistry.palettes.size})",
+                style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                color = tokens.palette.ink,
+                modifier = Modifier.coachAnchor("coach_vis_palette")
+            )
             Spacer(Modifier.height(6.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -391,10 +505,11 @@ fun VisualizerTunerSheetContent(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 VisualizerRegistry.palettes.forEach { pal ->
-                    FilterChip(
+                    BrutalVisChip(
+                        label = pal.name,
                         selected = config.paletteId == pal.id,
-                        onClick = { onUpdateConfig { it.copy(paletteId = pal.id) } },
-                        label = { Text(pal.name) }
+                        swatchColor = pal.colors.firstOrNull(),
+                        onClick = { onUpdateConfig { it.copy(paletteId = pal.id) } }
                     )
                 }
             }
@@ -402,7 +517,12 @@ fun VisualizerTunerSheetContent(
 
         // 8 Reactivity Modes
         item {
-            Text("Reactivity Mode (${VisualizerRegistry.reactivities.size})", style = MaterialTheme.typography.labelLarge)
+            Text(
+                "AUDIO REACTIVITY (${VisualizerRegistry.reactivities.size})",
+                style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                color = tokens.palette.ink,
+                modifier = Modifier.coachAnchor("coach_vis_reactivity")
+            )
             Spacer(Modifier.height(6.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -410,10 +530,10 @@ fun VisualizerTunerSheetContent(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 VisualizerRegistry.reactivities.forEach { react ->
-                    FilterChip(
+                    BrutalVisChip(
+                        label = react.name,
                         selected = config.reactivityId == react.id,
-                        onClick = { onUpdateConfig { it.copy(reactivityId = react.id) } },
-                        label = { Text(react.name) }
+                        onClick = { onUpdateConfig { it.copy(reactivityId = react.id) } }
                     )
                 }
             }
@@ -421,11 +541,18 @@ fun VisualizerTunerSheetContent(
 
         // Parameter Sliders
         item {
-            OrngCard {
+            OrngCard(modifier = Modifier.coachAnchor("coach_vis_sliders")) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Fine Tuning", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "FINE TUNING",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = tokens.palette.ink
+                    )
                     ParamSlider("Density", config.density) { v -> onUpdateConfig { it.copy(density = v) } }
-                    ParamSlider("Glow Softness", config.glowSoftness) { v -> onUpdateConfig { it.copy(glowSoftness = v) } }
+                    ParamSlider("Graphic Pop", config.glowSoftness) { v -> onUpdateConfig { it.copy(glowSoftness = v) } }
                     ParamSlider("Speed", config.speed) { v -> onUpdateConfig { it.copy(speed = v) } }
                     ParamSlider("Symmetry", config.symmetry) { v -> onUpdateConfig { it.copy(symmetry = v) } }
                     ParamSlider("Color Harmony", config.colorHarmony) { v -> onUpdateConfig { it.copy(colorHarmony = v) } }
@@ -434,7 +561,53 @@ fun VisualizerTunerSheetContent(
                 }
             }
         }
-    }
+        }
+        BounzeCoachMarkOverlay(
+            screenId = "visualizer_tuner",
+            steps = listOf(
+                BounzeCoachStep(
+                    title = "App-Wide Live Visualizer",
+                    description = "Toggle this on to run your Neo-Brutal visualizer behind Now Playing, Library & Studio!",
+                    arrowDirection = CoachArrowDirection.UP_CENTER,
+                    badge = "APP BG",
+                    anchorId = "coach_vis_appwide",
+                    mascotMood = BounzyMood.SYNTH_KEYTAR
+                ),
+                BounzeCoachStep(
+                    title = "Full-Screen Poweramp Mode",
+                    description = "Launch pure edge-to-edge 60fps Neo-Brutal visuals with swipe-to-change presets and burn-in safe lyrics!",
+                    arrowDirection = CoachArrowDirection.UP_CENTER,
+                    badge = "THEATER",
+                    anchorId = "coach_vis_launch",
+                    mascotMood = BounzyMood.FIRE_FLAME_HYPE
+                ),
+                BounzeCoachStep(
+                    title = "Instant Random Remix",
+                    description = "Hit SURPRISE ME to roll a new combo from 78,000+ geometries, motions, and brutal palettes!",
+                    arrowDirection = CoachArrowDirection.UP_CENTER,
+                    badge = "REMIX",
+                    anchorId = "coach_vis_surprise",
+                    mascotMood = BounzyMood.DISCO_FEVER
+                ),
+                BounzeCoachStep(
+                    title = "26 Neo-Brutalist Engines",
+                    description = "Pick Boombox Sub-Woofer, Brutal Block Stack, Comic Shockwaves, Cassette Deck, Zine Halftone & more!",
+                    arrowDirection = CoachArrowDirection.UP_CENTER,
+                    badge = "GEOMETRY",
+                    anchorId = "coach_vis_geometry",
+                    mascotMood = BounzyMood.DRUMMER_BEAT
+                ),
+                BounzeCoachStep(
+                    title = "Fine-Tune Every Parameter",
+                    description = "Dial Density, Graphic Pop, Speed, Symmetry & Reactivity Gain in real time!",
+                    arrowDirection = CoachArrowDirection.UP_CENTER,
+                    badge = "TUNING",
+                    anchorId = "coach_vis_sliders",
+                    mascotMood = BounzyMood.DJ_SCRATCH
+                )
+            )
+        )
+        }
 
     if (theaterMode) {
         PowerampFullScreenVisualizerDialog(
@@ -527,6 +700,63 @@ fun VisualizerTunerSheetContent(
             },
             dismissButton = { TextButton(onClick = { showCodeDialog = false }) { Text("Close") } }
         )
+    }
+}
+
+@Composable
+private fun BrutalVisChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    swatchColor: Color? = null
+) {
+    val tokens = LocalOrngTokens.current
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier.padding(end = if (selected) 2.5.dp else 0.dp, bottom = if (selected) 2.5.dp else 0.dp)
+    ) {
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 2.5.dp, y = 2.5.dp)
+                    .clip(shape)
+                    .background(tokens.palette.ink)
+            )
+        }
+        Row(
+            modifier = Modifier
+                .clip(shape)
+                .background(if (selected) Color(0xFFCCFF00) else tokens.palette.surface2)
+                .border(if (selected) 2.2.dp else 1.8.dp, tokens.palette.borderColor, shape)
+                .bouncyClick(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (swatchColor != null) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(swatchColor)
+                        .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(3.dp))
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = if (selected) FontWeight.Black else FontWeight.Bold,
+                    fontSize = 10.5.sp
+                ),
+                color = if (selected) Color(0xFF111111) else tokens.palette.ink,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -696,7 +926,7 @@ fun PowerampFullScreenVisualizerDialog(
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Top Bar: Preset Badge + Apply App-Wide + Uniform 40dp Close Button
+                    // Top Bar: Dancing Bounzy + Preset Badge + Apply App-Wide + Uniform 40dp Close Button
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -705,6 +935,13 @@ fun PowerampFullScreenVisualizerDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        BounzeMascotCanvas(
+                            mood = if (isPlaying) BounzyMood.FIRE_FLAME_HYPE else BounzyMood.BUBBLE_CHILL,
+                            accentColor = Color(0xFFCCFF00),
+                            secondaryColor = Color(0xFFFF4D9E),
+                            forceLightRim = true,
+                            modifier = Modifier.size(38.dp)
+                        )
                         Box(
                             modifier = Modifier
                                 .weight(1f, fill = false)

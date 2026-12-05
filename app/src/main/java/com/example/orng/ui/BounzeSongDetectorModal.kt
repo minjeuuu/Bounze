@@ -295,7 +295,17 @@ fun BounzeSongDetectorModal(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        // Active Radio / Stream Source Context Pill
+                        // Active Radio / Stream Source Context Pill + Bounzy Radio Tuner Companion
+                        Row(
+                            modifier = Modifier.fillMaxWidth().coachAnchor("coach_radar_mascot"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            InteractiveBounzyBuddy(
+                                defaultMood = BounzyMood.RADIO_TUNER,
+                                size = 54.dp
+                            )
+                        }
                         if (activeRadioStationName.isNotBlank() || !activeStreamUrl.isNullOrBlank()) {
                             Row(
                                 modifier = Modifier

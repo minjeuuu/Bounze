@@ -776,6 +776,75 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val streamAutoplayPlayedIds = mutableSetOf<String>()
+    private var lastAutoplayTrackId: String = ""
+    private var lastAutoplayWallMs: Long = 0L
+
+    /**
+     * Endless Smart Stream Autoplay:
+     * When a YouTube Music / online stream track finishes and Repeat One is NOT enabled,
+     * immediately plays the next track in the stream queue OR automatically discovers & queues
+     * related Official Audio tracks by the same/similar artists so streaming NEVER stops dead!
+     */
+    private fun triggerStreamAutoplayNext(finishedTrack: TrackEntity) {
+        val now = System.currentTimeMillis()
+        if (finishedTrack.id == lastAutoplayTrackId && now - lastAutoplayWallMs < 3_500L) return
+        lastAutoplayTrackId = finishedTrack.id
+        lastAutoplayWallMs = now
+
+        val curVid = finishedTrack.id.removePrefix("yt_")
+        if (curVid.isNotBlank()) streamAutoplayPlayedIds.add(curVid)
+
+        // 1. Check if the stream session already has a next queued item!
+        val session = _nativeStreamSession.value
+        val curSessionIdx = session.streamQueue.indexOfFirst { it.videoId == curVid }
+        val nextQueued = if (curSessionIdx in 0 until session.streamQueue.lastIndex) {
+            session.streamQueue[curSessionIdx + 1]
+        } else {
+            session.streamQueue.firstOrNull { it.videoId != curVid && it.videoId !in streamAutoplayPlayedIds }
+        }
+        if (nextQueued != null) {
+            val nextIdx = session.streamQueue.indexOfFirst { it.videoId == nextQueued.videoId }.coerceAtLeast(0)
+            _nativeStreamSession.value = session.copy(streamQueueIndex = nextIdx)
+            playYouTubeMusicItem(nextQueued, openVideo = false)
+            return
+        }
+
+        // 2. Otherwise discover fresh related official audio tracks automatically!
+        viewModelScope.launch {
+            val discovered = withContext(Dispatchers.IO) {
+                val primary = runCatching {
+                    YouTubeMusicService.searchMusic("${finishedTrack.artist} official audio", videosOnly = false)
+                }.getOrDefault(emptyList())
+                val secondary = if (primary.size < 5) {
+                    runCatching {
+                        YouTubeMusicService.searchMusic("${finishedTrack.artist} ${finishedTrack.genre}", videosOnly = false)
+                    }.getOrDefault(emptyList())
+                } else emptyList()
+                val curTitleLow = finishedTrack.title.trim().lowercase(Locale.US)
+                (primary + secondary)
+                    .distinctBy { it.videoId }
+                    .filter { cand ->
+                        cand.videoId.length == 11 &&
+                            cand.videoId != curVid &&
+                            cand.videoId !in streamAutoplayPlayedIds &&
+                            !cand.title.trim().lowercase(Locale.US).equals(curTitleLow)
+                    }
+                    .take(12)
+            }
+            val nextItem = discovered.firstOrNull()
+            if (nextItem != null) {
+                val mergedQueue = (_nativeStreamSession.value.streamQueue + discovered).distinctBy { it.videoId }.takeLast(40)
+                val nextIdx = mergedQueue.indexOfFirst { it.videoId == nextItem.videoId }.coerceAtLeast(0)
+                _nativeStreamSession.value = _nativeStreamSession.value.copy(
+                    streamQueue = mergedQueue,
+                    streamQueueIndex = nextIdx
+                )
+                playYouTubeMusicItem(nextItem, openVideo = false)
+            }
+        }
+    }
+
     private fun connectMediaController() {
         val token = SessionToken(context, ComponentName(context, OrngPlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
@@ -824,6 +893,18 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         _playback.value = _playback.value.copy(isPlaying = isPlaying)
+                    }
+
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_ENDED) {
+                            val cur = _playback.value.currentTrack ?: return
+                            val isOnlineMusicStream = (cur.id.startsWith("yt_") || cur.id.startsWith("audius_")) && !cur.isLocalFile
+                            val repeatMode = runCatching { RepeatModeState.valueOf(settings.value.repeatMode) }
+                                .getOrDefault(RepeatModeState.ALL)
+                            if (isOnlineMusicStream && repeatMode != RepeatModeState.ONE) {
+                                triggerStreamAutoplayNext(cur)
+                            }
+                        }
                     }
 
                     override fun onTracksChanged(tracks: Tracks) {

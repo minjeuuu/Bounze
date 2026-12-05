@@ -1801,12 +1801,8 @@ fun MiniPlayerBar(
     var dragAccumY by remember { mutableFloatStateOf(0f) }
     var dragAccumX by remember { mutableFloatStateOf(0f) }
 
-    val isOnlineStream = remember(track.id, track.uriString) {
-        track.id.startsWith("yt_") ||
-            track.id.startsWith("audius_") ||
-            track.id.startsWith("stream_") ||
-            track.uriString.startsWith("http://") ||
-            track.uriString.startsWith("https://")
+    val isLiveRadio = remember(track.id) {
+        track.id.startsWith("stream_")
     }
 
     val livePulse = rememberInfiniteTransition(label = "miniStreamPulse")
@@ -1885,7 +1881,7 @@ fun MiniPlayerBar(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            if (isOnlineStream) {
+                            if (isLiveRadio) {
                                 Box(
                                     modifier = Modifier
                                         .size(7.dp)
@@ -1915,10 +1911,12 @@ fun MiniPlayerBar(
                             )
                         }
                         Text(
-                            text = if (isOnlineStream) {
-                                "${if (isPlaying) "LIVE" else "PAUSED"} · ${track.artist}"
-                            } else {
+                            text = if (isLiveRadio) {
+                                "${if (isPlaying) "LIVE RADIO" else "PAUSED"} · ${track.artist}"
+                            } else if (track.album.isNotBlank() && !track.album.equals(track.title, ignoreCase = true)) {
                                 "${track.artist} · ${track.album}"
+                            } else {
+                                track.artist
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                             color = tokens.palette.inkMuted,

@@ -766,7 +766,9 @@ fun LibraryAndShelvesScreen(
                                     onClick = { showStudioToolsSheet = true },
                                     bgColor = Color(0xFFC7B8FF),
                                     size = 40.dp,
-                                    modifier = Modifier.testTag("lib_studio_sheet_btn")
+                                    modifier = Modifier
+                                        .coachAnchor("coach_library_studio_btn")
+                                        .testTag("lib_studio_sheet_btn")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.AutoAwesome,
@@ -779,7 +781,9 @@ fun LibraryAndShelvesScreen(
                                     onClick = onToggleDarkMode,
                                     bgColor = if (isDarkTheme) Color(0xFFFFD84D) else Color(0xFF18181D),
                                     size = 40.dp,
-                                    modifier = Modifier.testTag("lib_dark_mode_btn")
+                                    modifier = Modifier
+                                        .coachAnchor("coach_library_dark_btn")
+                                        .testTag("lib_dark_mode_btn")
                                 ) {
                                     Icon(
                                         imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
@@ -792,7 +796,9 @@ fun LibraryAndShelvesScreen(
                                     onClick = { showListOptionsDialog = true },
                                     bgColor = tokens.palette.surface,
                                     size = 40.dp,
-                                    modifier = Modifier.testTag("lib_list_options_button")
+                                    modifier = Modifier
+                                        .coachAnchor("coach_library_options_btn")
+                                        .testTag("lib_list_options_button")
                                 ) {
                                     Icon(Icons.Rounded.Tune, contentDescription = "Library Options", tint = tokens.palette.ink, modifier = Modifier.size(19.dp))
                                 }

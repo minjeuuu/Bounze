@@ -420,8 +420,13 @@ private fun BrutalFramedCoverSkin(
                                 )
                                 .border(1.4.dp, tokens.palette.borderColor, CircleShape)
                         )
+                        val isRadioTrack = track?.id?.startsWith("stream_") == true
                         Text(
-                            text = if (isPlaying) "LIVE · ${track?.bitDepth ?: 24}-BIT" else "STANDBY",
+                            text = when {
+                                isRadioTrack && isPlaying -> "ON AIR · RADIO"
+                                isPlaying -> "PLAYING · ${track?.bitDepth ?: 24}-BIT"
+                                else -> "STANDBY"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black,

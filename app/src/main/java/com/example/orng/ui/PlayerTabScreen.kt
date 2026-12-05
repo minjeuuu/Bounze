@@ -909,6 +909,7 @@ fun PlayerTabScreen(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
                                 .size(40.dp)
+                                .coachAnchor("coach_player_collapse")
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(tokens.palette.surface)
                                 .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
@@ -1036,14 +1037,16 @@ fun PlayerTabScreen(
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
-                                    TopRightVideoIconButton(
-                                        isVideoActive = false,
-                                        isPlaying = playback.isPlaying,
-                                        onClick = {
-                                            if (track != null) mode = "VIDEO"
-                                            else onShowToast("Play a track to open video")
-                                        }
-                                    )
+                                    Box(modifier = Modifier.coachAnchor("coach_player_video_btn")) {
+                                        TopRightVideoIconButton(
+                                            isVideoActive = false,
+                                            isPlaying = playback.isPlaying,
+                                            onClick = {
+                                                if (track != null) mode = "VIDEO"
+                                                else onShowToast("Play a track to open video")
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1138,6 +1141,7 @@ fun PlayerTabScreen(
                             Box(
                                 modifier = Modifier
                                     .size(34.dp)
+                                    .coachAnchor("coach_player_dark_toggle")
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(tokens.palette.surface)
                                     .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
@@ -3480,7 +3484,10 @@ fun PlayerTabScreen(
                     ) {
                         IconButton(
                             onClick = onCycleShuffle,
-                            modifier = Modifier.minimumInteractiveComponentSize().testTag("np_shuffle_btn")
+                            modifier = Modifier
+                                .coachAnchor("coach_player_shuffle")
+                                .minimumInteractiveComponentSize()
+                                .testTag("np_shuffle_btn")
                         ) {
                             Icon(
                                 Icons.Rounded.Shuffle,
@@ -3508,7 +3515,10 @@ fun PlayerTabScreen(
                             shadowOffset = 5.dp,
                             cornerRadius = 999.dp,
                             contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.size(76.dp).testTag("np_play_pause_btn")
+                            modifier = Modifier
+                                .size(76.dp)
+                                .coachAnchor("coach_player_play")
+                                .testTag("np_play_pause_btn")
                         ) {
                             Icon(
                                 if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -3531,7 +3541,10 @@ fun PlayerTabScreen(
 
                         IconButton(
                             onClick = onCycleRepeat,
-                            modifier = Modifier.minimumInteractiveComponentSize().testTag("np_repeat_btn")
+                            modifier = Modifier
+                                .coachAnchor("coach_player_repeat")
+                                .minimumInteractiveComponentSize()
+                                .testTag("np_repeat_btn")
                         ) {
                             Icon(
                                 if (rep == RepeatModeState.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
@@ -3596,6 +3609,7 @@ fun PlayerTabScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(42.dp)
+                                        .coachAnchor("coach_player_dock_${key.lowercase()}")
                                         .clip(RoundedCornerShape(11.dp))
                                         .background(if (active) Color(0xFFCCFF00) else Color.Transparent)
                                         .then(if (active) Modifier.border(2.dp, Color(0xFF111111), RoundedCornerShape(11.dp)) else Modifier)
@@ -3795,6 +3809,7 @@ fun PlayerTabScreen(
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             dragHandle = null
         ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3810,6 +3825,10 @@ fun PlayerTabScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    InteractiveBounzyBuddy(
+                        defaultMood = BounzyMood.CASSETTE_BOOGIE,
+                        size = 44.dp
+                    )
                     Box(
                         modifier = Modifier
                             .size(54.dp)
@@ -3868,7 +3887,10 @@ fun PlayerTabScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().coachAnchor("coach_tools_cast_vis"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         PowerampMenuTile(Icons.Rounded.GraphicEq, "Detect", { showTrackMenuSheet = false; onOpenSongDetector() }, Modifier.weight(1f))
                         PowerampMenuTile(Icons.Rounded.AutoAwesome, "Visualizer", { showTrackMenuSheet = false; onOpenFullScreenVisualizer() }, Modifier.weight(1f))
                         PowerampMenuTile(Icons.Rounded.Cast, "TV Cast", { showTrackMenuSheet = false; showCastPickerSheet = true }, Modifier.weight(1f))
@@ -3913,7 +3935,7 @@ fun PlayerTabScreen(
                             }
                         },
                         containerColor = if (playback.abLoopStartMs != null) Color(0xFFCCFF00) else tokens.palette.surface,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().coachAnchor("coach_tools_ab_loop"),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp)
                     ) {
                         Text(
@@ -3954,6 +3976,28 @@ fun PlayerTabScreen(
                         }
                     }
                 }
+            }
+            BounzeCoachMarkOverlay(
+                screenId = "player_tools_sheet",
+                steps = listOf(
+                    BounzeCoachStep(
+                        title = "Detect, Visualizer, TV Cast & Output",
+                        description = "Identify songs, launch 60fps Neo-Brutal Visualizers, cast to your Smart TV, or switch Bluetooth/Wired outputs in 1 tap!",
+                        arrowDirection = CoachArrowDirection.UP_CENTER,
+                        badge = "QUICK TOOLS",
+                        anchorId = "coach_tools_cast_vis",
+                        mascotMood = BounzyMood.CAST_BEAM
+                    ),
+                    BounzeCoachStep(
+                        title = "Precision A-B Section Looper",
+                        description = "Tap once to set Point A, tap again for Point B — perfect for practicing lyrics, guitar riffs, or dance breaks!",
+                        arrowDirection = CoachArrowDirection.DOWN_CENTER,
+                        badge = "A-B LOOP",
+                        anchorId = "coach_tools_ab_loop",
+                        mascotMood = BounzyMood.DRUMMER_BEAT
+                    )
+                )
+            )
             }
         }
     }
