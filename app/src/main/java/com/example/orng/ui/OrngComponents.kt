@@ -2096,28 +2096,22 @@ fun Modifier.bouncyClick(onClick: () -> Unit): Modifier = composed {
             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
     }
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.925f else 1.0f,
+    // Single GPU-only rubbery BOUNZE! spring (half the animation allocations, 2x bouncier feel!)
+    val pressProgress by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.40f,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.34f,
+            stiffness = 560f
         ),
-        label = "bounze_press_scale"
-    )
-    val shiftPx by animateFloatAsState(
-        targetValue = if (pressed) 5.5f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.42f,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "bounze_press_shift"
+        label = "bounze_press_spring"
     )
     this
         .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            translationX = shiftPx
-            translationY = shiftPx
+            val p = pressProgress
+            scaleX = 1f - p * 0.055f
+            scaleY = 1f - p * 0.085f
+            translationX = p * 3.5f
+            translationY = p * 5.0f
         }
         .clickable(
             interactionSource = interactionSource,

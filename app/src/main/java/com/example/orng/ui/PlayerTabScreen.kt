@@ -1519,26 +1519,32 @@ fun PlayerTabScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val activeLyricTranslation = remember(triLineBundle, activeLyricIdx, healedTranslations.size) {
+                                val item = triLineBundle.items.getOrNull(activeLyricIdx)
+                                item?.line3Translation?.ifBlank { healedTranslations[item.index].orEmpty() }.orEmpty()
+                            }
+                            val combinedActiveLyric = if (activeLyricTranslation.isNotBlank()) {
+                                "$activeLyricLine $activeLyricTranslation"
+                            } else {
+                                activeLyricLine
+                            }
                             val reactiveMood = remember(
-                                track?.id,
-                                track?.genre,
-                                track?.title,
-                                track?.bpm,
-                                track?.isFavorite,
+                                safeTrackId,
                                 playback.isPlaying,
-                                activeLyricLine,
+                                combinedActiveLyric,
                                 settings.karaokeStrength,
                                 settings.reverbWet,
                                 settings.playbackSpeed,
                                 isRadioStream,
-                                (telemetry.bassEnergy * 5f).toInt(),
-                                (telemetry.beatPulse * 4f).toInt()
+                                (telemetry.bassEnergy * 6f).toInt(),
+                                (telemetry.overallEnergy * 6f).toInt(),
+                                (telemetry.beatPulse * 5f).toInt()
                             ) {
                                 BounzyMusicReactor.resolveMoodForTrack(
                                     track = track,
                                     isPlaying = playback.isPlaying,
                                     telemetry = telemetry,
-                                    activeLyricLine = activeLyricLine,
+                                    activeLyricLine = combinedActiveLyric,
                                     karaokeStrength = settings.karaokeStrength,
                                     reverbWet = settings.reverbWet,
                                     playbackSpeed = settings.playbackSpeed,
@@ -1546,20 +1552,30 @@ fun PlayerTabScreen(
                                     isRadioStream = isRadioStream
                                 )
                             }
-                            val liveScale by animateFloatAsState(
-                                targetValue = if (playback.isPlaying) (1.0f + telemetry.beatPulse * 0.18f + telemetry.bassEnergy * 0.08f).coerceIn(1.0f, 1.24f) else 0.96f,
-                                animationSpec = spring(dampingRatio = 0.45f, stiffness = 420f),
-                                label = "np_mascot_beat_scale"
+                            val liveScaleY by animateFloatAsState(
+                                targetValue = if (playback.isPlaying) (1.0f + telemetry.beatPulse * 0.22f + telemetry.bassEnergy * 0.10f).coerceIn(1.0f, 1.28f) else 0.96f,
+                                animationSpec = spring(dampingRatio = 0.36f, stiffness = 480f),
+                                label = "np_mascot_beat_scale_y"
+                            )
+                            val liveScaleX by animateFloatAsState(
+                                targetValue = if (playback.isPlaying) (1.0f - telemetry.beatPulse * 0.06f + telemetry.bassEnergy * 0.08f).coerceIn(0.92f, 1.18f) else 0.98f,
+                                animationSpec = spring(dampingRatio = 0.38f, stiffness = 460f),
+                                label = "np_mascot_beat_scale_x"
+                            )
+                            val liveHopPx by animateFloatAsState(
+                                targetValue = if (playback.isPlaying) -(telemetry.beatPulse * 14f + telemetry.bassEnergy * 6f).coerceIn(0f, 18f) else 0f,
+                                animationSpec = spring(dampingRatio = 0.34f, stiffness = 500f),
+                                label = "np_mascot_beat_hop"
                             )
                             val liveTilt by animateFloatAsState(
-                                targetValue = if (playback.isPlaying) ((telemetry.rightVu - telemetry.leftVu) * 18f).coerceIn(-12f, 12f) else 0f,
-                                animationSpec = spring(dampingRatio = 0.55f, stiffness = 320f),
+                                targetValue = if (playback.isPlaying) ((telemetry.rightVu - telemetry.leftVu) * 20f).coerceIn(-14f, 14f) else 0f,
+                                animationSpec = spring(dampingRatio = 0.46f, stiffness = 340f),
                                 label = "np_mascot_stereo_tilt"
                             )
                             var mascotTapKick by remember { mutableStateOf(0) }
                             val tapPopScale by animateFloatAsState(
-                                targetValue = if (mascotTapKick % 2 == 1) 1.18f else 1f,
-                                animationSpec = spring(dampingRatio = 0.35f, stiffness = 460f),
+                                targetValue = if (mascotTapKick % 2 == 1) 1.22f else 1f,
+                                animationSpec = spring(dampingRatio = 0.30f, stiffness = 520f),
                                 label = "np_mascot_tap_pop"
                             )
                             LaunchedEffect(mascotTapKick) {
@@ -1581,9 +1597,9 @@ fun PlayerTabScreen(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .graphicsLayer {
-                                            val totalScale = (liveScale * tapPopScale).coerceIn(0.95f, 1.32f)
-                                            scaleX = totalScale
-                                            scaleY = totalScale
+                                            scaleX = (liveScaleX * tapPopScale).coerceIn(0.90f, 1.32f)
+                                            scaleY = (liveScaleY * tapPopScale).coerceIn(0.92f, 1.36f)
+                                            translationY = liveHopPx
                                             rotationZ = liveTilt
                                         }
                                 )

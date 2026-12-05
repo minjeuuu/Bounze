@@ -193,6 +193,27 @@ object BounzyMusicReactor {
     private val breakdanceKeywords = Regex("\\b(breakbeat|breakdance|b-?boy|boom ?bap|old ?school|freestyle|cypher|turntablism)\\b", RegexOption.IGNORE_CASE)
     private val finaleKeywords = Regex("\\b(firework|fireworks|anthem|finale|victory|champion|glory|celebration|eurovision|festival)\\b", RegexOption.IGNORE_CASE)
 
+    private val fireRageLyricKeywords = Regex(
+        "(\\b(fire|burn|burning|flame|flames|wild|crazy|scream|fight|angry|mad|rage|hate|explode|boom|thunder|lightning|rebel|monster)\\b|불|미쳐|화나|炎|燃|galit|apoy|fuego|rabia)",
+        RegexOption.IGNORE_CASE
+    )
+    private val singMusicLyricKeywords = Regex(
+        "(\\b(sing|singing|song|melody|voice|music|chorus|microphone|la la|oh oh|na na|ooh)\\b|노래|목소리|歌|声|awit|himig|kanta|canta|canción)",
+        RegexOption.IGNORE_CASE
+    )
+    private val sleepyNightLyricKeywords = Regex(
+        "(\\b(sleep|sleeping|goodnight|lullaby|pillow|tired|asleep|close your eyes|dreaming|midnight|darkness)\\b|잘자|꿈|眠|夢|tulog|antok|panaginip|duerme|sueño)",
+        RegexOption.IGNORE_CASE
+    )
+    private val happySmileLyricKeywords = Regex(
+        "(\\b(happy|smile|smiling|laugh|laughing|joy|sunshine|wonderful|amazing|celebrate|yay|hooray|alright|good time|best day)\\b|행복|웃어|笑|嬉|saya|ngiti|masaya|feliz|sonrisa)",
+        RegexOption.IGNORE_CASE
+    )
+    private val coffeeMorningLyricKeywords = Regex(
+        "(\\b(coffee|morning|wake up|woke up|sunrise|breakfast|tea|latte|cafe)\\b|아침|커피|朝|コーヒー|kape|umaga|mañana|café)",
+        RegexOption.IGNORE_CASE
+    )
+
     fun resolveMoodForTrack(
         track: com.example.orng.data.TrackEntity?,
         isPlaying: Boolean,
@@ -213,12 +234,14 @@ object BounzyMusicReactor {
         val combined = "$meta $lyric"
         val bpm = track.bpm
         val bass = telemetry.bassEnergy
+        val mid = telemetry.midEnergy
+        val treble = telemetry.trebleEnergy
         val energy = telemetry.overallEnergy
         val beat = telemetry.beatPulse
 
-        // 1. Live DSP & Playback Mode Awareness (Karaoke, Slowed+Reverb, Sped-Up, Live Radio)
+        // 1. Live DSP & Playback Mode Awareness (Karaoke, Slowed+Reverb, Sped-Up)
         if (karaokeStrength >= 0.30f) {
-            return if (energy >= 0.55f) BounzyMood.KARAOKE_STAR else BounzyMood.SINGING_KARAOKE
+            return if (energy >= 0.52f) BounzyMood.KARAOKE_STAR else BounzyMood.SINGING_KARAOKE
         }
         if (playbackSpeed <= 0.88f && reverbWet >= 0.14f) {
             return BounzyMood.SLOWED_REVERB_FLOAT
@@ -227,44 +250,87 @@ object BounzyMusicReactor {
             return BounzyMood.SPEED_DEMON_HYPER
         }
 
-        // 2. Live Lyric + Song Emotion Awareness (Sad/Crying/Heartbreak -> Tears & Raincloud!)
-        if (heartbreakKeywords.containsMatchIn(lyric) || heartbreakKeywords.containsMatchIn(meta)) {
+        // 2. REAL-TIME LIVE LYRICS EMOTION & IMAGERY AWARENESS (Highest musical priority!)
+        if (lyric.length >= 2) {
+            when {
+                heartbreakKeywords.containsMatchIn(lyric) ->
+                    return if (energy < 0.45f) BounzyMood.HEARTBROKEN_RAIN else BounzyMood.EMOTIONAL_TEARS
+                sadKeywords.containsMatchIn(lyric) ->
+                    return if (energy < 0.34f) BounzyMood.SAD_CRYING else BounzyMood.EMOTIONAL_TEARS
+                fireRageLyricKeywords.containsMatchIn(lyric) ->
+                    return when {
+                        bass >= 0.58f -> BounzyMood.HEADBANG_METAL
+                        energy >= 0.50f -> BounzyMood.FIRE_FLAME_HYPE
+                        else -> BounzyMood.ANGRY_STOMP
+                    }
+                finaleKeywords.containsMatchIn(lyric) ->
+                    return if (energy >= 0.45f) BounzyMood.FIREWORKS_FINALE else BounzyMood.CROWN_CHAMPION
+                loveKeywords.containsMatchIn(lyric) ->
+                    return if (energy < 0.44f) BounzyMood.ROMANTIC_SWAY else BounzyMood.HEART_EYES_LOVE
+                danceKeywords.containsMatchIn(lyric) ->
+                    return when {
+                        bass >= 0.64f && beat >= 0.46f -> BounzyMood.RAVE_BASS_DROP
+                        energy >= 0.62f -> BounzyMood.BREAKDANCE_SPIN
+                        energy >= 0.46f -> BounzyMood.UPBEAT_PARTY_JUMP
+                        else -> BounzyMood.DANCING_GROOVE
+                    }
+                rainLofiKeywords.containsMatchIn(lyric) && lyric.contains("rain", true) ->
+                    return BounzyMood.RAINY_LOFI
+                coffeeMorningLyricKeywords.containsMatchIn(lyric) ->
+                    return BounzyMood.COFFEE_MORNING_VIBE
+                spaceKeywords.containsMatchIn(lyric) ->
+                    return if (energy >= 0.42f) BounzyMood.ASTRONAUT_ZERO_G else BounzyMood.STAR_GAZER
+                beachKeywords.containsMatchIn(lyric) ->
+                    return BounzyMood.SUNSET_BEACH_SWAY
+                sleepyNightLyricKeywords.containsMatchIn(lyric) ->
+                    return BounzyMood.SLEEPY_CLOUD_DRIFT
+                happySmileLyricKeywords.containsMatchIn(lyric) ->
+                    return if (beat >= 0.42f || energy >= 0.52f) BounzyMood.CELEBRATE else BounzyMood.HAPPY_BOUNCE
+                singMusicLyricKeywords.containsMatchIn(lyric) ->
+                    return if (energy >= 0.54f) BounzyMood.KARAOKE_STAR else BounzyMood.SINGING_KARAOKE
+            }
+        }
+
+        // 3. Track-Level Emotional Metadata Awareness (Sad / Heartbreak)
+        if (heartbreakKeywords.containsMatchIn(meta)) {
             return if (energy < 0.48f) BounzyMood.HEARTBROKEN_RAIN else BounzyMood.EMOTIONAL_TEARS
         }
-        if (sadKeywords.containsMatchIn(lyric) || sadKeywords.containsMatchIn(meta) || (bpm in 45..76 && energy < 0.32f)) {
+        if (sadKeywords.containsMatchIn(meta) || (bpm in 45..76 && energy < 0.30f)) {
             return when {
                 energy < 0.24f -> BounzyMood.HEARTBROKEN_RAIN
-                sadKeywords.containsMatchIn(lyric) -> BounzyMood.EMOTIONAL_TEARS
                 else -> BounzyMood.SAD_CRYING
             }
         }
 
-        // 3. Real-Time Bass Drop & High-Energy Dance Awareness!
-        if (bass >= 0.72f && (beat >= 0.52f || energy >= 0.64f)) {
+        // 4. Real-Time Audio Spectrum & Bass Drop Awareness!
+        if (bass >= 0.68f && (beat >= 0.46f || energy >= 0.62f)) {
             return BounzyMood.RAVE_BASS_DROP
         }
-        if (bpm >= 148 || (bass >= 0.68f && energy >= 0.66f)) {
+        if (treble >= 0.62f && energy >= 0.58f && cyberKeywords.containsMatchIn(meta)) {
+            return BounzyMood.CYBER_GLITCH_PULSE
+        }
+        if (bpm >= 148 || (bass >= 0.66f && energy >= 0.68f)) {
             return BounzyMood.SPEED_DEMON_HYPER
         }
 
-        // 4. Genre, Lyric Sentiment & Live Beat Energy Reactivity (60 Expressive Moods!)
+        // 5. Genre, Instrumentation & Live Beat Energy Reactivity (60 Expressive Moods!)
         return when {
-            finaleKeywords.containsMatchIn(combined) && energy >= 0.56f -> BounzyMood.FIREWORKS_FINALE
-            metalKeywords.containsMatchIn(meta) -> if (energy >= 0.58f) BounzyMood.HEADBANG_METAL else BounzyMood.AIR_GUITAR_SOLO
+            finaleKeywords.containsMatchIn(combined) && energy >= 0.52f -> BounzyMood.FIREWORKS_FINALE
+            metalKeywords.containsMatchIn(meta) -> if (energy >= 0.55f) BounzyMood.HEADBANG_METAL else BounzyMood.AIR_GUITAR_SOLO
             breakdanceKeywords.containsMatchIn(meta) -> BounzyMood.BREAKDANCE_SPIN
-            cyberKeywords.containsMatchIn(meta) -> if (energy >= 0.55f) BounzyMood.CYBER_GLITCH_PULSE else BounzyMood.GAMER_COMBO
+            cyberKeywords.containsMatchIn(meta) -> if (energy >= 0.52f) BounzyMood.CYBER_GLITCH_PULSE else BounzyMood.GAMER_COMBO
             spaceKeywords.containsMatchIn(combined) -> BounzyMood.ASTRONAUT_ZERO_G
             jazzKeywords.containsMatchIn(meta) -> BounzyMood.SAX_JAZZ_GROOVE
             violinKeywords.containsMatchIn(meta) -> BounzyMood.VIOLIN_EMOTE
             pianoKeywords.containsMatchIn(meta) && energy < 0.48f -> BounzyMood.PIANO_VIRTUOSO
             beachKeywords.containsMatchIn(combined) -> BounzyMood.SUNSET_BEACH_SWAY
             skateKeywords.containsMatchIn(meta) -> BounzyMood.SKATEBOARD_CRUISE
-            loveKeywords.containsMatchIn(lyric) || (loveKeywords.containsMatchIn(meta) && (track.isFavorite || energy < 0.52f)) ->
+            loveKeywords.containsMatchIn(meta) && (track.isFavorite || energy < 0.52f) ->
                 if (energy < 0.42f) BounzyMood.ROMANTIC_SWAY else BounzyMood.HEART_EYES_LOVE
             rockKeywords.containsMatchIn(meta) -> when {
-                energy >= 0.72f -> BounzyMood.FIRE_FLAME_HYPE
-                energy >= 0.58f -> BounzyMood.AIR_GUITAR_SOLO
-                energy >= 0.46f -> BounzyMood.GUITAR_SHRED
+                energy >= 0.70f -> BounzyMood.FIRE_FLAME_HYPE
+                energy >= 0.56f -> BounzyMood.AIR_GUITAR_SOLO
+                energy >= 0.44f -> BounzyMood.GUITAR_SHRED
                 else -> BounzyMood.DRUMMER_BEAT
             }
             discoKeywords.containsMatchIn(meta) -> if (energy >= 0.54f) BounzyMood.SYNTH_KEYTAR else BounzyMood.DISCO_FEVER
@@ -273,9 +339,9 @@ object BounzyMusicReactor {
                 meta.contains("coffee", true) || meta.contains("cafe", true) -> BounzyMood.COFFEE_MORNING_VIBE
                 else -> BounzyMood.CHILL_LOFI_SIP
             }
-            danceKeywords.containsMatchIn(combined) || bpm in 110..146 || beat >= 0.48f -> when {
-                beat >= 0.62f && energy >= 0.68f -> BounzyMood.BREAKDANCE_SPIN
-                beat >= 0.54f || energy >= 0.60f -> BounzyMood.UPBEAT_PARTY_JUMP
+            danceKeywords.containsMatchIn(combined) || bpm in 110..146 || beat >= 0.46f -> when {
+                beat >= 0.60f && energy >= 0.64f -> BounzyMood.BREAKDANCE_SPIN
+                beat >= 0.50f || energy >= 0.58f -> BounzyMood.UPBEAT_PARTY_JUMP
                 bpm in 116..126 -> BounzyMood.MOONWALK_SLIDE
                 else -> BounzyMood.DANCING_GROOVE
             }
@@ -288,8 +354,9 @@ object BounzyMusicReactor {
             isRadioStream -> BounzyMood.RADIO_TUNER
             track.playCount >= 25 && energy >= 0.50f -> BounzyMood.CROWN_CHAMPION
             else -> when {
-                energy >= 0.56f -> BounzyMood.UPBEAT_PARTY_JUMP
-                energy >= 0.38f -> BounzyMood.DANCING_GROOVE
+                energy >= 0.60f && beat >= 0.45f -> BounzyMood.UPBEAT_PARTY_JUMP
+                energy >= 0.42f && mid >= 0.40f -> BounzyMood.DANCING_GROOVE
+                energy < 0.22f -> BounzyMood.VIOLIN_EMOTE
                 else -> BounzyMood.LISTENING_VIBE
             }
         }

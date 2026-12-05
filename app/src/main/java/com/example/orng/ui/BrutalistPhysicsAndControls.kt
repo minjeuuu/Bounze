@@ -154,8 +154,8 @@ fun Modifier.brutalElasticOverscroll(
                     overscrollAnim.animateTo(
                         targetValue = 0f,
                         animationSpec = spring(
-                            dampingRatio = 0.52f,
-                            stiffness = Spring.StiffnessMediumLow
+                            dampingRatio = 0.42f,
+                            stiffness = 380f
                         )
                     )
                 }
@@ -169,8 +169,8 @@ fun Modifier.brutalElasticOverscroll(
                     overscrollAnim.animateTo(
                         targetValue = 0f,
                         animationSpec = spring(
-                            dampingRatio = 0.52f,
-                            stiffness = Spring.StiffnessMediumLow
+                            dampingRatio = 0.42f,
+                            stiffness = 380f
                         )
                     )
                 }
@@ -184,9 +184,9 @@ fun Modifier.brutalElasticOverscroll(
         .graphicsLayer {
             val offset = overscrollAnim.value
             translationY = offset
-            val stretch = (abs(offset) / maxPullPx.coerceAtLeast(1f)) * 0.022f
+            val stretch = (abs(offset) / maxPullPx.coerceAtLeast(1f)) * 0.032f
             scaleY = 1f + stretch
-            scaleX = 1f - stretch * 0.35f
+            scaleX = 1f - stretch * 0.42f
         }
 }
 

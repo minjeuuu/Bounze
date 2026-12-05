@@ -83,6 +83,7 @@ import com.example.orng.online.OfflineDownloadItem
 import com.example.orng.online.OfflineMediaDownloader
 import com.example.orng.online.OnlineRadioStation
 import com.example.orng.online.StreamHealthProbeResult
+import com.example.orng.online.YouTubeCatalogService
 import com.example.orng.online.YouTubeMusicService
 import com.example.orng.online.YouTubeOfficialMetadataResolver
 import com.example.orng.online.YouTubeStreamVersionRouter
@@ -779,21 +780,129 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private var lastAutoplayWallMs: Long = 0L
 
     /**
-     * Endless Smart Stream Autoplay:
-     * When a YouTube Music / online stream track finishes and Repeat One is NOT enabled,
-     * immediately plays the next track in the stream queue OR automatically discovers & queues
-     * related Official Audio tracks by the same/similar artists so streaming NEVER stops dead!
+     * Discovers nonstop similar tracks for a streamed song using YouTube Music's real Radio Mix (`RDAMVM<vid>`)
+     * + official YouTube Music catalog songs fallback so playback NEVER stops after 1 track!
      */
-    private fun triggerStreamAutoplayNext(finishedTrack: TrackEntity) {
+    private suspend fun discoverNonstopSimilarStreamTracks(
+        seedVideoId: String,
+        seedTitle: String,
+        seedArtist: String,
+        seedGenre: String,
+        excludeVideoIds: Set<String>
+    ): List<YtMusicItem> = withContext(Dispatchers.IO) {
+        val curTitleLow = seedTitle.trim().lowercase(Locale.US)
+        val cleanArtist = seedArtist
+            .replace(" - Topic", "", ignoreCase = true)
+            .replace("VEVO", "", ignoreCase = true)
+            .trim()
+        val rawCandidates = mutableListOf<YtMusicItem>()
+
+        // 1. Primary: Official YouTube Music Radio Mix (`RDAMVM<videoId>`) — true similar-track autoplay queue!
+        if (seedVideoId.length == 11) {
+            val (_, mixItems) = runCatching {
+                withTimeoutOrNull(5500L) {
+                    YouTubeMusicService.fetchYouTubePlaylistItems("https://www.youtube.com/watch?v=$seedVideoId&list=RDAMVM$seedVideoId")
+                }
+            }.getOrNull() ?: ("" to emptyList())
+            rawCandidates.addAll(mixItems)
+        }
+
+        // 2. Secondary: Official YouTube Music Songs catalog (same artist & similar mood/genre)
+        if (rawCandidates.size < 6 && cleanArtist.isNotBlank() && !cleanArtist.equals("YouTube Music", ignoreCase = true)) {
+            val artistOfficial = runCatching {
+                withTimeoutOrNull(4500L) {
+                    YouTubeCatalogService.searchOfficialSongs(cleanArtist, maxItems = 15)
+                }
+            }.getOrNull().orEmpty()
+            rawCandidates.addAll(artistOfficial)
+        }
+
+        // 3. Tertiary: Broad similar song & genre search so autoplay NEVER runs dry!
+        if (rawCandidates.size < 6) {
+            val query = when {
+                cleanArtist.isNotBlank() && !cleanArtist.equals("YouTube Music", ignoreCase = true) -> "$cleanArtist official audio"
+                seedTitle.isNotBlank() -> "$seedTitle similar songs official audio"
+                else -> "${seedGenre.ifBlank { "pop" }} top hits official audio"
+            }
+            val fallbackHits = runCatching {
+                withTimeoutOrNull(4500L) {
+                    YouTubeMusicService.searchMusic(query, videosOnly = false)
+                }
+            }.getOrNull().orEmpty()
+            rawCandidates.addAll(fallbackHits)
+        }
+
+        rawCandidates
+            .distinctBy { it.videoId }
+            .filter { cand ->
+                cand.videoId.length == 11 &&
+                    cand.videoId != seedVideoId &&
+                    cand.videoId !in excludeVideoIds &&
+                    !cand.title.trim().lowercase(Locale.US).equals(curTitleLow)
+            }
+            .map { it.copy(isVideo = false) }
+            .take(18)
+    }
+
+    /**
+     * Background Nonstop Radio Queue Pre-Seeder:
+     * Whenever a streamed track starts outside an album (or fewer than 3 tracks remain ahead),
+     * silently queues similar tracks AND prefetches the very next stream URL for instant gapless autoplay!
+     */
+    private fun ensureNonstopStreamQueueInBackground(
+        seedVideoId: String,
+        seedTitle: String,
+        seedArtist: String,
+        seedGenre: String,
+        expectedToken: Long
+    ) {
+        viewModelScope.launch {
+            val session = _nativeStreamSession.value
+            val curIdx = session.streamQueue.indexOfFirst { it.videoId == seedVideoId }
+            val remainingAhead = if (curIdx >= 0) (session.streamQueue.lastIndex - curIdx) else 0
+            if (remainingAhead >= 3) return@launch
+
+            val existingIds = session.streamQueue.mapTo(mutableSetOf()) { it.videoId }
+            existingIds.addAll(streamAutoplayPlayedIds)
+            val discovered = discoverNonstopSimilarStreamTracks(
+                seedVideoId = seedVideoId,
+                seedTitle = seedTitle,
+                seedArtist = seedArtist,
+                seedGenre = seedGenre,
+                excludeVideoIds = existingIds
+            )
+            if (discovered.isEmpty() || expectedToken != playbackRequestToken.get()) return@launch
+
+            val latest = _nativeStreamSession.value
+            val merged = (latest.streamQueue + discovered).distinctBy { it.videoId }.takeLast(45)
+            val updatedIdx = merged.indexOfFirst { it.videoId == seedVideoId }.coerceAtLeast(0)
+            _nativeStreamSession.value = latest.copy(
+                streamQueue = merged,
+                streamQueueIndex = updatedIdx
+            )
+            // Prefetch the very next track so autoplay transition is instant!
+            merged.getOrNull(updatedIdx + 1)?.let { nextUp ->
+                prefetchStreamForVideoId(nextUp.videoId)
+            }
+        }
+    }
+
+    /**
+     * Endless Smart Stream Autoplay:
+     * When a YouTube Music / online stream track finishes (or user taps Next) and Repeat One is NOT enabled,
+     * immediately plays the next track in the stream queue OR discovers & queues similar Official Audio tracks
+     * via YouTube Music Radio Mix (`RDAMVM`) so streaming NEVER stops dead!
+     */
+    private fun triggerStreamAutoplayNext(finishedTrack: TrackEntity, openVideo: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (finishedTrack.id == lastAutoplayTrackId && now - lastAutoplayWallMs < 3_500L) return
+        if (finishedTrack.id == lastAutoplayTrackId && now - lastAutoplayWallMs < 2_500L) return
         lastAutoplayTrackId = finishedTrack.id
         lastAutoplayWallMs = now
 
         val curVid = finishedTrack.id.removePrefix("yt_")
         if (curVid.isNotBlank()) streamAutoplayPlayedIds.add(curVid)
 
-        // 1. Check if the stream session already has a next queued item!
+        // 1. Play immediately from pre-populated streamQueue if a next track is ready!
         val session = _nativeStreamSession.value
         val curSessionIdx = session.streamQueue.indexOfFirst { it.videoId == curVid }
         val nextQueued = if (curSessionIdx in 0 until session.streamQueue.lastIndex) {
@@ -804,41 +913,28 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         if (nextQueued != null) {
             val nextIdx = session.streamQueue.indexOfFirst { it.videoId == nextQueued.videoId }.coerceAtLeast(0)
             _nativeStreamSession.value = session.copy(streamQueueIndex = nextIdx)
-            playYouTubeMusicItem(nextQueued, openVideo = false)
+            playYouTubeMusicItem(nextQueued, openVideo = openVideo)
             return
         }
 
-        // 2. Otherwise discover fresh related official audio tracks automatically!
+        // 2. Otherwise discover fresh similar radio tracks right away!
         viewModelScope.launch {
-            val discovered = withContext(Dispatchers.IO) {
-                val primary = runCatching {
-                    YouTubeMusicService.searchMusic("${finishedTrack.artist} official audio", videosOnly = false)
-                }.getOrDefault(emptyList())
-                val secondary = if (primary.size < 5) {
-                    runCatching {
-                        YouTubeMusicService.searchMusic("${finishedTrack.artist} ${finishedTrack.genre}", videosOnly = false)
-                    }.getOrDefault(emptyList())
-                } else emptyList()
-                val curTitleLow = finishedTrack.title.trim().lowercase(Locale.US)
-                (primary + secondary)
-                    .distinctBy { it.videoId }
-                    .filter { cand ->
-                        cand.videoId.length == 11 &&
-                            cand.videoId != curVid &&
-                            cand.videoId !in streamAutoplayPlayedIds &&
-                            !cand.title.trim().lowercase(Locale.US).equals(curTitleLow)
-                    }
-                    .take(12)
-            }
+            val discovered = discoverNonstopSimilarStreamTracks(
+                seedVideoId = curVid,
+                seedTitle = finishedTrack.title,
+                seedArtist = finishedTrack.artist,
+                seedGenre = finishedTrack.genre,
+                excludeVideoIds = streamAutoplayPlayedIds
+            )
             val nextItem = discovered.firstOrNull()
             if (nextItem != null) {
-                val mergedQueue = (_nativeStreamSession.value.streamQueue + discovered).distinctBy { it.videoId }.takeLast(40)
+                val mergedQueue = (_nativeStreamSession.value.streamQueue + discovered).distinctBy { it.videoId }.takeLast(45)
                 val nextIdx = mergedQueue.indexOfFirst { it.videoId == nextItem.videoId }.coerceAtLeast(0)
                 _nativeStreamSession.value = _nativeStreamSession.value.copy(
                     streamQueue = mergedQueue,
                     streamQueueIndex = nextIdx
                 )
-                playYouTubeMusicItem(nextItem, openVideo = false)
+                playYouTubeMusicItem(nextItem, openVideo = openVideo)
             }
         }
     }
@@ -1236,8 +1332,13 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     fun skipNext() {
         val session = _nativeStreamSession.value
         val curTrack = _playback.value.currentTrack
-        if (curTrack != null && curTrack.id.startsWith("yt_") && session.streamQueue.size > 1) {
-            skipNextOnlineStream(openVideo = StreamPlaybackModeController.isVideoTheaterActive)
+        if (curTrack != null && curTrack.id.startsWith("yt_") && !curTrack.isLocalFile) {
+            val openVid = StreamPlaybackModeController.isVideoTheaterActive
+            if (session.streamQueue.size > 1) {
+                skipNextOnlineStream(openVideo = openVid)
+            } else {
+                triggerStreamAutoplayNext(curTrack, openVideo = openVid)
+            }
             return
         }
 
@@ -1430,10 +1531,15 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun applyRepeatAndShuffle(mc: MediaController) {
         val rep = runCatching { RepeatModeState.valueOf(settings.value.repeatMode) }.getOrDefault(RepeatModeState.ALL)
-        mc.repeatMode = when (rep) {
-            RepeatModeState.OFF -> Player.REPEAT_MODE_OFF
-            RepeatModeState.ONE -> Player.REPEAT_MODE_ONE
-            RepeatModeState.ALL, RepeatModeState.AB_LOOP -> Player.REPEAT_MODE_ALL
+        val cur = _playback.value.currentTrack
+        val isSingleOnlineStream = cur != null && (cur.id.startsWith("yt_") || cur.id.startsWith("audius_")) && !cur.isLocalFile
+        // CRITICAL: For single streamed tracks, NEVER set REPEAT_MODE_ALL on a 1-item ExoPlayer queue!
+        // Keep REPEAT_MODE_OFF (unless user chose REPEAT ONE) so ExoPlayer fires STATE_ENDED -> nonstop similar-track autoplay!
+        mc.repeatMode = when {
+            rep == RepeatModeState.ONE -> Player.REPEAT_MODE_ONE
+            isSingleOnlineStream -> Player.REPEAT_MODE_OFF
+            rep == RepeatModeState.OFF -> Player.REPEAT_MODE_OFF
+            else -> Player.REPEAT_MODE_ALL
         }
         mc.shuffleModeEnabled = settings.value.shuffleMode == ShuffleModeState.STANDARD.name
     }
@@ -2048,12 +2154,14 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 ensureOnlineLyricsForTrack(ytTrack)
                 autoEnrichTrackCreditsSilently(ytTrack)
                 updatedQueue.getOrNull(qIdx + 1)?.let { prefetchStreamForVideoId(it.videoId) }
+                ensureNonstopStreamQueueInBackground(effectiveVideoId, finalTitle, finalArtist, finalGenre, myToken)
                 return@launch
             }
 
             if (audioUrl != null) {
                 playTrackInternal(ytTrack, listOf(ytTrack), expectedToken = myToken)
                 updatedQueue.getOrNull(qIdx + 1)?.let { prefetchStreamForVideoId(it.videoId) }
+                ensureNonstopStreamQueueInBackground(effectiveVideoId, finalTitle, finalArtist, finalGenre, myToken)
             } else {
                 _playback.value = _playback.value.copy(
                     currentTrack = ytTrack,
