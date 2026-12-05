@@ -287,7 +287,7 @@ private class TvStageCanvasView(context: Context) : View(context) {
             cachedBitmap = runCatching {
                 val u = next.artUri ?: return@runCatching null
                 if (u.startsWith("content://") || u.startsWith("file://")) {
-                    context.contentResolver.openInputStream(Uri.parse(u))?.use { BitmapFactory.decodeStream(it) }
+                    context.contentResolver.openInputStream(Uri.parse(u))?.use { com.example.orng.audio.BounzeSafeBitmap.decodeStream(it, 512) }
                 } else null
             }.getOrNull()
         }

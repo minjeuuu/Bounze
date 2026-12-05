@@ -81,7 +81,7 @@ internal object LyricCardExporter {
     ): Bitmap {
         val w = config.widthPx.coerceIn(720, 2160)
         val h = config.heightPx.coerceIn(720, 2700)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap((w).coerceAtLeast(1), (h).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
         val displayTf = loadFontOrDefault(context, R.font.archivo_black, Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD))

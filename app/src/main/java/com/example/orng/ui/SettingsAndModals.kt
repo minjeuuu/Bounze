@@ -4498,7 +4498,7 @@ fun QueueManagerFullScreen(
                         }
                     }
 
-                    items(indexedVisibleQueue, key = { (idx, t) -> "${t.id}_$idx" }) { (idx, trk) ->
+                    items((indexedVisibleQueue).distinctBy { (idx, t) -> "${t.id}_$idx" }, key = { (idx, t) -> "${t.id}_$idx" }) { (idx, trk) ->
                         val isCurrent = idx == playback.queueIndex
                         val shape = RoundedCornerShape(14.dp)
                         Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
@@ -5317,7 +5317,7 @@ fun QuickJumpPaletteDialog(
                                 modifier = Modifier.padding(top = 4.dp)
                             )
                         }
-                        items(tabs, key = { "tab_${it.first}" }) { (idx, label) ->
+                        items((tabs).distinctBy { "tab_${it.first}" }, key = { "tab_${it.first}" }) { (idx, label) ->
                             Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                                 Box(
                                     modifier = Modifier
@@ -5366,7 +5366,7 @@ fun QuickJumpPaletteDialog(
                                 modifier = Modifier.padding(top = 6.dp)
                             )
                         }
-                        items(matchingTracks, key = { "trk_${it.id}" }) { t ->
+                        items((matchingTracks).distinctBy { "trk_${it.id}" }, key = { "trk_${it.id}" }) { t ->
                             Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                                 Box(
                                     modifier = Modifier
@@ -5421,7 +5421,7 @@ fun QuickJumpPaletteDialog(
                                 modifier = Modifier.padding(top = 6.dp)
                             )
                         }
-                        items(matchingThemes, key = { "thm_${it.id}" }) { thm ->
+                        items((matchingThemes).distinctBy { "thm_${it.id}" }, key = { "thm_${it.id}" }) { thm ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

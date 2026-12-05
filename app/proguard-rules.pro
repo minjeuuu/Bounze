@@ -65,3 +65,17 @@
 -keepclassmembers class * {
     @com.google.firebase.firestore.PropertyName *;
 }
+
+# BOUNZE_KEEP_RULES
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
+-keep class com.example.orng.data.** { *; }
+-keep class com.example.orng.online.** { *; }
+-keep class com.example.orng.lyrics.** { *; }
+-keep class com.example.orng.widgets.** { *; }
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class *
+-keep class androidx.media3.** { *; }
+-keep class androidx.glance.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.jsoup.**

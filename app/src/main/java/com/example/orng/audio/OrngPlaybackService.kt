@@ -189,13 +189,14 @@ class OrngPlaybackService : MediaSessionService() {
             val isRadio = super.getCurrentMediaItem()?.mediaId?.startsWith("stream_") == true
             val baseTitle = base.title?.toString()?.takeIf { it.isNotBlank() } ?: "BOUNZE!"
             val baseArtist = base.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Studio Audio"
+            val icyTitleSnap = liveIcySongTitle?.takeIf { it.isNotBlank() }
 
-            val resolvedTitle = if (isRadio && !liveIcySongTitle.isNullOrBlank()) {
-                liveIcySongTitle!!
+            val resolvedTitle = if (isRadio && icyTitleSnap != null) {
+                icyTitleSnap
             } else {
                 baseTitle
             }
-            val resolvedArtist = if (isRadio && !liveIcySongTitle.isNullOrBlank()) {
+            val resolvedArtist = if (isRadio && icyTitleSnap != null) {
                 val icyArt = liveIcySongArtist?.takeIf { it.isNotBlank() }
                 if (icyArt != null) "$icyArt · $baseTitle" else baseTitle
             } else {
@@ -233,7 +234,10 @@ class OrngPlaybackService : MediaSessionService() {
     private lateinit var streamOkHttpClient: OkHttpClient
     private lateinit var launchPendingIntent: PendingIntent
     private var wifiLock: WifiManager.WifiLock? = null
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val serviceCrashHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, throwable ->
+        android.util.Log.e("OrngPlaybackService", "Guarded service coroutine exception", throwable)
+    }
+    private val serviceScope = CoroutineScope((SupervisorJob() + Dispatchers.Main.immediate + serviceCrashHandler) + kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> })
 
     @Volatile
     private var notificationChangedCallback: MediaNotification.Provider.Callback? = null
@@ -295,11 +299,13 @@ class OrngPlaybackService : MediaSessionService() {
     private var lastSyncedPlaying: Boolean = false
     private var wasPausedByDisconnect: Boolean = false
 
-    private val artLruCache = object : LinkedHashMap<String, CachedArtEntry>(ARTWORK_LRU_MAX + 1, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedArtEntry>?): Boolean {
-            return size > ARTWORK_LRU_MAX
+    private val artLruCache: MutableMap<String, CachedArtEntry> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, CachedArtEntry>(ARTWORK_LRU_MAX + 1, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedArtEntry>?): Boolean {
+                return size > ARTWORK_LRU_MAX
+            }
         }
-    }
+    )
 
     private var iconsInitialized = false
     private lateinit var iconPrev: IconCompat
@@ -1108,12 +1114,13 @@ class OrngPlaybackService : MediaSessionService() {
         val baseArtist = p.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Studio Audio"
         val albumTitle = p.mediaMetadata.albumTitle?.toString()?.takeIf { it.isNotBlank() }.orEmpty()
 
-        val displayTitle = if (isRadio && !liveIcySongTitle.isNullOrBlank()) {
-            liveIcySongTitle!!
+        val icyTitleSnap = liveIcySongTitle?.takeIf { it.isNotBlank() }
+        val displayTitle = if (isRadio && icyTitleSnap != null) {
+            icyTitleSnap
         } else {
             baseTitle
         }
-        val displayArtist = if (isRadio && !liveIcySongTitle.isNullOrBlank()) {
+        val displayArtist = if (isRadio && icyTitleSnap != null) {
             val icyArt = liveIcySongArtist?.takeIf { it.isNotBlank() }
             if (icyArt != null) "$icyArt · $baseTitle" else baseTitle
         } else if (albumTitle.isNotBlank() && !albumTitle.equals(baseTitle, ignoreCase = true)) {
@@ -1311,7 +1318,7 @@ class OrngPlaybackService : MediaSessionService() {
 
     private fun renderNotificationGlyph(glyph: NotifGlyph): Bitmap {
         val s = 128
-        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap((s).coerceAtLeast(1), (s).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
 
         val isDimmed = glyph == NotifGlyph.REPEAT_OFF ||
@@ -1506,10 +1513,10 @@ class OrngPlaybackService : MediaSessionService() {
 
         val rawBmp: Bitmap? = p.mediaMetadata.artworkData
             ?.takeIf { it.isNotEmpty() }
-            ?.let { bytes -> runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull() }
+            ?.let { bytes -> runCatching { com.example.orng.audio.BounzeSafeBitmap.decodeByteArray(bytes, 512) }.getOrNull() }
             ?: decodeLocalArtUri(p.mediaMetadata.artworkUri)
             ?: coverFile.takeIf { it.exists() }
-                ?.let { f -> runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() }
+                ?.let { f -> runCatching { com.example.orng.audio.BounzeSafeBitmap.decodeFile(f.absolutePath, 512) }.getOrNull() }
 
         val entry = if (rawBmp != null && !rawBmp.isRecycled) {
             val cleanCover = renderFullBleedNotificationCover(rawBmp, ARTWORK_TARGET_PX)
@@ -1538,11 +1545,11 @@ class OrngPlaybackService : MediaSessionService() {
         return runCatching {
             when {
                 artUri.scheme == "file" && !artUri.path.isNullOrBlank() ->
-                    BitmapFactory.decodeFile(artUri.path)
+                    com.example.orng.audio.BounzeSafeBitmap.decodeFile(artUri.path, 512)
                 File(uriStr).exists() ->
-                    BitmapFactory.decodeFile(uriStr)
+                    com.example.orng.audio.BounzeSafeBitmap.decodeFile(uriStr, 512)
                 else ->
-                    contentResolver.openInputStream(artUri)?.use { BitmapFactory.decodeStream(it) }
+                    contentResolver.openInputStream(artUri)?.use { com.example.orng.audio.BounzeSafeBitmap.decodeStream(it, 512) }
             }
         }.getOrNull()
     }
@@ -1554,7 +1561,7 @@ class OrngPlaybackService : MediaSessionService() {
         val left = (w - minDim) / 2
         val top = (h - minDim) / 2
 
-        val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap((targetSize).coerceAtLeast(1), (targetSize).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         canvas.drawBitmap(
@@ -1568,7 +1575,7 @@ class OrngPlaybackService : MediaSessionService() {
 
     private fun subtleSoftFocus(src: Bitmap): Bitmap {
         val mid = Bitmap.createScaledBitmap(src, 144, 144, true)
-        return Bitmap.createScaledBitmap(mid, src.width, src.height, true)
+        return com.example.orng.audio.BounzeSafeBitmap.createScaledBounded(mid, src.width, src.height, true, 512)
     }
 
     private fun extractVibrantAccentArgb(bmp: Bitmap): Int {
@@ -1623,7 +1630,7 @@ class OrngPlaybackService : MediaSessionService() {
                 }
             }
             if (bytes != null && bytes.isNotEmpty()) {
-                val decoded = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+                val decoded = runCatching { com.example.orng.audio.BounzeSafeBitmap.decodeByteArray(bytes, 512) }.getOrNull()
                 if (decoded != null) {
                     val outFile = File(cacheDir, "widget_cover_active.png")
                     runCatching {
@@ -1642,7 +1649,7 @@ class OrngPlaybackService : MediaSessionService() {
 
     private fun renderFallbackStudioCover(): Bitmap {
         val size = ARTWORK_TARGET_PX
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap((size).coerceAtLeast(1), (size).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val palette = OrngThemes.byId(activeThemeId)
         val topCol = palette.accent.toArgb()
@@ -1723,7 +1730,7 @@ class OrngPlaybackService : MediaSessionService() {
                 registerReceiver(audioRoutingReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
             } else {
                 @Suppress("UnspecifiedRegisterReceiverFlag")
-                registerReceiver(audioRoutingReceiver, filter)
+                (if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(audioRoutingReceiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED) else registerReceiver(audioRoutingReceiver, filter))
             }
             routingReceiverRegistered = true
         }

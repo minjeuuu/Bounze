@@ -379,7 +379,7 @@ fun BrutalistCommandPaletteOverlay(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(matchedTracks, key = { it.id }) { t ->
+                        items((matchedTracks).distinctBy { it.id }, key = { it.id }) { t ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

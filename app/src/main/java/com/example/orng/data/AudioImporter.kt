@@ -1037,7 +1037,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             embeddedBytes?.let { bytes ->
                 val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
                 val outFile = File(coversDir, "$id.jpg")
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bmp ->
+                com.example.orng.audio.BounzeSafeBitmap.decodeByteArray(bytes, 512)?.let { bmp ->
                     FileOutputStream(outFile).use { fos ->
                         bmp.compress(Bitmap.CompressFormat.JPEG, 90, fos)
                     }
@@ -1597,7 +1597,7 @@ object AlbumFolderCoverRegistry {
         val cached = File(coversDir, "folder_$hash.jpg")
         if (!cached.exists() || cached.length() < 1024L) {
             runCatching {
-                val bmp = BitmapFactory.decodeFile(sourceFile.absolutePath)
+                val bmp = com.example.orng.audio.BounzeSafeBitmap.decodeFile(sourceFile.absolutePath, 512)
                 if (bmp != null) {
                     FileOutputStream(cached).use { fos ->
                         bmp.compress(Bitmap.CompressFormat.JPEG, 92, fos)
@@ -1628,7 +1628,7 @@ object AlbumFolderCoverRegistry {
         if (!cached.exists() || cached.length() < 1024L) {
             val saved = runCatching {
                 context.contentResolver.openInputStream(imageUri)?.use { inp ->
-                    val bmp = BitmapFactory.decodeStream(inp)
+                    val bmp = com.example.orng.audio.BounzeSafeBitmap.decodeStream(inp, 512)
                     if (bmp != null) {
                         FileOutputStream(cached).use { fos ->
                             bmp.compress(Bitmap.CompressFormat.JPEG, 92, fos)

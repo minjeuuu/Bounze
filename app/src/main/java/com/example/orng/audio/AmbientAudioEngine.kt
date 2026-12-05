@@ -26,7 +26,7 @@ data class AmbientLevels(
 }
 
 class AmbientAudioEngine {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope((SupervisorJob() + Dispatchers.Default) + kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> })
     private var playJob: Job? = null
     @Volatile
     private var levels = AmbientLevels()

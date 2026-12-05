@@ -490,7 +490,7 @@ fun ThemeAndWidgetStudioScreen(
                             "DARK" to "Dark",
                             "LIGHT" to "Light"
                         )
-                        items(cats, key = { it.first }) { (id, lbl) ->
+                        items((cats).distinctBy { it.first }, key = { it.first }) { (id, lbl) ->
                             NeoBrutalOptionPill(
                                 label = lbl,
                                 selected = themeCategory == id,
@@ -1262,7 +1262,7 @@ private fun WidgetStudioSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            items(listOf("ALL", "PLAYERS", "RETRO", "LYRICS", "UTILITY"), key = { it }) { cat ->
+            items((listOf("ALL", "PLAYERS", "RETRO", "LYRICS", "UTILITY")).distinctBy { it }, key = { it }) { cat ->
                 NeoBrutalOptionPill(
                     label = cat,
                     selected = widgetFilter == cat,

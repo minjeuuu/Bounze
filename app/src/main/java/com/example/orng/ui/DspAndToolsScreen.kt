@@ -1683,7 +1683,7 @@ private fun EqPresetManagerOverlay(
                             }
                         }
                     } else {
-                        items(filteredCustom, key = { "custom_${it.id}" }) { preset ->
+                        items((filteredCustom).distinctBy { "custom_${it.id}" }, key = { "custom_${it.id}" }) { preset ->
                             val pBands = remember(preset.bandsJson) { parseFloatList(preset.bandsJson, 10) }
                             val selected = activePresetName.equals(preset.name, ignoreCase = true)
                             NeoPresetRowCard(
@@ -1712,7 +1712,7 @@ private fun EqPresetManagerOverlay(
                             color = tokens.palette.ink
                         )
                     }
-                    items(filteredBuiltIn, key = { "builtin_${it.name}" }) { spec ->
+                    items((filteredBuiltIn).distinctBy { "builtin_${it.name}" }, key = { "builtin_${it.name}" }) { spec ->
                         val selected = activePresetName.equals(spec.name, ignoreCase = true)
                         NeoPresetRowCard(
                             title = spec.name,

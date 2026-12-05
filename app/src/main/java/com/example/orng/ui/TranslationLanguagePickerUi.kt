@@ -527,7 +527,7 @@ fun TranslationLanguagePickerModal(
                             }
                         }
                     } else {
-                        items(filteredLanguages, key = { it.code }) { lang ->
+                        items((filteredLanguages).distinctBy { it.code }, key = { it.code }) { lang ->
                             val isSelected = lang.code.equals(selectedLangCode, ignoreCase = true)
                             val rowShape = RoundedCornerShape(13.dp)
                             val cardBg = if (isSelected) Color(0xFFCCFF00) else tokens.palette.surface

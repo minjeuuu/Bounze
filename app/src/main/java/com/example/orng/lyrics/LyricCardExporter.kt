@@ -23,7 +23,7 @@ object LyricCardExporter {
     ): Bitmap {
         val w = 1080
         val h = 1350
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap((w).coerceAtLeast(1), (h).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.bg.toArgb() }

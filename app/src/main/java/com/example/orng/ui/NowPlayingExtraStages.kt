@@ -403,7 +403,7 @@ fun NeoBrutalArtStudioStage(
                 spinDeg = (spinDeg + 0.8f + sRms * 3.8f + sBeat * 3.0f) % 360f
                 phase += 0.016f * bps * (0.50f + sRms * 1.65f) * (2f * PI.toFloat())
 
-                history.removeAt(0)
+                if (history.isNotEmpty()) history.removeAt(0)
                 history.add((sRms * 0.65f + sBass * 0.35f).coerceIn(0f, 1f))
             } else {
                 sBass *= 0.85f

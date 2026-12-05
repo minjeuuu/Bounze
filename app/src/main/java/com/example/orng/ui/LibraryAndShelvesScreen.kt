@@ -1212,7 +1212,7 @@ fun LibraryAndShelvesScreen(
                                 else -> resolveGridColumns(rootCatsViewMode, isTablet, isLargeTablet)
                             }
                             if (cols == 1) {
-                                items(visibleCats, key = { it.tab.name }) { meta ->
+                                items((visibleCats).distinctBy { it.tab.name }, key = { it.tab.name }) { meta ->
                                     val count = categoryCountFor(meta.tab, cleanTracks, playlists, shelfItems)
                                     PowerampCategoryRow(
                                         meta = meta,
@@ -1794,7 +1794,7 @@ fun LibraryAndShelvesScreen(
                                         }
                                     }
                                 }
-                                items(playlists, key = { it.id }) { pl ->
+                                items((playlists).distinctBy { it.id }, key = { it.id }) { pl ->
                                     val plTrackIds = playlistRefs.filter { it.playlistId == pl.id }.map { it.trackId }.toSet()
                                     val plTracks = cleanTracks.filter { plTrackIds.contains(it.id) }
                                     OrngCard(onClick = { plTracks.firstOrNull()?.let { onPlayTrack(it, plTracks) } }) {
@@ -1968,7 +1968,7 @@ fun LibraryAndShelvesScreen(
                                             isLargeTablet = isLargeTablet
                                         )
                                         if (albumCols == 1) {
-                                            items(albumEntries, key = { "art_alb_${it.key}" }) { (albName, albList) ->
+                                            items((albumEntries).distinctBy { "art_alb_${it.key}" }, key = { "art_alb_${it.key}" }) { (albName, albList) ->
                                                 PastelGroupListRow(
                                                     title = albName,
                                                     subtitle = "${albList.firstOrNull()?.year?.takeIf { it > 0 } ?: "Album"} · ${albList.size} tracks",
@@ -2612,7 +2612,7 @@ fun LibraryAndShelvesScreen(
                                             color = tokens.palette.inkMuted
                                         )
                                     }
-                                    items(orderedMeta, key = { "opt_${it.tab.name}" }) { meta ->
+                                    items((orderedMeta).distinctBy { "opt_${it.tab.name}" }, key = { "opt_${it.tab.name}" }) { meta ->
                                         val checked = visibleCategories.isEmpty() || visibleCategories.contains(meta.tab.label)
                                         Row(
                                             modifier = Modifier
@@ -2955,7 +2955,7 @@ fun LibraryAndShelvesScreen(
                                 item {
                                     Text("MISSING ART OR GENRE (TAP TO FIX)", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.ink)
                                 }
-                                items(needsFix.take(24), key = { "fix_${it.id}" }) { tr ->
+                                items((needsFix.take(24)).distinctBy { "fix_${it.id}" }, key = { "fix_${it.id}" }) { tr ->
                                     OrngCard(onClick = { showSweeperDialog = false; onEditTags(tr) }) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -3015,7 +3015,7 @@ fun LibraryAndShelvesScreen(
                                 Text("No playlists yet — create a new mix above!", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.inkMuted)
                             }
                         } else {
-                            items(playlists, key = { "pick_pl_${it.id}" }) { pl ->
+                            items((playlists).distinctBy { "pick_pl_${it.id}" }, key = { "pick_pl_${it.id}" }) { pl ->
                                 OrngCard(onClick = {
                                     onAddTracksToPlaylist(pl.id, selectedTrackIds.toList())
                                     showBatchPlaylistPicker = false
@@ -3111,7 +3111,7 @@ fun LibraryAndShelvesScreen(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = navBottomInset + 24.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(cleanTracks, key = { "cpl_${it.id}" }) { t ->
+                        items((cleanTracks).distinctBy { "cpl_${it.id}" }, key = { "cpl_${it.id}" }) { t ->
                             val picked = selectedIds.contains(t.id)
                             Row(
                                 modifier = Modifier
@@ -3446,7 +3446,7 @@ private fun LibrarySongDetectorModal(
                                 color = tokens.palette.ink
                             )
                         }
-                        items(localMatches, key = { "det_loc_${it.first.id}" }) { (track, confidence) ->
+                        items((localMatches).distinctBy { "det_loc_${it.first.id}" }, key = { "det_loc_${it.first.id}" }) { (track, confidence) ->
                             OrngCard(
                                 containerColor = tokens.palette.surface,
                                 onClick = { onPlayLocalTrack(track, tracks) }
@@ -3516,7 +3516,7 @@ private fun LibrarySongDetectorModal(
                                 )
                             }
                         }
-                        items(onlineMatches, key = { "det_on_${it.videoId}" }) { item ->
+                        items((onlineMatches).distinctBy { "det_on_${it.videoId}" }, key = { "det_on_${it.videoId}" }) { item ->
                             OrngCard(containerColor = tokens.palette.surface2, onClick = onOpenStreamTab) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -4806,7 +4806,7 @@ private fun LazyListScope.PastelGroupOrDrilldown(
         val entries = grouped.entries.toList()
         val cols = resolveGridColumns(groupViewMode, isTablet, isLargeTablet)
         if (cols == 1) {
-            items(entries, key = { "grp_row_${it.key}" }) { (title, list) ->
+            items((entries).distinctBy { "grp_row_${it.key}" }, key = { "grp_row_${it.key}" }) { (title, list) ->
                 PastelGroupListRow(
                     title = title,
                     subtitle = subtitleFor(list),

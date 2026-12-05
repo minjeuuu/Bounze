@@ -1018,7 +1018,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                 silentTrackRecoveryIds[vid] = tries + 1
                                 streamResolutionCache.remove(vid)
                                 val myToken = playbackRequestToken.get()
-                                viewModelScope.launch {
+                                viewModelScope.launch(safeCoroutineHandler) {
                                     val fresh = withTimeoutOrNull(8500L) {
                                         YouTubeMusicService.resolveStreams(vid, forceRefresh = true)
                                     }
@@ -1026,8 +1026,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                     val fallbackUrl = fresh?.audioStreamUrl
                                         ?: fresh?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
                                         ?: fresh?.videoStreamUrl
-                                    if (!fallbackUrl.isNullOrBlank()) {
-                                        cacheResolvedStreams(fresh!!)
+                                    if (fresh != null && !fallbackUrl.isNullOrBlank()) {
+                                        cacheResolvedStreams(fresh)
                                         val refreshedTrack = cur.copy(uriString = fallbackUrl)
                                         _playback.value = _playback.value.copy(currentTrack = refreshedTrack)
                                         syncControllerQueue(listOf(refreshedTrack), 0, autoPlay = true, startPositionMs = _playback.value.positionMs)
@@ -1047,7 +1047,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                 streamErrorRetryIds[vid] = attempts + 1
                                 streamResolutionCache.remove(vid)
                                 val resumePos = _playback.value.positionMs.coerceAtLeast(0L)
-                                viewModelScope.launch {
+                                viewModelScope.launch(safeCoroutineHandler) {
                                     _nativeStreamSession.value = _nativeStreamSession.value.copy(
                                         isResolvingStream = true,
                                         autoRecoveryAttempts = attempts + 1
@@ -1064,8 +1064,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                     val freshUrl = fresh?.audioStreamUrl
                                         ?: fresh?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
                                         ?: fresh?.videoStreamUrl
-                                    if (!freshUrl.isNullOrBlank()) {
-                                        cacheResolvedStreams(fresh!!)
+                                    if (fresh != null && !freshUrl.isNullOrBlank()) {
+                                        cacheResolvedStreams(fresh)
                                         val refreshedTrack = cur.copy(uriString = freshUrl)
                                         _playback.value = _playback.value.copy(currentTrack = refreshedTrack)
                                         syncControllerQueue(listOf(refreshedTrack), 0, autoPlay = true, startPositionMs = resumePos)
@@ -2695,18 +2695,18 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         return runCatching {
             val uri = Uri.parse(uriStr)
             when (uri.scheme?.lowercase(Locale.US)) {
-                "file" -> BitmapFactory.decodeFile(uri.path)
+                "file" -> com.example.orng.audio.BounzeSafeBitmap.decodeFile(uri.path, 512)
                 "http", "https" -> {
                     val conn = (URL(uriStr).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 3500
                         readTimeout = 4000
                         setRequestProperty("User-Agent", "BOUNZE/2.9 (Android)")
                     }
-                    conn.inputStream.use { BitmapFactory.decodeStream(it) }.also {
+                    conn.inputStream.use { com.example.orng.audio.BounzeSafeBitmap.decodeStream(it, 512) }.also {
                         conn.disconnect()
                     }
                 }
-                else -> context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                else -> context.contentResolver.openInputStream(uri)?.use { com.example.orng.audio.BounzeSafeBitmap.decodeStream(it, 512) }
             }
         }.getOrNull()
     }

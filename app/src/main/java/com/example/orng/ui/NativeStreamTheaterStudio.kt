@@ -1413,7 +1413,7 @@ fun NativeLiveRadioConsole(
                 }
             }
         } else {
-            items(visibleStations, key = { it.id }) { station ->
+            items((visibleStations).distinctBy { it.id }, key = { it.id }) { station ->
                 val isCurrent = session.activeRadioStation?.streamUrl == station.streamUrl
                 Row(
                     modifier = Modifier

@@ -159,7 +159,7 @@ object BounzeReplayStoryExporter {
         val fonts = loadFonts(context)
         val art = if (context != null) loadArtworkBundle(context, data) else ReplayArtworkBundle()
         try {
-            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val bmp = Bitmap.createBitmap((width).coerceAtLeast(1), (height).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             drawStoryFrame(
                 canvas = canvas,

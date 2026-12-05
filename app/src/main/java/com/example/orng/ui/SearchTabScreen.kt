@@ -1273,7 +1273,7 @@ fun SearchTabScreen(
             if (quickSuggestions.isNotEmpty()) {
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(quickSuggestions, key = { "sug_$it" }) { suggestion ->
+                        items((quickSuggestions).distinctBy { "sug_$it" }, key = { "sug_$it" }) { suggestion ->
                             OrngPillBadge(
                                 text = suggestion,
                                 bgColor = tokens.palette.surface2,
@@ -1639,7 +1639,7 @@ fun SearchTabScreen(
                     }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(topPlayedLocal, key = { "jbi_${it.id}" }) { trk ->
+                            items((topPlayedLocal).distinctBy { "jbi_${it.id}" }, key = { "jbi_${it.id}" }) { trk ->
                                 OrngCard(
                                     containerColor = if (trk.id == currentTrackId) Color(0xFFCCFF00) else tokens.palette.surface,
                                     onClick = { onPlayTrack(trk, topPlayedLocal) },
@@ -1707,7 +1707,7 @@ fun SearchTabScreen(
                     }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(filteredOfflineVault.take(14), key = { "off_vault_${it.videoId}_${it.isVideo}" }) { saved ->
+                            items((filteredOfflineVault.take(14)).distinctBy { "off_vault_${it.videoId}_${it.isVideo}" }, key = { "off_vault_${it.videoId}_${it.isVideo}" }) { saved ->
                                 val savedThumbUrl = saved.coverLocalPath
                                     ?.takeIf { it.isNotBlank() }
                                     ?: "https://i.ytimg.com/vi/${saved.videoId}/hqdefault.jpg"
@@ -1848,7 +1848,7 @@ fun SearchTabScreen(
                             )
                         }
                     }
-                    items(recentSearches, key = { "rec_$it" }) { term ->
+                    items((recentSearches).distinctBy { "rec_$it" }, key = { "rec_$it" }) { term ->
                         Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                             Box(
                                 modifier = Modifier
@@ -2333,7 +2333,7 @@ fun SearchTabScreen(
                                 color = tokens.palette.ink
                             )
                         }
-                        items(matchingSongs, key = { "s_${it.id}" }) { track ->
+                        items((matchingSongs).distinctBy { "s_${it.id}" }, key = { "s_${it.id}" }) { track ->
                             TrackRowCard(
                                 track = track,
                                 query = query,
@@ -2361,7 +2361,7 @@ fun SearchTabScreen(
                                 color = tokens.palette.ink
                             )
                         }
-                        items(matchingAlbums, key = { "alb_${it.key}" }) { (album, list) ->
+                        items((matchingAlbums).distinctBy { "alb_${it.key}" }, key = { "alb_${it.key}" }) { (album, list) ->
                             OrngCard(onClick = { list.firstOrNull()?.let { onPlayTrack(it, list) } }) {
                                 Row(
                                     Modifier.fillMaxWidth().padding(10.dp),
@@ -2389,7 +2389,7 @@ fun SearchTabScreen(
                                 color = tokens.palette.ink
                             )
                         }
-                        items(matchingArtists, key = { "art_${it.key}" }) { (artist, list) ->
+                        items((matchingArtists).distinctBy { "art_${it.key}" }, key = { "art_${it.key}" }) { (artist, list) ->
                             OrngCard(onClick = { list.firstOrNull()?.let { onPlayTrack(it, list) } }) {
                                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(Icons.Rounded.Person, contentDescription = null, tint = tokens.palette.accent)
@@ -2413,7 +2413,7 @@ fun SearchTabScreen(
                                 color = tokens.palette.ink
                             )
                         }
-                        items(matchingFolders, key = { "fld_${it.key}" }) { (folder, list) ->
+                        items((matchingFolders).distinctBy { "fld_${it.key}" }, key = { "fld_${it.key}" }) { (folder, list) ->
                             OrngCard(onClick = { list.firstOrNull()?.let { onPlayTrack(it, list) } }) {
                                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(Icons.Rounded.Folder, contentDescription = null, tint = tokens.palette.accent)
@@ -2437,7 +2437,7 @@ fun SearchTabScreen(
                                 color = tokens.palette.ink
                             )
                         }
-                        items(matchingPlaylists, key = { "pl_${it.id}" }) { pl ->
+                        items((matchingPlaylists).distinctBy { "pl_${it.id}" }, key = { "pl_${it.id}" }) { pl ->
                             val ids = playlistRefs.filter { it.playlistId == pl.id }.map { it.trackId }.toSet()
                             val list = cleanTracks.filter { ids.contains(it.id) }
                             OrngCard(onClick = { list.firstOrNull()?.let { onPlayTrack(it, list) } }) {
@@ -2463,7 +2463,7 @@ fun SearchTabScreen(
                                 color = tokens.palette.ink
                             )
                         }
-                        items(matchingLyricTracks, key = { "lyr_${it.first.id}" }) { (track, snippet) ->
+                        items((matchingLyricTracks).distinctBy { "lyr_${it.first.id}" }, key = { "lyr_${it.first.id}" }) { (track, snippet) ->
                             OrngCard(onClick = { onPlayTrack(track, matchingSongs) }) {
                                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(Icons.Rounded.Lyrics, contentDescription = null, tint = tokens.palette.accent)

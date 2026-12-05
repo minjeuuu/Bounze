@@ -510,7 +510,7 @@ object WidgetSyncManager {
         val side = min(w, h)
         val left = (w - side) / 2
         val top = (h - side) / 2
-        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap((size).coerceAtLeast(1), (size).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(out)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         canvas.drawBitmap(src, Rect(left, top, left + side, top + side), Rect(0, 0, size, size), paint)
@@ -526,7 +526,7 @@ object WidgetSyncManager {
         val outFile = File(context.cacheDir, "widget_cover_active.png")
         val tmpFile = File(context.cacheDir, "widget_cover_active.tmp")
         val size = 640
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap((size).coerceAtLeast(1), (size).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(bmp)
         var decoded: Bitmap? = null
 
@@ -554,7 +554,7 @@ object WidgetSyncManager {
                 else -> {
                     val uri = Uri.parse(artUri)
                     when {
-                        uri.scheme == "file" && uri.path != null -> runCatching { File(uri.path!!).readBytes() }.getOrNull()
+                        uri.scheme == "file" && uri.path != null -> runCatching { uri.path?.let { File(it).readBytes() } }.getOrNull()
                         File(artUri).exists() -> runCatching { File(artUri).readBytes() }.getOrNull()
                         else -> runCatching {
                             context.contentResolver.openInputStream(uri)?.use { inp ->
@@ -1023,7 +1023,7 @@ object BounzeWidgetArtRenderer {
         launcherSize: DpSize? = null
     ): Bitmap {
         val m = buildCanvasMetrics(widgetId, state, launcherSize)
-        val bmp = Bitmap.createBitmap(m.widthPx, m.heightPx, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap((m.widthPx).coerceAtLeast(1), (m.heightPx).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = AndroidCanvas(bmp)
 
         val alphaInt = (state.opacity.coerceIn(0.6f, 1f) * 255f).roundToInt().coerceIn(145, 255)
@@ -1340,14 +1340,14 @@ object BounzeWidgetArtRenderer {
                 WidgetCoverMemoryCache.get(filePath)?.let { return@runCatching it }
                 val file = File(filePath)
                 if (file.exists() && file.canRead()) {
-                    val decoded = BitmapFactory.decodeFile(file.absolutePath)
+                    val decoded = com.example.orng.audio.BounzeSafeBitmap.decodeFile(file.absolutePath, 512)
                     if (decoded != null) WidgetCoverMemoryCache.put(filePath, decoded)
                     return@runCatching decoded
                 }
             }
             if (artPath.startsWith("content://")) {
                 context.contentResolver.openInputStream(Uri.parse(artPath))?.use {
-                    BitmapFactory.decodeStream(it)
+                    com.example.orng.audio.BounzeSafeBitmap.decodeStream(it, 512)
                 }
             } else null
         }.getOrNull()
@@ -1373,7 +1373,7 @@ object BounzeWidgetArtRenderer {
             val w = cachedOrRaw.width.coerceAtLeast(1)
             val h = cachedOrRaw.height.coerceAtLeast(1)
             val minSide = min(w, h)
-            val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+            val out = Bitmap.createBitmap((targetSize).coerceAtLeast(1), (targetSize).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
             AndroidCanvas(out).drawBitmap(
                 cachedOrRaw,
                 Rect((w - minSide) / 2, (h - minSide) / 2, (w + minSide) / 2, (h + minSide) / 2),
@@ -1382,7 +1382,7 @@ object BounzeWidgetArtRenderer {
             )
             out
         } else {
-            Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888).also { gen ->
+            Bitmap.createBitmap((targetSize).coerceAtLeast(1), (targetSize).coerceAtLeast(1), Bitmap.Config.ARGB_8888).also { gen ->
                 drawGenerativeSleeve(AndroidCanvas(gen), targetSize, state.title, state.artist)
             }
         }
@@ -3245,7 +3245,7 @@ private fun renderLightweightWidgetThumb(
     accentColor: Color
 ): Bitmap {
     val sz = 128
-    val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+    val bmp = Bitmap.createBitmap((sz).coerceAtLeast(1), (sz).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(bmp)
     val ink = android.graphics.Color.parseColor("#111111")
     val acc = accentColor.toArgb()

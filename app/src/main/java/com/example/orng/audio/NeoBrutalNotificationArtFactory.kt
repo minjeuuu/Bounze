@@ -521,7 +521,7 @@ object NeoBrutalNotificationArtFactory {
     ): Bitmap {
         val w = options.widthPx.coerceIn(240, 1080)
         val h = options.heightPx.coerceIn(24, 96)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap((w).coerceAtLeast(1), (h).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val wf = w.toFloat()
         val hf = h.toFloat()
@@ -1055,7 +1055,8 @@ object NeoBrutalNotificationArtFactory {
         pal: NotifBrutalPalette
     ) {
         val thumbW = (hf * 0.58f).coerceIn(18f, 30f)
-        val cx = fillX.coerceIn(thumbW * 0.5f, wf - thumbW * 0.5f)
+        val halfThumb = thumbW * 0.5f
+        val cx = fillX.coerceIn(halfThumb, (wf - halfThumb).coerceAtLeast(halfThumb))
         val rect = RectF(cx - thumbW * 0.5f, 1.5f, cx + thumbW * 0.5f, hf - 1.5f)
 
         c.drawRect(
@@ -1125,7 +1126,7 @@ object NeoBrutalNotificationArtFactory {
     ): Bitmap {
         val density = context.resources.displayMetrics.density.coerceAtLeast(2f)
         val px = (sizeDp * density).roundToInt().coerceIn(72, 192)
-        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap((px).coerceAtLeast(1), (px).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
 
         val upperKind = kind.uppercase(Locale.US)
@@ -1319,7 +1320,7 @@ object NeoBrutalNotificationArtFactory {
      */
     fun cropSquareNotificationCover(src: Bitmap, targetPx: Int = 256): Bitmap {
         val safeTarget = targetPx.coerceIn(96, 512)
-        val out = Bitmap.createBitmap(safeTarget, safeTarget, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap((safeTarget).coerceAtLeast(1), (safeTarget).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val softSrc = toSafeSoftwareBitmap(src) ?: return out
         val createdCopy = softSrc !== src
         val sw = softSrc.width.coerceAtLeast(1)

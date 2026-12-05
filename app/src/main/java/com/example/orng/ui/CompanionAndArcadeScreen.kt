@@ -693,7 +693,7 @@ fun CompanionAndArcadeScreen(
                         }
                     }
                 } else {
-                    items(filteredScores.take(50), key = { it.id }) { sc ->
+                    items((filteredScores.take(50)).distinctBy { it.id }, key = { it.id }) { sc ->
                         val gradeColor = when {
                             sc.grade.startsWith("S", ignoreCase = true) -> Color(0xFFCCFF00)
                             sc.grade.startsWith("A", ignoreCase = true) -> Color(0xFF7CD4FF)

@@ -1007,7 +1007,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         val bands = FloatArray(16)
         val half = FFT_SIZE / 2
         for (b in 0 until 16) {
-            val startBin = (1 + (b * b * half) / 256).coerceIn(1, half - 1)
+            val startBin = (1 + (b * b * half) / 256).coerceIn(1, (half - 2).coerceAtLeast(1))
             val endBin = (1 + ((b + 1) * (b + 1) * half) / 256).coerceIn(startBin + 1, half)
             var magSum = 0f
             for (k in startBin until endBin) {
@@ -1075,7 +1075,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         )
         val fft32List = ArrayList<Float>(32)
         for (b in 0 until 32) {
-            val loBin = (bandEdgesHz[b] / hzPerBin).toInt().coerceIn(1, half - 1)
+            val loBin = (bandEdgesHz[b] / hzPerBin).toInt().coerceIn(1, (half - 2).coerceAtLeast(1))
             val hiBin = (bandEdgesHz[b + 1] / hzPerBin).toInt().coerceIn(loBin + 1, half)
             var sumMag = 0f
             var peakMag = 0f

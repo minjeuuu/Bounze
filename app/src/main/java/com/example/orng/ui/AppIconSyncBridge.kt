@@ -158,7 +158,7 @@ object AppIconSyncBridge {
 
     fun renderLauncherAccurateBitmap(drawable: Drawable, sizePx: Int = 240): Bitmap {
         val safePx = sizePx.coerceIn(96, 512)
-        val bmp = Bitmap.createBitmap(safePx, safePx, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap((safePx).coerceAtLeast(1), (safePx).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && drawable is AdaptiveIconDrawable) {

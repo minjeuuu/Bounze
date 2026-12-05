@@ -111,11 +111,13 @@ object WavTrimmerExporter {
             val outIdx = codec.dequeueOutputBuffer(info, 10_000)
             if (outIdx >= 0) {
                 if (info.size > 0 && info.presentationTimeUs / 1000L >= startMs) {
-                    val outBuf = codec.getOutputBuffer(outIdx)!!
-                    val chunk = ByteArray(info.size)
-                    outBuf.position(info.offset)
-                    outBuf.get(chunk)
-                    out.write(chunk)
+                    val outBuf = codec.getOutputBuffer(outIdx)
+                    if (outBuf != null) {
+                        val chunk = ByteArray(info.size)
+                        outBuf.position(info.offset)
+                        outBuf.get(chunk)
+                        out.write(chunk)
+                    }
                 }
                 codec.releaseOutputBuffer(outIdx, false)
                 if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {

@@ -337,7 +337,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingIntent(intent)
+        runCatching { handleIncomingIntent(intent) }
     }
 
     override fun onPictureInPictureModeChanged(

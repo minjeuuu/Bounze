@@ -283,7 +283,7 @@ object WatchArtworkOptimizer {
 
         val targetW = profile.artWidthPx.coerceIn(128, 512)
         val targetH = profile.artHeightPx.coerceIn(128, 512)
-        val outBmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+        val outBmp = Bitmap.createBitmap((targetW).coerceAtLeast(1), (targetH).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
 
         try {
             val canvas = Canvas(outBmp)
@@ -358,7 +358,7 @@ object WatchArtworkOptimizer {
     private fun renderMinimalOledBadge(profile: WatchDeviceProfile): ByteArray {
         val w = profile.artWidthPx.coerceIn(128, 384)
         val h = profile.artHeightPx.coerceIn(128, 384)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap((w).coerceAtLeast(1), (h).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         return try {
             val c = Canvas(bmp)
             c.drawColor(0xFF05060A.toInt())
@@ -824,7 +824,7 @@ object SmartwatchDisplayBridge {
                 context.registerReceiver(btConnectionReceiver, filter, Context.RECEIVER_EXPORTED)
             } else {
                 @Suppress("UnspecifiedRegisterReceiverFlag")
-                context.registerReceiver(btConnectionReceiver, filter)
+                androidx.core.content.ContextCompat.registerReceiver(context, btConnectionReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
             }
             bluetoothReceiverRegistered = true
         }

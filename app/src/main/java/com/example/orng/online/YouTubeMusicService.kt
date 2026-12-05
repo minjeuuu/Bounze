@@ -4564,7 +4564,9 @@ private fun NativeBrutalScrubber(
                 cornerRadius = corner
             )
             val thumbSize = 13.dp.toPx()
-            val tx = (size.width * playedFrac).coerceIn(thumbSize / 2f, size.width - thumbSize / 2f)
+            val halfThumb = thumbSize / 2f
+            val maxTx = (size.width - halfThumb).coerceAtLeast(halfThumb)
+            val tx = (size.width * playedFrac).coerceIn(halfThumb, maxTx)
             drawRoundRect(
                 color = Color(0xFF111111),
                 topLeft = Offset(tx - thumbSize / 2f - 1.5.dp.toPx(), cy - thumbSize / 2f - 1.5.dp.toPx()),

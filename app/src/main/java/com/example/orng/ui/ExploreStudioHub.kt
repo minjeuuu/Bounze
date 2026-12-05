@@ -1103,7 +1103,7 @@ private fun WorldwideCountryPickerModal(
                             contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 2.dp, bottom = navBottomInset + 24.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(filtered, key = { it.code }) { option ->
+                            items((filtered).distinctBy { it.code }, key = { it.code }) { option ->
                                 val active = option.code == selectedCountry.code
                                 Row(
                                     modifier = Modifier

@@ -872,10 +872,12 @@ fun PixelArcadeSeekbar(
         val bw = ((size.width - gap * (blocks - 1)) / blocks).coerceAtLeast(3.5f)
         val litCount = (clamped * blocks).roundToInt().coerceIn(0, blocks)
 
+        val maxH = size.height.coerceAtLeast(1f)
+        val minH = minOf(6f, maxH)
         for (i in 0 until blocks) {
             val isLit = i < litCount
             val isCursor = i == litCount.coerceAtMost(blocks - 1)
-            val bh = (size.height * (0.30f + peaks[i] * 0.70f)).coerceIn(6f, size.height)
+            val bh = (maxH * (0.30f + peaks[i] * 0.70f)).coerceIn(minH, maxH)
             val col = when {
                 isCursor && isPlaying -> Color(0xFFFFD84D).copy(alpha = blink)
                 isLit -> Color(0xFFCCFF00)

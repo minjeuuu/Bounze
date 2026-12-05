@@ -161,7 +161,7 @@ private suspend fun captureSoftwareBitmap(
     val targetW = (srcSoft.width * scaleFactor).coerceIn(1, 3200)
     val targetH = (srcSoft.height * scaleFactor).coerceIn(1, 4096)
 
-    val out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+    val out = Bitmap.createBitmap((targetW).coerceAtLeast(1), (targetH).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(out)
     canvas.drawColor(android.graphics.Color.parseColor("#FAF8F0"))
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)

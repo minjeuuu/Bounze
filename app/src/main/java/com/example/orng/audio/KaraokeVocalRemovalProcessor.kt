@@ -804,8 +804,8 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
         var panHighNum = 0f; var panHighDen = 1e-6f
         var vocalBandMidEnergy = 0f
         var vocalBandSideEnergy = 0f
-        val fluxStartBin = (130f / binHz).toInt().coerceIn(2, HALF_BINS - 1)
-        val fluxEndBin = (10800f / binHz).toInt().coerceIn(fluxStartBin + 1, HALF_BINS - 1)
+        val fluxStartBin = (130f / binHz).toInt().coerceIn(2, (HALF_BINS - 2).coerceAtLeast(2))
+        val fluxEndBin = (10800f / binHz).toInt().coerceIn(fluxStartBin + 1, (HALF_BINS - 1).coerceAtLeast(fluxStartBin + 1))
         for (k in fluxStartBin..fluxEndBin) {
             val lRe = reL[k]; val lIm = imL[k]
             val rRe = reR[k]; val rIm = imR[k]
