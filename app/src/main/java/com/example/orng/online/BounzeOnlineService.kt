@@ -1910,6 +1910,290 @@ object BounzeOnlineService {
         }
     }
 
+    private fun scoreCreditCandidate(
+        normTitle: String,
+        normArtist: String,
+        candTitle: String,
+        candArtist: String
+    ): Int {
+        val ct = candTitle.lowercase(Locale.US).replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
+        val ca = candArtist.lowercase(Locale.US).replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
+        var score = 0
+        if (ct == normTitle) score += 60
+        else if (normTitle.isNotBlank() && (ct.contains(normTitle) || normTitle.contains(ct))) score += 32
+        if (normArtist.isNotBlank()) {
+            if (ca == normArtist) score += 50
+            else if (ca.contains(normArtist) || normArtist.contains(ca)) score += 28
+        }
+        val lowRaw = "$candTitle $candArtist".lowercase(Locale.US)
+        if (lowRaw.contains("karaoke") && !normTitle.contains("karaoke")) score -= 80
+        if (lowRaw.contains("tribute") && !normTitle.contains("tribute")) score -= 70
+        if (lowRaw.contains("8-bit") && !normTitle.contains("8-bit")) score -= 60
+        if (lowRaw.contains("lullaby") && !normTitle.contains("lullaby")) score -= 60
+        return score
+    }
+
+    private fun fetchAppleTrackCredits(
+        term: String,
+        cleanArtist: String,
+        normTitle: String,
+        normArtist: String
+    ): TrackCreditsInfo {
+        var albumArtist = cleanArtist
+        var discNumber = "1"
+        var trackNumber = ""
+        var releaseDate = ""
+        var copyright = ""
+        var distributor = ""
+        var genre = ""
+        var explicit = false
+        var previewUrl = ""
+        var artworkUrl = ""
+        runCatching {
+            val body = httpGet("https://itunes.apple.com/search?term=$term&media=music&entity=song&limit=8")
+            val results = body?.let { JSONObject(it).optJSONArray("results") }
+            var obj: JSONObject? = null
+            var bestScore = Int.MIN_VALUE
+            if (results != null) {
+                for (i in 0 until results.length()) {
+                    val cand = results.optJSONObject(i) ?: continue
+                    val s = scoreCreditCandidate(normTitle, normArtist, cand.optString("trackName"), cand.optString("artistName"))
+                    if (s > bestScore) {
+                        bestScore = s
+                        obj = cand
+                    }
+                }
+            }
+            val matched = obj
+            if (matched != null && bestScore >= 20) {
+                albumArtist = matched.optString("collectionArtistName").ifBlank { matched.optString("artistName").ifBlank { albumArtist } }
+                val dNum = matched.optInt("discNumber", 1)
+                val dCnt = matched.optInt("discCount", 1)
+                discNumber = if (dCnt > 1) "$dNum / $dCnt" else "$dNum"
+                val tNum = matched.optInt("trackNumber", 0)
+                val tCnt = matched.optInt("trackCount", 0)
+                trackNumber = if (tNum > 0 && tCnt > 0) "$tNum / $tCnt" else if (tNum > 0) "$tNum" else ""
+                releaseDate = matched.optString("releaseDate").take(10)
+                genre = matched.optString("primaryGenreName").trim()
+                explicit = matched.optString("trackExplicitness").equals("explicit", ignoreCase = true)
+                previewUrl = matched.optString("previewUrl").trim()
+                artworkUrl = upgradeToMaxResArtwork(matched.optString("artworkUrl100").trim())
+                val colId = matched.optLong("collectionId", 0L)
+                if (colId > 0L) {
+                    val lookup = httpGet("https://itunes.apple.com/lookup?id=$colId")
+                    val colObj = lookup?.let { JSONObject(it).optJSONArray("results")?.optJSONObject(0) }
+                    if (colObj != null) {
+                        copyright = colObj.optString("copyright").trim()
+                        if (copyright.isNotBlank()) {
+                            distributor = copyright.replace(Regex("^[℗©\\d\\s]+"), "").trim()
+                        }
+                    }
+                }
+            }
+        }
+        return TrackCreditsInfo(
+            albumArtist = albumArtist,
+            distributor = distributor,
+            discNumber = discNumber,
+            trackNumber = trackNumber,
+            releaseDate = releaseDate,
+            copyright = copyright,
+            genre = genre,
+            explicit = explicit,
+            previewUrl = previewUrl,
+            artworkUrl = artworkUrl
+        )
+    }
+
+    private fun fetchDeezerTrackCredits(
+        term: String,
+        normTitle: String,
+        normArtist: String
+    ): List<String> {
+        var isrc = ""
+        var releaseDate = ""
+        var bpm = 0
+        var label = ""
+        var explicit = false
+        var contributors = ""
+        var coverXl = ""
+        runCatching {
+            val searchBody = httpGet("https://api.deezer.com/search?q=$term&limit=8")
+            val arr = searchBody?.let { JSONObject(it).optJSONArray("data") }
+            var bestId = 0L
+            var bestScore = Int.MIN_VALUE
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val cand = arr.optJSONObject(i) ?: continue
+                    val artObj = cand.optJSONObject("artist")
+                    val s = scoreCreditCandidate(normTitle, normArtist, cand.optString("title"), artObj?.optString("name").orEmpty())
+                    if (s > bestScore) {
+                        bestScore = s
+                        bestId = cand.optLong("id", 0L)
+                    }
+                }
+            }
+            if (bestId > 0L && bestScore >= 20) {
+                val detailBody = httpGet("https://api.deezer.com/track/$bestId")
+                if (detailBody != null) {
+                    val dObj = JSONObject(detailBody)
+                    isrc = dObj.optString("isrc").trim()
+                    releaseDate = dObj.optString("release_date").take(10)
+                    bpm = dObj.optDouble("bpm", 0.0).toInt().coerceIn(0, 260)
+                    explicit = dObj.optBoolean("explicit_lyrics", false)
+                    val contribArr = dObj.optJSONArray("contributors")
+                    if (contribArr != null && contribArr.length() > 0) {
+                        val names = mutableListOf<String>()
+                        for (i in 0 until contribArr.length()) {
+                            val n = contribArr.optJSONObject(i)?.optString("name").orEmpty().trim()
+                            if (n.isNotBlank()) names.add(n)
+                        }
+                        contributors = names.distinct().joinToString(", ")
+                    }
+                    val albObj = dObj.optJSONObject("album")
+                    if (albObj != null) {
+                        coverXl = albObj.optString("cover_xl").trim()
+                        val albId = albObj.optLong("id", 0L)
+                        if (albId > 0L) {
+                            val albBody = httpGet("https://api.deezer.com/album/$albId")
+                            if (albBody != null) {
+                                label = JSONObject(albBody).optString("label").trim()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return listOf(isrc, releaseDate, bpm.toString(), label, explicit.toString(), contributors, coverXl)
+    }
+
+    private fun fetchAudioDbMoodGenre(cleanArtist: String, cleanTitle: String): Pair<String, String> {
+        var mood = ""
+        var genre = ""
+        runCatching {
+            if (cleanArtist.isNotBlank() && cleanTitle.isNotBlank()) {
+                val sParam = URLEncoder.encode(cleanArtist, "UTF-8")
+                val tParam = URLEncoder.encode(cleanTitle, "UTF-8")
+                val body = httpGet("https://www.theaudiodb.com/api/v1/json/2/searchtrack.php?s=$sParam&t=$tParam")
+                val tObj = body?.let { JSONObject(it).optJSONArray("track")?.optJSONObject(0) }
+                if (tObj != null) {
+                    mood = tObj.optString("strMood").trim()
+                    genre = tObj.optString("strGenre").trim()
+                }
+            }
+        }
+        return mood to genre
+    }
+
+    private fun fetchMusicBrainzTrackCredits(
+        cleanTitle: String,
+        cleanArtist: String,
+        normTitle: String,
+        normArtist: String
+    ): List<String> {
+        var isrc = ""
+        var composer = ""
+        var lyricist = ""
+        var producer = ""
+        var mixer = ""
+        var mbLabel = ""
+        runCatching {
+            val mbQuery = if (cleanArtist.isNotBlank()) {
+                URLEncoder.encode("recording:\"$cleanTitle\" AND artist:\"$cleanArtist\"", "UTF-8")
+            } else {
+                URLEncoder.encode("recording:\"$cleanTitle\"", "UTF-8")
+            }
+            val body = httpGet("https://musicbrainz.org/ws/2/recording/?query=$mbQuery&fmt=json&limit=5")
+            val recs = body?.let { JSONObject(it).optJSONArray("recordings") }
+            var rec: JSONObject? = null
+            var bestMbScore = Int.MIN_VALUE
+            if (recs != null) {
+                for (i in 0 until recs.length()) {
+                    val cand = recs.optJSONObject(i) ?: continue
+                    val ac = cand.optJSONArray("artist-credit")?.optJSONObject(0)?.optString("name").orEmpty()
+                    val s = scoreCreditCandidate(normTitle, normArtist, cand.optString("title"), ac) + (cand.optInt("score", 0) / 5)
+                    if (s > bestMbScore) {
+                        bestMbScore = s
+                        rec = cand
+                    }
+                }
+            }
+            val matchedRec = rec
+            if (matchedRec != null && bestMbScore >= 20) {
+                val isrcArr = matchedRec.optJSONArray("isrcs")
+                if (isrcArr != null && isrcArr.length() > 0) {
+                    isrc = isrcArr.optString(0).trim()
+                }
+                val recId = matchedRec.optString("id").trim()
+                if (recId.isNotBlank()) {
+                    val detailBody = httpGet("https://musicbrainz.org/ws/2/recording/$recId?inc=artist-rels+work-rels+releases+isrcs&fmt=json")
+                    if (detailBody != null) {
+                        val dObj = JSONObject(detailBody)
+                        if (isrc.isBlank()) {
+                            val dIsrcs = dObj.optJSONArray("isrcs")
+                            if (dIsrcs != null && dIsrcs.length() > 0) isrc = dIsrcs.optString(0).trim()
+                        }
+                        val rels = dObj.optJSONArray("relations")
+                        val producers = mutableListOf<String>()
+                        val composers = mutableListOf<String>()
+                        val lyricists = mutableListOf<String>()
+                        val mixers = mutableListOf<String>()
+                        var linkedWorkId = ""
+                        if (rels != null) {
+                            for (i in 0 until rels.length()) {
+                                val r = rels.optJSONObject(i) ?: continue
+                                val rType = r.optString("type").lowercase(Locale.US)
+                                if (linkedWorkId.isBlank() && r.has("work")) {
+                                    val wObj = r.optJSONObject("work")
+                                    if (wObj != null) linkedWorkId = wObj.optString("id").trim()
+                                }
+                                val name = r.optJSONObject("artist")?.optString("name").orEmpty()
+                                if (name.isBlank()) continue
+                                when {
+                                    rType.contains("mix") || rType.contains("engineer") || rType.contains("master") -> mixers.add(name)
+                                    rType.contains("producer") -> producers.add(name)
+                                    rType.contains("lyricist") -> lyricists.add(name)
+                                    rType.contains("composer") || rType.contains("writer") || rType.contains("arranger") -> composers.add(name)
+                                }
+                            }
+                        }
+                        if (linkedWorkId.isNotBlank() && (composers.isEmpty() || lyricists.isEmpty())) {
+                            val workBody = httpGet("https://musicbrainz.org/ws/2/work/$linkedWorkId?inc=artist-rels&fmt=json")
+                            val workRels = workBody?.let { JSONObject(it).optJSONArray("relations") }
+                            if (workRels != null) {
+                                for (i in 0 until workRels.length()) {
+                                    val wr = workRels.optJSONObject(i) ?: continue
+                                    val wType = wr.optString("type").lowercase(Locale.US)
+                                    val wName = wr.optJSONObject("artist")?.optString("name").orEmpty()
+                                    if (wName.isBlank()) continue
+                                    when {
+                                        wType.contains("lyricist") -> lyricists.add(wName)
+                                        wType.contains("composer") || wType.contains("writer") -> composers.add(wName)
+                                    }
+                                }
+                            }
+                        }
+                        val relList = dObj.optJSONArray("releases")
+                        if (relList != null && relList.length() > 0) {
+                            val firstRelId = relList.optJSONObject(0)?.optString("id").orEmpty()
+                            if (firstRelId.isNotBlank()) {
+                                val relBody = httpGet("https://musicbrainz.org/ws/2/release/$firstRelId?inc=labels&fmt=json")
+                                val labInfo = relBody?.let { JSONObject(it).optJSONArray("label-info")?.optJSONObject(0) }
+                                val labObj = labInfo?.optJSONObject("label")
+                                if (labObj != null) mbLabel = labObj.optString("name").trim()
+                            }
+                        }
+                        if (producers.isNotEmpty()) producer = producers.distinct().joinToString(", ")
+                        if (composers.isNotEmpty()) composer = composers.distinct().joinToString(", ")
+                        if (lyricists.isNotEmpty()) lyricist = lyricists.distinct().joinToString(", ")
+                        if (mixers.isNotEmpty()) mixer = mixers.distinct().joinToString(", ")
+                    }
+                }
+            }
+        }
+        return listOf(isrc, composer, producer, lyricist, mixer, mbLabel)
+    }
+
     suspend fun fetchExtendedTrackCredits(
         title: String,
         artist: String
@@ -1924,264 +2208,11 @@ object BounzeOnlineService {
         val normTitle = cleanTitle.lowercase(Locale.US).replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
         val normArtist = cleanArtist.lowercase(Locale.US).replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
 
-        fun scoreCandidate(candTitle: String, candArtist: String): Int {
-            val ct = candTitle.lowercase(Locale.US).replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
-            val ca = candArtist.lowercase(Locale.US).replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
-            var score = 0
-            if (ct == normTitle) score += 60
-            else if (normTitle.isNotBlank() && (ct.contains(normTitle) || normTitle.contains(ct))) score += 32
-            if (normArtist.isNotBlank()) {
-                if (ca == normArtist) score += 50
-                else if (ca.contains(normArtist) || normArtist.contains(ca)) score += 28
-            }
-            val lowRaw = "$candTitle $candArtist".lowercase(Locale.US)
-            if (lowRaw.contains("karaoke") && !normTitle.contains("karaoke")) score -= 80
-            if (lowRaw.contains("tribute") && !normTitle.contains("tribute")) score -= 70
-            if (lowRaw.contains("8-bit") && !normTitle.contains("8-bit")) score -= 60
-            if (lowRaw.contains("lullaby") && !normTitle.contains("lullaby")) score -= 60
-            return score
-        }
-
         val result = coroutineScope {
-            val appleDeferred = async(Dispatchers.IO) {
-                var albumArtist = cleanArtist
-                var discNumber = "1"
-                var trackNumber = ""
-                var releaseDate = ""
-                var copyright = ""
-                var distributor = ""
-                var genre = ""
-                var explicit = false
-                var previewUrl = ""
-                var artworkUrl = ""
-                runCatching {
-                    val body = httpGet("https://itunes.apple.com/search?term=$term&media=music&entity=song&limit=8")
-                    val results = body?.let { JSONObject(it).optJSONArray("results") }
-                    var obj: JSONObject? = null
-                    var bestScore = Int.MIN_VALUE
-                    if (results != null) {
-                        for (i in 0 until results.length()) {
-                            val cand = results.optJSONObject(i) ?: continue
-                            val s = scoreCandidate(cand.optString("trackName"), cand.optString("artistName"))
-                            if (s > bestScore) {
-                                bestScore = s
-                                obj = cand
-                            }
-                        }
-                    }
-                    if (obj != null && bestScore >= 20) {
-                        albumArtist = obj.optString("collectionArtistName").ifBlank { obj.optString("artistName").ifBlank { albumArtist } }
-                        val dNum = obj.optInt("discNumber", 1)
-                        val dCnt = obj.optInt("discCount", 1)
-                        discNumber = if (dCnt > 1) "$dNum / $dCnt" else "$dNum"
-                        val tNum = obj.optInt("trackNumber", 0)
-                        val tCnt = obj.optInt("trackCount", 0)
-                        trackNumber = if (tNum > 0 && tCnt > 0) "$tNum / $tCnt" else if (tNum > 0) "$tNum" else ""
-                        releaseDate = obj.optString("releaseDate").take(10)
-                        genre = obj.optString("primaryGenreName").trim()
-                        explicit = obj.optString("trackExplicitness").equals("explicit", ignoreCase = true)
-                        previewUrl = obj.optString("previewUrl").trim()
-                        artworkUrl = upgradeToMaxResArtwork(obj.optString("artworkUrl100").trim())
-                        val colId = obj.optLong("collectionId", 0L)
-                        if (colId > 0L) {
-                            val lookup = httpGet("https://itunes.apple.com/lookup?id=$colId")
-                            val colObj = lookup?.let { JSONObject(it).optJSONArray("results")?.optJSONObject(0) }
-                            if (colObj != null) {
-                                copyright = colObj.optString("copyright").trim()
-                                if (copyright.isNotBlank()) {
-                                    distributor = copyright.replace(Regex("^[℗©\\d\\s]+"), "").trim()
-                                }
-                            }
-                        }
-                    }
-                }
-                TrackCreditsInfo(
-                    albumArtist = albumArtist,
-                    distributor = distributor,
-                    discNumber = discNumber,
-                    trackNumber = trackNumber,
-                    releaseDate = releaseDate,
-                    copyright = copyright,
-                    genre = genre,
-                    explicit = explicit,
-                    previewUrl = previewUrl,
-                    artworkUrl = artworkUrl
-                )
-            }
-
-            val deezerDeferred = async(Dispatchers.IO) {
-                var isrc = ""
-                var releaseDate = ""
-                var bpm = 0
-                var label = ""
-                var explicit = false
-                var contributors = ""
-                var coverXl = ""
-                runCatching {
-                    val searchBody = httpGet("https://api.deezer.com/search?q=$term&limit=8")
-                    val arr = searchBody?.let { JSONObject(it).optJSONArray("data") }
-                    var bestId = 0L
-                    var bestScore = Int.MIN_VALUE
-                    if (arr != null) {
-                        for (i in 0 until arr.length()) {
-                            val cand = arr.optJSONObject(i) ?: continue
-                            val s = scoreCandidate(
-                                cand.optString("title"),
-                                cand.optJSONObject("artist")?.optString("name").orEmpty()
-                            )
-                            if (s > bestScore) {
-                                bestScore = s
-                                bestId = cand.optLong("id", 0L)
-                            }
-                        }
-                    }
-                    if (bestId > 0L && bestScore >= 20) {
-                        val detailBody = httpGet("https://api.deezer.com/track/$bestId")
-                        if (detailBody != null) {
-                            val dObj = JSONObject(detailBody)
-                            isrc = dObj.optString("isrc").trim()
-                            releaseDate = dObj.optString("release_date").take(10)
-                            bpm = dObj.optDouble("bpm", 0.0).toInt().coerceIn(0, 260)
-                            explicit = dObj.optBoolean("explicit_lyrics", false)
-                            val contribArr = dObj.optJSONArray("contributors")
-                            if (contribArr != null && contribArr.length() > 0) {
-                                val names = mutableListOf<String>()
-                                for (i in 0 until contribArr.length()) {
-                                    val n = contribArr.optJSONObject(i)?.optString("name").orEmpty().trim()
-                                    if (n.isNotBlank()) names.add(n)
-                                }
-                                contributors = names.distinct().joinToString(", ")
-                            }
-                            val albObj = dObj.optJSONObject("album")
-                            coverXl = albObj?.optString("cover_xl").orEmpty().trim()
-                            val albId = albObj?.optLong("id", 0L) ?: 0L
-                            if (albId > 0L) {
-                                val albBody = httpGet("https://api.deezer.com/album/$albId")
-                                if (albBody != null) {
-                                    label = JSONObject(albBody).optString("label").trim()
-                                }
-                            }
-                        }
-                    }
-                }
-                listOf(isrc, releaseDate, bpm.toString(), label, explicit.toString(), contributors, coverXl)
-            }
-
-            val audioDbDeferred = async(Dispatchers.IO) {
-                var mood = ""
-                var genre = ""
-                runCatching {
-                    if (cleanArtist.isNotBlank() && cleanTitle.isNotBlank()) {
-                        val sParam = URLEncoder.encode(cleanArtist, "UTF-8")
-                        val tParam = URLEncoder.encode(cleanTitle, "UTF-8")
-                        val body = httpGet("https://www.theaudiodb.com/api/v1/json/2/searchtrack.php?s=$sParam&t=$tParam")
-                        val tObj = body?.let { JSONObject(it).optJSONArray("track")?.optJSONObject(0) }
-                        if (tObj != null) {
-                            mood = tObj.optString("strMood").trim()
-                            genre = tObj.optString("strGenre").trim()
-                        }
-                    }
-                }
-                mood to genre
-            }
-
-            val mbDeferred = async(Dispatchers.IO) {
-                var isrc = ""
-                var composer = ""
-                var lyricist = ""
-                var producer = ""
-                var mixer = ""
-                var mbLabel = ""
-                runCatching {
-                    val mbQuery = if (cleanArtist.isNotBlank()) {
-                        URLEncoder.encode("recording:\"$cleanTitle\" AND artist:\"$cleanArtist\"", "UTF-8")
-                    } else {
-                        URLEncoder.encode("recording:\"$cleanTitle\"", "UTF-8")
-                    }
-                    val body = httpGet("https://musicbrainz.org/ws/2/recording/?query=$mbQuery&fmt=json&limit=5")
-                    val recs = body?.let { JSONObject(it).optJSONArray("recordings") }
-                    var rec: JSONObject? = null
-                    var bestMbScore = Int.MIN_VALUE
-                    if (recs != null) {
-                        for (i in 0 until recs.length()) {
-                            val cand = recs.optJSONObject(i) ?: continue
-                            val ac = cand.optJSONArray("artist-credit")?.optJSONObject(0)?.optString("name").orEmpty()
-                            val s = scoreCandidate(cand.optString("title"), ac) + (cand.optInt("score", 0) / 5)
-                            if (s > bestMbScore) {
-                                bestMbScore = s
-                                rec = cand
-                            }
-                        }
-                    }
-                    if (rec != null && bestMbScore >= 20) {
-                        isrc = rec.optJSONArray("isrcs")?.optString(0).orEmpty().trim()
-                        val recId = rec.optString("id").trim()
-                        if (recId.isNotBlank()) {
-                            val detailBody = httpGet("https://musicbrainz.org/ws/2/recording/$recId?inc=artist-rels+work-rels+releases+isrcs&fmt=json")
-                            if (detailBody != null) {
-                                val dObj = JSONObject(detailBody)
-                                if (isrc.isBlank()) {
-                                    isrc = dObj.optJSONArray("isrcs")?.optString(0).orEmpty().trim()
-                                }
-                                val rels = dObj.optJSONArray("relations")
-                                val producers = mutableListOf<String>()
-                                val composers = mutableListOf<String>()
-                                val lyricists = mutableListOf<String>()
-                                val mixers = mutableListOf<String>()
-                                var linkedWorkId = ""
-                                if (rels != null) {
-                                    for (i in 0 until rels.length()) {
-                                        val r = rels.optJSONObject(i) ?: continue
-                                        val rType = r.optString("type").lowercase(Locale.US)
-                                        if (linkedWorkId.isBlank() && r.has("work")) {
-                                            linkedWorkId = r.optJSONObject("work")?.optString("id").orEmpty().trim()
-                                        }
-                                        val name = r.optJSONObject("artist")?.optString("name").orEmpty()
-                                        if (name.isBlank()) continue
-                                        when {
-                                            rType.contains("mix") || rType.contains("engineer") || rType.contains("master") -> mixers.add(name)
-                                            rType.contains("producer") -> producers.add(name)
-                                            rType.contains("lyricist") -> lyricists.add(name)
-                                            rType.contains("composer") || rType.contains("writer") || rType.contains("arranger") -> composers.add(name)
-                                        }
-                                    }
-                                }
-                                // Fetch linked MusicBrainz Work relations to retrieve real Songwriters / Composers / Lyricists!
-                                if (linkedWorkId.isNotBlank() && (composers.isEmpty() || lyricists.isEmpty())) {
-                                    val workBody = httpGet("https://musicbrainz.org/ws/2/work/$linkedWorkId?inc=artist-rels&fmt=json")
-                                    val workRels = workBody?.let { JSONObject(it).optJSONArray("relations") }
-                                    if (workRels != null) {
-                                        for (i in 0 until workRels.length()) {
-                                            val wr = workRels.optJSONObject(i) ?: continue
-                                            val wType = wr.optString("type").lowercase(Locale.US)
-                                            val wName = wr.optJSONObject("artist")?.optString("name").orEmpty()
-                                            if (wName.isBlank()) continue
-                                            when {
-                                                wType.contains("lyricist") -> lyricists.add(wName)
-                                                wType.contains("composer") || wType.contains("writer") -> composers.add(wName)
-                                            }
-                                        }
-                                    }
-                                }
-                                val relList = dObj.optJSONArray("releases")
-                                if (relList != null && relList.length() > 0) {
-                                    val firstRelId = relList.optJSONObject(0)?.optString("id").orEmpty()
-                                    if (firstRelId.isNotBlank()) {
-                                        val relBody = httpGet("https://musicbrainz.org/ws/2/release/$firstRelId?inc=labels&fmt=json")
-                                        val labInfo = relBody?.let { JSONObject(it).optJSONArray("label-info")?.optJSONObject(0) }
-                                        mbLabel = labInfo?.optJSONObject("label")?.optString("name").orEmpty().trim()
-                                    }
-                                }
-                                if (producers.isNotEmpty()) producer = producers.distinct().joinToString(", ")
-                                if (composers.isNotEmpty()) composer = composers.distinct().joinToString(", ")
-                                if (lyricists.isNotEmpty()) lyricist = lyricists.distinct().joinToString(", ")
-                                if (mixers.isNotEmpty()) mixer = mixers.distinct().joinToString(", ")
-                            }
-                        }
-                    }
-                }
-                listOf(isrc, composer, producer, lyricist, mixer, mbLabel)
-            }
+            val appleDeferred = async(Dispatchers.IO) { fetchAppleTrackCredits(term, cleanArtist, normTitle, normArtist) }
+            val deezerDeferred = async(Dispatchers.IO) { fetchDeezerTrackCredits(term, normTitle, normArtist) }
+            val audioDbDeferred = async(Dispatchers.IO) { fetchAudioDbMoodGenre(cleanArtist, cleanTitle) }
+            val mbDeferred = async(Dispatchers.IO) { fetchMusicBrainzTrackCredits(cleanTitle, cleanArtist, normTitle, normArtist) }
 
             val apple = appleDeferred.await()
             val dzParts = deezerDeferred.await()

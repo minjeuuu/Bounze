@@ -1589,7 +1589,7 @@ private fun RetroMuseRootApp(
                                                 },
                                                 onWatchYouTubeVideo = { yt ->
                                                     playClickFeedback()
-                                                    vm.playYouTubeMusicItem(yt, openVideo = true) { _ ->
+                                                    vm.playYouTubeMusicItem(yt.copy(isVideo = true), openVideo = true) { _ ->
                                                         vm.openNativeStreamTheater(videoMode = true)
                                                     }
                                                 },
@@ -1686,7 +1686,7 @@ private fun RetroMuseRootApp(
                                                 },
                                                 onWatchYouTubeVideo = { yt ->
                                                     playClickFeedback()
-                                                    vm.playYouTubeMusicItem(yt, openVideo = true) { _ ->
+                                                    vm.playYouTubeMusicItem(yt.copy(isVideo = true), openVideo = true) { _ ->
                                                         vm.openNativeStreamTheater(videoMode = true)
                                                     }
                                                 },
@@ -2356,6 +2356,7 @@ private fun RetroMuseRootApp(
                     tracks = tracks,
                     history = listeningEvents,
                     initialPeriod = trigger.period,
+                    initialYear = trigger.year,
                     onPlayTrack = { trk ->
                         autoPopupReplay = null
                         vm.playTrack(trk, tracks)

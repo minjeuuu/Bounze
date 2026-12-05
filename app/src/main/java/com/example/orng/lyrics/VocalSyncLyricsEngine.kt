@@ -1796,17 +1796,23 @@ private class OnlinePhoneticViterbiAligner {
         }
         prevEnergyDeriv = features.energyDerivative
 
-        // 3. Forward-Beam Monotonic Viterbi Update around [currentLockedIdx .. currentLockedIdx + 2]
+        // 3. Position-Windowed Monotonic Viterbi Update:
+        // Strictly prevents matching the SAME word or syllable from a later part of the line/song!
         val safeCur = currentLockedIdx.coerceIn(0, count - 1)
         val sigmaMs = when (plan.deliveryStyle) {
-            VocalDeliveryStyle.FAST_RAP_EDM -> 165f
-            VocalDeliveryStyle.STANDARD_POP -> 240f
-            VocalDeliveryStyle.SOFT_BALLAD -> 340f
+            VocalDeliveryStyle.FAST_RAP_EDM -> 150f
+            VocalDeliveryStyle.STANDARD_POP -> 220f
+            VocalDeliveryStyle.SOFT_BALLAD -> 300f
         }
 
         nextBeliefs.fill(-1e6f)
         val lo = safeCur
-        val hi = (safeCur + 2).coerceAtMost(count - 1)
+        // Only allow a 2-step catchup if the real song timeline (baselineIdx) has ALREADY passed safeCur+1!
+        val hi = if (baselineIdx > safeCur + 1) {
+            (safeCur + 2).coerceAtMost(count - 1)
+        } else {
+            (safeCur + 1).coerceAtMost(count - 1)
+        }
         var maxLog = -1e6f
         var bestIdx = safeCur
         var bestEmission = 0f
@@ -1817,28 +1823,36 @@ private class OnlinePhoneticViterbiAligner {
             val timeDiff = (effectivePosMs - sylCenterMs).toFloat()
             val timePrior = -(timeDiff * timeDiff) / (2f * sigmaMs * sigmaMs)
 
-            val emission = scorePhonemeEmission(
-                features = features,
-                profile = syl.phonemeProfile,
-                hadRecentMicroDip = hadRecentMicroDip,
-                isFreshPulseAttack = isFreshPulse,
-                isWordStart = syl.syllableIndexInWord == 0
-            )
+            // Temporal Proximity Gate: if this syllable's timestamp is >260ms in the future,
+            // do NOT let an identical word/syllable ("la" / "love") pull the cursor prematurely!
+            val tooFarInFuture = j > safeCur && (syl.startMs - effectivePosMs) > 260L
+            val emission = if (tooFarInFuture) {
+                -0.65f
+            } else {
+                scorePhonemeEmission(
+                    features = features,
+                    profile = syl.phonemeProfile,
+                    hadRecentMicroDip = hadRecentMicroDip,
+                    isFreshPulseAttack = isFreshPulse,
+                    isWordStart = syl.syllableIndexInWord == 0
+                )
+            }
 
-            // Transition penalty: staying on j is free; stepping to j+1 requires minDurationMs & favors vocal pulse/word cue!
+            // Transition penalty: staying on j is free; stepping to j+1 requires minDurationMs & temporal proximity!
             val stayScore = if (j == safeCur) beliefs[j] * 0.86f + 0.14f else -1e6f
             val step1Score = if (j == safeCur + 1) {
                 val curMinDur = plan.syllables[safeCur].phonemeProfile.minDurationMs
-                val durGate = if (syllableElapsedMs >= curMinDur) 0.0f else -1.8f
-                val pulseBonus = if (isFreshPulse && isVoiceActive) 0.52f else if (effectivePosMs >= syl.startMs) 0.18f else -0.45f
-                beliefs[safeCur] * 0.86f + durGate + pulseBonus
+                val durGate = if (syllableElapsedMs >= curMinDur) 0.0f else -2.1f
+                val proxGate = if (tooFarInFuture) -2.4f else 0.0f
+                val pulseBonus = if (isFreshPulse && isVoiceActive && !tooFarInFuture) 0.50f else if (effectivePosMs >= syl.startMs) 0.20f else -0.48f
+                beliefs[safeCur] * 0.86f + durGate + proxGate + pulseBonus
             } else -1e6f
             val step2Score = if (j == safeCur + 2 && baselineIdx >= j && effectivePosMs >= syl.startMs + 40L) {
                 beliefs[safeCur] * 0.82f - 0.10f
             } else -1e6f
 
             val transBest = max(stayScore, max(step1Score, step2Score))
-            val totalScore = transBest + emission * 0.68f + timePrior * 0.55f
+            val totalScore = transBest + emission * 0.68f + timePrior * 0.62f
             nextBeliefs[j] = totalScore
             if (totalScore > maxLog) {
                 maxLog = totalScore
@@ -2541,9 +2555,22 @@ class LiveVocalSyncTracker {
                     val maxOff = fp.activityProfile.size - wLen
                     if (wVar >= 0.0025f && maxOff > 0) {
                         val zeroOff = ((xcorrTailPosMs / xcorrBucketMs).toInt() - wLen).coerceIn(0, maxOff)
-                        val maxLagBuckets = (15_000L / xcorrBucketMs).toInt()
-                        val minSearch = (zeroOff - maxLagBuckets).coerceIn(0, maxOff)
-                        val maxSearch = (zeroOff + maxLagBuckets).coerceIn(minSearch, maxOff)
+                        val isDriftLocked = xcorrRecentLags.size >= 2
+                        // Anti-Duplicate-Section Guard: once locked onto the track's true LRC drift,
+                        // search ONLY within ±1.4s around the locked drift so repeated choruses or repeated hooks
+                        // in another part of the song can NEVER hijack the lyrics to the wrong section!
+                        val centerSearchOff = if (isDriftLocked) {
+                            (zeroOff + (calibratedDriftMs / xcorrBucketMs).toInt()).coerceIn(0, maxOff)
+                        } else {
+                            zeroOff
+                        }
+                        val maxLagBuckets = if (isDriftLocked) {
+                            (1_400L / xcorrBucketMs).toInt()
+                        } else {
+                            (15_000L / xcorrBucketMs).toInt()
+                        }
+                        val minSearch = (centerSearchOff - maxLagBuckets).coerceIn(0, maxOff)
+                        val maxSearch = (centerSearchOff + maxLagBuckets).coerceIn(minSearch, maxOff)
 
                         fun scoreAt(off: Int): Float {
                             val prof = fp.activityProfile
@@ -2568,12 +2595,15 @@ class LiveVocalSyncTracker {
                             if (denom <= 0.0001f) return -1f
                             val pearson = num / denom
                             if (pearson < 0.18f) return pearson * 0.35f
-                            return pearson * 0.72f + (onsetA / wLen).coerceIn(0f, 0.25f) * 0.52f + (silA / wLen).coerceIn(0f, 0.22f) * 0.38f
+                            // Subtle proximity preference favors the true local section over distant duplicate choruses!
+                            val lagSec = abs(off - centerSearchOff) * (xcorrBucketMs / 1000f)
+                            val proxPenalty = (lagSec * 0.0045f).coerceAtMost(0.065f)
+                            return (pearson * 0.72f + (onsetA / wLen).coerceIn(0f, 0.25f) * 0.52f + (silA / wLen).coerceIn(0f, 0.22f) * 0.38f) - proxPenalty
                         }
 
                         val zeroScore = scoreAt(zeroOff)
-                        var bestOff = zeroOff
-                        var bestScore = zeroScore
+                        var bestOff = centerSearchOff
+                        var bestScore = scoreAt(centerSearchOff)
                         for (off in minSearch..maxSearch) {
                             val sc = scoreAt(off)
                             if (sc > bestScore) {
@@ -2581,10 +2611,21 @@ class LiveVocalSyncTracker {
                                 bestOff = off
                             }
                         }
+                        // Anti-Ambiguity Duplicate-Phrase Margin: find strongest competing peak >= 2.0s away from bestOff!
+                        var secondDistantScore = -1f
+                        if (!isDriftLocked) {
+                            for (off in minSearch..maxSearch) {
+                                if (abs(off - bestOff) >= 16) {
+                                    val sc = scoreAt(off)
+                                    if (sc > secondDistantScore) secondDistantScore = sc
+                                }
+                            }
+                        }
+                        val isUnambiguousUniquePeak = isDriftLocked || secondDistantScore < 0f || (bestScore - secondDistantScore) >= 0.070f
 
                         val detectedLagMs = ((bestOff - zeroOff) * xcorrBucketMs).toFloat().coerceIn(-15_000f, 15_000f)
-                        val clearlyBetterThanZero = bestScore >= 0.32f && (bestScore - zeroScore) >= 0.12f && zeroScore < 0.28f
-                        val refinesExisting = xcorrRecentLags.size >= 1 && bestScore >= 0.27f && abs(detectedLagMs - calibratedDriftMs) <= 650f
+                        val clearlyBetterThanZero = isUnambiguousUniquePeak && bestScore >= 0.33f && (bestScore - zeroScore) >= 0.12f && zeroScore < 0.28f
+                        val refinesExisting = xcorrRecentLags.size >= 1 && bestScore >= 0.28f && abs(detectedLagMs - calibratedDriftMs) <= 650f
 
                         if (clearlyBetterThanZero || refinesExisting) {
                             // Two-window temporal consistency check: NEVER jump on a single noisy piano/instrument peak!

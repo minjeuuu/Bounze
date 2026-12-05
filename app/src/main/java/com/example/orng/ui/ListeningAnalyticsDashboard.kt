@@ -211,6 +211,13 @@ fun ListeningAnalyticsDashboard(
     }
 
     var showReplayStory by remember { mutableStateOf(false) }
+    val scheduledReplayToday = remember { BounzeReplayAutoPopupScheduler.resolveScheduledReplayForToday() }
+    val replayCardBg = when (scheduledReplayToday.period) {
+        ReplayPeriod.WEEKLY -> Color(0xFFCCFF00)
+        ReplayPeriod.MONTHLY -> Color(0xFFFF8A3D)
+        ReplayPeriod.QUARTERLY -> Color(0xFF5C9BFF)
+        ReplayPeriod.YEARLY, ReplayPeriod.ALL_TIME -> Color(0xFFFFD23F)
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
@@ -221,7 +228,7 @@ fun ListeningAnalyticsDashboard(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 156.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 0. Spotify-Wrapped-Style BOUNZE! Replay Launcher Card
+        // 0. Auto-Scheduled Date-Driven BOUNZE! Replay Launcher Card
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                 Box(
@@ -235,7 +242,7 @@ fun ListeningAnalyticsDashboard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFFCCFF00))
+                        .background(replayCardBg)
                         .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(18.dp))
                         .bouncyClick { showReplayStory = true }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -243,14 +250,19 @@ fun ListeningAnalyticsDashboard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     BounzeMascotCanvas(
-                        mood = BounzyMood.CELEBRATE,
-                        accentColor = Color(0xFFFFD84D),
+                        mood = when (scheduledReplayToday.period) {
+                            ReplayPeriod.WEEKLY -> BounzyMood.UPBEAT_PARTY_JUMP
+                            ReplayPeriod.MONTHLY -> BounzyMood.DJ_SCRATCH
+                            ReplayPeriod.QUARTERLY -> BounzyMood.STAR_GAZER
+                            ReplayPeriod.YEARLY, ReplayPeriod.ALL_TIME -> BounzyMood.CROWN_CHAMPION
+                        },
+                        accentColor = Color(0xFFFFFBF0),
                         secondaryColor = Color(0xFFFF9DE2),
                         modifier = Modifier.size(54.dp)
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "YOUR BOUNZE! REPLAY",
+                            text = "YOUR ${scheduledReplayToday.period.label} REPLAY",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = tokens.displayFont,
                                 fontWeight = FontWeight.Black
@@ -845,6 +857,8 @@ fun ListeningAnalyticsDashboard(
         BounzeReplayStoryOverlay(
             tracks = tracks,
             history = listeningEvents,
+            initialPeriod = scheduledReplayToday.period,
+            initialYear = scheduledReplayToday.year,
             onDismiss = { showReplayStory = false }
         )
     }

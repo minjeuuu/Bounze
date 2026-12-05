@@ -859,9 +859,9 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
         val targetPresence = ((sideToMidRatio - 0.05f) / 0.28f).coerceIn(0.18f, 1.0f)
         smoothInstPresence += (targetPresence - smoothInstPresence) * 0.06f
 
-        val targetRevDuck = if (mode == KaraokeEngineMode.INSTRUMENTAL && s > 0.45f && midToSideRatio > 2.6f) {
-            val excess = ((midToSideRatio - 2.6f) / 10f).coerceIn(0f, 1f)
-            (1f - excess * 0.42f * s).coerceIn(0.58f, 1f)
+        val targetRevDuck = if (mode == KaraokeEngineMode.INSTRUMENTAL && s > 0.45f && midToSideRatio > 2.2f) {
+            val excess = ((midToSideRatio - 2.2f) / 9f).coerceIn(0f, 1f)
+            (1f - excess * 0.50f * s).coerceIn(0.50f, 1f)
         } else {
             1f
         }
@@ -1004,12 +1004,13 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
             val sideMagNow = sqrt(sideRe0 * sideRe0 + sideIm0 * sideIm0)
             sideNoiseEnv[k] = sideNoiseEnv[k] * 0.94f + sideMagNow * 0.06f
 
-            val vocalBleedDuck = if (mode == KaraokeEngineMode.INSTRUMENTAL && freq in 220f..5600f && s > 0.35f) {
-                // Only suppress Side bleed where Mid vocal overwhelmingly dominates Side (> 2.4x) AND spatial coherence > 0.74
-                val bleedExcess = ((centerVocalProb - 0.72f) / 0.26f).coerceIn(0f, 1f)
+            val vocalBleedDuck = if (mode == KaraokeEngineMode.INSTRUMENTAL && freq in 190f..6200f && s > 0.35f) {
+                // Smoothly attenuates near-center doubled vocals & stereo vocal plate reverb bleed
+                // ONLY where center vocal coherence is strong, leaving wide instruments 100% untouched & bright!
+                val bleedExcess = ((centerVocalProb - 0.66f) / 0.30f).coerceIn(0f, 1f)
                 val revRatio = (vocalRevEnv[k] / (sideMagNow + vocalRevEnv[k] + 1e-5f)).coerceIn(0f, 1f)
-                val softCut = (bleedExcess * revRatio * 0.56f * s).coerceIn(0f, 0.56f)
-                (1f - softCut).coerceIn(0.44f, 1f)
+                val softCut = (bleedExcess * revRatio * 0.66f * s).coerceIn(0f, 0.66f)
+                (1f - softCut).coerceIn(0.34f, 1f)
             } else {
                 1f
             }
@@ -1037,11 +1038,11 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
 
             val freq = k * binHz
             val safeWidth = width.coerceIn(1.04f, 1.32f)
-            // Studio Clarity & Air Presence Shelf (+2.1 dB above 2.4 kHz): eliminates muffled sound completely!
+            // Studio Clarity & Air Presence Shelf (+2.4 dB above 2.6 kHz): crystal-clear instruments, ZERO muffled blanket!
             val clarityShelf = when {
-                freq < 1800f -> 1.0f
-                freq < 3600f -> 1.0f + ((freq - 1800f) / 1800f) * 0.20f * s
-                else -> 1.0f + (0.20f + 0.08f * airKeep) * s
+                freq < 1700f -> 1.0f
+                freq < 3800f -> 1.0f + ((freq - 1700f) / 2100f) * 0.22f * s
+                else -> 1.0f + (0.22f + 0.11f * airKeep) * s
             }
 
             val targetSideGain = when (mode) {

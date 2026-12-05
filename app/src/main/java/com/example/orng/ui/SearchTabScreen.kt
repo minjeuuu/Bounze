@@ -2148,20 +2148,21 @@ fun SearchTabScreen(
                     if (onlineVideos.isNotEmpty() && activeScope != SearchScope.ALBUMS && activeScope != SearchScope.ARTISTS) {
                         if (activeScope == SearchScope.VIDEOS) {
                             itemsIndexed(onlineVideos.take(16), key = { idx, item -> "yt_vid_row_${item.videoId}_$idx" }) { _, item ->
+                                val videoItem = item.copy(isVideo = true)
                                 OnlineTrackResultRow(
-                                    item = item,
-                                    isAudioSaved = downloadedAudioIds.contains(item.videoId),
-                                    isVideoSaved = downloadedVideoIds.contains(item.videoId),
-                                    activeTask = findActiveDownloadTask(item.videoId),
+                                    item = videoItem,
+                                    isAudioSaved = downloadedAudioIds.contains(videoItem.videoId),
+                                    isVideoSaved = downloadedVideoIds.contains(videoItem.videoId),
+                                    activeTask = findActiveDownloadTask(videoItem.videoId),
                                     onPlayAudio = {
                                         recordRecent(query)
-                                        onPlayYouTubeAudio(item)
+                                        onPlayYouTubeAudio(videoItem)
                                     },
                                     onWatchVideo = {
                                         recordRecent(query)
-                                        onWatchYouTubeVideo(item)
+                                        onWatchYouTubeVideo(videoItem)
                                     },
-                                    onLongPress = { longPressedItem = item }
+                                    onLongPress = { longPressedItem = videoItem }
                                 )
                             }
                         } else {
@@ -2188,11 +2189,12 @@ fun SearchTabScreen(
                                     contentPadding = PaddingValues(bottom = 12.dp)
                                 ) {
                                     items(onlineVideos.take(10), key = { "on_vid_card_${it.videoId}" }) { video ->
+                                        val videoItem = video.copy(isVideo = true)
                                         CatalogVideoCard(
-                                            video = video,
+                                            video = videoItem,
                                             onClick = {
                                                 recordRecent(query)
-                                                onWatchYouTubeVideo(video)
+                                                onWatchYouTubeVideo(videoItem)
                                             }
                                         )
                                     }

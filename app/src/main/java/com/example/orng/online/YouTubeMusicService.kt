@@ -93,6 +93,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -2286,6 +2287,7 @@ fun AdFreeYouTubeVideoStage(
     onTrackEnded: (() -> Unit)? = null,
     onPositionUpdate: ((Long, Boolean) -> Unit)? = null,
     isInPipMode: Boolean = false,
+    preferExactVideoId: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
@@ -2404,7 +2406,6 @@ fun AdFreeYouTubeVideoStage(
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                 .setMaxVideoSize(3840, 2160)
-                .setMinVideoSize(1280, 720)
                 .setForceHighestSupportedBitrate(true)
                 .setMaxAudioChannelCount(2)
                 .setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264, MimeTypes.VIDEO_VP9)
@@ -2892,6 +2893,37 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
+    // Watchdog: NEVER leave a frozen cover thumbnail while audio plays!
+    // If playback is running in Video mode without a first rendered frame, either clear the
+    // overlay once a video format/size is active OR auto-switch to a muxed H.264 / HLS variant.
+    LaunchedEffect(isPlaying, hasRenderedFirstFrame, audioOnlyMode, selectedVariantIndex, streamKey) {
+        if (!audioOnlyMode && isPlaying && !hasRenderedFirstFrame && localOfflineFile == null) {
+            delay(2_200L)
+            if (audioOnlyMode || !isPlaying || hasRenderedFirstFrame) return@LaunchedEffect
+            val tracks: Tracks = exoPlayer.currentTracks
+            val hasSelectedVideo = tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+            val hasActiveVideoSurface = exoPlayer.videoSize.width > 0 && exoPlayer.videoSize.height > 0 && exoPlayer.videoFormat != null
+            if (hasSelectedVideo && hasActiveVideoSurface && exoPlayer.currentPosition > 900L) {
+                hasRenderedFirstFrame = true
+                isBuffering = false
+            } else if (exoPlayer.currentPosition > 1_100L) {
+                val variants = resolvedStreams?.videoVariants.orEmpty()
+                val nextMuxedIdx = variants.indexOfFirst {
+                    !attemptedVariantIds.contains(it.id) && (it.isMuxed || it.isHls)
+                }.takeIf { it >= 0 } ?: variants.indexOfFirst { !attemptedVariantIds.contains(it.id) }
+                if (nextMuxedIdx >= 0 && sessionRecoveryTotal < 8) {
+                    sessionRecoveryTotal += 1
+                    selectedVariantIndex = nextMuxedIdx
+                    forceMergedAudioOverlay = false
+                    showGestureFeedback("SWITCHING TO ${variants[nextMuxedIdx].label} VIDEO...", Icons.Rounded.HighQuality)
+                    prepareNativeMedia(preservePosition = true)
+                } else {
+                    recoverFromPlaybackStallOrError("Video decoder stalled")
+                }
+            }
+        }
+    }
+
     LaunchedEffect(isBuffering, isPlaying, resolving, selectedVariantIndex, reloadNonce, errorMessage, streamKey) {
         if (!resolving && errorMessage == null && isBuffering && !isPlaying) {
             val startPos = exoPlayer.currentPosition
@@ -2969,21 +3001,33 @@ fun AdFreeYouTubeVideoStage(
             }
         }
 
-        // Strictly resolve Official Music Video (NEVER play a static "- Topic" album cover as a video!)
-        if (cleanTitle.isNotBlank()) {
+        // When the user explicitly clicked a Music Video in Search/Catalog, play THAT EXACT videoId immediately!
+        // Only run Official MV search routing when switching from an audio-only track or when no videoId was given.
+        if (preferExactVideoId && !cleanInputId.isNullOrBlank() && cleanInputId.length == 11) {
+            targetId = cleanInputId
+            cachedOfficialVideoId = cleanInputId
+            matchedOfficialVideo = true
+            resolvedVideoId = cleanInputId
+        } else if (cleanTitle.isNotBlank()) {
             val routed = withTimeoutOrNull(6_000L) {
                 YouTubeStreamVersionRouter.resolveDetailedVideoCandidate(
                     sourceItem = YtMusicItem(
                         videoId = cleanInputId.orEmpty(),
                         title = cleanTitle,
                         artist = cleanArtist,
-                        isVideo = false
+                        isVideo = preferExactVideoId
                     )
                 )
             }
             if (myGen != ActiveNativePlayerCoordinator.currentGeneration()) return@LaunchedEffect
             if (routed != null && routed.isOfficialVideoVersion && routed.item.videoId.length == 11) {
                 targetId = routed.item.videoId
+                cachedOfficialVideoId = targetId
+                matchedOfficialVideo = true
+                resolvedVideoId = targetId
+            } else if (!cleanInputId.isNullOrBlank() && cleanInputId.length == 11) {
+                // Keep the clicked videoId if official router didn't find a better override
+                targetId = cleanInputId
                 cachedOfficialVideoId = targetId
                 matchedOfficialVideo = true
                 resolvedVideoId = targetId
@@ -3003,7 +3047,7 @@ fun AdFreeYouTubeVideoStage(
                 } else {
                     targetId = targetId ?: found?.videoId
                     cachedOfficialAudioId = targetId
-                    matchedOfficialVideo = false
+                    matchedOfficialVideo = !targetId.isNullOrBlank()
                     resolvedVideoId = targetId
                 }
             }
@@ -3028,7 +3072,7 @@ fun AdFreeYouTubeVideoStage(
                     videoId = targetId,
                     forceRefresh = reloadNonce > 0,
                     excludeClients = excludedClients,
-                    requireVideo = matchedOfficialVideo
+                    requireVideo = true
                 )
             }
             if (myGen != ActiveNativePlayerCoordinator.currentGeneration()) return@LaunchedEffect
@@ -3039,7 +3083,8 @@ fun AdFreeYouTubeVideoStage(
                 isBuffering = false
             } else {
                 val hasVideo = streams.videoVariants.isNotEmpty() || !streams.videoStreamUrl.isNullOrBlank()
-                audioOnlyMode = !matchedOfficialVideo || !hasVideo
+                // Never lock a real video stream behind a static audio cover! Only use audio-only if no video stream exists.
+                audioOnlyMode = !hasVideo
                 prepareNativeMedia(preservePosition = reloadNonce > 0)
             }
         } else {
@@ -3250,6 +3295,12 @@ fun AdFreeYouTubeVideoStage(
                     videoWidth = videoWidth,
                     videoHeight = videoHeight,
                     scaleMode = scaleMode,
+                    onFrameRendered = {
+                        if (!hasRenderedFirstFrame) {
+                            hasRenderedFirstFrame = true
+                            isBuffering = false
+                        }
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -4193,12 +4244,14 @@ private fun NativeExoTextureViewport(
     videoWidth: Int,
     videoHeight: Int,
     scaleMode: NativeScaleMode,
+    onFrameRendered: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val safeVideoAspect = remember(videoWidth, videoHeight) {
         if (videoWidth > 0 && videoHeight > 0) videoWidth.toFloat() / videoHeight.toFloat() else 16f / 9f
     }
     val boundTextureRef = remember(exoPlayer) { AtomicReference<TextureView?>(null) }
+    val latestOnFrameRendered by rememberUpdatedState(onFrameRendered)
 
     BoxWithConstraints(
         modifier = modifier.clipToBounds(),
@@ -4236,8 +4289,29 @@ private fun NativeExoTextureViewport(
                 },
             factory = { ctx ->
                 TextureView(ctx).apply {
-                    isOpaque = false
+                    isOpaque = true
                     keepScreenOn = true
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                            boundTextureRef.set(this@apply)
+                            exoPlayer.setVideoTextureView(this@apply)
+                        }
+
+                        override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
+
+                        override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture): Boolean {
+                            if (boundTextureRef.compareAndSet(this@apply, null)) {
+                                exoPlayer.clearVideoTextureView(this@apply)
+                            }
+                            return true
+                        }
+
+                        override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) {
+                            if (exoPlayer.isPlaying || exoPlayer.videoSize.width > 0) {
+                                latestOnFrameRendered()
+                            }
+                        }
+                    }
                     boundTextureRef.set(this)
                     exoPlayer.setVideoTextureView(this)
                 }
@@ -4246,9 +4320,12 @@ private fun NativeExoTextureViewport(
                 if (boundTextureRef.get() !== tv) {
                     boundTextureRef.set(tv)
                     exoPlayer.setVideoTextureView(tv)
+                } else if (tv.isAvailable && exoPlayer.videoSize.width > 0 && exoPlayer.isPlaying) {
+                    latestOnFrameRendered()
                 }
             },
             onRelease = { tv ->
+                tv.surfaceTextureListener = null
                 if (boundTextureRef.compareAndSet(tv, null)) {
                     exoPlayer.clearVideoTextureView(tv)
                 }

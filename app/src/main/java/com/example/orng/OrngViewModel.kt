@@ -1964,8 +1964,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             silentTrackRecoveryIds.remove(routedItem.videoId)
 
             var resolved = getCachedResolvedStreams(routedItem.videoId)
+                ?.takeIf { !openVideo || it.videoVariants.isNotEmpty() || !it.videoStreamUrl.isNullOrBlank() }
                 ?: withTimeoutOrNull(9000L) {
-                    YouTubeMusicService.resolveStreams(routedItem.videoId)
+                    YouTubeMusicService.resolveStreams(routedItem.videoId, requireVideo = openVideo)
                 }?.also { cacheResolvedStreams(it) }
 
             if (myToken != playbackRequestToken.get()) return@launch
@@ -1976,11 +1977,11 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             ) {
                 streamResolutionCache.remove(routedItem.videoId)
                 resolved = withTimeoutOrNull(8500L) {
-                    YouTubeMusicService.resolveStreams(routedItem.videoId, forceRefresh = true)
+                    YouTubeMusicService.resolveStreams(routedItem.videoId, forceRefresh = true, requireVideo = openVideo)
                 }?.also { cacheResolvedStreams(it) }
                     ?: if (routedItem.videoId != baseItem.videoId && baseItem.videoId.isNotBlank()) {
                         withTimeoutOrNull(8000L) {
-                            YouTubeMusicService.resolveStreams(baseItem.videoId, forceRefresh = true)
+                            YouTubeMusicService.resolveStreams(baseItem.videoId, forceRefresh = true, requireVideo = openVideo)
                         }?.also { cacheResolvedStreams(it) }
                     } else null
             }

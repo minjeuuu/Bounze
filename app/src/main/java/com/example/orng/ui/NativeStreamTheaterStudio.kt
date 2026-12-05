@@ -190,6 +190,18 @@ fun NativeStreamTheaterOverlay(
     var showFullLyricsOverlay by remember { mutableStateOf(false) }
     var theaterVideoPosMs by remember { mutableLongStateOf(0L) }
     var theaterVideoPlaying by remember { mutableStateOf(true) }
+    val activeItem = session.activeItem
+    val activeVid = session.activeVideoId ?: activeItem?.videoId
+    // NEVER pass an adaptive video-only YouTube DASH URL as directVideoUrl when videoId is known!
+    // Doing so bypasses MergingMediaSource(video + audio) and causes silent video playback.
+    val rawDirectUrl = if (activeVid.isNullOrBlank()) session.resolvedStreams?.videoStreamUrl else null
+    val isHlsStream = remember(rawDirectUrl) {
+        rawDirectUrl != null && StreamPlaybackModeController.inferStreamMimeType(rawDirectUrl) != null
+    }
+    val displayTitle = activeItem?.title ?: session.resolvedStreams?.title ?: "Bounze Native Stream"
+    val displayArtist = activeItem?.artist ?: session.resolvedStreams?.artist ?: "Bounze"
+    val preferExactVid = activeItem?.isVideo == true && !activeVid.isNullOrBlank()
+
     var theaterLyricsLrc by remember(activeVid, displayTitle, displayArtist) { mutableStateOf("") }
     var theaterLyricsLoading by remember(activeVid) { mutableStateOf(false) }
     var theaterLyricsSource by remember(activeVid) { mutableStateOf("") }
@@ -220,17 +232,6 @@ fun NativeStreamTheaterOverlay(
             theaterLyricsLoading = false
         }
     }
-
-    val activeItem = session.activeItem
-    val activeVid = session.activeVideoId ?: activeItem?.videoId
-    // NEVER pass an adaptive video-only YouTube DASH URL as directVideoUrl when videoId is known!
-    // Doing so bypasses MergingMediaSource(video + audio) and causes silent video playback.
-    val rawDirectUrl = if (activeVid.isNullOrBlank()) session.resolvedStreams?.videoStreamUrl else null
-    val isHlsStream = remember(rawDirectUrl) {
-        rawDirectUrl != null && StreamPlaybackModeController.inferStreamMimeType(rawDirectUrl) != null
-    }
-    val displayTitle = activeItem?.title ?: session.resolvedStreams?.title ?: "Bounze Native Stream"
-    val displayArtist = activeItem?.artist ?: session.resolvedStreams?.artist ?: "Bounze"
 
     LaunchedEffect(reactionCombo) {
         if (reactionCombo > 0) {
@@ -282,6 +283,7 @@ fun NativeStreamTheaterOverlay(
                     onNextTrack = onNextStream,
                     onTrackEnded = onNextStream,
                     isInPipMode = true,
+                    preferExactVideoId = preferExactVid,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -305,6 +307,7 @@ fun NativeStreamTheaterOverlay(
                     trackArtist = displayArtist,
                     onCloseVideo = { isLocalFullscreen = false },
                     onDownloadVideo = onDownloadVideo,
+                    preferExactVideoId = preferExactVid,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -621,6 +624,7 @@ fun NativeStreamTheaterOverlay(
                             theaterVideoPosMs = vPos
                             theaterVideoPlaying = vPlaying
                         },
+                        preferExactVideoId = preferExactVid,
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(16f / 10f)

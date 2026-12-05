@@ -133,9 +133,13 @@ data class BounzeReplayData(
     val personaTagline: String,
     val detectedSongsCount: Int,
     val hourlyDistribution: List<Int>,
+    val period: ReplayPeriod = ReplayPeriod.YEARLY,
     val periodLabel: String = "YEARLY",
     val periodSubtitle: String = "THIS YEAR",
-    val themeAccentHex: String = "#CCFF00"
+    val themeAccentHex: String = "#CCFF00",
+    val themePaletteName: String = "GOLD GALA EDITION",
+    val themePackHex: String = "#FFD23F",
+    val themeSecondaryHex: String = "#FF4D6D"
 )
 
 object BounzeReplayAnalyzer {
@@ -160,9 +164,12 @@ object BounzeReplayAnalyzer {
     ): BounzeReplayData {
         val cal = Calendar.getInstance()
         val nowMs = System.currentTimeMillis()
+        val monthNames = arrayOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+        val monthLabel = monthNames[cal.get(Calendar.MONTH).coerceIn(0, 11)]
+        val weekNum = cal.get(Calendar.WEEK_OF_YEAR)
         val year = when (period) {
-            ReplayPeriod.WEEKLY -> "WEEKLY"
-            ReplayPeriod.MONTHLY -> "MONTHLY"
+            ReplayPeriod.WEEKLY -> "WEEK $weekNum"
+            ReplayPeriod.MONTHLY -> "$monthLabel $selectedYear"
             ReplayPeriod.QUARTERLY -> "Q${(cal.get(Calendar.MONTH) / 3) + 1} $selectedYear"
             ReplayPeriod.YEARLY -> selectedYear.toString()
             ReplayPeriod.ALL_TIME -> "ALL-TIME"
@@ -282,13 +289,13 @@ object BounzeReplayAnalyzer {
             else -> "THE LOYAL ANTHEM KEEPER" to "When a song hits your soul, you keep it on heavy rotation and sing every single syllable."
         }
 
-        // Match Neo-Brutal Replay accent color dynamically to the user's #1 track vibe/palette!
-        val topHex = when ((topTracks.firstOrNull()?.first?.title?.hashCode()?.let { kotlin.math.abs(it) } ?: 0) % 5) {
-            0 -> "#CCFF00"
-            1 -> "#FF9DE2"
-            2 -> "#7CD4FF"
-            3 -> "#FFD84D"
-            else -> "#4BE3B0"
+        // Distinct Neo-Brutalist Identity per Replay Period (Weekly / Monthly / Quarterly / Yearly)
+        val (paletteName, packHex, secondaryHex, accentHex) = when (period) {
+            ReplayPeriod.WEEKLY -> listOf("ACID ZINE DROP", "#CCFF00", "#FF4D9E", "#CCFF00")
+            ReplayPeriod.MONTHLY -> listOf("TANGERINE PRESS", "#FF8A3D", "#FF9DE2", "#FFD166")
+            ReplayPeriod.QUARTERLY -> listOf("COBALT ARCHIVE", "#5C9BFF", "#7CFFB2", "#7CFFB2")
+            ReplayPeriod.YEARLY -> listOf("ROYAL GOLD GALA", "#FFD23F", "#FF4D6D", "#FFD23F")
+            ReplayPeriod.ALL_TIME -> listOf("ULTIMATE VAULT", "#C7B8FF", "#CCFF00", "#CCFF00")
         }
 
         return BounzeReplayData(
@@ -307,9 +314,13 @@ object BounzeReplayAnalyzer {
             personaTagline = personaTagline,
             detectedSongsCount = BounzeSongDetector.recentDetections.size,
             hourlyDistribution = hours.toList(),
+            period = period,
             periodLabel = period.label,
             periodSubtitle = period.badge,
-            themeAccentHex = topHex
+            themeAccentHex = accentHex,
+            themePaletteName = paletteName,
+            themePackHex = packHex,
+            themeSecondaryHex = secondaryHex
         )
     }
 }
@@ -385,12 +396,147 @@ object BounzeReplayAutoPopupScheduler {
         return candidates.firstOrNull { cand -> !prefs.getBoolean(cand.periodKey, false) }
     }
 
+    fun resolveScheduledReplayForToday(): ReadyReplayTrigger {
+        val cal = Calendar.getInstance()
+        val year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH)
+        val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
+        val maxDayOfMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val weekOfYear = cal.get(Calendar.WEEK_OF_YEAR)
+
+        // 1. Yearly Replay window: Dec 1–31 (current year) or Jan 1–15 (previous year)
+        if (month == Calendar.DECEMBER) {
+            return ReadyReplayTrigger(ReplayPeriod.YEARLY, "yearly_$year", year)
+        }
+        if (month == Calendar.JANUARY && dayOfMonth <= 15) {
+            return ReadyReplayTrigger(ReplayPeriod.YEARLY, "yearly_${year - 1}", year - 1)
+        }
+
+        // 2. Quarterly Replay window: Last 3 days of Mar/Jun/Sep or first 4 days of Apr/Jul/Oct
+        val quarterEndMonths = setOf(Calendar.MARCH, Calendar.JUNE, Calendar.SEPTEMBER)
+        val quarterStartMonths = setOf(Calendar.APRIL, Calendar.JULY, Calendar.OCTOBER)
+        if ((month in quarterEndMonths && dayOfMonth >= maxDayOfMonth - 2) ||
+            (month in quarterStartMonths && dayOfMonth <= 4)
+        ) {
+            val qNum = if (month in quarterStartMonths) ((month - 1) / 3) + 1 else (month / 3) + 1
+            return ReadyReplayTrigger(ReplayPeriod.QUARTERLY, "quarterly_${year}_Q$qNum", year)
+        }
+
+        // 3. Monthly Replay window: Last 2 days or first 3 days of any month
+        if (dayOfMonth >= maxDayOfMonth - 1 || dayOfMonth <= 3) {
+            return ReadyReplayTrigger(ReplayPeriod.MONTHLY, "monthly_${year}_$month", year)
+        }
+
+        // 4. Weekly Replay default for all standard dates
+        return ReadyReplayTrigger(ReplayPeriod.WEEKLY, "weekly_${year}_W$weekOfYear", year)
+    }
+
     fun markShown(context: android.content.Context, periodKey: String) {
         context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
             .edit()
             .putBoolean(periodKey, true)
             .apply()
     }
+}
+
+private data class ReplayPeriodThemeSpec(
+    val editionName: String,
+    val packBackdrop: Color,
+    val headerPillInk: Color,
+    val packHeroBg: Color,
+    val packBadgeA: Color,
+    val packBadgeB: Color,
+    val packMascotIdle: BounzyMood,
+    val packMascotRip: BounzyMood,
+    val packHeadline: String,
+    val slideThemes: List<WrappedSlideTheme>
+)
+
+private fun buildReplayPeriodThemeSpec(period: ReplayPeriod): ReplayPeriodThemeSpec = when (period) {
+    ReplayPeriod.WEEKLY -> ReplayPeriodThemeSpec(
+        editionName = "ACID ZINE WEEKLY",
+        packBackdrop = Color(0xFFCCFF00),
+        headerPillInk = Color(0xFFCCFF00),
+        packHeroBg = Color(0xFFCCFF00),
+        packBadgeA = Color(0xFF7CD4FF),
+        packBadgeB = Color(0xFFFF9DE2),
+        packMascotIdle = BounzyMood.SHADES_COOL,
+        packMascotRip = BounzyMood.UPBEAT_PARTY_JUMP,
+        packHeadline = "THIS WEEK'S SONIC DROP.",
+        slideThemes = listOf(
+            WrappedSlideTheme("minutes", "01 // WEEKLY PULSE", Color(0xFFCCFF00), Color(0xFFCCFF00), Color(0xFFCCFF00), Color(0xFF111111), Color(0xFFFF4D9E), Color(0xFFCCFF00)),
+            WrappedSlideTheme("anthem", "02 // ANTHEM OF THE WEEK", Color(0xFF7CD4FF), Color(0xFF7CD4FF), Color(0xFF7CD4FF), Color(0xFFCCFF00), Color(0xFFFF4D9E), Color(0xFF111111)),
+            WrappedSlideTheme("top_tracks", "03 // HOT 5 THIS WEEK", Color(0xFFFFD84D), Color(0xFFFFD84D), Color(0xFFFFD84D), Color(0xFF111111), Color(0xFF7CD4FF), Color(0xFFFFD84D)),
+            WrappedSlideTheme("top_artists", "04 // WEEKLY HEADLINERS", Color(0xFFFF9DE2), Color(0xFFFF9DE2), Color(0xFFFF9DE2), Color(0xFFCCFF00), Color(0xFFFFD84D), Color(0xFF111111)),
+            WrappedSlideTheme("aura", "05 // 7-DAY SOUND AURA", Color(0xFFFFFBF0), Color(0xFFFFFBF0), Color(0xFFFFFBF0), Color(0xFFCCFF00), Color(0xFF7CD4FF), Color(0xFF111111)),
+            WrappedSlideTheme("persona", "06 // WEEKLY RHYTHM", Color(0xFF9EFFC3), Color(0xFF9EFFC3), Color(0xFF9EFFC3), Color(0xFF111111), Color(0xFFFF9DE2), Color(0xFF9EFFC3)),
+            WrappedSlideTheme("radar", "07 // WEEKLY DISCOVERIES", Color(0xFFFF9F68), Color(0xFFFF9F68), Color(0xFFFF9F68), Color(0xFFCCFF00), Color(0xFFFFD84D), Color(0xFF111111)),
+            WrappedSlideTheme("share", "08 // SAVE WEEKLY ZINE", Color(0xFFCCFF00), Color(0xFFCCFF00), Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFF111111))
+        )
+    )
+    ReplayPeriod.MONTHLY -> ReplayPeriodThemeSpec(
+        editionName = "TANGERINE PRESS MONTHLY",
+        packBackdrop = Color(0xFFFF8A3D),
+        headerPillInk = Color(0xFFFFD166),
+        packHeroBg = Color(0xFFFFD166),
+        packBadgeA = Color(0xFFFF9DE2),
+        packBadgeB = Color(0xFFCCFF00),
+        packMascotIdle = BounzyMood.DJ_SCRATCH,
+        packMascotRip = BounzyMood.DISCO_FEVER,
+        packHeadline = "YOUR MONTHLY ISSUE IS OUT.",
+        slideThemes = listOf(
+            WrappedSlideTheme("minutes", "01 // MONTHLY ROTATION", Color(0xFFFF8A3D), Color(0xFFFF8A3D), Color(0xFFFF8A3D), Color(0xFFFFD166), Color(0xFFFFFBF0), Color(0xFF111111)),
+            WrappedSlideTheme("anthem", "02 // COVER STORY ANTHEM", Color(0xFFFF9DE2), Color(0xFFFF9DE2), Color(0xFFFF9DE2), Color(0xFFFFD166), Color(0xFF111111), Color(0xFF111111)),
+            WrappedSlideTheme("top_tracks", "03 // MONTHLY CHARTS", Color(0xFFFFD166), Color(0xFFFFD166), Color(0xFFFFD166), Color(0xFFFF8A3D), Color(0xFFFF9DE2), Color(0xFF111111)),
+            WrappedSlideTheme("top_artists", "04 // ISSUE HEADLINERS", Color(0xFFFFB5A7), Color(0xFFFFB5A7), Color(0xFFFFB5A7), Color(0xFF111111), Color(0xFFFFD166), Color(0xFFFFB5A7)),
+            WrappedSlideTheme("aura", "05 // 30-DAY COLOR PRINT", Color(0xFFFFF6E5), Color(0xFFFFF6E5), Color(0xFFFFF6E5), Color(0xFFFF8A3D), Color(0xFFFF9DE2), Color(0xFF111111)),
+            WrappedSlideTheme("persona", "06 // MONTHLY CLOCK", Color(0xFFFFC49B), Color(0xFFFFC49B), Color(0xFFFFC49B), Color(0xFF111111), Color(0xFFFF8A3D), Color(0xFFFFC49B)),
+            WrappedSlideTheme("radar", "07 // MONTHLY VAULT", Color(0xFFFFE66D), Color(0xFFFFE66D), Color(0xFFFFE66D), Color(0xFFFF8A3D), Color(0xFFFF9DE2), Color(0xFF111111)),
+            WrappedSlideTheme("share", "08 // PRINT MONTHLY COVER", Color(0xFFFF8A3D), Color(0xFFFF8A3D), Color(0xFFFF8A3D), Color(0xFFFFF6E5), Color(0xFFFFD166), Color(0xFF111111))
+        )
+    )
+    ReplayPeriod.QUARTERLY -> ReplayPeriodThemeSpec(
+        editionName = "COBALT ARCHIVE SEASON",
+        packBackdrop = Color(0xFF5C9BFF),
+        headerPillInk = Color(0xFF7CFFB2),
+        packHeroBg = Color(0xFF7CFFB2),
+        packBadgeA = Color(0xFFC7B8FF),
+        packBadgeB = Color(0xFFFFD84D),
+        packMascotIdle = BounzyMood.STAR_GAZER,
+        packMascotRip = BounzyMood.CONDUCTOR_MAESTRO,
+        packHeadline = "SEASONAL ARCHIVE UNSEALED.",
+        slideThemes = listOf(
+            WrappedSlideTheme("minutes", "01 // SEASONAL VOLUME", Color(0xFF5C9BFF), Color(0xFF5C9BFF), Color(0xFF5C9BFF), Color(0xFF7CFFB2), Color(0xFFC7B8FF), Color(0xFF111111)),
+            WrappedSlideTheme("anthem", "02 // SEASON DEFINING TRACK", Color(0xFF7CFFB2), Color(0xFF7CFFB2), Color(0xFF7CFFB2), Color(0xFF5C9BFF), Color(0xFF111111), Color(0xFF111111)),
+            WrappedSlideTheme("top_tracks", "03 // QUARTERLY TOP 5", Color(0xFFC7B8FF), Color(0xFFC7B8FF), Color(0xFFC7B8FF), Color(0xFF7CFFB2), Color(0xFF5C9BFF), Color(0xFF111111)),
+            WrappedSlideTheme("top_artists", "04 // SEASON ICONS", Color(0xFF8BE9FD), Color(0xFF8BE9FD), Color(0xFF8BE9FD), Color(0xFFC7B8FF), Color(0xFF7CFFB2), Color(0xFF111111)),
+            WrappedSlideTheme("aura", "05 // 90-DAY SONIC MAP", Color(0xFFF0F7FF), Color(0xFFF0F7FF), Color(0xFFF0F7FF), Color(0xFF5C9BFF), Color(0xFF7CFFB2), Color(0xFF111111)),
+            WrappedSlideTheme("persona", "06 // SEASONAL TEMPO", Color(0xFFA0C4FF), Color(0xFFA0C4FF), Color(0xFFA0C4FF), Color(0xFF7CFFB2), Color(0xFFC7B8FF), Color(0xFF111111)),
+            WrappedSlideTheme("radar", "07 // SEASONAL CRATES", Color(0xFFB9FBC0), Color(0xFFB9FBC0), Color(0xFFB9FBC0), Color(0xFF5C9BFF), Color(0xFFC7B8FF), Color(0xFF111111)),
+            WrappedSlideTheme("share", "08 // EXPORT ARCHIVE CARD", Color(0xFF5C9BFF), Color(0xFF5C9BFF), Color(0xFF5C9BFF), Color(0xFF7CFFB2), Color(0xFFFFD84D), Color(0xFF111111))
+        )
+    )
+    ReplayPeriod.YEARLY, ReplayPeriod.ALL_TIME -> ReplayPeriodThemeSpec(
+        editionName = "ROYAL GOLD GALA",
+        packBackdrop = Color(0xFFFFD23F),
+        headerPillInk = Color(0xFFFFD23F),
+        packHeroBg = Color(0xFFFF4D6D),
+        packBadgeA = Color(0xFFFFD23F),
+        packBadgeB = Color(0xFF9EFFC3),
+        packMascotIdle = BounzyMood.CROWN_CHAMPION,
+        packMascotRip = BounzyMood.CELEBRATE,
+        packHeadline = "HALL OF FAME YEAR-END.",
+        slideThemes = listOf(
+            WrappedSlideTheme("minutes", "01 // YEAR IN NUMBERS", Color(0xFFFFD23F), Color(0xFFFFD23F), Color(0xFFFFD23F), Color(0xFFFF4D6D), Color(0xFF111111), Color(0xFF111111)),
+            WrappedSlideTheme("anthem", "02 // SONG OF THE YEAR", Color(0xFFFF4D6D), Color(0xFFFF4D6D), Color(0xFFFF4D6D), Color(0xFFFFD23F), Color(0xFFFFFBF0), Color(0xFF111111)),
+            WrappedSlideTheme("top_tracks", "03 // TOP 5 HALL OF FAME", Color(0xFFFFF4CC), Color(0xFFFFF4CC), Color(0xFFFFF4CC), Color(0xFFFFD23F), Color(0xFFFF4D6D), Color(0xFF111111)),
+            WrappedSlideTheme("top_artists", "04 // ARTISTS OF THE YEAR", Color(0xFF9EFFC3), Color(0xFF9EFFC3), Color(0xFF9EFFC3), Color(0xFFFFD23F), Color(0xFFFF4D6D), Color(0xFF111111)),
+            WrappedSlideTheme("aura", "05 // YEARLY AUDIO CROWN", Color(0xFFFFFBF0), Color(0xFFFFFBF0), Color(0xFFFFFBF0), Color(0xFFFFD23F), Color(0xFFFF4D6D), Color(0xFF111111)),
+            WrappedSlideTheme("persona", "06 // YOUR ANNUAL RHYTHM", Color(0xFFFFB703), Color(0xFFFFB703), Color(0xFFFFB703), Color(0xFF111111), Color(0xFFFF4D6D), Color(0xFFFFB703)),
+            WrappedSlideTheme("radar", "07 // YEARLY VAULT STATS", Color(0xFFC7B8FF), Color(0xFFC7B8FF), Color(0xFFC7B8FF), Color(0xFFFFD23F), Color(0xFFFF4D6D), Color(0xFF111111)),
+            WrappedSlideTheme("share", "08 // SAVE GALA POSTER", Color(0xFFFFD23F), Color(0xFFFFD23F), Color(0xFFFFD23F), Color(0xFFFF4D6D), Color(0xFFCCFF00), Color(0xFF111111))
+        )
+    )
 }
 
 /**
@@ -404,7 +550,8 @@ object BounzeReplayAutoPopupScheduler {
 fun BounzeReplayStoryOverlay(
     tracks: List<TrackEntity>,
     history: List<ListeningEventEntity>,
-    initialPeriod: ReplayPeriod = ReplayPeriod.YEARLY,
+    initialPeriod: ReplayPeriod = BounzeReplayAutoPopupScheduler.resolveScheduledReplayForToday().period,
+    initialYear: Int = BounzeReplayAutoPopupScheduler.resolveScheduledReplayForToday().year,
     onPlayTrack: (TrackEntity) -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -414,14 +561,11 @@ fun BounzeReplayStoryOverlay(
     val tokens = LocalOrngTokens.current
     val scope = rememberCoroutineScope()
 
-    val availableYears = remember(history) { BounzeReplayAnalyzer.availableYears(history) }
-    var selectedPeriod by remember(initialPeriod) { mutableStateOf(initialPeriod) }
-    var selectedYear by remember(availableYears) { mutableIntStateOf(availableYears.firstOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)) }
+    val selectedPeriod = initialPeriod
+    val selectedYear = initialYear
+    val periodSpec = remember(selectedPeriod) { buildReplayPeriodThemeSpec(selectedPeriod) }
     val data = remember(tracks, history, selectedPeriod, selectedYear) {
         BounzeReplayAnalyzer.buildReplay(tracks, history, selectedPeriod, selectedYear)
-    }
-    val trackMatchedAccent = remember(data.themeAccentHex, tokens.palette.accent) {
-        runCatching { Color(android.graphics.Color.parseColor(data.themeAccentHex)) }.getOrDefault(tokens.palette.accent)
     }
     val artistCoverLookup = remember(tracks) {
         tracks.groupBy { it.artist.trim().lowercase(Locale.US) }
@@ -437,18 +581,7 @@ fun BounzeReplayStoryOverlay(
     var selectedShareLayout by remember { mutableStateOf(ReplayShareLayout.HOLO_CARD) }
     var isExporting by remember { mutableStateOf(false) }
 
-    val slideThemes = remember(trackMatchedAccent) {
-        listOf(
-            WrappedSlideTheme("minutes", "01 // YOUR SOUND IN NUMBERS", Color(0xFFCCFF00), Color(0xFFCCFF00), Color(0xFFCCFF00), Color(0xFF111111), Color(0xFFFF4D9E), Color(0xFFCCFF00)),
-            WrappedSlideTheme("anthem", "02 // YOUR #1 ANTHEM", Color(0xFFFFD84D), Color(0xFFFFD84D), Color(0xFFFFD84D), Color(0xFF111111), Color(0xFFFF4D9E), Color(0xFFFFD84D)),
-            WrappedSlideTheme("top_tracks", "03 // YOUR TOP 5 TRACKS", Color(0xFF7CD4FF), Color(0xFF7CD4FF), Color(0xFF7CD4FF), Color(0xFFCCFF00), Color(0xFFFF4D9E), Color(0xFF111111)),
-            WrappedSlideTheme("top_artists", "04 // YOUR HEADLINERS", Color(0xFFFF9DE2), Color(0xFFFF9DE2), Color(0xFFFF9DE2), Color(0xFFCCFF00), Color(0xFFFFD84D), Color(0xFF111111)),
-            WrappedSlideTheme("aura", "05 // YOUR AUDIO AURA", Color(0xFFFFFBF0), Color(0xFFFFFBF0), Color(0xFFFFFBF0), Color(0xFFCCFF00), Color(0xFF7CD4FF), Color(0xFF111111)),
-            WrappedSlideTheme("persona", "06 // YOUR LISTENING RHYTHM", Color(0xFFFF9F68), Color(0xFFFF9F68), Color(0xFFFF9F68), Color(0xFFCCFF00), Color(0xFFFFD84D), Color(0xFF111111)),
-            WrappedSlideTheme("radar", "07 // SONG RADAR & VAULT", Color(0xFF9EFFC3), Color(0xFF9EFFC3), Color(0xFF9EFFC3), Color(0xFFFFD84D), Color(0xFF7CD4FF), Color(0xFF111111)),
-            WrappedSlideTheme("share", "08 // SAVE & SHARE REPLAY", Color(0xFFC7B8FF), Color(0xFFC7B8FF), Color(0xFFC7B8FF), Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF111111))
-        )
-    }
+    val slideThemes = periodSpec.slideThemes
     val totalSlides = slideThemes.size
     val activeTheme = slideThemes[slideIndex.coerceIn(0, totalSlides - 1)]
 
@@ -553,7 +686,7 @@ fun BounzeReplayStoryOverlay(
     ) {
         val statusTop = rememberSafeEdgeTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val posterBg = if (packState != "STORY_OPEN") Color(0xFFCCFF00) else activeTheme.bgTop
+        val posterBg = if (packState != "STORY_OPEN") periodSpec.packBackdrop else activeTheme.bgTop
 
         Box(
             modifier = Modifier
@@ -675,7 +808,7 @@ fun BounzeReplayStoryOverlay(
                                 fontWeight = FontWeight.Black,
                                 letterSpacing = 1.sp
                             ),
-                            color = Color(0xFFCCFF00),
+                            color = periodSpec.headerPillInk,
                             maxLines = 1
                         )
                     }
@@ -739,62 +872,7 @@ fun BounzeReplayStoryOverlay(
                     }
                 }
 
-                // PERIOD SELECTOR STRIP (Weekly / Monthly / Quarterly / Yearly / All-Time — Solid Neo-Brutal Keycaps!)
-                if (packState != "STORY_OPEN") {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 560.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ReplayPeriod.entries.forEach { p ->
-                            val sel = p == selectedPeriod
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(bottom = 2.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .offset(x = 2.dp, y = 2.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(Color(0xFF111111))
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(if (sel) Color(0xFF111111) else Color(0xFFFFFBF0))
-                                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
-                                        .bouncyClick {
-                                            selectedPeriod = p
-                                            if (p == ReplayPeriod.YEARLY && availableYears.size > 1) {
-                                                val curIdx = availableYears.indexOf(selectedYear)
-                                                selectedYear = availableYears[(curIdx + 1) % availableYears.size]
-                                            }
-                                        }
-                                        .padding(vertical = 7.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = if (p == ReplayPeriod.YEARLY) "$selectedYear" else p.label.take(5),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = tokens.monoFont,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 9.sp
-                                        ),
-                                        color = if (sel) Color(0xFFCCFF00) else Color(0xFF111111),
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
+                // Automatic Date-Driven Replay Edition — NO manual Weekly/Monthly/Quarterly/Yearly buttons!
                 Spacer(modifier = Modifier.height(10.dp))
                 Box(
                     modifier = Modifier
@@ -818,6 +896,7 @@ fun BounzeReplayStoryOverlay(
                     if (packState != "STORY_OPEN") {
                         WrappedBoosterPackIntro(
                             data = data,
+                            periodSpec = periodSpec,
                             wavePhase = wavePhase,
                             floatBob = floatBob,
                             tearProgress = tearProgress,
@@ -874,6 +953,7 @@ fun BounzeReplayStoryOverlay(
 @Composable
 private fun WrappedBoosterPackIntro(
     data: BounzeReplayData,
+    periodSpec: ReplayPeriodThemeSpec,
     wavePhase: Float,
     floatBob: Float,
     tearProgress: Float,
@@ -902,13 +982,13 @@ private fun WrappedBoosterPackIntro(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             OrngPillBadge(
-                text = "${data.yearLabel} SOUND WRAPPED",
+                text = "${periodSpec.editionName} · ${data.yearLabel}",
                 bgColor = Color(0xFF111111),
-                contentColor = Color(0xFFCCFF00),
+                contentColor = periodSpec.headerPillInk,
                 useMono = true
             )
             Text(
-                text = "YOUR REAL LISTENING STORY.",
+                text = periodSpec.packHeadline,
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontFamily = tokens.displayFont,
                     fontWeight = FontWeight.Black
@@ -918,7 +998,7 @@ private fun WrappedBoosterPackIntro(
             )
         }
 
-        // Solid Neo-Brutalist Collector Foil Booster Pack (Hard 8dp Ink Drop Shadow — ZERO Glass!)
+        // Solid Neo-Brutalist Collector Booster Pack (Distinct Theme Per Period — ZERO Glass!)
         Box(
             modifier = Modifier
                 .widthIn(max = 306.dp)
@@ -963,20 +1043,20 @@ private fun WrappedBoosterPackIntro(
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawLine(
-                            color = Color(0xFFCCFF00),
+                            color = periodSpec.headerPillInk,
                             start = Offset(0f, size.height - 3.dp.toPx()),
                             end = Offset(size.width * tearProgress.coerceAtLeast(0.18f), size.height - 3.dp.toPx()),
                             strokeWidth = 4.dp.toPx()
                         )
                     }
                     Text(
-                        text = if (isRipping) "UNPACKING YOUR YEAR…" else "SLIDE OR TAP TO UNPACK →",
+                        text = if (isRipping) "UNPACKING ${data.periodLabel}…" else "SLIDE OR TAP TO UNPACK →",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
                             letterSpacing = 1.sp
                         ),
-                        color = Color(0xFFCCFF00),
+                        color = periodSpec.headerPillInk,
                         maxLines = 1
                     )
                 }
@@ -993,29 +1073,29 @@ private fun WrappedBoosterPackIntro(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        OrngPillBadge(text = "EDITION ${data.yearLabel}", bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111), useMono = true)
-                        OrngPillBadge(text = "8 CHAPTERS", bgColor = Color(0xFFFF9DE2), contentColor = Color(0xFF111111), useMono = true)
+                        OrngPillBadge(text = data.yearLabel, bgColor = periodSpec.packBadgeA, contentColor = Color(0xFF111111), useMono = true)
+                        OrngPillBadge(text = data.periodSubtitle, bgColor = periodSpec.packBadgeB, contentColor = Color(0xFF111111), useMono = true)
                     }
 
                     Box(
                         modifier = Modifier
                             .size(156.dp)
                             .clip(RoundedCornerShape(32.dp))
-                            .background(Color(0xFFCCFF00))
+                            .background(periodSpec.packHeroBg)
                             .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(32.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         BounzeMascotCanvas(
-                            mood = if (isRipping) BounzyMood.EXCITED_JUMP else BounzyMood.SHADES_COOL,
-                            accentColor = Color(0xFFCCFF00),
-                            secondaryColor = Color(0xFFFF4D9E),
+                            mood = if (isRipping) periodSpec.packMascotRip else periodSpec.packMascotIdle,
+                            accentColor = periodSpec.packBackdrop,
+                            secondaryColor = periodSpec.packBadgeB,
                             modifier = Modifier.size(126.dp)
                         )
                     }
 
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            text = "BOUNZE! REPLAY",
+                            text = "BOUNZE! ${data.periodLabel}",
                             style = MaterialTheme.typography.headlineSmall.copy(
                                 fontFamily = tokens.displayFont,
                                 fontWeight = FontWeight.Black
@@ -1054,8 +1134,8 @@ private fun WrappedBoosterPackIntro(
                     .padding(horizontal = 16.dp, vertical = 9.dp)
             ) {
                 BounzeMascotCanvas(
-                    mood = BounzyMood.CELEBRATE,
-                    accentColor = Color(0xFFCCFF00),
+                    mood = periodSpec.packMascotRip,
+                    accentColor = periodSpec.packBackdrop,
                     modifier = Modifier.size(26.dp)
                 )
                 Text(

@@ -192,24 +192,30 @@ object BounzeReplayStoryExporter {
         isStaticExport: Boolean
     ) {
         val s = w / 1080f
-        val bgTop = when (layout) {
-            ReplayShareLayout.HOLO_CARD -> AColor.parseColor("#0D0F1A")
-            ReplayShareLayout.BENTO_GRID -> AColor.parseColor("#FFF8E8")
-            ReplayShareLayout.RECEIPT_STRIP -> AColor.parseColor("#CCFF00")
-            ReplayShareLayout.AUDIO_DNA -> AColor.parseColor("#0A1311")
-        }
-        val bgBottom = when (layout) {
-            ReplayShareLayout.HOLO_CARD -> AColor.parseColor("#1D1333")
-            ReplayShareLayout.BENTO_GRID -> AColor.parseColor("#FDECD0")
-            ReplayShareLayout.RECEIPT_STRIP -> AColor.parseColor("#B6F000")
-            ReplayShareLayout.AUDIO_DNA -> AColor.parseColor("#161029")
+        // Distinct Neo-Brutalist Print-Zine Theme per Replay Period (Weekly / Monthly / Quarterly / Yearly)
+        val periodPrimary = runCatching { AColor.parseColor(data.themePackHex) }.getOrDefault(AColor.parseColor("#CCFF00"))
+        val periodSecondary = runCatching { AColor.parseColor(data.themeSecondaryHex) }.getOrDefault(AColor.parseColor("#FF4D9E"))
+        val (bgTop, bgBottom, isLightBg) = when (layout) {
+            ReplayShareLayout.HOLO_CARD -> when (data.period) {
+                ReplayPeriod.WEEKLY -> Triple(AColor.parseColor("#CCFF00"), AColor.parseColor("#CCFF00"), true)
+                ReplayPeriod.MONTHLY -> Triple(AColor.parseColor("#FF8A3D"), AColor.parseColor("#FF8A3D"), true)
+                ReplayPeriod.QUARTERLY -> Triple(AColor.parseColor("#5C9BFF"), AColor.parseColor("#5C9BFF"), true)
+                ReplayPeriod.YEARLY, ReplayPeriod.ALL_TIME -> Triple(AColor.parseColor("#FFD23F"), AColor.parseColor("#FFD23F"), true)
+            }
+            ReplayShareLayout.BENTO_GRID -> when (data.period) {
+                ReplayPeriod.WEEKLY -> Triple(AColor.parseColor("#FFFBF0"), AColor.parseColor("#FFFBF0"), true)
+                ReplayPeriod.MONTHLY -> Triple(AColor.parseColor("#FFF6E5"), AColor.parseColor("#FFF6E5"), true)
+                ReplayPeriod.QUARTERLY -> Triple(AColor.parseColor("#F0F7FF"), AColor.parseColor("#F0F7FF"), true)
+                ReplayPeriod.YEARLY, ReplayPeriod.ALL_TIME -> Triple(AColor.parseColor("#FFF8DC"), AColor.parseColor("#FFF8DC"), true)
+            }
+            ReplayShareLayout.RECEIPT_STRIP -> Triple(periodPrimary, periodPrimary, true)
+            ReplayShareLayout.AUDIO_DNA -> Triple(AColor.parseColor("#111111"), AColor.parseColor("#111111"), false)
         }
         canvas.drawRect(0f, 0f, w, h, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, 0f, w, h, bgTop, bgBottom, Shader.TileMode.CLAMP)
+            color = bgTop
         })
 
         // 1. Neo-Brutalist Print-Zine Drafting Grid
-        val isLightBg = layout == ReplayShareLayout.BENTO_GRID || layout == ReplayShareLayout.RECEIPT_STRIP
         val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isLightBg) AColor.argb(30, 17, 17, 17) else AColor.argb(24, 255, 255, 255)
             strokeWidth = 2.2f * s
@@ -228,10 +234,10 @@ object BounzeReplayStoryExporter {
 
         // 2. Graphic Corner Halftone Dot Clusters
         val dotA = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isLightBg) AColor.argb(46, 17, 17, 17) else AColor.argb(64, 204, 255, 0)
+            color = if (isLightBg) AColor.argb(46, 17, 17, 17) else periodPrimary
         }
         val dotB = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isLightBg) AColor.argb(56, 255, 77, 158) else AColor.argb(64, 255, 77, 158)
+            color = periodSecondary
         }
         val dStep = 28f * s
         for (r in 0 until 6) {
