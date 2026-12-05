@@ -3518,10 +3518,52 @@ object LyricsTranslator {
         }
     }
 
+    private val strongForeignDisqualifiers = setOf(
+        // Filipino / Tagalog / Cebuano
+        "ang", "mga", "ako", "ikaw", "mahal", "hindi", "wala", "naman", "dito", "kasi", "tayo",
+        "sana", "kung", "ngunit", "dahil", "bakit", "paano", "saan", "kahit", "habang", "puso",
+        "mundo", "gabi", "araw", "luha", "ngiti", "tanging", "ikaw", "sinta", "giliw", "hiling",
+        // Spanish / Portuguese
+        "que", "pero", "como", "todo", "nada", "quiero", "siempre", "contigo", "corazon", "porque",
+        "donde", "nunca", "eres", "estoy", "noche", "vida", "amor", "alma", "cuando", "siento",
+        "voce", "nao", "muito", "coracao", "saudade", "tudo", "meu", "teu", "nosso", "agora",
+        // French
+        "nous", "vous", "avec", "pour", "dans", "mais", "comme", "tout", "jamais", "coeur",
+        "toujours", "amour", "nuit", "jour", "suis", "etre", "sans", "rien", "encore", "monde",
+        // Romanized Korean
+        "sarang", "saranghae", "saranghaeyo", "neomu", "geurae", "uri", "jigeum", "michyeo",
+        "bogo", "sipeo", "gajima", "mianhae", "gomawo", "annyeong", "neowa", "naega", "niga",
+        "haejwo", "aljana", "gwaenchana", "yeogi", "eodi", "haru", "bam", "byeol", "kkum", "maeum",
+        "nunmul", "geudae", "neoreul", "nareul", "hamkke", "yeongwonhi", "deullini", "boyeojwo",
+        // Romanized Japanese
+        "aishiteru", "suki", "daisuki", "kokoro", "yume", "namida", "kimi", "boku", "watashi",
+        "arigatou", "sayonara", "kawaii", "sekai", "hikari", "zutto", "motto", "dakedo", "dakara",
+        "hontou", "itsumo", "kono", "sono", "ano", "sora", "hoshi", "kaze", "ame", "yoru", "ashita",
+        // Romanized Georgian / Slavic / Turkish / Indonesian / German / Italian
+        "chemi", "guli", "siyvaruli", "gamarjoba", "rogor", "minda", "vici", "sheni", "gulis",
+        "aku", "kamu", "cinta", "hati", "rindu", "selalu", "jangan", "tidak", "hanya", "dengan",
+        "untuk", "karena", "ich", "nicht", "aber", "mein", "dein", "liebe", "herz", "immer",
+        "wieder", "sono", "amore", "cuore", "sempre", "perche", "tutto", "niente", "voglio",
+        "seni", "seviyorum", "kalbim", "gece", "askim", "benim", "senin"
+    )
+
+    private val modernEnglishLyricSlaps = setOf(
+        "i'm", "you're", "we're", "they're", "he's", "she's", "it's", "that's", "what's", "who's",
+        "there's", "here's", "let's", "don't", "doesn't", "didn't", "can't", "couldn't", "won't",
+        "wouldn't", "shouldn't", "isn't", "aren't", "wasn't", "weren't", "haven't", "hasn't", "hadn't",
+        "i'll", "you'll", "we'll", "they'll", "i've", "you've", "we've", "they've", "i'd", "you'd",
+        "ain't", "y'all", "gonna", "wanna", "gotta", "outta", "kinda", "sorta", "tryna", "finna",
+        "'cause", "cause", "cuz", "yeah", "yea", "nah", "babe", "baby", "shawty", "homie",
+        "vibin", "vibin'", "lovin", "lovin'", "feelin", "feelin'", "runnin", "runnin'", "fallin",
+        "fallin'", "callin", "callin'", "waitin", "waitin'", "dancin", "dancin'", "singin", "singin'",
+        "cryin", "cryin'", "dreamin", "dreamin'", "chillin", "chillin'", "nothin", "nothin'",
+        "somethin", "somethin'", "tonight", "forever", "heartbeat", "midnight", "sunlight", "moonlight",
+        "starlight", "goodbye", "everybody", "somebody", "nobody", "everything", "anything", "nothing"
+    )
+
     fun isPureEnglishLine(line: String): Boolean {
         if (hasNonLatinScript(line)) return false
         if (isUniversalVocalOrOnomatopoeiaLine(line)) return true
-        if (LyricsMultilingualBrain.isDefinitelyEnglishLine(line)) return true
         if (line.any { latinExclusiveDiacritics.contains(it.lowercaseChar()) }) return false
 
         val normLine = normalizeApostrophesAndQuotes(line)
@@ -3531,20 +3573,34 @@ object LyricsTranslator {
             .filter { it.isNotBlank() }
         if (rawTokens.isEmpty()) return false
 
-        var enHits = 0
+        // Zero-False-Positive Guard: if ANY clear foreign token exists (Filipino, Spanish, French,
+        // Romanized Korean/Japanese/Georgian/Indonesian/German/Italian/Turkish), NEVER skip translating!
+        if (rawTokens.any { tok -> strongForeignDisqualifiers.contains(tok) }) return false
+
+        if (LyricsMultilingualBrain.isDefinitelyEnglishLine(line)) return true
+
+        var weightedHits = 0f
+        var strongHits = 0
         for (tok in rawTokens) {
-            if (strongEnglishWords.contains(tok) ||
-                shortEnglishWords.contains(tok) ||
-                LyricsMultilingualBrain.isEnglishToken(tok)
-            ) {
-                enHits++
+            when {
+                modernEnglishLyricSlaps.contains(tok) || strongEnglishWords.contains(tok) -> {
+                    weightedHits += 1.0f
+                    strongHits++
+                }
+                LyricsMultilingualBrain.isEnglishToken(tok) -> {
+                    weightedHits += 0.92f
+                    strongHits++
+                }
+                shortEnglishWords.contains(tok) -> {
+                    weightedHits += 0.62f
+                }
             }
         }
-        val ratio = enHits.toFloat() / rawTokens.size.toFloat()
+        val ratio = weightedHits / rawTokens.size.toFloat()
         return when (rawTokens.size) {
-            1 -> enHits == 1
-            2 -> enHits == 2
-            else -> ratio >= 0.45f
+            1 -> strongHits == 1
+            2 -> weightedHits >= 1.6f
+            else -> ratio >= 0.60f && strongHits >= 1
         }
     }
 

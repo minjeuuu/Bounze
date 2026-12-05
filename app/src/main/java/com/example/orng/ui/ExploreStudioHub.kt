@@ -786,7 +786,12 @@ fun ExploreStudioHub(
                     }
                 }
 
-                val rows = tiles.chunked(2)
+                val tileCols = when {
+                    androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 960 -> 4
+                    androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 640 -> 3
+                    else -> 2
+                }
+                val rows = tiles.chunked(tileCols)
                 items(rows.size) { rowIdx ->
                     val pair = rows[rowIdx]
                     Row(
@@ -880,7 +885,9 @@ fun ExploreStudioHub(
                                 }
                             }
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        if (pair.size < tileCols) {
+                            repeat(tileCols - pair.size) { Spacer(Modifier.weight(1f)) }
+                        }
                     }
                 }
             }
