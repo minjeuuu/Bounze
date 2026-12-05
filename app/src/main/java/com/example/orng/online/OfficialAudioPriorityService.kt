@@ -207,6 +207,7 @@ object OfficialAudioPriorityService {
             val normHitArtist = YouTubeOfficialMetadataResolver.normalizeText(hit.artist)
             val normTargetArtist = YouTubeOfficialMetadataResolver.normalizeText(cArtist)
             normHitTitle.contains(normTargetTitle) &&
+                TrackVersionGuard.isVersionCompatible(title, hit.title) &&
                 (normTargetArtist.isBlank() || normHitArtist.contains(normTargetArtist))
         }
         if (exactAudius != null) {
@@ -214,11 +215,11 @@ object OfficialAudioPriorityService {
         }
 
         // Search Official Audio / Topic tracks FIRST (never video-first!)
-        val audioSearchHits = YouTubeMusicService.searchMusic("$cArtist $cTitle".trim(), videosOnly = false)
-        val seedItem = audioSearchHits.firstOrNull { hit ->
-            val low = hit.artist.lowercase(Locale.US)
-            low.endsWith("- topic") || !hit.isVideo
-        } ?: audioSearchHits.firstOrNull()
+        val versionQuery = TrackVersionGuard.buildVersionAwareQuery(title, artist)
+        val audioSearchHits = YouTubeMusicService.searchMusic(versionQuery, videosOnly = false)
+            .ifEmpty { YouTubeMusicService.searchMusic("$cArtist $cTitle".trim(), videosOnly = false) }
+        val seedItem = TrackVersionGuard.pickBestVersionMatch(title, artist, audioSearchHits)
+            ?: audioSearchHits.firstOrNull()
             ?: YouTubeMusicService.findVideoIdForTrack(cTitle, cArtist)
             ?: return@withContext null
 
