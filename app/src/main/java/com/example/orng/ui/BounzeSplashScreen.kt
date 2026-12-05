@@ -452,7 +452,7 @@ fun BounzeSplashScreen(
                 val center = Offset(size.width * 0.5f, size.height * 0.43f)
                 val maxDiag = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat()
 
-                // Rotating Subtle Sunburst Wedges over Iconic Acid-Lime Green
+                // Rotating Acid-Lime Sunburst Wedges over Iconic Acid-Lime Green (#CCFF00)
                 val rayCount = 12
                 for (rIdx in 0 until rayCount) {
                     val baseAngle = (starSpin * 0.35f + rIdx * (360f / rayCount)) * (PI / 180.0).toFloat()
@@ -465,7 +465,7 @@ fun BounzeSplashScreen(
                     }
                     drawPath(
                         path = rayPath,
-                        color = if (rIdx % 2 == 0) Color(0x16111111) else Color(0x28FFFFFF)
+                        color = if (rIdx % 2 == 0) Color(0xFFB5E800) else Color(0xFFE0FF66)
                     )
                 }
 
@@ -477,8 +477,8 @@ fun BounzeSplashScreen(
                     var x = -step + shift
                     while (x < size.width + step) {
                         drawCircle(
-                            color = Color(0x26111111),
-                            radius = 2.0.dp.toPx(),
+                            color = Color(0x2E111111),
+                            radius = 2.1.dp.toPx(),
                             center = Offset(x, y)
                         )
                         x += step
@@ -486,17 +486,17 @@ fun BounzeSplashScreen(
                     y += step
                 }
 
-                // Expanding bold ink & hot-pink beat shockwaves
+                // Expanding bold ink & bright-lime beat shockwaves
                 val maxR = size.minDimension * 0.58f
                 for (i in 0..2) {
                     val phase = (ringExpand + i * 0.33f) % 1f
                     val radius = size.minDimension * 0.18f + phase * maxR
-                    val alpha = (1f - phase) * 0.42f
+                    val alpha = (1f - phase) * 0.48f
                     drawCircle(
-                        color = (if (i % 2 == 0) Color(0xFF111111) else Color(0xFFFF4D9E)).copy(alpha = alpha),
+                        color = (if (i % 2 == 0) Color(0xFF111111) else Color(0xFFFFFBF0)).copy(alpha = alpha),
                         radius = radius,
                         center = center,
-                        style = Stroke(width = 2.8.dp.toPx())
+                        style = Stroke(width = 3.0.dp.toPx())
                     )
                 }
             }
@@ -579,7 +579,7 @@ fun BounzeSplashScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFFFF9DE2))
+                                .background(Color(0xFFFFFBF0))
                                 .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
@@ -596,7 +596,7 @@ fun BounzeSplashScreen(
                     }
                     NeoBrutalDividerStrip(
                         style = BrutalDividerStyle.HAZARD,
-                        accentColor = Color(0xFFFFD84D),
+                        accentColor = Color(0xFFCCFF00),
                         height = 10.dp
                     )
                 }
@@ -647,7 +647,7 @@ fun BounzeSplashScreen(
                                 if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
                             }
                             path.close()
-                            drawPath(path, Color(0xFFFFD84D))
+                            drawPath(path, Color(0xFFCCFF00))
                             drawPath(path, Color(0xFF111111), style = Stroke(2.4.dp.toPx()))
                         }
 
@@ -769,7 +769,7 @@ fun BounzeSplashScreen(
                             Color(0xFF111111),
                             Color(0xFF111111),
                             Color(0xFF111111),
-                            Color(0xFFFF4D9E)
+                            Color(0xFFFFFBF0)
                         )
                         letters.forEachIndexed { idx, ch ->
                             val waveY = (sin((beatPhase * 2 * PI) + idx * 0.65) * 4.5f).toFloat()
@@ -888,7 +888,7 @@ fun BounzeSplashScreen(
                                 .fillMaxWidth()
                                 .height(24.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFFFFBF0))
+                                .background(Color(0xFF111111))
                                 .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
                                 .padding(horizontal = 4.dp, vertical = 3.dp),
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
@@ -904,10 +904,9 @@ fun BounzeSplashScreen(
                                         .clip(RoundedCornerShape(4.dp))
                                         .background(
                                             when {
-                                                lit && s >= segments - 2 -> Color(0xFFFF4D9E)
-                                                lit && s >= segments - 5 -> Color(0xFF7CD4FF)
-                                                lit -> Color(0xFF111111)
-                                                else -> Color(0xFFE5DFCE)
+                                                lit && s >= segments - 2 -> Color(0xFFFFFBF0)
+                                                lit -> Color(0xFFCCFF00)
+                                                else -> Color(0xFF282B36)
                                             }
                                         )
                                 )

@@ -439,14 +439,14 @@ fun BounzeReplayStoryOverlay(
 
     val slideThemes = remember(trackMatchedAccent) {
         listOf(
-            WrappedSlideTheme("minutes", "YOUR SOUND IN NUMBERS", Color(0xFF0B0E17), Color(0xFF141B2D), Color(0xFF090B12), trackMatchedAccent, Color(0xFF7CD4FF)),
-            WrappedSlideTheme("anthem", "YOUR #1 ANTHEM", Color(0xFF280B1C), Color(0xFF5A1134), Color(0xFF150814), Color(0xFFFFD84D), Color(0xFFFF75B5)),
-            WrappedSlideTheme("top_tracks", "YOUR TOP 5 TRACKS", Color(0xFF0B1F19), Color(0xFF123B2F), Color(0xFF091311), trackMatchedAccent, Color(0xFF4BE3B0)),
-            WrappedSlideTheme("top_artists", "YOUR HEADLINERS", Color(0xFF1D0E36), Color(0xFF3E1C6E), Color(0xFF120822), Color(0xFFFF9DE2), Color(0xFFFFD84D)),
-            WrappedSlideTheme("aura", "YOUR AUDIO AURA", Color(0xFF0A1A2F), Color(0xFF143A5E), Color(0xFF09111E), Color(0xFF4BE3B0), Color(0xFF7CD4FF)),
-            WrappedSlideTheme("persona", "YOUR LISTENING RHYTHM", Color(0xFF2B1609), Color(0xFF5D290D), Color(0xFF160B06), Color(0xFFFFD84D), Color(0xFFFF9F68)),
-            WrappedSlideTheme("radar", "SONG RADAR & VAULT", Color(0xFF081D26), Color(0xFF0E3947), Color(0xFF071117), Color(0xFF7CD4FF), trackMatchedAccent),
-            WrappedSlideTheme("share", "SAVE & SHARE REPLAY", Color(0xFF121024), Color(0xFF28194A), Color(0xFF0C0B16), Color(0xFFFF9DE2), trackMatchedAccent)
+            WrappedSlideTheme("minutes", "01 // YOUR SOUND IN NUMBERS", Color(0xFFCCFF00), Color(0xFFCCFF00), Color(0xFFCCFF00), Color(0xFF111111), Color(0xFFFF4D9E), Color(0xFFCCFF00)),
+            WrappedSlideTheme("anthem", "02 // YOUR #1 ANTHEM", Color(0xFFFFD84D), Color(0xFFFFD84D), Color(0xFFFFD84D), Color(0xFF111111), Color(0xFFFF4D9E), Color(0xFFFFD84D)),
+            WrappedSlideTheme("top_tracks", "03 // YOUR TOP 5 TRACKS", Color(0xFF7CD4FF), Color(0xFF7CD4FF), Color(0xFF7CD4FF), Color(0xFFCCFF00), Color(0xFFFF4D9E), Color(0xFF111111)),
+            WrappedSlideTheme("top_artists", "04 // YOUR HEADLINERS", Color(0xFFFF9DE2), Color(0xFFFF9DE2), Color(0xFFFF9DE2), Color(0xFFCCFF00), Color(0xFFFFD84D), Color(0xFF111111)),
+            WrappedSlideTheme("aura", "05 // YOUR AUDIO AURA", Color(0xFFFFFBF0), Color(0xFFFFFBF0), Color(0xFFFFFBF0), Color(0xFFCCFF00), Color(0xFF7CD4FF), Color(0xFF111111)),
+            WrappedSlideTheme("persona", "06 // YOUR LISTENING RHYTHM", Color(0xFFFF9F68), Color(0xFFFF9F68), Color(0xFFFF9F68), Color(0xFFCCFF00), Color(0xFFFFD84D), Color(0xFF111111)),
+            WrappedSlideTheme("radar", "07 // SONG RADAR & VAULT", Color(0xFF9EFFC3), Color(0xFF9EFFC3), Color(0xFF9EFFC3), Color(0xFFFFD84D), Color(0xFF7CD4FF), Color(0xFF111111)),
+            WrappedSlideTheme("share", "08 // SAVE & SHARE REPLAY", Color(0xFFC7B8FF), Color(0xFFC7B8FF), Color(0xFFC7B8FF), Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF111111))
         )
     }
     val totalSlides = slideThemes.size
@@ -549,74 +549,59 @@ fun BounzeReplayStoryOverlay(
 
     BounzeFullBleedDialog(
         onDismissRequest = onDismiss,
-        lightStatusBarIcons = false
+        lightStatusBarIcons = true
     ) {
         val statusTop = rememberSafeEdgeTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val posterBg = if (packState != "STORY_OPEN") Color(0xFFCCFF00) else activeTheme.bgTop
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        if (packState != "STORY_OPEN") {
-                            listOf(Color(0xFF0C0F1D), Color(0xFF1D1338), Color(0xFF090B12))
-                        } else {
-                            listOf(activeTheme.bgTop, activeTheme.bgMid, activeTheme.bgBottom)
-                        }
-                    )
-                )
+                .background(posterBg)
         ) {
-            // Dynamic Spotify-Wrapped kinetic geometric backdrop (bold sweeping ribbons, aura orbs & starbursts)
+            // 100% Pure Neo-Brutalism Print-Zine Backdrop (Halftone Dot Matrix + Bold Ink Geometric Rings & Zine Stripes — ZERO Glass!)
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val accent = if (packState != "STORY_OPEN") Color(0xFFCCFF00) else activeTheme.accent
-                val accentAlt = if (packState != "STORY_OPEN") Color(0xFFFF9DE2) else activeTheme.accentAlt
+                val ink = Color(0xFF111111)
 
-                // Floating ambient color orbs
-                val orb1X = size.width * (0.22f + 0.14f * cos(wavePhase))
-                val orb1Y = size.height * (0.20f + 0.08f * sin(wavePhase))
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(accent.copy(alpha = 0.28f), Color.Transparent),
-                        center = Offset(orb1X, orb1Y),
-                        radius = size.width * 0.62f
-                    ),
-                    radius = size.width * 0.62f,
-                    center = Offset(orb1X, orb1Y)
-                )
-                val orb2X = size.width * (0.78f + 0.12f * sin(wavePhase * 0.8f))
-                val orb2Y = size.height * (0.76f + 0.09f * cos(wavePhase * 0.8f))
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(accentAlt.copy(alpha = 0.26f), Color.Transparent),
-                        center = Offset(orb2X, orb2Y),
-                        radius = size.width * 0.58f
-                    ),
-                    radius = size.width * 0.58f,
-                    center = Offset(orb2X, orb2Y)
-                )
+                // Crisp editorial halftone dot grid
+                val dotStep = 24.dp.toPx()
+                var dy = dotStep * 0.5f
+                while (dy < size.height) {
+                    var dx = dotStep * 0.5f
+                    while (dx < size.width) {
+                        drawCircle(
+                            color = ink.copy(alpha = 0.12f),
+                            radius = 1.8.dp.toPx(),
+                            center = Offset(dx, dy)
+                        )
+                        dx += dotStep
+                    }
+                    dy += dotStep
+                }
 
-                // Bold kinetic sweeping rings / editorial lines
-                rotate(slowSpin * 0.45f, pivot = Offset(size.width * 0.85f, size.height * 0.16f)) {
+                // Crisp geometric Bauhaus ink rings top-right
+                rotate(slowSpin * 0.35f, pivot = Offset(size.width * 0.92f, size.height * 0.14f)) {
                     for (r in 1..3) {
                         drawCircle(
-                            color = accent.copy(alpha = 0.11f),
-                            radius = size.width * (0.18f * r),
-                            center = Offset(size.width * 0.85f, size.height * 0.16f),
-                            style = Stroke(width = 2.dp.toPx())
+                            color = ink.copy(alpha = 0.18f),
+                            radius = size.width * (0.14f * r),
+                            center = Offset(size.width * 0.92f, size.height * 0.14f),
+                            style = Stroke(width = 2.4.dp.toPx())
                         )
                     }
                 }
-                // Kinetic soundwave stripes across bottom-left corner
-                for (i in 0..4) {
-                    val yBase = size.height * (0.82f + i * 0.032f)
-                    val xOff = sin(wavePhase + i * 0.6f) * 24.dp.toPx()
+
+                // Bold diagonal Neo-Brutal zine stripes bottom-left
+                for (i in 0..3) {
+                    val yBase = size.height * (0.86f + i * 0.036f)
+                    val xOff = sin(wavePhase + i * 0.5f) * 14.dp.toPx()
                     drawLine(
-                        color = accentAlt.copy(alpha = 0.10f),
-                        start = Offset(-40f + xOff, yBase),
-                        end = Offset(size.width * 0.68f + xOff, yBase - 36.dp.toPx()),
-                        strokeWidth = 3.dp.toPx(),
-                        cap = StrokeCap.Round
+                        color = ink.copy(alpha = 0.22f),
+                        start = Offset(-36f + xOff, yBase),
+                        end = Offset(size.width * 0.56f + xOff, yBase - 34.dp.toPx()),
+                        strokeWidth = 3.5.dp.toPx(),
+                        cap = StrokeCap.Square
                     )
                 }
             }
@@ -627,7 +612,7 @@ fun BounzeReplayStoryOverlay(
                     .padding(top = statusTop + 10.dp, bottom = navBottom + 14.dp, start = 16.dp, end = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // 1. SLEEK SPOTIFY-STYLE TOP STORY PROGRESS BARS (only when story is open)
+                // 1. CHUNKY NEO-BRUTAL TOP STORY PROGRESS SEGMENTS (Solid Ink & Cream — ZERO Glass!)
                 if (packState == "STORY_OPEN") {
                     Row(
                         modifier = Modifier
@@ -644,9 +629,10 @@ fun BounzeReplayStoryOverlay(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.24f))
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFFFFFBF0))
+                                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(4.dp))
                                     .clickable {
                                         slideIndex = i
                                         runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
@@ -656,8 +642,7 @@ fun BounzeReplayStoryOverlay(
                                     modifier = Modifier
                                         .fillMaxHeight()
                                         .fillMaxWidth(barFill.coerceIn(0f, 1f))
-                                        .clip(CircleShape)
-                                        .background(activeTheme.accent)
+                                        .background(Color(0xFF111111))
                                 )
                             }
                         }
@@ -665,7 +650,7 @@ fun BounzeReplayStoryOverlay(
                     Spacer(modifier = Modifier.height(10.dp))
                 }
 
-                // 2. ULTRA-CLEAN MINIMAL HEADER (NO automatic "IG STORY" pill blocking every screen!)
+                // 2. SOLID NEO-BRUTAL STAMP HEADER + MECHANICAL KEYCAP CONTROLS
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -673,16 +658,12 @@ fun BounzeReplayStoryOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0xFF111111))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(activeTheme.accent)
-                        )
                         Text(
                             text = if (packState == "STORY_OPEN") {
                                 "BOUNZE! REPLAY ${data.yearLabel} · ${slideIndex + 1}/$totalSlides"
@@ -692,9 +673,9 @@ fun BounzeReplayStoryOverlay(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black,
-                                letterSpacing = 1.2.sp
+                                letterSpacing = 1.sp
                             ),
-                            color = Color.White.copy(alpha = 0.90f),
+                            color = Color(0xFFCCFF00),
                             maxLines = 1
                         )
                     }
@@ -704,48 +685,68 @@ fun BounzeReplayStoryOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (packState == "STORY_OPEN" && slideIndex < totalSlides - 1) {
+                            Box(modifier = Modifier.padding(end = 2.dp, bottom = 2.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .offset(x = 2.5.dp, y = 2.5.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF111111))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFFFFFBF0))
+                                        .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                        .clickable { isPaused = !isPaused },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                        contentDescription = if (isPaused) "Resume Story" else "Pause Story",
+                                        tint = Color(0xFF111111),
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Box(modifier = Modifier.padding(end = 2.dp, bottom = 2.dp)) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.14f))
-                                    .clickable { isPaused = !isPaused },
+                                    .size(36.dp)
+                                    .offset(x = 2.5.dp, y = 2.5.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF111111))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFFFFBF0))
+                                    .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onDismiss),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                                    contentDescription = if (isPaused) "Resume Story" else "Pause Story",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Close Replay",
+                                    tint = Color(0xFF111111),
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.16f))
-                                .clickable(onClick = onDismiss),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = "Close Replay",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
                         }
                     }
                 }
 
-                // PERIOD SELECTOR STRIP (Weekly / Monthly / Quarterly / Yearly / All-Time + Year Picker!)
+                // PERIOD SELECTOR STRIP (Weekly / Monthly / Quarterly / Yearly / All-Time — Solid Neo-Brutal Keycaps!)
                 if (packState != "STORY_OPEN") {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 560.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ReplayPeriod.entries.forEach { p ->
@@ -753,29 +754,42 @@ fun BounzeReplayStoryOverlay(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (sel) trackMatchedAccent else Color.White.copy(alpha = 0.12f))
-                                    .border(1.8.dp, if (sel) Color(0xFF111111) else Color.White.copy(alpha = 0.24f), RoundedCornerShape(10.dp))
-                                    .bouncyClick {
-                                        selectedPeriod = p
-                                        if (p == ReplayPeriod.YEARLY && availableYears.size > 1) {
-                                            val curIdx = availableYears.indexOf(selectedYear)
-                                            selectedYear = availableYears[(curIdx + 1) % availableYears.size]
-                                        }
-                                    }
-                                    .padding(vertical = 6.dp),
-                                contentAlignment = Alignment.Center
+                                    .padding(bottom = 2.dp)
                             ) {
-                                Text(
-                                    text = if (p == ReplayPeriod.YEARLY) "$selectedYear" else p.label.take(5),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 9.sp
-                                    ),
-                                    color = if (sel) Color(0xFF111111) else Color.White,
-                                    maxLines = 1
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .offset(x = 2.dp, y = 2.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(Color(0xFF111111))
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(if (sel) Color(0xFF111111) else Color(0xFFFFFBF0))
+                                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                                        .bouncyClick {
+                                            selectedPeriod = p
+                                            if (p == ReplayPeriod.YEARLY && availableYears.size > 1) {
+                                                val curIdx = availableYears.indexOf(selectedYear)
+                                                selectedYear = availableYears[(curIdx + 1) % availableYears.size]
+                                            }
+                                        }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (p == ReplayPeriod.YEARLY) "$selectedYear" else p.label.take(5),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.sp
+                                        ),
+                                        color = if (sel) Color(0xFFCCFF00) else Color(0xFF111111),
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -886,33 +900,30 @@ private fun WrappedBoosterPackIntro(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OrngPillBadge(
                 text = "${data.yearLabel} SOUND WRAPPED",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.4.sp
-                ),
-                color = Color(0xFFCCFF00)
+                bgColor = Color(0xFF111111),
+                contentColor = Color(0xFFCCFF00),
+                useMono = true
             )
             Text(
-                text = "Your Real Listening Story.",
-                style = MaterialTheme.typography.headlineMedium.copy(
+                text = "YOUR REAL LISTENING STORY.",
+                style = MaterialTheme.typography.headlineSmall.copy(
                     fontFamily = tokens.displayFont,
                     fontWeight = FontWeight.Black
                 ),
-                color = Color.White,
+                color = Color(0xFF111111),
                 textAlign = TextAlign.Center
             )
         }
 
-        // Sleek Holographic Foil Pack
+        // Solid Neo-Brutalist Collector Foil Booster Pack (Hard 8dp Ink Drop Shadow — ZERO Glass!)
         Box(
             modifier = Modifier
-                .widthIn(max = 300.dp)
-                .fillMaxWidth(0.82f)
-                .height(390.dp)
+                .widthIn(max = 306.dp)
+                .fillMaxWidth(0.84f)
+                .height(392.dp)
                 .offset(y = floatBob.dp)
                 .graphicsLayer {
                     scaleX = packScale
@@ -924,27 +935,16 @@ private fun WrappedBoosterPackIntro(
                 modifier = Modifier
                     .fillMaxSize()
                     .offset(x = 8.dp, y = 8.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(Color.Black.copy(alpha = 0.65f))
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xFF111111))
             )
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                Color(0xFFCCFF00),
-                                Color(0xFF7CD4FF),
-                                Color(0xFFFF9DE2),
-                                Color(0xFFFFD84D)
-                            ),
-                            start = Offset(-160f + cos(wavePhase) * 280f, 0f),
-                            end = Offset(520f + sin(wavePhase) * 280f, 1000f)
-                        )
-                    )
-                    .border(3.dp, Color(0xFF111111), RoundedCornerShape(26.dp))
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xFFFFFBF0))
+                    .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(24.dp))
             ) {
                 // Rip-open top strip
                 Box(
@@ -952,7 +952,7 @@ private fun WrappedBoosterPackIntro(
                         .fillMaxWidth()
                         .height(54.dp)
                         .offset(y = lidOffsetY.dp)
-                        .background(Color(0xFF11131E))
+                        .background(Color(0xFF111111))
                         .pointerInput(Unit) {
                             detectHorizontalDragGestures { _, dragAmount ->
                                 if (dragAmount > 0f) onDragTear(dragAmount / 220f)
@@ -964,9 +964,9 @@ private fun WrappedBoosterPackIntro(
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawLine(
                             color = Color(0xFFCCFF00),
-                            start = Offset(0f, size.height - 2.dp.toPx()),
-                            end = Offset(size.width * tearProgress.coerceAtLeast(0.18f), size.height - 2.dp.toPx()),
-                            strokeWidth = 3.dp.toPx()
+                            start = Offset(0f, size.height - 3.dp.toPx()),
+                            end = Offset(size.width * tearProgress.coerceAtLeast(0.18f), size.height - 3.dp.toPx()),
+                            strokeWidth = 4.dp.toPx()
                         )
                     }
                     Text(
@@ -993,23 +993,23 @@ private fun WrappedBoosterPackIntro(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        OrngPillBadge(text = "EDITION ${data.yearLabel}", bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
-                        OrngPillBadge(text = "8 CHAPTERS", bgColor = Color(0xFF111111), contentColor = Color(0xFFFF9DE2), useMono = true)
+                        OrngPillBadge(text = "EDITION ${data.yearLabel}", bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111), useMono = true)
+                        OrngPillBadge(text = "8 CHAPTERS", bgColor = Color(0xFFFF9DE2), contentColor = Color(0xFF111111), useMono = true)
                     }
 
                     Box(
                         modifier = Modifier
-                            .size(154.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF11131E))
-                            .border(3.5.dp, Color(0xFF111111), CircleShape),
+                            .size(156.dp)
+                            .clip(RoundedCornerShape(32.dp))
+                            .background(Color(0xFFCCFF00))
+                            .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(32.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         BounzeMascotCanvas(
                             mood = if (isRipping) BounzyMood.EXCITED_JUMP else BounzyMood.SHADES_COOL,
                             accentColor = Color(0xFFCCFF00),
-                            secondaryColor = Color(0xFFFF9DE2),
-                            modifier = Modifier.size(122.dp)
+                            secondaryColor = Color(0xFFFF4D9E),
+                            modifier = Modifier.size(126.dp)
                         )
                     }
 
@@ -1035,30 +1035,39 @@ private fun WrappedBoosterPackIntro(
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.12f))
-                .clickable(onClick = onTapOpen)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            BounzeMascotCanvas(
-                mood = BounzyMood.CELEBRATE,
-                accentColor = Color(0xFFCCFF00),
-                forceLightRim = true,
-                modifier = Modifier.size(26.dp)
+        Box(modifier = Modifier.padding(end = 3.dp, bottom = 3.dp)) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 3.dp, y = 3.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF111111))
             )
-            Text(
-                text = "SWIPE OR TAP PACK TO UNSEAL ${data.periodLabel}",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp
-                ),
-                color = Color.White.copy(alpha = 0.92f)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFFFFFBF0))
+                    .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                    .clickable(onClick = onTapOpen)
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
+            ) {
+                BounzeMascotCanvas(
+                    mood = BounzyMood.CELEBRATE,
+                    accentColor = Color(0xFFCCFF00),
+                    modifier = Modifier.size(26.dp)
+                )
+                Text(
+                    text = "SWIPE OR TAP PACK TO UNSEAL ${data.periodLabel}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = Color(0xFF111111)
+                )
+            }
         }
     }
 }
@@ -1083,16 +1092,8 @@ private fun WrappedMinutesSlide(
         verticalArrangement = Arrangement.SpaceBetween,
         horizontalAlignment = Alignment.Start
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = theme.kicker,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.2.sp
-                ),
-                color = theme.accent
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OrngPillBadge(text = theme.kicker, bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
             Text(
                 text = "You didn't just listen.\nYou lived inside the sound.",
                 style = MaterialTheme.typography.headlineMedium.copy(
@@ -1100,62 +1101,75 @@ private fun WrappedMinutesSlide(
                     fontWeight = FontWeight.Black,
                     lineHeight = 34.sp
                 ),
-                color = Color.White
+                color = Color(0xFF111111)
             )
         }
 
-        // Giant Spotify-Wrapped Kinetic Counter
-        Column(
+        // Giant Neo-Brutal Poster Counter Box (Solid Cream Paper + Hard 6dp Ink Shadow — ZERO Glass!)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(vertical = 10.dp, horizontal = 2.dp)
+                .padding(end = 6.dp, bottom = 6.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = pulseBeat
-                        scaleY = pulseBeat
-                    }
+                    .matchParentSize()
+                    .offset(x = 6.dp, y = 6.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xFF111111))
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xFFFFFBF0))
+                    .border(3.dp, Color(0xFF111111), RoundedCornerShape(22.dp))
+                    .padding(vertical = 22.dp, horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = pulseBeat
+                            scaleY = pulseBeat
+                        }
+                ) {
+                    Text(
+                        text = "${animMin.value.roundToInt()}",
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 82.sp,
+                            letterSpacing = (-2).sp
+                        ),
+                        color = Color(0xFF111111),
+                        maxLines = 1
+                    )
+                }
+                OrngPillBadge(
+                    text = "REAL MINUTES LISTENED IN ${data.yearLabel}",
+                    bgColor = Color(0xFF111111),
+                    contentColor = Color(0xFFCCFF00),
+                    useMono = true
+                )
                 Text(
-                    text = "${animMin.value.roundToInt()}",
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = tokens.displayFont,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 86.sp,
-                        letterSpacing = (-2).sp
-                    ),
-                    color = theme.accent,
-                    maxLines = 1
+                    text = "≈ ${String.format(Locale.US, "%.1f", data.totalMinutes / 60f)} HOURS OF PURE AUDIO",
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                    color = Color(0xFF111111)
                 )
             }
-            Text(
-                text = "REAL MINUTES LISTENED IN ${data.yearLabel}",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.6.sp
-                ),
-                color = Color.White.copy(alpha = 0.92f),
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = "≈ ${String.format(Locale.US, "%.1f", data.totalMinutes / 60f)} hours of pure audio",
-                style = MaterialTheme.typography.bodyMedium,
-                color = theme.accentAlt
-            )
         }
 
-        // Clean Glass-Brutal Stat Row
+        // Pure Neo-Brutal Solid Stat Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            WrappedStatPill("TOTAL PLAYS", "${data.totalPlays}", theme.accent, Modifier.weight(1f))
-            WrappedStatPill("ARTISTS", "${data.uniqueArtists}", theme.accentAlt, Modifier.weight(1f))
-            WrappedStatPill("TRACKS", "${data.uniqueTracks}", Color(0xFFFFD84D), Modifier.weight(1f))
+            WrappedStatPill("TOTAL PLAYS", "${data.totalPlays}", Color(0xFFFFFBF0), Modifier.weight(1f))
+            WrappedStatPill("ARTISTS", "${data.uniqueArtists}", Color(0xFFFF9DE2), Modifier.weight(1f))
+            WrappedStatPill("TRACKS", "${data.uniqueTracks}", Color(0xFF7CD4FF), Modifier.weight(1f))
         }
     }
 }
@@ -1182,144 +1196,157 @@ private fun WrappedTopAnthemSlide(
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = theme.kicker,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.2.sp
-                ),
-                color = theme.accent
-            )
+            OrngPillBadge(text = theme.kicker, bgColor = Color(0xFF111111), contentColor = Color(0xFFFFD84D), useMono = true)
             Text(
                 text = "One song owned your replay button.",
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontFamily = tokens.displayFont,
                     fontWeight = FontWeight.Black
                 ),
-                color = Color.White
+                color = Color(0xFF111111)
             )
         }
 
         if (top == null) {
-            Column(
-                modifier = Modifier.padding(vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                BounzeMascotCanvas(
-                    mood = BounzyMood.DANCING_GROOVE,
-                    accentColor = theme.accent,
-                    secondaryColor = theme.accentAlt,
-                    modifier = Modifier.size(128.dp)
-                )
-                Text(
-                    text = "NO #1 ANTHEM YET",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                    color = Color.White
-                )
-                Text(
-                    text = "Spin your favorite tracks in BOUNZE! and your real #1 song will take center stage here.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.78f),
-                    textAlign = TextAlign.Center
-                )
+            Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
+                Box(modifier = Modifier.matchParentSize().offset(x = 5.dp, y = 5.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF111111)))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color(0xFFFFFBF0))
+                        .border(3.dp, Color(0xFF111111), RoundedCornerShape(22.dp))
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    BounzeMascotCanvas(
+                        mood = BounzyMood.DANCING_GROOVE,
+                        accentColor = Color(0xFFCCFF00),
+                        secondaryColor = Color(0xFFFF4D9E),
+                        modifier = Modifier.size(120.dp)
+                    )
+                    Text(
+                        text = "NO #1 ANTHEM YET",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                        color = Color(0xFF111111)
+                    )
+                    Text(
+                        text = "Spin your favorite tracks in BOUNZE! and your real #1 song will take center stage here.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF282B36),
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         } else {
             val (track, count) = top
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.padding(vertical = 12.dp)
+                modifier = Modifier.padding(vertical = 8.dp)
             ) {
-                // Hero Album Cover with Rotating Vinyl Glow Ring
+                // Hero Album Cover with Crisp Neo-Brutal Spinning Vinyl & Hard Ink Shadow!
                 Box(contentAlignment = Alignment.Center) {
                     Canvas(modifier = Modifier.size(236.dp)) {
                         rotate(slowSpin) {
-                            drawCircle(
-                                brush = Brush.sweepGradient(
-                                    listOf(theme.accent, theme.accentAlt, Color.Transparent, theme.accent)
-                                ),
-                                radius = size.minDimension * 0.48f,
-                                style = Stroke(width = 4.dp.toPx())
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(204.dp)
-                            .graphicsLayer {
-                                scaleX = 0.98f + (pulseBeat - 0.94f) * 0.25f
-                                scaleY = 0.98f + (pulseBeat - 0.94f) * 0.25f
+                            drawCircle(color = Color(0xFF111111), radius = size.minDimension * 0.48f)
+                            drawCircle(color = Color(0xFFCCFF00), radius = size.minDimension * 0.48f, style = Stroke(width = 3.5.dp.toPx()))
+                            for (g in 1..3) {
+                                drawCircle(color = Color(0xFFFFFBF0).copy(alpha = 0.25f), radius = size.minDimension * (0.30f + g * 0.05f), style = Stroke(width = 1.6.dp.toPx()))
                             }
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(Color(0xFF1A1226))
-                            .border(3.dp, theme.accent, RoundedCornerShape(24.dp))
-                    ) {
-                        if (!track.artUri.isNullOrBlank()) {
-                            AsyncImage(
-                                model = track.artUri,
-                                contentDescription = track.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            GenerativeAlbumCover(track = track, size = 204.dp, cornerRadius = 24.dp)
+                        }
+                    }
+                    Box(modifier = Modifier.padding(end = 6.dp, bottom = 6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(196.dp)
+                                .offset(x = 6.dp, y = 6.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color(0xFF111111))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(196.dp)
+                                .graphicsLayer {
+                                    scaleX = 0.98f + (pulseBeat - 0.94f) * 0.25f
+                                    scaleY = 0.98f + (pulseBeat - 0.94f) * 0.25f
+                                }
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color(0xFFFFFBF0))
+                                .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
+                        ) {
+                            if (!track.artUri.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = track.artUri,
+                                    contentDescription = track.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                GenerativeAlbumCover(track = track, size = 196.dp, cornerRadius = 20.dp)
+                            }
                         }
                     }
                 }
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = track.title,
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontFamily = tokens.displayFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = track.artist,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = theme.accentAlt,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OrngPillBadge(
-                        text = "$count REAL PLAYS",
-                        bgColor = theme.accent,
-                        contentColor = Color(0xFF111111),
-                        useMono = true
-                    )
-                    Row(
+                Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
+                    Box(modifier = Modifier.matchParentSize().offset(x = 5.dp, y = 5.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF111111)))
+                    Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White)
-                            .bouncyClick { onPlayTrack(track) }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFFFFFBF0))
+                            .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(18.dp))
+                            .padding(14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
                         Text(
-                            text = "PLAY NOW",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                            color = Color(0xFF111111)
+                            text = track.title,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFF111111),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF334155),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OrngPillBadge(
+                                text = "$count REAL PLAYS",
+                                bgColor = Color(0xFF111111),
+                                contentColor = Color(0xFFCCFF00),
+                                useMono = true
+                            )
+                            BrutalMechanicalButton(
+                                onClick = { onPlayTrack(track) },
+                                containerColor = Color(0xFFCCFF00),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = "PLAY NOW",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                        color = Color(0xFF111111)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1344,110 +1371,118 @@ private fun WrappedTopTracksSlide(
             .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = theme.kicker,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.2.sp
-                ),
-                color = theme.accent
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OrngPillBadge(text = theme.kicker, bgColor = Color(0xFF111111), contentColor = Color(0xFF7CD4FF), useMono = true)
             Text(
                 text = "Your Heavy Rotation",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontFamily = tokens.displayFont,
                     fontWeight = FontWeight.Black
                 ),
-                color = Color.White
+                color = Color(0xFF111111)
             )
         }
 
         if (data.topTracks.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Play tracks to build your real Top 5 Countdown!",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.85f),
-                    textAlign = TextAlign.Center
-                )
+            Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
+                Box(modifier = Modifier.matchParentSize().offset(x = 5.dp, y = 5.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF111111)))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xFFFFFBF0))
+                        .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(18.dp))
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Play tracks to build your real Top 5 Countdown!",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFF111111),
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 data.topTracks.forEachIndexed { idx, (tr, cnt) ->
                     val isFirst = idx == 0
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(if (isFirst) theme.accent else Color.White.copy(alpha = 0.10f))
-                            .border(
-                                width = if (isFirst) 2.2.dp else 1.dp,
-                                color = if (isFirst) Color(0xFF111111) else Color.White.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(18.dp)
-                            )
-                            .bouncyClick { onPlayTrack(tr) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "0${idx + 1}",
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = if (isFirst) Color(0xFF111111) else theme.accent
-                        )
+                    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                         Box(
                             modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF141820))
-                        ) {
-                            if (!tr.artUri.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = tr.artUri,
-                                    contentDescription = tr.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                GenerativeAlbumCover(track = tr, size = 50.dp, cornerRadius = 12.dp)
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = tr.title,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                                color = if (isFirst) Color(0xFF111111) else Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = tr.artist,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isFirst) Color(0xFF282B36) else Color.White.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Text(
-                            text = "${cnt}×",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = if (isFirst) Color(0xFF111111) else theme.accentAlt
+                                .matchParentSize()
+                                .offset(x = 4.dp, y = 4.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFF111111))
                         )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (isFirst) Color(0xFFCCFF00) else Color(0xFFFFFBF0))
+                                .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                                .bouncyClick { onPlayTrack(tr) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color(0xFF111111)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "0${idx + 1}",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = if (isFirst) Color(0xFFCCFF00) else Color(0xFFFFFBF0)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF141820))
+                                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            ) {
+                                if (!tr.artUri.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = tr.artUri,
+                                        contentDescription = tr.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    GenerativeAlbumCover(track = tr, size = 48.dp, cornerRadius = 10.dp)
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = tr.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                                    color = Color(0xFF111111),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = tr.artist,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color(0xFF334155),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OrngPillBadge(
+                                text = "${cnt}×",
+                                bgColor = if (isFirst) Color(0xFF111111) else Color(0xFFFFD84D),
+                                contentColor = if (isFirst) Color(0xFFCCFF00) else Color(0xFF111111),
+                                useMono = true
+                            )
+                        }
                     }
                 }
             }
@@ -1472,125 +1507,140 @@ private fun WrappedTopArtistsSlide(
             .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = theme.kicker,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.2.sp
-                ),
-                color = theme.accent
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OrngPillBadge(text = theme.kicker, bgColor = Color(0xFF111111), contentColor = Color(0xFFFF9DE2), useMono = true)
             Text(
                 text = "Artists Who Defined Your Year",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontFamily = tokens.displayFont,
                     fontWeight = FontWeight.Black
                 ),
-                color = Color.White
+                color = Color(0xFF111111)
             )
         }
 
         val leadArtist = data.topArtists.firstOrNull()
         if (leadArtist != null) {
             val leadTrack = artistCoverLookup[leadArtist.first.trim().lowercase(Locale.US)]
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Color.White.copy(alpha = 0.11f))
-                    .border(2.dp, theme.accent, RoundedCornerShape(22.dp))
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(
+            Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
+                Box(modifier = Modifier.matchParentSize().offset(x = 5.dp, y = 5.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF111111)))
+                Row(
                     modifier = Modifier
-                        .size(76.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF1A112E))
-                        .border(2.5.dp, theme.accent, CircleShape)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFFFFFBF0))
+                        .border(3.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    if (!leadTrack?.artUri.isNullOrBlank()) {
-                        AsyncImage(
-                            model = leadTrack?.artUri,
-                            contentDescription = leadArtist.first,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            BounzeMascotCanvas(mood = BounzyMood.SHADES_COOL, modifier = Modifier.size(56.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFFCCFF00))
+                            .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                    ) {
+                        if (!leadTrack?.artUri.isNullOrBlank()) {
+                            AsyncImage(
+                                model = leadTrack?.artUri,
+                                contentDescription = leadArtist.first,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                BounzeMascotCanvas(mood = BounzyMood.SHADES_COOL, modifier = Modifier.size(58.dp))
+                            }
                         }
                     }
-                }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    OrngPillBadge(text = "#1 TOP ARTIST", bgColor = theme.accent, contentColor = Color(0xFF111111), useMono = true)
-                    Text(
-                        text = leadArtist.first,
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontFamily = tokens.displayFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${leadArtist.second} plays across your library",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont),
-                        color = theme.accentAlt
-                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        OrngPillBadge(text = "#1 TOP ARTIST", bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
+                        Text(
+                            text = leadArtist.first,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFF111111),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${leadArtist.second} REAL PLAYS",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF334155)
+                        )
+                    }
                 }
             }
         }
 
         if (data.topArtists.isEmpty()) {
-            Text(
-                text = "Listen to artists in your library to reveal your real Hall of Fame.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.78f)
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFFFFFBF0))
+                    .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(18.dp))
+                    .padding(18.dp)
+            ) {
+                Text(
+                    text = "Listen to artists in your library to reveal your real Hall of Fame.",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color(0xFF111111)
+                )
+            }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                data.topArtists.forEachIndexed { idx, (artist, cnt) ->
-                    val frac = (cnt.toFloat() / maxCnt.toFloat()).coerceIn(0.16f, 1f)
-                    val barCol = barColors[idx % barColors.size]
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "0${idx + 1}  $artist",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "$cnt plays",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                color = barCol
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f))
-                        ) {
+            Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
+                Box(modifier = Modifier.matchParentSize().offset(x = 5.dp, y = 5.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF111111)))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xFFFFFBF0))
+                        .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(18.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    data.topArtists.forEachIndexed { idx, (artist, cnt) ->
+                        val frac = (cnt.toFloat() / maxCnt.toFloat()).coerceIn(0.16f, 1f)
+                        val barCol = barColors[idx % barColors.size]
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "0${idx + 1}  $artist",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                                    color = Color(0xFF111111),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "$cnt PLAYS",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = Color(0xFF111111)
+                                )
+                            }
                             Box(
                                 modifier = Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth(frac)
-                                    .clip(CircleShape)
-                                    .background(barCol)
-                            )
+                                    .fillMaxWidth()
+                                    .height(14.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFFE5DFCE))
+                                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(frac)
+                                        .background(barCol)
+                                )
+                            }
                         }
                     }
                 }
@@ -1617,92 +1667,78 @@ private fun WrappedAudioAuraSlide(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = theme.kicker,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.2.sp
-                ),
-                color = theme.accent
-            )
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OrngPillBadge(text = theme.kicker, bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
             Text(
                 text = "Your Sonic DNA & Tempo",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontFamily = tokens.displayFont,
                     fontWeight = FontWeight.Black
                 ),
-                color = Color.White
+                color = Color(0xFF111111)
             )
         }
 
-        // Spotify-Style Glowing Multi-Layer Audio Aura Canvas
+        // Pure Neo-Brutal Bauhaus Concentric Geometric Sonic Rings (ZERO Blurry Glass Orbs!)
         Box(
             modifier = Modifier
-                .size(216.dp)
-                .padding(vertical = 8.dp),
+                .size(220.dp)
+                .padding(vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = size.width * 0.5f
                 val cy = size.height * 0.5f
                 val r = size.minDimension * 0.45f
-                val dx = cos(wavePhase) * 16.dp.toPx()
-                val dy = sin(wavePhase) * 16.dp.toPx()
-                drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0xFF4BE3B0).copy(alpha = 0.72f), Color.Transparent), center = Offset(cx + dx, cy + dy), radius = r),
-                    radius = r,
-                    center = Offset(cx + dx, cy + dy)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0xFF7CD4FF).copy(alpha = 0.70f), Color.Transparent), center = Offset(cx - dx, cy + dy * 0.6f), radius = r * 0.92f),
-                    radius = r * 0.92f,
-                    center = Offset(cx - dx, cy + dy * 0.6f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0xFFFF9DE2).copy(alpha = 0.60f), Color.Transparent), center = Offset(cx, cy - dy), radius = r * 0.85f),
-                    radius = r * 0.85f,
-                    center = Offset(cx, cy - dy)
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.35f),
-                    radius = r * 0.68f * pulseBeat,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 2.dp.toPx())
-                )
+                val dx = cos(wavePhase) * 8.dp.toPx()
+                val dy = sin(wavePhase) * 8.dp.toPx()
+                val ink = Color(0xFF111111)
+                val sw = 3.dp.toPx()
+
+                // Hard ink drop circle behind outer ring
+                drawCircle(color = ink, radius = r, center = Offset(cx + 5.dp.toPx(), cy + 5.dp.toPx()))
+                drawCircle(color = Color(0xFF7CD4FF), radius = r, center = Offset(cx, cy))
+                drawCircle(color = ink, radius = r, center = Offset(cx, cy), style = Stroke(sw))
+
+                drawCircle(color = Color(0xFFFF9DE2), radius = r * 0.80f, center = Offset(cx + dx * 0.6f, cy + dy * 0.6f))
+                drawCircle(color = ink, radius = r * 0.80f, center = Offset(cx + dx * 0.6f, cy + dy * 0.6f), style = Stroke(sw))
+
+                drawCircle(color = Color(0xFFCCFF00), radius = r * 0.60f * pulseBeat, center = Offset(cx - dx * 0.4f, cy - dy * 0.4f))
+                drawCircle(color = ink, radius = r * 0.60f * pulseBeat, center = Offset(cx - dx * 0.4f, cy - dy * 0.4f), style = Stroke(sw))
+
+                drawCircle(color = ink, radius = r * 0.42f, center = Offset(cx, cy))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = if (data.avgBpm > 0) "${data.avgBpm}" else "HI-FI",
-                    style = MaterialTheme.typography.displaySmall.copy(
+                    style = MaterialTheme.typography.headlineMedium.copy(
                         fontFamily = tokens.displayFont,
                         fontWeight = FontWeight.Black
                     ),
-                    color = Color.White
+                    color = Color(0xFFCCFF00)
                 )
                 Text(
                     text = if (data.avgBpm > 0) "AVG BPM" else "PURE AUDIO",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                    color = Color(0xFFCCFF00)
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                    color = Color(0xFFFFFBF0)
                 )
             }
         }
 
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WrappedStatPill("HI-RES LOSSLESS", "${data.losslessPercent}%", theme.accent, Modifier.weight(1f))
-                WrappedStatPill("UNIQUE ARTISTS", "${data.uniqueArtists}", theme.accentAlt, Modifier.weight(1f))
+                WrappedStatPill("HI-RES LOSSLESS", "${data.losslessPercent}%", Color(0xFFCCFF00), Modifier.weight(1f))
+                WrappedStatPill("UNIQUE ARTISTS", "${data.uniqueArtists}", Color(0xFFFFD84D), Modifier.weight(1f))
             }
 
             Text(
                 text = "TOP GENRE SIGNATURES",
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, letterSpacing = 1.4.sp),
-                color = Color.White.copy(alpha = 0.74f)
+                color = Color(0xFF111111)
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val genres = data.topGenres.ifEmpty { listOf("Hi-Fi Audio" to 1) }
-                val colors = listOf(Color(0xFFCCFF00), Color(0xFF7CD4FF), Color(0xFFFF9DE2), Color(0xFFFFD84D), Color(0xFF4BE3B0))
+                val colors = listOf(Color(0xFFCCFF00), Color(0xFF7CD4FF), Color(0xFFFF9DE2), Color(0xFFFFD84D), Color(0xFF9EFFC3))
                 genres.forEachIndexed { i, (g, cnt) ->
                     OrngPillBadge(
                         text = "${g.uppercase(Locale.US)} · ${cnt}×",
@@ -1731,15 +1767,7 @@ private fun WrappedPersonaRhythmSlide(
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = theme.kicker,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.2.sp
-                ),
-                color = theme.accent
-            )
+            OrngPillBadge(text = theme.kicker, bgColor = Color(0xFF111111), contentColor = Color(0xFFFFD84D), useMono = true)
             Text(
                 text = data.personaTitle,
                 style = MaterialTheme.typography.headlineLarge.copy(
@@ -1747,36 +1775,39 @@ private fun WrappedPersonaRhythmSlide(
                     fontWeight = FontWeight.Black,
                     lineHeight = 38.sp
                 ),
-                color = Color.White
+                color = Color(0xFF111111)
             )
         }
 
-        // Mascot Persona Spotlight Card
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color.White.copy(alpha = 0.10f))
-                .border(2.dp, theme.accent, RoundedCornerShape(22.dp))
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            BounzeMascotCanvas(
-                mood = BounzyMood.CELEBRATE,
-                accentColor = theme.accent,
-                secondaryColor = theme.accentAlt,
-                modifier = Modifier.size(82.dp)
-            )
-            Text(
-                text = data.personaTagline,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = 20.sp),
-                color = Color.White,
-                modifier = Modifier.weight(1f)
-            )
+        // Solid Neo-Brutal Mascot Persona Spotlight Card (Hard Ink Shadow — ZERO Glass!)
+        Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
+            Box(modifier = Modifier.matchParentSize().offset(x = 5.dp, y = 5.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF111111)))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFFFFFBF0))
+                    .border(3.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                BounzeMascotCanvas(
+                    mood = BounzyMood.CELEBRATE,
+                    accentColor = Color(0xFFCCFF00),
+                    secondaryColor = Color(0xFFFF4D9E),
+                    modifier = Modifier.size(84.dp)
+                )
+                Text(
+                    text = data.personaTagline,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, lineHeight = 20.sp),
+                    color = Color(0xFF111111),
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
-        // 24-Hour Listening Equalizer Skyline
+        // 24-Hour Listening Mechanical Equalizer Console
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1786,42 +1817,45 @@ private fun WrappedPersonaRhythmSlide(
                 Text(
                     text = "24-HOUR SOUND CLOCK",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp),
-                    color = Color.White.copy(alpha = 0.78f)
+                    color = Color(0xFF111111)
                 )
                 OrngPillBadge(
                     text = data.peakHourLabel.uppercase(Locale.US),
-                    bgColor = theme.accent,
-                    contentColor = Color(0xFF111111),
+                    bgColor = Color(0xFF111111),
+                    contentColor = Color(0xFFCCFF00),
                     useMono = true
                 )
             }
             val maxHr = (data.hourlyDistribution.maxOrNull() ?: 1).coerceAtLeast(1)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(104.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.Black.copy(alpha = 0.36f))
-                    .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
-                    .padding(horizontal = 10.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.Bottom
-            ) {
-                for (hr in 0 until 24) {
-                    val v = data.hourlyDistribution.getOrElse(hr) { 0 }
-                    val frac = (v.toFloat() / maxHr.toFloat()).coerceIn(0.08f, 1f)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(frac)
-                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                            .background(if (frac >= 0.72f) theme.accent else theme.accentAlt.copy(alpha = 0.75f))
-                    )
+            Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                Box(modifier = Modifier.matchParentSize().offset(x = 4.dp, y = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF111111)))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(108.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF111111))
+                        .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    for (hr in 0 until 24) {
+                        val v = data.hourlyDistribution.getOrElse(hr) { 0 }
+                        val frac = (v.toFloat() / maxHr.toFloat()).coerceIn(0.10f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(frac)
+                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                .background(if (frac >= 0.72f) Color(0xFFCCFF00) else Color(0xFFFFD84D))
+                        )
+                    }
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 listOf("12AM", "6AM", "12PM", "6PM", "11PM").forEach { hrLbl ->
-                    Text(hrLbl, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color.White.copy(alpha = 0.56f))
+                    Text(hrLbl, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp), color = Color(0xFF111111))
                 }
             }
         }
@@ -1845,27 +1879,19 @@ private fun WrappedSongRadarSlide(
             .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = theme.kicker,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.2.sp
-                ),
-                color = theme.accent
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OrngPillBadge(text = theme.kicker, bgColor = Color(0xFF111111), contentColor = Color(0xFF9EFFC3), useMono = true)
             Text(
                 text = "Live Song Detection & Vault",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontFamily = tokens.displayFont,
                     fontWeight = FontWeight.Black
                 ),
-                color = Color.White
+                color = Color(0xFF111111)
             )
         }
 
-        // Animated Concentric Song-Detector Radar Visual
+        // Bold Ink Concentric Song-Detector Radar Visual
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1877,68 +1903,76 @@ private fun WrappedSongRadarSlide(
                 for (ring in 1..3) {
                     val p = ((wavePhase / (2f * PI.toFloat())) + ring * 0.33f) % 1f
                     drawCircle(
-                        color = theme.accent.copy(alpha = (1f - p) * 0.55f),
+                        color = Color(0xFF111111).copy(alpha = (1f - p) * 0.72f),
                         radius = size.minDimension * 0.16f + p * size.minDimension * 0.34f,
                         center = c,
-                        style = Stroke(width = 2.4.dp.toPx())
+                        style = Stroke(width = 3.dp.toPx())
                     )
                 }
             }
             Box(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(76.dp)
                     .clip(CircleShape)
-                    .background(theme.accentAlt)
-                    .border(2.6.dp, Color(0xFF111111), CircleShape),
+                    .background(Color(0xFFFFD84D))
+                    .border(3.dp, Color(0xFF111111), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(34.dp))
+                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(36.dp))
             }
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            WrappedStatPill("SONGS DETECTED", "${data.detectedSongsCount}", theme.accentAlt, Modifier.weight(1f))
-            WrappedStatPill("LIBRARY VAULT", "$totalLibraryTracks", theme.accent, Modifier.weight(1f))
+            WrappedStatPill("SONGS DETECTED", "${data.detectedSongsCount}", Color(0xFFFFD84D), Modifier.weight(1f))
+            WrappedStatPill("LIBRARY VAULT", "$totalLibraryTracks", Color(0xFFFFFBF0), Modifier.weight(1f))
         }
 
         if (recentDetections.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "RECENT RADAR MATCHES",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                    color = Color.White.copy(alpha = 0.72f)
+                    color = Color(0xFF111111)
                 )
                 recentDetections.forEach { det ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.10f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(det.title, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(det.artist, style = MaterialTheme.typography.labelSmall, color = theme.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
+                        Box(modifier = Modifier.matchParentSize().offset(x = 3.dp, y = 3.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF111111)))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFFFFBF0))
+                                .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(det.title, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(det.artist, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = Color(0xFF334155), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OrngPillBadge(text = "ID'D", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
                         }
-                        OrngPillBadge(text = "ID'D", bgColor = theme.accentAlt, contentColor = Color(0xFF111111), useMono = true)
                     }
                 }
             }
         } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.09f))
-                    .padding(14.dp)
-            ) {
-                Text(
-                    text = "Tap the Song Detector radar in Now Playing, Radio, or TV to identify any song playing around you — every discovery logs right into your Replay!",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.86f)
-                )
+            Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                Box(modifier = Modifier.matchParentSize().offset(x = 4.dp, y = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF111111)))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFFFFFBF0))
+                        .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                        .padding(14.dp)
+                ) {
+                    Text(
+                        text = "Tap the Song Detector radar in Now Playing, Radio, or TV to identify any song playing around you — every discovery logs right into your Replay!",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFF111111)
+                    )
+                }
             }
         }
     }
@@ -1965,102 +1999,102 @@ private fun WrappedShareFinaleSlide(
             .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = theme.kicker,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.2.sp
-                ),
-                color = theme.accentAlt
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OrngPillBadge(text = theme.kicker, bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
             Text(
                 text = "Flex Your ${data.yearLabel} Sound",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontFamily = tokens.displayFont,
                     fontWeight = FontWeight.Black
                 ),
-                color = Color.White
+                color = Color(0xFF111111)
             )
             Text(
-                text = "Pick a 1080×1920 editorial layout or export a smooth animated story clip straight to Instagram Stories.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.78f)
+                text = "Pick a 1080×1920 Neo-Brutal print layout or export a 30fps animated MP4 straight to Gallery & Instagram Stories.",
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = Color(0xFF1F2433)
             )
         }
 
-        // 4 Selectable Story Layout Chips
+        // 4 Solid Neo-Brutal Layout Selector Keycaps
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ReplayShareLayout.entries.forEach { layout ->
                 val selected = layout == selectedLayout
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) Color(0xFFCCFF00) else Color.White.copy(alpha = 0.12f))
-                        .border(2.dp, if (selected) Color(0xFF111111) else Color.White.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
-                        .bouncyClick { onSelectLayout(layout) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = layout.label,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                        color = if (selected) Color(0xFF111111) else Color.White
-                    )
+                Box(modifier = Modifier.padding(end = 2.dp, bottom = 2.dp)) {
+                    Box(modifier = Modifier.matchParentSize().offset(x = 2.5.dp, y = 2.5.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF111111)))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) Color(0xFFCCFF00) else Color(0xFFFFFBF0))
+                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .bouncyClick { onSelectLayout(layout) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = layout.label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF111111)
+                        )
+                    }
                 }
             }
         }
 
-        // Editorial Poster Preview Card + Real QR Code + Code-128B Barcode
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFF101321))
-                .border(2.4.dp, theme.accent, RoundedCornerShape(22.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OrngPillBadge(text = selectedLayout.tag, bgColor = Color(0xFFFFD84D), contentColor = Color(0xFF111111), useMono = true)
-                    Text(
-                        text = data.personaTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${data.totalMinutes} MIN · ${data.totalPlays} PLAYS · ${data.uniqueArtists} ARTISTS",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                        color = Color(0xFFCCFF00)
-                    )
-                }
-                RealQrCodeMatrix(
-                    payload = "BOUNZE! Replay ${data.yearLabel} | ${data.personaTitle} | ${data.totalMinutes}m",
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(RoundedCornerShape(8.dp)),
-                    darkColor = Color(0xFF111111),
-                    lightColor = Color.White
-                )
-            }
-
-            RealCode128Barcode(
-                payload = "BNZ-REPLAY-${data.yearLabel}",
+        // Pure Neo-Brutal Poster Preview Card + Real QR Code + Code-128B Barcode (Hard 6dp Ink Shadow!)
+        Box(modifier = Modifier.fillMaxWidth().padding(end = 6.dp, bottom = 6.dp)) {
+            Box(modifier = Modifier.matchParentSize().offset(x = 6.dp, y = 6.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF111111)))
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(6.dp)),
-                barColor = Color(0xFF111111),
-                backgroundColor = Color.White,
-                maxChars = 18
-            )
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFFFFFBF0))
+                    .border(3.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OrngPillBadge(text = selectedLayout.tag, bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
+                        Text(
+                            text = data.personaTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF111111),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${data.totalMinutes} MIN · ${data.totalPlays} PLAYS · ${data.uniqueArtists} ARTISTS",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF334155)
+                        )
+                    }
+                    RealQrCodeMatrix(
+                        payload = "BOUNZE! Replay ${data.yearLabel} | ${data.personaTitle} | ${data.totalMinutes}m",
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(8.dp)),
+                        darkColor = Color(0xFF111111),
+                        lightColor = Color.White
+                    )
+                }
+
+                RealCode128Barcode(
+                    payload = "BNZ-REPLAY-${data.yearLabel}",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(6.dp)),
+                    barColor = Color(0xFF111111),
+                    backgroundColor = Color.White,
+                    maxChars = 18
+                )
+            }
         }
 
         // Export Buttons
@@ -2127,34 +2161,44 @@ private fun WrappedStatPill(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.10f))
-            .border(1.5.dp, accent.copy(alpha = 0.72f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 10.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.headlineSmall.copy(
-                fontFamily = tokens.displayFont,
-                fontWeight = FontWeight.Black
-            ),
-            color = accent,
-            maxLines = 1
+    Box(modifier = modifier.padding(end = 4.dp, bottom = 4.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 4.dp, y = 4.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF111111))
         )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = tokens.monoFont,
-                fontWeight = FontWeight.Black,
-                fontSize = 9.sp
-            ),
-            color = Color.White.copy(alpha = 0.82f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(accent)
+                .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontFamily = tokens.displayFont,
+                    fontWeight = FontWeight.Black
+                ),
+                color = Color(0xFF111111),
+                maxLines = 1
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = tokens.monoFont,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 8.5.sp
+                ),
+                color = Color(0xFF111111),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

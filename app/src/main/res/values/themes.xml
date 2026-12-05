@@ -2,7 +2,8 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
 
     <style name="Theme.BOUNZE" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/bounze_bg</item>
+        <item name="android:windowBackground">@color/bounze_acid_lime</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/bounze_acid_lime</item>
         <item name="android:colorBackground">@color/bounze_bg</item>
         <item name="android:colorPrimary">@color/bounze_ink</item>
         <item name="android:colorPrimaryDark">@color/bounze_ink</item>

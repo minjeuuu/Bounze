@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -57,6 +58,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
@@ -77,6 +79,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -184,6 +187,39 @@ fun NativeStreamTheaterOverlay(
     var showFullscreenHud by remember { mutableStateOf(true) }
     var isScreenLocked by remember { mutableStateOf(false) }
     var stageReloadNonce by remember { mutableIntStateOf(0) }
+    var showFullLyricsOverlay by remember { mutableStateOf(false) }
+    var theaterVideoPosMs by remember { mutableLongStateOf(0L) }
+    var theaterVideoPlaying by remember { mutableStateOf(true) }
+    var theaterLyricsLrc by remember(activeVid, displayTitle, displayArtist) { mutableStateOf("") }
+    var theaterLyricsLoading by remember(activeVid) { mutableStateOf(false) }
+    var theaterLyricsSource by remember(activeVid) { mutableStateOf("") }
+
+    val parsedTheaterLyrics = remember(theaterLyricsLrc) {
+        if (theaterLyricsLrc.isBlank()) null else com.example.orng.lyrics.LrcParser.parse(theaterLyricsLrc)
+    }
+    val activeTheaterLyricIdx = remember(parsedTheaterLyrics, theaterVideoPosMs) {
+        val p = parsedTheaterLyrics ?: return@remember -1
+        if (!p.isSynced || p.lines.isEmpty()) 0
+        else com.example.orng.lyrics.LrcParser.activeLineIndex(p, theaterVideoPosMs, 0L).coerceAtLeast(0)
+    }
+
+    LaunchedEffect(showFullLyricsOverlay, activeVid, displayTitle, displayArtist) {
+        if (showFullLyricsOverlay && theaterLyricsLrc.isBlank() && !theaterLyricsLoading && displayTitle.isNotBlank()) {
+            theaterLyricsLoading = true
+            val res = runCatching {
+                com.example.orng.lyrics.OnlineLyricsRepository.fetchLyrics(
+                    title = displayTitle,
+                    artist = displayArtist,
+                    durationMs = (activeItem?.durationSec ?: 0L) * 1000L
+                )
+            }.getOrNull()
+            if (res != null && res.lrcText.isNotBlank()) {
+                theaterLyricsLrc = res.lrcText
+                theaterLyricsSource = res.provider.badge
+            }
+            theaterLyricsLoading = false
+        }
+    }
 
     val activeItem = session.activeItem
     val activeVid = session.activeVideoId ?: activeItem?.videoId
@@ -428,9 +464,10 @@ fun NativeStreamTheaterOverlay(
         return
     }
 
-    // STANDARD THEATER MODE
+    // STANDARD THEATER MODE + PERSISTENT FULL-SCREEN LYRICS OVERLAY (VIDEO NEVER STOPS!)
+    Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .background(tokens.palette.bg)
             .brutalElasticOverscroll(),
@@ -467,6 +504,37 @@ fun NativeStreamTheaterOverlay(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFFFD84D))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .bouncyClick { showFullLyricsOverlay = true }
+                            .padding(horizontal = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Lyrics,
+                                contentDescription = "Full Lyrics",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "LYRICS",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.5.sp
+                                ),
+                                color = Color(0xFF111111)
+                            )
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .size(36.dp)
@@ -549,6 +617,10 @@ fun NativeStreamTheaterOverlay(
                         trackArtist = displayArtist,
                         onCloseVideo = onClose,
                         onDownloadVideo = onDownloadVideo,
+                        onPositionUpdate = { vPos, vPlaying ->
+                            theaterVideoPosMs = vPos
+                            theaterVideoPlaying = vPlaying
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(16f / 10f)
@@ -870,6 +942,201 @@ fun NativeStreamTheaterOverlay(
                 }
             }
         }
+    }
+
+    // FULL-SCREEN SYNCED LYRICS OVERLAY: Video stays 100% mounted and playing continuously underneath!
+    AnimatedVisibility(
+        visible = showFullLyricsOverlay,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(150)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        val theaterLyricsListState = rememberLazyListState()
+        LaunchedEffect(activeTheaterLyricIdx) {
+            val total = parsedTheaterLyrics?.lines?.size ?: 0
+            if (activeTheaterLyricIdx in 0 until total) {
+                runCatching {
+                    theaterLyricsListState.animateScrollToItem((activeTheaterLyricIdx - 1).coerceAtLeast(0))
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(tokens.palette.bg)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Neo-Brutal Video-Playing Status + Return to Video Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF111111))
+                    .border(2.4.dp, Color(0xFFCCFF00), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(if (theaterVideoPlaying) Color(0xFFCCFF00) else Color(0xFFFFD84D))
+                    )
+                    Column {
+                        Text(
+                            text = if (theaterVideoPlaying) "VIDEO STILL PLAYING · FULL LYRICS" else "VIDEO PAUSED · FULL LYRICS",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 9.sp
+                            ),
+                            color = Color(0xFFCCFF00),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "$displayTitle — $displayArtist",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color(0xFFCCFF00))
+                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                        .bouncyClick { showFullLyricsOverlay = false }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "BACK TO VIDEO",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 9.5.sp
+                        ),
+                        color = Color(0xFF111111)
+                    )
+                }
+            }
+
+            if (theaterLyricsLoading) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    BounzeMascotLoader(label = "SYNCING VIDEO LYRICS…", subLabel = "Video keeps playing non-stop")
+                }
+            } else if (parsedTheaterLyrics == null || parsedTheaterLyrics.lines.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        BounzeMascotCanvas(mood = BounzyMood.THINKING, modifier = Modifier.size(84.dp))
+                        Text(
+                            text = "No lyrics found for this video yet.",
+                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                            color = tokens.palette.ink
+                        )
+                        BrutalMechanicalButton(
+                            onClick = {
+                                scope.launch {
+                                    theaterLyricsLoading = true
+                                    val res = runCatching {
+                                        com.example.orng.lyrics.OnlineLyricsRepository.fetchLyrics(
+                                            title = displayTitle,
+                                            artist = displayArtist,
+                                            durationMs = (activeItem?.durationSec ?: 0L) * 1000L
+                                        )
+                                    }.getOrNull()
+                                    if (res != null && res.lrcText.isNotBlank()) {
+                                        theaterLyricsLrc = res.lrcText
+                                        theaterLyricsSource = res.provider.badge
+                                    }
+                                    theaterLyricsLoading = false
+                                }
+                            },
+                            containerColor = Color(0xFFCCFF00)
+                        ) {
+                            Text("RETRY LYRICS FETCH", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OrngPillBadge(
+                        text = if (parsedTheaterLyrics.isSynced) "LIVE VIDEO-SYNCED · ${theaterLyricsSource.ifBlank { "SYNC" }}" else "FULL LYRICS",
+                        bgColor = Color(0xFFFFD84D),
+                        contentColor = Color(0xFF111111),
+                        useMono = true
+                    )
+                    Text(
+                        text = formatDurationMs(theaterVideoPosMs),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                        color = tokens.palette.inkMuted
+                    )
+                }
+                LazyColumn(
+                    state = theaterLyricsListState,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    itemsIndexed(parsedTheaterLyrics.lines) { idx, line ->
+                        val isCurrent = idx == activeTheaterLyricIdx
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = if (isCurrent) 3.dp else 0.dp, bottom = if (isCurrent) 3.dp else 0.dp)
+                        ) {
+                            if (isCurrent) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .offset(x = 3.dp, y = 3.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF111111))
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (isCurrent) Color(0xFFCCFF00) else tokens.palette.surface)
+                                    .border(
+                                        width = if (isCurrent) 2.4.dp else 1.5.dp,
+                                        color = if (isCurrent) Color(0xFF111111) else tokens.palette.borderColor.copy(alpha = 0.45f),
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = if (isCurrent) 14.dp else 10.dp)
+                            ) {
+                                Text(
+                                    text = line.text,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = tokens.displayFont,
+                                        fontWeight = if (isCurrent) FontWeight.Black else FontWeight.SemiBold,
+                                        fontSize = if (isCurrent) 20.sp else 16.sp
+                                    ),
+                                    color = if (isCurrent) Color(0xFF111111) else tokens.palette.ink.copy(alpha = 0.72f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     }
 }
 
