@@ -163,6 +163,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -186,6 +187,7 @@ import com.example.orng.lyrics.LyricDisplayRule
 import com.example.orng.lyrics.LyricsFetchStatus
 import com.example.orng.lyrics.LyricsProvider
 import com.example.orng.lyrics.LyricsTranslator
+import com.example.orng.lyrics.ParsedLyrics
 import com.example.orng.online.AdFreeYouTubeVideoStage
 import com.example.orng.visualizer.RetroD3VisualizerStage
 import com.example.orng.visualizer.VisualizerConfig
@@ -1419,7 +1421,6 @@ fun PlayerTabScreen(
                                 track?.bpm,
                                 track?.isFavorite,
                                 playback.isPlaying,
-                                playback.isBuffering,
                                 activeLyricLine,
                                 settings.karaokeStrength,
                                 settings.reverbWet,
@@ -1436,7 +1437,7 @@ fun PlayerTabScreen(
                                     karaokeStrength = settings.karaokeStrength,
                                     reverbWet = settings.reverbWet,
                                     playbackSpeed = settings.playbackSpeed,
-                                    isBuffering = playback.isBuffering,
+                                    isBuffering = false,
                                     isRadioStream = isRadioStream
                                 )
                             }
@@ -2127,8 +2128,8 @@ fun PlayerTabScreen(
 private fun PlayerLyricsModePanel(
     track: TrackEntity?,
     playback: PlaybackUiState,
-    settings: UserSettings,
-    triLineBundle: TriLineLyricsBundle,
+    settings: OrngSettingsState,
+    triLineBundle: TriLineParsedBundle,
     parsedLyrics: ParsedLyrics,
     lyricRule: LyricDisplayRule,
     targetLangCode: String,
@@ -2140,7 +2141,7 @@ private fun PlayerLyricsModePanel(
     isRadioStream: Boolean,
     radioDriftMs: Long,
     offsetMs: Long,
-    lyricsLatencyPreset: LyricsLatencyPreset,
+    lyricsLatencyPreset: AudioLatencyPreset,
     showTranslation: Boolean,
     hasAnyLine3Translation: Boolean,
     showPronunciation: Boolean,
@@ -2457,7 +2458,7 @@ private fun PlayerVideoModePanel(
     track: TrackEntity?,
     playback: PlaybackUiState,
     telemetry: AudioTelemetry,
-    triLineBundle: TriLineLyricsBundle,
+    triLineBundle: TriLineParsedBundle,
     healedTranslations: Map<Int, String>,
     videoLivePosMs: Long,
     offsetMs: Long,
@@ -2732,7 +2733,7 @@ private fun PlayerQueueModePanel(
 private fun PlayerEqModePanel(
     track: TrackEntity?,
     playback: PlaybackUiState,
-    settings: UserSettings,
+    settings: OrngSettingsState,
     telemetry: AudioTelemetry,
     offsetMs: Long,
     sleepTimerRemainingSec: Int,
@@ -3073,7 +3074,7 @@ private data class PlayerStageGridItem(
 
 @Composable
 private fun PlayerStageGridDialog(
-    settings: UserSettings,
+    settings: OrngSettingsState,
     navBottomInset: Dp,
     onDismiss: () -> Unit,
     onOpenSeekbars: () -> Unit,
@@ -3337,7 +3338,7 @@ private fun PlayerDeleteConfirmDialog(
 private fun PlayerTrackInfoModePanel(
     track: TrackEntity?,
     playback: PlaybackUiState,
-    settings: UserSettings,
+    settings: OrngSettingsState,
     onEnrichTrackCredits: (TrackEntity) -> Unit,
     onEditTags: (TrackEntity) -> Unit,
     onOpenTrimmer: () -> Unit
@@ -4317,14 +4318,14 @@ private fun PlayerPersistentVideoSlot(
 private fun PlayerDeckModePanel(
     track: TrackEntity?,
     playback: PlaybackUiState,
-    settings: UserSettings,
+    settings: OrngSettingsState,
     telemetry: AudioTelemetry,
     activeSkin: NowPlayingSkin,
     mode: String,
     activeLyricLine: String,
-    pomodoroText: String?,
+    pomodoroText: String,
     companionBuddyId: String,
-    companionSnapshot: CompanionSnapshot,
+    companionSnapshot: CompanionUiSnapshot,
     selectedCanvasVisIdx: Int,
     onSelectCanvasVisIdx: (Int) -> Unit,
     selectedArtBoardIdx: Int,

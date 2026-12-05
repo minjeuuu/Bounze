@@ -1043,7 +1043,7 @@ fun NativeStreamTheaterOverlay(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        BounzeMascotCanvas(mood = BounzyMood.THINKING, modifier = Modifier.size(84.dp))
+                        BounzeMascotCanvas(mood = BounzyMood.SEARCH_DETECTIVE, modifier = Modifier.size(84.dp))
                         Text(
                             text = "No lyrics found for this video yet.",
                             style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),

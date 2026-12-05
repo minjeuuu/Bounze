@@ -1121,7 +1121,7 @@ private fun CoverflowVinylSkin(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            // Peeking spinning LP behind the active center sleeve!
+                            // Peeking authentic 180g spinning LP behind the active center sleeve!
                             if (isCenter) {
                                 Canvas(
                                     modifier = Modifier
@@ -1129,12 +1129,29 @@ private fun CoverflowVinylSkin(
                                         .offset(x = vinylPeekOffset.dp)
                                 ) {
                                     val c = Offset(size.width * 0.5f, size.height * 0.5f)
-                                    val r = size.minDimension * 0.48f
+                                    val r = size.minDimension * 0.485f
                                     rotate(discSpin, c) {
-                                        drawCircle(Color(0xFF16171E), r, c)
-                                        drawCircle(Color.White.copy(alpha = 0.22f), r * 0.78f, c, style = Stroke(1.5f))
-                                        drawCircle(Color.White.copy(alpha = 0.16f), r * 0.62f, c, style = Stroke(1.5f))
+                                        drawCircle(Color(0xFF101014), r, c)
+                                        drawCircle(
+                                            brush = Brush.sweepGradient(
+                                                listOf(
+                                                    Color.Transparent,
+                                                    Color.White.copy(alpha = 0.22f),
+                                                    Color.Transparent,
+                                                    Color.White.copy(alpha = 0.14f),
+                                                    Color.Transparent
+                                                ),
+                                                center = c
+                                            ),
+                                            radius = r * 0.96f,
+                                            center = c
+                                        )
+                                        drawCircle(Color.White.copy(alpha = 0.18f), r * 0.88f, c, style = Stroke(1.2f))
+                                        drawCircle(Color.White.copy(alpha = 0.14f), r * 0.76f, c, style = Stroke(1.8f))
+                                        drawCircle(Color.White.copy(alpha = 0.12f), r * 0.62f, c, style = Stroke(1.2f))
+                                        drawCircle(Color.White.copy(alpha = 0.16f), r * 0.48f, c, style = Stroke(1.4f))
                                         drawCircle(Color(0xFFCCFF00), r * 0.36f, c)
+                                        drawCircle(Color(0xFF111111), r * 0.36f, c, style = Stroke(1.8f))
                                         drawCircle(Color(0xFF16171E), r * 0.10f, c)
                                     }
                                 }
@@ -1727,7 +1744,7 @@ private fun IpodClassicSkin(
 }
 
 // =========================================================================
-// 6. DIRECT-DRIVE SL-1200 VINYL TURNTABLE (33/45/78 RPM + STROBE PLATTER)
+// 6. PURE AUDIOPHILE HI-FI VINYL TURNTABLE (BRUSHED PLATTER + REAL GROOVES)
 // =========================================================================
 
 @Composable
@@ -1746,13 +1763,18 @@ private fun VinylTurntableSkin(
     val activeSpin = rememberPersistentSpinAngle(
         isSpinning = isPlaying,
         reducedMotion = reducedMotion,
-        degreesPerSecond = 120f * playbackSpeed.coerceIn(0.5f, 2f)
+        degreesPerSecond = 112f * playbackSpeed.coerceIn(0.5f, 2f)
     )
     val playFrac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val tonearmAngle by animateFloatAsState(
-        targetValue = if (isPlaying) 20f + playFrac * 14f else 4f,
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "tonearm"
+        targetValue = if (isPlaying) 21f + playFrac * 15f else 3f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow),
+        label = "audiophile_tonearm"
+    )
+    val sleevePop by animateFloatAsState(
+        targetValue = if (isPlaying) 1.0f + envelope.beat * 0.025f else 0.985f,
+        animationSpec = spring(dampingRatio = 0.48f, stiffness = 420f),
+        label = "vinyl_sleeve_pop"
     )
     val seed = AlbumArtPastelExtractor.hexToColor(track?.artSeedColorHex ?: "#D0B8F6", tokens.palette.accent2)
 
@@ -1772,14 +1794,13 @@ private fun VinylTurntableSkin(
                             .size(10.dp)
                             .clip(CircleShape)
                             .background(
-                                if (isPlaying && envelope.beat > 0.35f) Color(0xFFCCFF00)
-                                else if (isPlaying) Color(0xFFFF6B57)
-                                else Color(0xFF555555)
+                                if (isPlaying) Color(0xFFFFB703)
+                                else Color(0xFF6B655B)
                             )
-                            .border(1.4.dp, tokens.palette.borderColor, CircleShape)
+                            .border(1.5.dp, tokens.palette.borderColor, CircleShape)
                     )
                     Text(
-                        text = "DIRECT DRIVE · SL-1200",
+                        text = "HI-FI BELT DRIVE · 180G VINYL",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
@@ -1792,7 +1813,7 @@ private fun VinylTurntableSkin(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     NeoBrutalOptionPill(
-                        label = "33",
+                        label = "33⅓",
                         selected = playbackSpeed in 0.92f..1.08f,
                         selectedColor = Color(0xFFCCFF00),
                         onClick = { onSpeedChange(1.0f) }
@@ -1816,18 +1837,39 @@ private fun VinylTurntableSkin(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(268.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (tokens.palette.isDark) Color(0xFF181A22) else Color(0xFFEBE6D8))
-                    .border(2.4.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (tokens.palette.isDark) Color(0xFF231B16) else Color(0xFFE7DAC6))
+                    .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
                     .padding(horizontal = 8.dp)
                     .bouncyClick { onTogglePlay() },
                 contentAlignment = Alignment.Center
             ) {
+                // Warm wood-grain plinth accent stripes + corner isolation screws (pure audiophile deck, NO DJ dots)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val grainColor = if (tokens.palette.isDark) Color(0x18FFFFFF) else Color(0x16000000)
+                    for (i in 1..6) {
+                        val y = size.height * (i / 7f)
+                        drawLine(grainColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.2f)
+                    }
+                    val pad = 12.dp.toPx()
+                    val screwR = 3.2.dp.toPx()
+                    val corners = listOf(
+                        Offset(pad, pad),
+                        Offset(size.width - pad, pad),
+                        Offset(pad, size.height - pad),
+                        Offset(size.width - pad, size.height - pad)
+                    )
+                    corners.forEach { pt ->
+                        drawCircle(Color(0xFF111111), radius = screwR, center = pt)
+                        drawCircle(Color(0xFFD6CFC2), radius = screwR * 0.45f, center = pt)
+                    }
+                }
+
                 // Keep sleeve + vinyl locked inside a centered fixed-proportion assembly so on
                 // tablets & wide screens the vinyl NEVER drifts away from the album cover!
-                val discSize = minOf(maxWidth * 0.56f, maxHeight * 0.88f)
+                val discSize = minOf(maxWidth * 0.57f, maxHeight * 0.89f)
                 val sleeveSize = discSize * 0.94f
-                val assemblyWidth = minOf(maxWidth, discSize * 1.56f)
+                val assemblyWidth = minOf(maxWidth, discSize * 1.58f)
 
                 Box(
                     modifier = Modifier
@@ -1842,78 +1884,127 @@ private fun VinylTurntableSkin(
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val r = size.minDimension * 0.49f
+                        val r = size.minDimension * 0.495f
                         val c = Offset(size.width * 0.5f, size.height * 0.5f)
+                        // Subtle drop shadow under brushed platter
+                        drawCircle(Color(0x44000000), radius = r, center = Offset(c.x + 3.dp.toPx(), c.y + 4.dp.toPx()))
+                        // Clean brushed machined aluminum platter rim (NO DJ strobe dots!)
+                        drawCircle(Color(0xFFDAD5C9), radius = r, center = c)
+                        drawCircle(Color(0xFF111111), radius = r, center = c, style = Stroke(2.2.dp.toPx()))
+                        drawCircle(Color(0xFFAFA89A), radius = r * 0.965f, center = c, style = Stroke(1.6.dp.toPx()))
+                        // Felt slipmat edge ring
+                        drawCircle(Color(0xFF262320), radius = r * 0.945f, center = c)
+
+                        // Authentic 180g Pressed Black Vinyl LP with realistic track bands & glossy specular sheen
                         rotate(activeSpin, pivot = c) {
-                            drawCircle(Color(0xFF2B2D38), radius = r, center = c)
-                            for (d in 0 until 24) {
-                                val a = (d * 15f) * (PI / 180f).toFloat()
-                                drawCircle(
-                                    Color(0xFFCCFF00).copy(alpha = if (isPlaying) (0.55f + envelope.beat * 0.45f) else 0.35f),
-                                    radius = 2.4f + envelope.treble * 1.4f,
-                                    center = Offset(c.x + cos(a) * (r * 0.97f), c.y + sin(a) * (r * 0.97f))
-                                )
-                            }
-                            drawCircle(Color(0xFF141317), radius = r * 0.93f, center = c)
+                            drawCircle(Color(0xFF101013), radius = r * 0.93f, center = c)
+                            // Outer raised bead rim
+                            drawCircle(Color.White.copy(alpha = 0.16f), radius = r * 0.915f, center = c, style = Stroke(1.6f))
+                            // Dual warm specular vinyl reflection bands
                             drawCircle(
                                 brush = Brush.sweepGradient(
                                     listOf(
                                         Color.Transparent,
-                                        Color.White.copy(alpha = 0.24f),
+                                        Color.White.copy(alpha = 0.22f),
+                                        Color(0xFFFFF4D6).copy(alpha = 0.10f),
                                         Color.Transparent,
-                                        Color.White.copy(alpha = 0.16f),
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = 0.18f),
                                         Color.Transparent
                                     ),
                                     center = c
                                 ),
-                                radius = r * 0.92f,
+                                radius = r * 0.91f,
                                 center = c
                             )
-                            for (g in 1..7) {
-                                drawCircle(Color.White.copy(alpha = 0.12f), radius = r * (0.40f + g * 0.07f), center = c, style = Stroke(1.3f))
+                            // Micro-grooves + realistic album track land gaps (between songs on side A)
+                            val grooveFracs = floatArrayOf(0.88f, 0.85f, 0.82f, 0.78f, 0.75f, 0.71f, 0.68f, 0.64f, 0.60f, 0.56f, 0.52f, 0.47f)
+                            grooveFracs.forEachIndexed { idx, frac ->
+                                val isTrackGap = idx == 3 || idx == 7 || idx == 10
+                                drawCircle(
+                                    color = Color.White.copy(alpha = if (isTrackGap) 0.20f else 0.08f),
+                                    radius = r * frac,
+                                    center = c,
+                                    style = Stroke(if (isTrackGap) 2.2f else 1.0f)
+                                )
                             }
-                            drawCircle(seed, radius = r * 0.38f, center = c)
+                            // Glossy dead-wax run-out area around center label
+                            drawCircle(Color(0xFF19191E), radius = r * 0.435f, center = c)
+                            drawCircle(Color.White.copy(alpha = 0.14f), radius = r * 0.435f, center = c, style = Stroke(1.2f))
+                            // Vintage record label backing ring
+                            drawCircle(seed, radius = r * 0.385f, center = c)
                         }
                     }
                     Box(
                         modifier = Modifier
-                            .size(discSize * 0.38f)
+                            .size(discSize * 0.37f)
                             .graphicsLayer { rotationZ = activeSpin }
                             .clip(CircleShape)
-                            .border(2.dp, Color(0xFFFAF3EA), CircleShape),
+                            .border(2.2.dp, Color(0xFFFAF3EA), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         GenerativeAlbumCover(
                             track = track,
-                            size = discSize * 0.38f,
+                            size = discSize * 0.37f,
                             cornerRadius = 100.dp,
                             modifier = Modifier.fillMaxSize()
                         )
+                        // Brushed steel turntable center spindle
                         Box(
                             modifier = Modifier
-                                .size(12.dp)
+                                .size(13.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFFFAF3EA))
-                                .border(1.8.dp, Color(0xFF141317), CircleShape)
-                        )
+                                .background(Color(0xFFEAE5DA))
+                                .border(2.dp, Color(0xFF141317), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF141317))
+                            )
+                        }
                     }
+                    // Precision Audiophile S-Shaped Tonearm + Counterweight + Headshell Finger Lift
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val r = size.minDimension * 0.48f
-                        val pivot = Offset(size.width * 0.94f, size.height * 0.14f)
-                        drawCircle(Color(0xFF111111), radius = 16f, center = pivot)
-                        drawCircle(Color(0xFFCCFF00), radius = 7f, center = pivot)
+                        val pivot = Offset(size.width * 0.93f, size.height * 0.14f)
+                        // Gimbal base ring
+                        drawCircle(Color(0xFF111111), radius = 16.5f, center = pivot)
+                        drawCircle(Color(0xFFDAD5C9), radius = 12.5f, center = pivot)
+                        drawCircle(Color(0xFF111111), radius = 6f, center = pivot)
                         rotate(tonearmAngle, pivot = pivot) {
-                            val counterTop = Offset(pivot.x + r * 0.04f, pivot.y - r * 0.14f)
-                            val elbow = Offset(pivot.x - r * 0.10f, pivot.y + r * 0.56f)
-                            val tip = Offset(pivot.x - r * 0.34f, pivot.y + r * 0.90f)
-                            drawLine(Color(0xFFD6C28F), counterTop, pivot, strokeWidth = 10f, cap = StrokeCap.Round)
-                            drawLine(Color(0xFFF3EFE3), pivot, elbow, strokeWidth = 6.5f, cap = StrokeCap.Round)
-                            drawLine(Color(0xFFF3EFE3), elbow, tip, strokeWidth = 5f, cap = StrokeCap.Round)
+                            val counterTop = Offset(pivot.x + r * 0.04f, pivot.y - r * 0.17f)
+                            val elbow = Offset(pivot.x - r * 0.08f, pivot.y + r * 0.54f)
+                            val tip = Offset(pivot.x - r * 0.33f, pivot.y + r * 0.89f)
+                            // Counterweight cylinder
+                            drawLine(Color(0xFF232226), counterTop, pivot, strokeWidth = 11.5f, cap = StrokeCap.Round)
+                            drawLine(Color(0xFFD6C28F), Offset(pivot.x + r * 0.02f, pivot.y - r * 0.09f), pivot, strokeWidth = 11.5f, cap = StrokeCap.Butt)
+                            // Brushed silver tonearm tube
+                            drawLine(Color(0xFF111111), pivot, elbow, strokeWidth = 8.2f, cap = StrokeCap.Round)
+                            drawLine(Color(0xFFF3EFE3), pivot, elbow, strokeWidth = 5.4f, cap = StrokeCap.Round)
+                            drawLine(Color(0xFF111111), elbow, tip, strokeWidth = 6.8f, cap = StrokeCap.Round)
+                            drawLine(Color(0xFFF3EFE3), elbow, tip, strokeWidth = 4.2f, cap = StrokeCap.Round)
+                            // Headshell + finger lift + warm cartridge
+                            drawLine(
+                                Color(0xFFDAD5C9),
+                                Offset(tip.x + 4f, tip.y - 2f),
+                                Offset(tip.x + 15f, tip.y - 8f),
+                                strokeWidth = 2.6f,
+                                cap = StrokeCap.Round
+                            )
                             drawRoundRect(
-                                color = if (isPlaying && envelope.beat > 0.55f) Color(0xFFCCFF00) else Color(0xFFFF6B57),
-                                topLeft = Offset(tip.x - 10f, tip.y - 6f),
-                                size = Size(20f, 13f),
+                                color = Color(0xFF111111),
+                                topLeft = Offset(tip.x - 11f, tip.y - 7f),
+                                size = Size(22f, 15f),
                                 cornerRadius = CornerRadius(4f, 4f)
+                            )
+                            drawRoundRect(
+                                color = if (isPlaying) Color(0xFFFFB703) else Color(0xFFFF6B57),
+                                topLeft = Offset(tip.x - 8.5f, tip.y - 4.5f),
+                                size = Size(17f, 10f),
+                                cornerRadius = CornerRadius(3f, 3f)
                             )
                         }
                     }
@@ -1924,6 +2015,10 @@ private fun VinylTurntableSkin(
                         .align(Alignment.CenterStart)
                         .padding(start = 4.dp)
                         .size(sleeveSize)
+                        .graphicsLayer {
+                            scaleX = sleevePop
+                            scaleY = sleevePop
+                        }
                 ) {
                     Box(
                         modifier = Modifier
@@ -1950,7 +2045,7 @@ private fun VinylTurntableSkin(
             }
 
             BrutalMillimeterFader(
-                label = "PITCH / TEMPO FADER",
+                label = "ANALOG TEMPO CONTROL",
                 valueText = String.format(Locale.US, "%.2fx", playbackSpeed),
                 value = playbackSpeed.coerceIn(0.5f, 1.8f),
                 valueRange = 0.5f..1.8f,

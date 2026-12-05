@@ -554,6 +554,13 @@ fun ExploreStudioHub(
                 StudioTile(ExploreDestination.SETTINGS, "System Settings", "Audio, Lists, BT & Backups", "14 ENGINES", Icons.Rounded.Settings, "tile_settings", Color(0xFF8CFF9B))
             )
 
+            val exploreScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+            val tileCols = when {
+                exploreScreenWidthDp >= 960 -> 4
+                exploreScreenWidthDp >= 640 -> 3
+                else -> 2
+            }
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -786,11 +793,6 @@ fun ExploreStudioHub(
                     }
                 }
 
-                val tileCols = when {
-                    androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 960 -> 4
-                    androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 640 -> 3
-                    else -> 2
-                }
                 val rows = tiles.chunked(tileCols)
                 items(rows.size) { rowIdx ->
                     val pair = rows[rowIdx]

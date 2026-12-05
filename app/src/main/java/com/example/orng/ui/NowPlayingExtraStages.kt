@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -418,7 +419,7 @@ fun NeoBrutalArtStudioStage(
                 }
             }
             if (tapImpulse > 0.01f) tapImpulse *= 0.84f else tapImpulse = 0f
-            delay(16L)
+            withFrameNanos { }
         }
     }
 
@@ -1816,7 +1817,7 @@ fun NeoBrutalCanvasVisualizerStage(
             } else {
                 sBass *= 0.85f; sMid *= 0.85f; sTreble *= 0.85f; sBeat *= 0.85f
             }
-            delay(16L)
+            withFrameNanos { }
         }
     }
 
@@ -2284,11 +2285,17 @@ fun ReelToReelBrutalStage(
     var highSpeedIps by remember { mutableStateOf(true) }
     var angle by remember { mutableFloatStateOf(0f) }
     val latestTelemetry by rememberUpdatedState(telemetry)
+    val tapePath = remember { Path() }
     LaunchedEffect(isPlaying, bpm, highSpeedIps) {
+        var lastNs = 0L
         while (isPlaying) {
-            val speedMult = if (highSpeedIps) 1.35f else 0.72f
-            angle = (angle + ((bpm / 28f) + latestTelemetry.rms * 2.5f) * speedMult) % 360f
-            delay(16L)
+            withFrameNanos { nowNs ->
+                val dt = if (lastNs == 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                lastNs = nowNs
+                val speedMult = if (highSpeedIps) 1.35f else 0.72f
+                val degPerSec = ((bpm * 2.15f) + latestTelemetry.rms * 150f) * speedMult
+                angle = (angle + degPerSec * dt) % 360f
+            }
         }
     }
     val wobble = if (isPlaying) latestTelemetry.bassEnergy * 9f else 0f
@@ -2325,10 +2332,9 @@ fun ReelToReelBrutalStage(
                         drawCircle(Color(0xFF111111), r * 0.08f, c)
                     }
                 }
-                val tapePath = Path().apply {
-                    moveTo(leftC.x, leftC.y + r)
-                    quadraticTo(size.width * 0.5f, leftC.y + r + wobble, rightC.x, rightC.y + r)
-                }
+                tapePath.reset()
+                tapePath.moveTo(leftC.x, leftC.y + r)
+                tapePath.quadraticTo(size.width * 0.5f, leftC.y + r + wobble, rightC.x, rightC.y + r)
                 drawPath(tapePath, Color(0xFF111111), style = Stroke(6f, cap = StrokeCap.Round))
                 // Magnetic playback head block
                 drawRoundRect(Color(0xFF282A36), Offset(size.width * 0.5f - 18f, leftC.y + r - 8f), Size(36f, 18f), CornerRadius(4f, 4f))
@@ -3032,9 +3038,14 @@ fun ClearShellWalkmanStage(
     var sideB by remember { mutableStateOf(false) }
     var angle by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(isPlaying, bpm, sideB) {
+        var lastNs = 0L
         while (isPlaying) {
-            angle = (angle + (if (sideB) -4.5f else 4.5f) + 360f) % 360f
-            delay(16L)
+            withFrameNanos { nowNs ->
+                val dt = if (lastNs == 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                lastNs = nowNs
+                val degPerSec = if (sideB) -265f else 265f
+                angle = (angle + degPerSec * dt + 360f) % 360f
+            }
         }
     }
     OrngCard(containerColor = Color(0xFFD8F3FF), modifier = modifier) {
@@ -3106,9 +3117,13 @@ fun SwissBrutalPosterStage(
     val tokens = LocalOrngTokens.current
     var spin by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(isPlaying) {
+        var lastNs = 0L
         while (isPlaying) {
-            spin = (spin + 2.2f) % 360f
-            delay(16L)
+            withFrameNanos { nowNs ->
+                val dt = if (lastNs == 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                lastNs = nowNs
+                spin = (spin + 132f * dt) % 360f
+            }
         }
     }
     OrngCard(containerColor = Color(0xFFFFFBF0), modifier = modifier) {
@@ -3261,11 +3276,15 @@ fun DualDjDeckStage(
     val safeBpm = bpm.coerceIn(72, 185)
 
     LaunchedEffect(isPlaying, safeBpm) {
+        var lastNs = 0L
         while (isPlaying) {
-            val step = safeBpm / 34f
-            angleA = (angleA + step) % 360f
-            angleB = (angleB + step * 0.98f) % 360f
-            delay(16L)
+            withFrameNanos { nowNs ->
+                val dt = if (lastNs == 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                lastNs = nowNs
+                val degPerSec = safeBpm * 1.75f
+                angleA = (angleA + degPerSec * dt) % 360f
+                angleB = (angleB + degPerSec * 0.98f * dt) % 360f
+            }
         }
     }
 
@@ -3464,11 +3483,17 @@ fun NeonJukeboxStage(
         )
     }
     val curColors = schemes[neonScheme % schemes.size]
+    val jukeboxScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1.0f + pulse * 0.10f else 0.97f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 420f),
+        label = "jukebox_beat_scale"
+    )
+    val jukeboxSpin = rememberPersistentSpinAngle(isSpinning = isPlaying, reducedMotion = false, degreesPerSecond = 135f)
     OrngCard(containerColor = Color(0xFF191229), modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .clickable {
+                .bouncyClick {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     neonScheme = (neonScheme + 1) % schemes.size
                 }
@@ -3479,15 +3504,21 @@ fun NeonJukeboxStage(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            OrngPillBadge(text = "JUKEBOX 45 RPM", bgColor = curColors[0], contentColor = Color.White, useMono = true)
+            OrngPillBadge(text = "JUKEBOX 45 RPM · TAP THEME", bgColor = curColors[0], contentColor = Color.White, useMono = true)
             Box(
                 modifier = Modifier
-                    .size((154 + pulse * 18).dp)
+                    .size(164.dp)
+                    .graphicsLayer {
+                        scaleX = jukeboxScale
+                        scaleY = jukeboxScale
+                        rotationZ = jukeboxSpin
+                    }
                     .clip(CircleShape)
+                    .background(Color(0xFF101014))
                     .border(3.5.dp, curColors[2], CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                GenerativeAlbumCover(track = track, size = 150.dp, cornerRadius = 75.dp)
+                GenerativeAlbumCover(track = track, size = 148.dp, cornerRadius = 74.dp)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(track.title.uppercase(Locale.US), style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = curColors[1], maxLines = 1, overflow = TextOverflow.Ellipsis)
