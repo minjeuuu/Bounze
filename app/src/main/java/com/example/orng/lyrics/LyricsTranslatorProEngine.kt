@@ -797,14 +797,14 @@ object LyricsTranslatorProEngine {
                 else -> tok.substringBefore("-")
             }
         }
-        if (vocalizeBabbleRx.matches(cleanSource.trim()) &&
+        if (vocalizeBabbleRx.matches(sourceLine.trim()) &&
             vocalizeBabbleRx.matches(cleanedOut.trim())
         ) {
-            return cleanSource
+            return sourceLine
         }
 
-        val cleanSource = sourceLine.trim()
-        val normSource = cleanSource.lowercase(Locale.US)
+        val sourceLine = sourceLine.trim()
+        val normSource = sourceLine.lowercase(Locale.US)
             .replace(Regex("""[.!?]+$"""), "")
             .replace(Regex("""\s+"""), " ")
             .trim()
@@ -813,7 +813,7 @@ object LyricsTranslatorProEngine {
 
         var fixed = decodeHtmlEntities(rawTranslation).trim()
         if (fixed.isBlank()) {
-            return if (isLikelyFilipino(cleanSource)) fallbackSmartFilipinoTranslate(cleanSource) else cleanSource
+            return if (isLikelyFilipino(sourceLine)) fallbackSmartFilipinoTranslate(sourceLine) else sourceLine
         }
 
         // Universal punctuation & spacing cleanup
@@ -823,7 +823,7 @@ object LyricsTranslatorProEngine {
             .trim()
 
         // Filipino-specific grammar & particle collision fixes
-        if (isLikelyFilipino(cleanSource)) {
+        if (isLikelyFilipino(sourceLine)) {
             fixed = fixed
                 .replace(Regex("""(?i)\b(because\s+)?you\s+the\b""")) { m ->
                     if (m.groupValues[1].isNotBlank()) "Because you are the"
