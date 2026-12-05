@@ -2707,12 +2707,12 @@ fun StreamArtistDetailScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(tokens.palette.surface)
-            .statusBarsPadding()
+
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -2798,10 +2798,10 @@ fun StreamArtistDetailScreen(
             contentPadding = PaddingValues(
                 start = if (artistIsTablet) 24.dp else 16.dp,
                 end = if (artistIsTablet) 24.dp else 16.dp,
-                top = 6.dp,
+                top = 4.dp,
                 bottom = navBarBottom + 220.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. ULTRA-HD NEO-BRUTALIST ARTIST HERO CARD
             item {
@@ -2816,7 +2816,7 @@ fun StreamArtistDetailScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(196.dp)
+                            .height(210.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color(0xFF141620))
                             .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
@@ -2845,13 +2845,13 @@ fun StreamArtistDetailScreen(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .fillMaxWidth()
-                                .padding(14.dp),
+                                .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(92.dp)
+                                    .size(82.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFF1E202C))
                                     .border(3.dp, Color(0xFFCCFF00), CircleShape),

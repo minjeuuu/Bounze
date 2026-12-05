@@ -474,124 +474,46 @@ fun NativeStreamTheaterOverlay(
             .fillMaxSize()
             .background(tokens.palette.bg)
             .brutalElasticOverscroll(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 144.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. TOP THEATER CONSOLE HEADER
+        // 1. TOP THEATER CONSOLE HEADER (CLEAN 2-ROW STUDIO BAR)
         item {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OrngPillBadge(
-                        text = "NATIVE THEATER",
-                        bgColor = Color(0xFFCCFF00),
-                        contentColor = Color(0xFF111111),
-                        useMono = true
-                    )
-                    OrngPillBadge(
-                        text = when {
-                            isHlsStream -> "HLS M3U8"
-                            session.isVideoMode -> "HD VIDEO"
-                            else -> "AUDIO STREAM"
-                        },
-                        bgColor = Color(0xFF7CD4FF),
-                        contentColor = Color(0xFF111111),
-                        useMono = true
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFFFD84D))
-                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                            .bouncyClick { showFullLyricsOverlay = true }
-                            .padding(horizontal = 9.dp),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Lyrics,
-                                contentDescription = "Full Lyrics",
-                                tint = Color(0xFF111111),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "LYRICS",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 9.5.sp
-                                ),
-                                color = Color(0xFF111111)
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF7CD4FF))
-                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                            .bouncyClick { stageReloadNonce++ },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.Refresh,
-                            contentDescription = "Reload Stream",
-                            tint = Color(0xFF111111),
-                            modifier = Modifier.size(18.dp)
+                        OrngPillBadge(
+                            text = "NATIVE THEATER",
+                            bgColor = Color(0xFFCCFF00),
+                            contentColor = Color(0xFF111111),
+                            useMono = true
                         )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFCCFF00))
-                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                            .bouncyClick {
-                                showFullscreenHud = true
-                                isLocalFullscreen = true
+                        OrngPillBadge(
+                            text = when {
+                                isHlsStream -> "HLS M3U8"
+                                session.isVideoMode -> "HD VIDEO"
+                                else -> "AUDIO"
                             },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.Fullscreen,
-                            contentDescription = "Fullscreen",
-                            tint = Color(0xFF111111),
-                            modifier = Modifier.size(19.dp)
+                            bgColor = Color(0xFF7CD4FF),
+                            contentColor = Color(0xFF111111),
+                            useMono = true
                         )
                     }
+
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFFFD84D))
-                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                            .bouncyClick { onEnterPiP() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.PictureInPictureAlt,
-                            contentDescription = "Picture in Picture",
-                            tint = Color(0xFF111111),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(tokens.palette.surface)
                             .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
@@ -604,6 +526,151 @@ fun NativeStreamTheaterOverlay(
                             tint = tokens.palette.ink,
                             modifier = Modifier.size(18.dp)
                         )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1.25f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFFFD84D))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .bouncyClick { showFullLyricsOverlay = true }
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Lyrics,
+                                contentDescription = "Full Lyrics",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "LYRICS",
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.5.sp
+                                ),
+                                color = Color(0xFF111111)
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF7CD4FF))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .bouncyClick { stageReloadNonce++ }
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = "Reload Stream",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "RELOAD",
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.5.sp
+                                ),
+                                color = Color(0xFF111111)
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFCCFF00))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .bouncyClick {
+                                showFullscreenHud = true
+                                isLocalFullscreen = true
+                            }
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Fullscreen,
+                                contentDescription = "Fullscreen",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "FULL",
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.5.sp
+                                ),
+                                color = Color(0xFF111111)
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFD8C2FF))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .bouncyClick { onEnterPiP() }
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = "Picture in Picture",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "PiP",
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.5.sp
+                                ),
+                                color = Color(0xFF111111)
+                            )
+                        }
                     }
                 }
             }
