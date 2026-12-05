@@ -772,8 +772,10 @@ fun PlayerTabScreen(
 
     // TRUE VIDEO-ONLY PICTURE-IN-PICTURE: Hide ALL app chrome when in PiP during Video playback!
     if (isInPipMode && mode == "VIDEO") {
-        val pipVid = track?.uriString?.let { YouTubeMusicService.extractVideoId(it) }
-            ?: track?.id?.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
+        val pipVid = track?.id?.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
+            ?: track?.uriString?.let { u ->
+                Regex("""(?:[?&]v=|youtu\.be/)([A-Za-z0-9_-]{11})""").find(u)?.groupValues?.getOrNull(1)
+            }
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
             AdFreeYouTubeVideoStage(
                 videoId = pipVid,
