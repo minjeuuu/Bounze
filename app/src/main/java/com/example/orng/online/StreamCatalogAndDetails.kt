@@ -2465,7 +2465,7 @@ fun StreamAlbumDetailScreen(
                 start = if (albumIsTablet) 24.dp else 16.dp,
                 end = if (albumIsTablet) 24.dp else 16.dp,
                 top = 10.dp,
-                bottom = navBarBottom + 220.dp
+                bottom = navBarBottom + 104.dp
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -2804,7 +2804,7 @@ fun StreamArtistDetailScreen(
                 start = if (artistIsTablet) 24.dp else 16.dp,
                 end = if (artistIsTablet) 24.dp else 16.dp,
                 top = 4.dp,
-                bottom = navBarBottom + 220.dp
+                bottom = navBarBottom + 104.dp
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
