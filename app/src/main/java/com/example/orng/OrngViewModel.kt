@@ -390,6 +390,10 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val safeCoroutineHandler = CoroutineExceptionHandler { _, throwable ->
+        android.util.Log.e("OrngViewModel", "Guarded coroutine exception prevented crash", throwable)
+    }
+
     init {
         StreamPlaybackModeController.lockAudioOnly()
 
@@ -795,10 +799,6 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private val streamAutoplayPlayedIds = mutableSetOf<String>()
     private var lastAutoplayTrackId: String = ""
     private var lastAutoplayWallMs: Long = 0L
-
-    private val safeCoroutineHandler = CoroutineExceptionHandler { _, throwable ->
-        android.util.Log.e("OrngViewModel", "Guarded coroutine exception prevented crash", throwable)
-    }
 
     /**
      * Discovers nonstop similar tracks for a streamed song using YouTube Music's real Radio Mix (`RDAMVM<vid>`)
