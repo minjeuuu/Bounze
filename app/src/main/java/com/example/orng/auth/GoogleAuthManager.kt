@@ -585,13 +585,59 @@ object GoogleAuthManager {
         }
     }
 
+    fun buildNativeGoogleAccountPickerIntent(): Intent =
+        android.accounts.AccountManager.newChooseAccountIntent(
+            null,
+            null,
+            arrayOf("com.google"),
+            null,
+            null,
+            null,
+            null
+        )
+
+    fun signInWithPickedGoogleAccount(
+        context: Context,
+        accountEmail: String
+    ): GoogleAccountSnapshot {
+        val appCtx = context.applicationContext
+        appContextRef = appCtx
+        val cleanEmail = accountEmail.trim()
+        val stableUid = "google_${sha256Hex(cleanEmail.lowercase(Locale.US)).take(16)}"
+        val prettyName = cleanEmail.substringBefore('@')
+            .replace('.', ' ')
+            .replace('_', ' ')
+            .replace('-', ' ')
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { part ->
+                part.replaceFirstChar { ch -> if (ch.isLowerCase()) ch.titlecase(Locale.US) else ch.toString() }
+            }
+            .ifBlank { "BOUNZE Listener" }
+
+        val session = StoredAuthSession(
+            uid = stableUid,
+            displayName = prettyName,
+            email = cleanEmail,
+            photoUrl = null,
+            idToken = "",
+            accessToken = "",
+            refreshToken = "",
+            expiresAtEpochSec = 0L,
+            provider = "google_device"
+        )
+        saveSession(appCtx, session)
+        return session.toSnapshot()
+    }
+
     fun onGoogleSignInClicked(
         context: Context,
         credentialManager: CredentialManager,
         onAuthSuccess: (GoogleAccountSnapshot) -> Unit,
         onAuthError: (String) -> Unit,
         onAuthCancelled: () -> Unit,
-        scope: CoroutineScope
+        scope: CoroutineScope,
+        onRequestNativeAccountPicker: (() -> Unit)? = null
     ) {
         val appCtx = context.applicationContext
         appContextRef = appCtx
@@ -602,25 +648,11 @@ object GoogleAuthManager {
         }
 
         val clientId = getOptionalStringResource(appCtx, "default_web_client_id").trim()
-        val cloudCfg = resolveSupabaseConfig(appCtx)
 
+        // Prefer native in-app Android Google Account Picker when Web Client ID is not bundled — ZERO browser opening!
         if (clientId.isBlank()) {
-            if (cloudCfg != null) {
-                scope.launch {
-                    val check = preflightCheckCloudAuthHost(cloudCfg.first)
-                    check.onSuccess { verifiedBase ->
-                        val opened = launchCloudGoogleOAuthBrowser(activity, verifiedBase, requestYouTubeScope = true)
-                        if (opened) {
-                            onAuthError("Complete Google sign-in in your browser and return to BOUNZE!")
-                        } else {
-                            val localSession = createOfflineSyncSession(appCtx)
-                            saveSession(appCtx, localSession)
-                            onAuthSuccess(localSession.toSnapshot())
-                        }
-                    }.onFailure { err ->
-                        onAuthError(err.message ?: "BOUNZE! Cloud is currently unreachable")
-                    }
-                }
+            if (onRequestNativeAccountPicker != null) {
+                onRequestNativeAccountPicker()
             } else {
                 val localSession = createOfflineSyncSession(appCtx)
                 saveSession(appCtx, localSession)
@@ -662,25 +694,15 @@ object GoogleAuthManager {
                 } catch (_: GetCredentialCancellationException) {
                     onAuthCancelled()
                 } catch (tier2Err: Exception) {
-                    Log.w(TAG, "Tier-2 GoogleIdOption failed: ${tier2Err.message}")
-                    if (cloudCfg != null) {
-                        val check = preflightCheckCloudAuthHost(cloudCfg.first)
-                        check.onSuccess { verifiedBase ->
-                            val opened = launchCloudGoogleOAuthBrowser(activity, verifiedBase, requestYouTubeScope = true)
-                            if (opened) {
-                                onAuthError("Opened browser for Google sign-in — return to BOUNZE! after signing in")
-                            } else {
-                                onAuthError(tier2Err.localizedMessage ?: "Sign-In unavailable on this device")
-                            }
-                        }.onFailure { err ->
-                            onAuthError(err.message ?: "Cloud sign-in is currently unreachable")
-                        }
+                    Log.w(TAG, "Tier-2 GoogleIdOption failed: ${tier2Err.message}; falling back to in-app native Google account picker")
+                    if (onRequestNativeAccountPicker != null) {
+                        onRequestNativeAccountPicker()
                     } else if (tier2Err is NoCredentialException) {
                         val localSession = createOfflineSyncSession(appCtx)
                         saveSession(appCtx, localSession)
                         onAuthSuccess(localSession.toSnapshot())
                     } else {
-                        onAuthError(tier2Err.localizedMessage ?: "Google Sign-In failed")
+                        onAuthError(tier2Err.localizedMessage ?: "Google Sign-In unavailable on this device")
                     }
                 }
             }

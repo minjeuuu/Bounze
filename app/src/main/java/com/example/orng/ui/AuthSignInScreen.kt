@@ -1,9 +1,13 @@
 package com.example.orng.ui
 
+import android.accounts.AccountManager
+import android.app.Activity
 import android.content.Context
 import android.util.Base64
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -130,6 +134,26 @@ fun AuthSignInDialog(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
     var awaitingEmailConfirmation by remember { mutableStateOf(false) }
+
+    // Native in-app Android Google Account Picker (selects device Google account directly without opening a browser!)
+    val nativeGooglePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        isBusy = false
+        val pickedEmail = if (res.resultCode == Activity.RESULT_OK) {
+            res.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.trim().orEmpty()
+        } else ""
+        if (pickedEmail.isNotBlank()) {
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            val snap = GoogleAuthManager.signInWithPickedGoogleAccount(context, pickedEmail)
+            onAccountChanged(snap)
+            onShowToast("Signed in with $pickedEmail")
+            onDismiss()
+        } else {
+            isError = false
+            statusMessage = "Sign-in cancelled"
+        }
+    }
 
     // Signed-in profile editor state
     var editingProfileName by remember(account.uid) { mutableStateOf(false) }
@@ -616,7 +640,18 @@ fun AuthSignInDialog(
                                             isError = false
                                             statusMessage = "Sign-in cancelled"
                                         },
-                                        scope = scope
+                                        scope = scope,
+                                        onRequestNativeAccountPicker = {
+                                            runCatching {
+                                                nativeGooglePickerLauncher.launch(
+                                                    GoogleAuthManager.buildNativeGoogleAccountPickerIntent()
+                                                )
+                                            }.onFailure { err ->
+                                                isBusy = false
+                                                isError = true
+                                                statusMessage = err.localizedMessage ?: "No Google accounts found on this device"
+                                            }
+                                        }
                                     )
                                 },
                                 containerColor = Color(0xFFCCFF00),
