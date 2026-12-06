@@ -142,9 +142,7 @@ fun OrngTheme(
         // Guarantee muted secondary copy still clears >= 4.3:1 against bg, surface, AND surface2 (zero squinting!)
         val safeMuted = AlbumArtPastelExtractor.ensureReadableMutedInk(
             muted = baseWithAcc.inkMuted,
-            baseWithAcc.bg,
-            baseWithAcc.surface,
-            baseWithAcc.surface2,
+            backgrounds = listOf(baseWithAcc.bg, baseWithAcc.surface, baseWithAcc.surface2),
             fallbackInk = readableInk
         )
         val borderCol = when (effectiveChrome) {

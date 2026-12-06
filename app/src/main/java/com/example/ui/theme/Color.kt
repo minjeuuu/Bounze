@@ -1402,7 +1402,7 @@ object AlbumArtPastelExtractor {
         return if (contrastRatio(darkInk, bg) >= contrastRatio(lightInk, bg)) darkInk else lightInk
     }
 
-    fun ensureReadableMutedInk(muted: Color, vararg backgrounds: Color, fallbackInk: Color): Color {
+    fun ensureReadableMutedInk(muted: Color, backgrounds: List<Color>, fallbackInk: Color): Color {
         if (backgrounds.all { contrastRatio(muted, it) >= 4.3f }) return muted
         val softened = fallbackInk.copy(alpha = 0.80f)
         if (backgrounds.all { contrastRatio(fallbackInk, it) >= 4.5f }) return softened

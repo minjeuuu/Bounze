@@ -5210,8 +5210,8 @@ private fun PlayerDeckModePanel(
 private fun PlayerTabletSidePanel(
     track: TrackEntity?,
     playback: PlaybackUiState,
-    settings: UserSettingsEntity,
-    triLineBundle: TriLineLyricsBundle,
+    settings: OrngSettingsState,
+    triLineBundle: TriLineParsedBundle,
     healedTranslations: Map<Int, String>,
     activeLyricIdx: Int,
     showTranslation: Boolean,
@@ -5447,9 +5447,9 @@ private fun PlayerTabletSidePanel(
                                             else -> tokens.palette.ink
                                         }
                                     )
-                                    if (showPronunciation && item.line2Pronunciation.isNotBlank()) {
+                                    if (showPronunciation && item.line2Secondary.isNotBlank()) {
                                         Text(
-                                            text = item.line2Pronunciation,
+                                            text = item.line2Secondary,
                                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.SemiBold),
                                             color = if (isActive) Color(0xFF7CD4FF) else tokens.palette.inkMuted
                                         )
