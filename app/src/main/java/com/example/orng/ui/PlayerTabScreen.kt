@@ -1766,335 +1766,26 @@ fun PlayerTabScreen(
 
                 // 3. track title card
                 if (!isFullScreenPanel && !isDominantIpodMode && !isBorderlessVideoPip) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .offset(x = 3.dp, y = 3.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(tokens.palette.ink)
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(tokens.palette.surface)
-                                .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
-                                .combinedClickable(
-                                    onClick = {},
-                                    onLongClick = { showTrackMenuSheet = true }
-                                )
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val fullSongLyricsContext = remember(safeTrackId, triLineBundle.items.size, healedTranslations.size) {
-                                buildString(2048) {
-                                    triLineBundle.items.take(80).forEach { item ->
-                                        if (item.line1Original.isNotBlank()) {
-                                            append(item.line1Original)
-                                            append(' ')
-                                        }
-                                        val tr = item.line3Translation.ifBlank {
-                                            healedTranslations[item.index].orEmpty()
-                                        }
-                                        if (tr.isNotBlank()) {
-                                            append(tr)
-                                            append(' ')
-                                        }
-                                    }
-                                }
-                            }
-                            val activeLyricTranslation = remember(triLineBundle, activeLyricIdx, healedTranslations.size) {
-                                val item = triLineBundle.items.getOrNull(activeLyricIdx)
-                                item?.line3Translation?.ifBlank { healedTranslations[item.index].orEmpty() }.orEmpty()
-                            }
-                            val combinedActiveLyric = remember(activeLyricLine, activeLyricTranslation) {
-                                if (activeLyricTranslation.isNotBlank()) {
-                                    "$activeLyricLine $activeLyricTranslation"
-                                } else {
-                                    activeLyricLine
-                                }
-                            }
-                            // Smooth rolling audio envelope (ignores twitchy per-beat spikes)
-                            var smoothEnergy by remember(safeTrackId) { mutableStateOf(telemetry.overallEnergy) }
-                            var smoothVocalMid by remember(safeTrackId) { mutableStateOf(telemetry.midEnergy) }
-                            LaunchedEffect(telemetry.overallEnergy, telemetry.midEnergy, playback.isPlaying) {
-                                if (!playback.isPlaying) {
-                                    smoothEnergy *= 0.85f
-                                    smoothVocalMid *= 0.85f
-                                } else {
-                                    smoothEnergy = (smoothEnergy * 0.84f) + (telemetry.overallEnergy * 0.16f)
-                                    smoothVocalMid = (smoothVocalMid * 0.82f) + (telemetry.midEnergy * 0.18f)
-                                }
-                            }
-                            val macroEnergyTier = when {
-                                smoothEnergy < 0.34f -> 0
-                                smoothEnergy < 0.60f -> 1
-                                else -> 2
-                            }
-                            val candidateMood = remember(
-                                safeTrackId,
-                                playback.isPlaying,
-                                combinedActiveLyric,
-                                fullSongLyricsContext,
-                                settings.karaokeStrength,
-                                settings.reverbWet,
-                                settings.playbackSpeed,
-                                isRadioStream,
-                                macroEnergyTier
-                            ) {
-                                BounzyMusicReactor.resolveMoodForTrack(
-                                    track = track,
-                                    isPlaying = playback.isPlaying,
-                                    telemetry = telemetry,
-                                    activeLyricLine = combinedActiveLyric,
-                                    karaokeStrength = settings.karaokeStrength,
-                                    reverbWet = settings.reverbWet,
-                                    playbackSpeed = settings.playbackSpeed,
-                                    isRadioStream = isRadioStream,
-                                    fullLyricsContext = fullSongLyricsContext,
-                                    sustainedEnergy = smoothEnergy,
-                                    vocalPresence = smoothVocalMid
-                                )
-                            }
-                            // Hysteresis mood hold: keeps each expression clear & stable (zero flickering)
-                            var stableMood by remember(safeTrackId) { mutableStateOf(candidateMood) }
-                            var lastMoodSwitchMs by remember(safeTrackId) { mutableStateOf(0L) }
-                            var lastMoodLyric by remember(safeTrackId) { mutableStateOf(combinedActiveLyric) }
-                            LaunchedEffect(
-                                safeTrackId,
-                                playback.isPlaying,
-                                candidateMood,
-                                settings.karaokeStrength,
-                                settings.reverbWet,
-                                settings.playbackSpeed
-                            ) {
-                                val now = android.os.SystemClock.uptimeMillis()
-                                val isImmediateEvent = !playback.isPlaying || lastMoodSwitchMs == 0L ||
-                                    settings.karaokeStrength >= 0.30f ||
-                                    settings.playbackSpeed <= 0.88f ||
-                                    settings.playbackSpeed >= 1.18f
-                                val lyricChanged = combinedActiveLyric != lastMoodLyric && combinedActiveLyric.isNotBlank()
-                                val minHoldMs = if (lyricChanged) 2800L else 4800L
-                                if (candidateMood != stableMood) {
-                                    if (isImmediateEvent || (now - lastMoodSwitchMs) >= minHoldMs) {
-                                        stableMood = candidateMood
-                                        lastMoodSwitchMs = now
-                                        lastMoodLyric = combinedActiveLyric
-                                    } else {
-                                        val waitMs = (minHoldMs - (now - lastMoodSwitchMs)).coerceAtLeast(150L)
-                                        kotlinx.coroutines.delay(waitMs)
-                                        stableMood = candidateMood
-                                        lastMoodSwitchMs = android.os.SystemClock.uptimeMillis()
-                                        lastMoodLyric = combinedActiveLyric
-                                    }
-                                }
-                            }
-                            val reactiveMood = stableMood
-                            val motionProfile = remember(reactiveMood) {
-                                BounzyMusicReactor.motionProfileFor(reactiveMood)
-                            }
-                            val mascotCycle = androidx.compose.animation.core.rememberInfiniteTransition(
-                                label = "np_mascot_musical_cycle"
-                            )
-                            val breathWave by mascotCycle.animateFloat(
-                                initialValue = 0f,
-                                targetValue = (2.0 * kotlin.math.PI).toFloat(),
-                                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                                    animation = androidx.compose.animation.core.tween(
-                                        durationMillis = motionProfile.breathPeriodMs,
-                                        easing = androidx.compose.animation.core.LinearEasing
-                                    ),
-                                    repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-                                ),
-                                label = "np_mascot_breath"
-                            )
-                            val swayWave by mascotCycle.animateFloat(
-                                initialValue = 0f,
-                                targetValue = (2.0 * kotlin.math.PI).toFloat(),
-                                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                                    animation = androidx.compose.animation.core.tween(
-                                        durationMillis = motionProfile.swayPeriodMs,
-                                        easing = androidx.compose.animation.core.LinearEasing
-                                    ),
-                                    repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-                                ),
-                                label = "np_mascot_sway"
-                            )
-                            val breathSin = kotlin.math.sin(breathWave.toDouble()).toFloat()
-                            val swaySin = kotlin.math.sin(swayWave.toDouble()).toFloat()
-                            val energyLift = (smoothEnergy * motionProfile.energyWeight).coerceIn(0f, 0.35f)
-                            val targetScaleY = if (playback.isPlaying) {
-                                (1.0f + breathSin * motionProfile.breathAmp + energyLift * 0.14f).coerceIn(0.95f, 1.09f)
-                            } else {
-                                0.97f
-                            }
-                            val targetScaleX = if (playback.isPlaying) {
-                                (1.0f - breathSin * (motionProfile.breathAmp * 0.55f) + energyLift * 0.06f).coerceIn(0.96f, 1.06f)
-                            } else {
-                                0.98f
-                            }
-                            val targetHopPx = if (playback.isPlaying && motionProfile.maxLiftPx > 0.1f) {
-                                -((breathSin * 0.5f + 0.5f) * motionProfile.maxLiftPx * (0.45f + smoothEnergy * 0.55f))
-                                    .coerceIn(0f, motionProfile.maxLiftPx)
-                            } else {
-                                0f
-                            }
-                            val targetTilt = if (playback.isPlaying) {
-                                (swaySin * motionProfile.swayDeg).coerceIn(-6.5f, 6.5f)
-                            } else {
-                                0f
-                            }
-                            val liveScaleY by animateFloatAsState(
-                                targetValue = targetScaleY,
-                                animationSpec = spring(
-                                    dampingRatio = motionProfile.springDamping,
-                                    stiffness = motionProfile.springStiffness
-                                ),
-                                label = "np_mascot_scale_y"
-                            )
-                            val liveScaleX by animateFloatAsState(
-                                targetValue = targetScaleX,
-                                animationSpec = spring(
-                                    dampingRatio = motionProfile.springDamping,
-                                    stiffness = motionProfile.springStiffness
-                                ),
-                                label = "np_mascot_scale_x"
-                            )
-                            val liveHopPx by animateFloatAsState(
-                                targetValue = targetHopPx,
-                                animationSpec = spring(
-                                    dampingRatio = motionProfile.springDamping,
-                                    stiffness = motionProfile.springStiffness
-                                ),
-                                label = "np_mascot_lift"
-                            )
-                            val liveTilt by animateFloatAsState(
-                                targetValue = targetTilt,
-                                animationSpec = spring(
-                                    dampingRatio = motionProfile.springDamping,
-                                    stiffness = motionProfile.springStiffness
-                                ),
-                                label = "np_mascot_sway_tilt"
-                            )
-                            var mascotTapKick by remember { mutableStateOf(0) }
-                            val tapPopScale by animateFloatAsState(
-                                targetValue = if (mascotTapKick % 2 == 1) 1.22f else 1f,
-                                animationSpec = spring(dampingRatio = 0.30f, stiffness = 520f),
-                                label = "np_mascot_tap_pop"
-                            )
-                            LaunchedEffect(mascotTapKick) {
-                                if (mascotTapKick % 2 == 1) {
-                                    delay(220L)
-                                    mascotTapKick++
-                                }
-                            }
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(50.dp)
-                                    .bouncyClick { mascotTapKick++ }
-                            ) {
-                                BounzeMascotCanvas(
-                                    mood = reactiveMood,
-                                    accentColor = tokens.palette.accent,
-                                    secondaryColor = Color(0xFFFF9DE2),
-                                    stableBodyColor = true,
-                                    beatPulse = if (playback.isPlaying) telemetry.beatPulse else 0f,
-                                    vocalLevel = if (playback.isPlaying) telemetry.centerVocalEnergy.coerceAtLeast(telemetry.midEnergy * 0.6f) else 0f,
-                                    energy = if (playback.isPlaying) smoothEnergy else 0.25f,
-                                    choreoSeed = BounzyMusicReactor.trackChoreoSeed(track),
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .graphicsLayer {
-                                            scaleX = (liveScaleX * tapPopScale).coerceIn(0.90f, 1.32f)
-                                            scaleY = (liveScaleY * tapPopScale).coerceIn(0.92f, 1.36f)
-                                            translationY = liveHopPx
-                                            rotationZ = liveTilt
-                                        }
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = track?.title ?: "No Track Loaded",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = tokens.displayFont,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 18.sp
-                                    ),
-                                    color = stageInk,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .basicMarquee(
-                                            iterations = Int.MAX_VALUE,
-                                            initialDelayMillis = 1200,
-                                            repeatDelayMillis = 1500,
-                                            spacing = MarqueeSpacing(28.dp),
-                                            velocity = 36.dp
-                                        )
-                                )
-                                Text(
-                                    text = track?.artist ?: "Long-press for track options",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = stageMuted,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .basicMarquee(
-                                            iterations = Int.MAX_VALUE,
-                                            initialDelayMillis = 1600,
-                                            repeatDelayMillis = 1800,
-                                            spacing = MarqueeSpacing(28.dp),
-                                            velocity = 32.dp
-                                        )
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(tokens.palette.surface2)
-                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
-                                    .bouncyClick {
-                                        if (track != null) {
-                                            onStartTrackRadio(track)
-                                            onTriggerSlapStamp("RADIO MIX!", Color(0xFF00E5FF))
-                                        } else onShowToast("Play a track to start smart radio")
-                                    }
-                                    .testTag("np_radio_btn"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Rounded.Radio, contentDescription = "Start track radio", tint = stageInk, modifier = Modifier.size(19.dp))
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (track?.isFavorite == true) Color(0xFFFF9DE2) else tokens.palette.surface2)
-                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
-                                    .bouncyClick {
-                                        if (track != null) {
-                                            sparkleBurstKey++
-                                            onToggleFavorite(track)
-                                            onTriggerSlapStamp(if (track.isFavorite) "UNLIKED" else "LIKED!", Color(0xFFFF9DE2))
-                                        }
-                                    }
-                                    .testTag("np_thumb_up"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    if (track?.isFavorite == true) Icons.Rounded.Check else Icons.Rounded.Add,
-                                    contentDescription = "Favorite or add track",
-                                    tint = if (track?.isFavorite == true) Color(0xFF111111) else stageInk,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
+                    PlayerTrackTitleCard(
+                        track = track,
+                        playback = playback,
+                        settings = settings,
+                        telemetry = telemetry,
+                        safeTrackId = safeTrackId,
+                        triLineBundle = triLineBundle,
+                        healedTranslations = healedTranslations,
+                        activeLyricIdx = activeLyricIdx,
+                        activeLyricLine = activeLyricLine,
+                        isRadioStream = isRadioStream,
+                        stageInk = stageInk,
+                        stageMuted = stageMuted,
+                        onLongClickCard = { showTrackMenuSheet = true },
+                        onStartTrackRadio = onStartTrackRadio,
+                        onToggleFavorite = onToggleFavorite,
+                        onTriggerSparkle = { sparkleBurstKey++ },
+                        onTriggerSlapStamp = onTriggerSlapStamp,
+                        onShowToast = onShowToast
+                    )
                 }
 
                 // 3B. hi-res spec marquee
@@ -2365,145 +2056,16 @@ fun PlayerTabScreen(
             }
         }
 
-        AnimatedVisibility(
+        PlayerQueueManageOverlay(
             visible = showQueueManageOverlay,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut()
-        ) {
-            BackHandler(enabled = true) { showQueueManageOverlay = false }
-            var newPlName by remember { mutableStateOf("") }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(tokens.palette.bg)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    )
-                    .imePadding(),
-                contentAlignment = Alignment.TopCenter
-            ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 980.dp)
-                    .fillMaxSize()
-            ) {
-                BrutalModalTopHeader(
-                    title = "MANAGE UP NEXT",
-                    subtitle = "${playback.queue.size} TRACKS · REORDER OR SAVE MIX",
-                    headerBg = Color(0xFFFFD84D),
-                    onClose = { showQueueManageOverlay = false }
-                )
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().weight(1f).brutalElasticOverscroll(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = navBottomInset + 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = newPlName,
-                                onValueChange = { newPlName = it },
-                                placeholder = { Text("Save queue as playlist...") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            BrutalMechanicalButton(
-                                onClick = {
-                                    onSaveQueueAsPlaylist(newPlName.ifBlank { "BOUNZE! Mix" })
-                                    newPlName = ""
-                                    onTriggerSlapStamp("MIX SAVED!", Color(0xFFCCFF00))
-                                },
-                                containerColor = Color(0xFFCCFF00),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-                            ) {
-                                Text(
-                                    "SAVE",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                    color = Color(0xFF111111)
-                                )
-                            }
-                        }
-                    }
-
-                    itemsIndexed(playback.queue, key = { idx, t -> "mng_${t.id}_$idx" }) { idx, item ->
-                        val isCur = idx == playback.queueIndex
-                        Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .offset(x = 3.dp, y = 3.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(tokens.palette.ink)
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (isCur) Color(0xFFCCFF00) else tokens.palette.surface)
-                                    .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
-                                    .clickable { onSelectTrack(item) }
-                                    .padding(horizontal = 10.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = String.format(Locale.US, "%02d", idx + 1),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                    color = if (isCur) Color(0xFF111111) else tokens.palette.inkMuted
-                                )
-                                GenerativeAlbumCover(track = item, size = 40.dp, cornerRadius = 8.dp)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
-                                        color = if (isCur) Color(0xFF111111) else tokens.palette.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = item.artist,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isCur) Color(0xFF282433) else tokens.palette.inkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (idx > 0) Color(0xFF7CD4FF) else tokens.palette.surface2)
-                                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                                        .bouncyClick { if (idx > 0) onMoveQueueItem(idx, idx - 1) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (idx < playback.queue.lastIndex) Color(0xFFFF9DE2) else tokens.palette.surface2)
-                                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                                        .bouncyClick { if (idx < playback.queue.lastIndex) onMoveQueueItem(idx, idx + 1) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            }
-        }
+            playback = playback,
+            navBottomInset = navBottomInset,
+            onDismiss = { showQueueManageOverlay = false },
+            onSaveQueueAsPlaylist = onSaveQueueAsPlaylist,
+            onTriggerSlapStamp = onTriggerSlapStamp,
+            onSelectTrack = onSelectTrack,
+            onMoveQueueItem = onMoveQueueItem
+        )
 
         CuteSparkleOverlay(burstKey = sparkleBurstKey)
 
@@ -2639,83 +2201,27 @@ fun PlayerTabScreen(
     }
 
     if (showVisTunerSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showVisTunerSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            sheetMaxWidth = 680.dp,
-            containerColor = tokens.palette.bg,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            dragHandle = null,
-            contentWindowInsets = { WindowInsets(0) }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                    .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                    .navigationBarsPadding()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFFC7B8FF))
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "VISUALIZER TUNER",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                            color = Color(0xFF111111)
-                        )
-                        Text(
-                            "REALTIME GEOMETRY, PALETTE & MOTION",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
-                            color = Color(0xFF282433)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF111111))
-                            .bouncyClick { showVisTunerSheet = false },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(18.dp))
-                    }
-                }
-                Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(tokens.palette.borderColor))
-                VisualizerTunerSheetContent(
-                    config = visConfig,
-                    telemetry = telemetry,
-                    track = track,
-                    isPlaying = playback.isPlaying,
-                    reducedMotion = settings.reducedMotion,
-                    activeLyricLine = activeLyricLine,
-                    favorites = visFavorites,
-                    unlockedGeometryIds = unlockedGeometryIds,
-                    visualizerMode = settings.visualizerMode,
-                    onSetVisualizerMode = onSetVisualizerMode,
-                    onUpdateConfig = onUpdateVisualizer,
-                    onUnlockGeometry = onUnlockGeometry,
-                    onSaveFavorite = onSaveVisualizerFavorite,
-                    onShowToast = onShowToast,
-                    appWideEnabled = settings.appWideVisualizerBg,
-                    appWideOpacity = settings.appWideVisualizerOpacity,
-                    visFpsCap = settings.visFpsCap,
-                    visFadeControlsSec = settings.visFadeControlsSec,
-                    visKeepScreenOn = settings.visKeepScreenOn,
-                    onSetAppWideEnabled = onSetAppWideVisualizer,
-                    onSetAppWideOpacity = onSetAppWideVisualizerOpacity,
-                    onTogglePlay = onTogglePlay,
-                    onSkipPrev = onPrev,
-                    onSkipNext = onNext
-                )
-                Spacer(Modifier.height(12.dp))
-            }
-        }
+        PlayerVisualizerTunerSheet(
+            visConfig = visConfig,
+            telemetry = telemetry,
+            track = track,
+            isPlaying = playback.isPlaying,
+            settings = settings,
+            activeLyricLine = activeLyricLine,
+            visFavorites = visFavorites,
+            unlockedGeometryIds = unlockedGeometryIds,
+            onSetVisualizerMode = onSetVisualizerMode,
+            onUpdateVisualizer = onUpdateVisualizer,
+            onUnlockGeometry = onUnlockGeometry,
+            onSaveVisualizerFavorite = onSaveVisualizerFavorite,
+            onShowToast = onShowToast,
+            onSetAppWideVisualizer = onSetAppWideVisualizer,
+            onSetAppWideVisualizerOpacity = onSetAppWideVisualizerOpacity,
+            onTogglePlay = onTogglePlay,
+            onPrev = onPrev,
+            onNext = onNext,
+            onDismiss = { showVisTunerSheet = false }
+        )
     }
 
     if (showAddPlaylistDialog && track != null) {
@@ -2740,6 +2246,614 @@ fun PlayerTabScreen(
                 onDeleteTrack(track)
             }
         )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PlayerTrackTitleCard(
+    track: TrackEntity?,
+    playback: PlaybackUiState,
+    settings: OrngSettingsState,
+    telemetry: AudioTelemetry,
+    safeTrackId: String,
+    triLineBundle: TriLineParsedBundle,
+    healedTranslations: Map<Int, String>,
+    activeLyricIdx: Int,
+    activeLyricLine: String,
+    isRadioStream: Boolean,
+    stageInk: Color,
+    stageMuted: Color,
+    onLongClickCard: () -> Unit,
+    onStartTrackRadio: (TrackEntity) -> Unit,
+    onToggleFavorite: (TrackEntity) -> Unit,
+    onTriggerSparkle: () -> Unit,
+    onTriggerSlapStamp: (String, Color) -> Unit,
+    onShowToast: (String) -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 3.dp, y = 3.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(tokens.palette.ink)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(tokens.palette.surface)
+                .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = onLongClickCard
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val fullSongLyricsContext = remember(safeTrackId, triLineBundle.items.size, healedTranslations.size) {
+                buildString(2048) {
+                    triLineBundle.items.take(80).forEach { item ->
+                        if (item.line1Original.isNotBlank()) {
+                            append(item.line1Original)
+                            append(' ')
+                        }
+                        val tr = item.line3Translation.ifBlank {
+                            healedTranslations[item.index].orEmpty()
+                        }
+                        if (tr.isNotBlank()) {
+                            append(tr)
+                            append(' ')
+                        }
+                    }
+                }
+            }
+            val activeLyricTranslation = remember(triLineBundle, activeLyricIdx, healedTranslations.size) {
+                val item = triLineBundle.items.getOrNull(activeLyricIdx)
+                item?.line3Translation?.ifBlank { healedTranslations[item.index].orEmpty() }.orEmpty()
+            }
+            val combinedActiveLyric = remember(activeLyricLine, activeLyricTranslation) {
+                if (activeLyricTranslation.isNotBlank()) {
+                    "$activeLyricLine $activeLyricTranslation"
+                } else {
+                    activeLyricLine
+                }
+            }
+            var smoothEnergy by remember(safeTrackId) { mutableStateOf(telemetry.overallEnergy) }
+            var smoothVocalMid by remember(safeTrackId) { mutableStateOf(telemetry.midEnergy) }
+            LaunchedEffect(telemetry.overallEnergy, telemetry.midEnergy, playback.isPlaying) {
+                if (!playback.isPlaying) {
+                    smoothEnergy *= 0.85f
+                    smoothVocalMid *= 0.85f
+                } else {
+                    smoothEnergy = (smoothEnergy * 0.84f) + (telemetry.overallEnergy * 0.16f)
+                    smoothVocalMid = (smoothVocalMid * 0.82f) + (telemetry.midEnergy * 0.18f)
+                }
+            }
+            val macroEnergyTier = when {
+                smoothEnergy < 0.34f -> 0
+                smoothEnergy < 0.60f -> 1
+                else -> 2
+            }
+            val candidateMood = remember(
+                safeTrackId,
+                playback.isPlaying,
+                combinedActiveLyric,
+                fullSongLyricsContext,
+                settings.karaokeStrength,
+                settings.reverbWet,
+                settings.playbackSpeed,
+                isRadioStream,
+                macroEnergyTier
+            ) {
+                BounzyMusicReactor.resolveMoodForTrack(
+                    track = track,
+                    isPlaying = playback.isPlaying,
+                    telemetry = telemetry,
+                    activeLyricLine = combinedActiveLyric,
+                    karaokeStrength = settings.karaokeStrength,
+                    reverbWet = settings.reverbWet,
+                    playbackSpeed = settings.playbackSpeed,
+                    isRadioStream = isRadioStream,
+                    fullLyricsContext = fullSongLyricsContext,
+                    sustainedEnergy = smoothEnergy,
+                    vocalPresence = smoothVocalMid
+                )
+            }
+            var stableMood by remember(safeTrackId) { mutableStateOf(candidateMood) }
+            var lastMoodSwitchMs by remember(safeTrackId) { mutableStateOf(0L) }
+            var lastMoodLyric by remember(safeTrackId) { mutableStateOf(combinedActiveLyric) }
+            LaunchedEffect(
+                safeTrackId,
+                playback.isPlaying,
+                candidateMood,
+                settings.karaokeStrength,
+                settings.reverbWet,
+                settings.playbackSpeed
+            ) {
+                val now = android.os.SystemClock.uptimeMillis()
+                val isImmediateEvent = !playback.isPlaying || lastMoodSwitchMs == 0L ||
+                    settings.karaokeStrength >= 0.30f ||
+                    settings.playbackSpeed <= 0.88f ||
+                    settings.playbackSpeed >= 1.18f
+                val lyricChanged = combinedActiveLyric != lastMoodLyric && combinedActiveLyric.isNotBlank()
+                val minHoldMs = if (lyricChanged) 2800L else 4800L
+                if (candidateMood != stableMood) {
+                    if (isImmediateEvent || (now - lastMoodSwitchMs) >= minHoldMs) {
+                        stableMood = candidateMood
+                        lastMoodSwitchMs = now
+                        lastMoodLyric = combinedActiveLyric
+                    } else {
+                        val waitMs = (minHoldMs - (now - lastMoodSwitchMs)).coerceAtLeast(150L)
+                        kotlinx.coroutines.delay(waitMs)
+                        stableMood = candidateMood
+                        lastMoodSwitchMs = android.os.SystemClock.uptimeMillis()
+                        lastMoodLyric = combinedActiveLyric
+                    }
+                }
+            }
+            val reactiveMood = stableMood
+            val motionProfile = remember(reactiveMood) {
+                BounzyMusicReactor.motionProfileFor(reactiveMood)
+            }
+            val mascotCycle = androidx.compose.animation.core.rememberInfiniteTransition(
+                label = "np_mascot_musical_cycle"
+            )
+            val breathWave by mascotCycle.animateFloat(
+                initialValue = 0f,
+                targetValue = (2.0 * kotlin.math.PI).toFloat(),
+                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                    animation = androidx.compose.animation.core.tween(
+                        durationMillis = motionProfile.breathPeriodMs,
+                        easing = androidx.compose.animation.core.LinearEasing
+                    ),
+                    repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+                ),
+                label = "np_mascot_breath"
+            )
+            val swayWave by mascotCycle.animateFloat(
+                initialValue = 0f,
+                targetValue = (2.0 * kotlin.math.PI).toFloat(),
+                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                    animation = androidx.compose.animation.core.tween(
+                        durationMillis = motionProfile.swayPeriodMs,
+                        easing = androidx.compose.animation.core.LinearEasing
+                    ),
+                    repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+                ),
+                label = "np_mascot_sway"
+            )
+            val breathSin = kotlin.math.sin(breathWave.toDouble()).toFloat()
+            val swaySin = kotlin.math.sin(swayWave.toDouble()).toFloat()
+            val energyLift = (smoothEnergy * motionProfile.energyWeight).coerceIn(0f, 0.35f)
+            val targetScaleY = if (playback.isPlaying) {
+                (1.0f + breathSin * motionProfile.breathAmp + energyLift * 0.14f).coerceIn(0.95f, 1.09f)
+            } else {
+                0.97f
+            }
+            val targetScaleX = if (playback.isPlaying) {
+                (1.0f - breathSin * (motionProfile.breathAmp * 0.55f) + energyLift * 0.06f).coerceIn(0.96f, 1.06f)
+            } else {
+                0.98f
+            }
+            val targetHopPx = if (playback.isPlaying && motionProfile.maxLiftPx > 0.1f) {
+                -((breathSin * 0.5f + 0.5f) * motionProfile.maxLiftPx * (0.45f + smoothEnergy * 0.55f))
+                    .coerceIn(0f, motionProfile.maxLiftPx)
+            } else {
+                0f
+            }
+            val targetTilt = if (playback.isPlaying) {
+                (swaySin * motionProfile.swayDeg).coerceIn(-6.5f, 6.5f)
+            } else {
+                0f
+            }
+            val liveScaleY by animateFloatAsState(
+                targetValue = targetScaleY,
+                animationSpec = spring(
+                    dampingRatio = motionProfile.springDamping,
+                    stiffness = motionProfile.springStiffness
+                ),
+                label = "np_mascot_scale_y"
+            )
+            val liveScaleX by animateFloatAsState(
+                targetValue = targetScaleX,
+                animationSpec = spring(
+                    dampingRatio = motionProfile.springDamping,
+                    stiffness = motionProfile.springStiffness
+                ),
+                label = "np_mascot_scale_x"
+            )
+            val liveHopPx by animateFloatAsState(
+                targetValue = targetHopPx,
+                animationSpec = spring(
+                    dampingRatio = motionProfile.springDamping,
+                    stiffness = motionProfile.springStiffness
+                ),
+                label = "np_mascot_lift"
+            )
+            val liveTilt by animateFloatAsState(
+                targetValue = targetTilt,
+                animationSpec = spring(
+                    dampingRatio = motionProfile.springDamping,
+                    stiffness = motionProfile.springStiffness
+                ),
+                label = "np_mascot_sway_tilt"
+            )
+            var mascotTapKick by remember { mutableStateOf(0) }
+            val tapPopScale by animateFloatAsState(
+                targetValue = if (mascotTapKick % 2 == 1) 1.22f else 1f,
+                animationSpec = spring(dampingRatio = 0.30f, stiffness = 520f),
+                label = "np_mascot_tap_pop"
+            )
+            LaunchedEffect(mascotTapKick) {
+                if (mascotTapKick % 2 == 1) {
+                    delay(220L)
+                    mascotTapKick++
+                }
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(50.dp)
+                    .bouncyClick { mascotTapKick++ }
+            ) {
+                BounzeMascotCanvas(
+                    mood = reactiveMood,
+                    accentColor = tokens.palette.accent,
+                    secondaryColor = Color(0xFFFF9DE2),
+                    stableBodyColor = true,
+                    beatPulse = if (playback.isPlaying) telemetry.beatPulse else 0f,
+                    vocalLevel = if (playback.isPlaying) telemetry.centerVocalEnergy.coerceAtLeast(telemetry.midEnergy * 0.6f) else 0f,
+                    energy = if (playback.isPlaying) smoothEnergy else 0.25f,
+                    choreoSeed = BounzyMusicReactor.trackChoreoSeed(track),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .graphicsLayer {
+                            scaleX = (liveScaleX * tapPopScale).coerceIn(0.90f, 1.32f)
+                            scaleY = (liveScaleY * tapPopScale).coerceIn(0.92f, 1.36f)
+                            translationY = liveHopPx
+                            rotationZ = liveTilt
+                        }
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track?.title ?: "No Track Loaded",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 18.sp
+                    ),
+                    color = stageInk,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 1200,
+                            repeatDelayMillis = 1500,
+                            spacing = MarqueeSpacing(28.dp),
+                            velocity = 36.dp
+                        )
+                )
+                Text(
+                    text = track?.artist ?: "Long-press for track options",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = stageMuted,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 1600,
+                            repeatDelayMillis = 1800,
+                            spacing = MarqueeSpacing(28.dp),
+                            velocity = 32.dp
+                        )
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tokens.palette.surface2)
+                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                    .bouncyClick {
+                        if (track != null) {
+                            onStartTrackRadio(track)
+                            onTriggerSlapStamp("RADIO MIX!", Color(0xFF00E5FF))
+                        } else onShowToast("Play a track to start smart radio")
+                    }
+                    .testTag("np_radio_btn"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Radio, contentDescription = "Start track radio", tint = stageInk, modifier = Modifier.size(19.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (track?.isFavorite == true) Color(0xFFFF9DE2) else tokens.palette.surface2)
+                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                    .bouncyClick {
+                        if (track != null) {
+                            onTriggerSparkle()
+                            onToggleFavorite(track)
+                            onTriggerSlapStamp(if (track.isFavorite) "UNLIKED" else "LIKED!", Color(0xFFFF9DE2))
+                        }
+                    }
+                    .testTag("np_thumb_up"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (track?.isFavorite == true) Icons.Rounded.Check else Icons.Rounded.Add,
+                    contentDescription = "Favorite or add track",
+                    tint = if (track?.isFavorite == true) Color(0xFF111111) else stageInk,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerQueueManageOverlay(
+    visible: Boolean,
+    playback: PlaybackUiState,
+    navBottomInset: Dp,
+    onDismiss: () -> Unit,
+    onSaveQueueAsPlaylist: (String) -> Unit,
+    onTriggerSlapStamp: (String, Color) -> Unit,
+    onSelectTrack: (TrackEntity) -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically { it } + fadeIn(),
+        exit = slideOutVertically { it } + fadeOut()
+    ) {
+        BackHandler(enabled = true) { onDismiss() }
+        var newPlName by remember { mutableStateOf("") }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(tokens.palette.bg)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .imePadding(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 980.dp)
+                    .fillMaxSize()
+            ) {
+                BrutalModalTopHeader(
+                    title = "MANAGE UP NEXT",
+                    subtitle = "${playback.queue.size} TRACKS · REORDER OR SAVE MIX",
+                    headerBg = Color(0xFFFFD84D),
+                    onClose = onDismiss
+                )
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f).brutalElasticOverscroll(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = navBottomInset + 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = newPlName,
+                                onValueChange = { newPlName = it },
+                                placeholder = { Text("Save queue as playlist...") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            BrutalMechanicalButton(
+                                onClick = {
+                                    onSaveQueueAsPlaylist(newPlName.ifBlank { "BOUNZE! Mix" })
+                                    newPlName = ""
+                                    onTriggerSlapStamp("MIX SAVED!", Color(0xFFCCFF00))
+                                },
+                                containerColor = Color(0xFFCCFF00),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                            ) {
+                                Text(
+                                    "SAVE",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = Color(0xFF111111)
+                                )
+                            }
+                        }
+                    }
+
+                    itemsIndexed(playback.queue, key = { idx, t -> "mng_${t.id}_$idx" }) { idx, item ->
+                        val isCur = idx == playback.queueIndex
+                        Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .offset(x = 3.dp, y = 3.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tokens.palette.ink)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (isCur) Color(0xFFCCFF00) else tokens.palette.surface)
+                                    .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
+                                    .clickable { onSelectTrack(item) }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, "%02d", idx + 1),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = if (isCur) Color(0xFF111111) else tokens.palette.inkMuted
+                                )
+                                GenerativeAlbumCover(track = item, size = 40.dp, cornerRadius = 8.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
+                                        color = if (isCur) Color(0xFF111111) else tokens.palette.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = item.artist,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isCur) Color(0xFF282433) else tokens.palette.inkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (idx > 0) Color(0xFF7CD4FF) else tokens.palette.surface2)
+                                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                        .bouncyClick { if (idx > 0) onMoveQueueItem(idx, idx - 1) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (idx < playback.queue.lastIndex) Color(0xFFFF9DE2) else tokens.palette.surface2)
+                                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                        .bouncyClick { if (idx < playback.queue.lastIndex) onMoveQueueItem(idx, idx + 1) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerVisualizerTunerSheet(
+    visConfig: VisualizerConfig,
+    telemetry: AudioTelemetry,
+    track: TrackEntity?,
+    isPlaying: Boolean,
+    settings: OrngSettingsState,
+    activeLyricLine: String,
+    visFavorites: List<VisualizerPresetEntity>,
+    unlockedGeometryIds: Set<String>,
+    onSetVisualizerMode: (String) -> Unit,
+    onUpdateVisualizer: ((VisualizerConfig) -> VisualizerConfig) -> Unit,
+    onUnlockGeometry: (String, Int, String) -> Unit,
+    onSaveVisualizerFavorite: (String) -> Unit,
+    onShowToast: (String) -> Unit,
+    onSetAppWideVisualizer: (Boolean) -> Unit,
+    onSetAppWideVisualizerOpacity: (Float) -> Unit,
+    onTogglePlay: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = LocalOrngTokens.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetMaxWidth = 680.dp,
+        containerColor = tokens.palette.bg,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0) }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFFC7B8FF))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "VISUALIZER TUNER",
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                        color = Color(0xFF111111)
+                    )
+                    Text(
+                        "REALTIME GEOMETRY, PALETTE & MOTION",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
+                        color = Color(0xFF282433)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF111111))
+                        .bouncyClick { onDismiss() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+            }
+            Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(tokens.palette.borderColor))
+            VisualizerTunerSheetContent(
+                config = visConfig,
+                telemetry = telemetry,
+                track = track,
+                isPlaying = isPlaying,
+                reducedMotion = settings.reducedMotion,
+                activeLyricLine = activeLyricLine,
+                favorites = visFavorites,
+                unlockedGeometryIds = unlockedGeometryIds,
+                visualizerMode = settings.visualizerMode,
+                onSetVisualizerMode = onSetVisualizerMode,
+                onUpdateConfig = onUpdateVisualizer,
+                onUnlockGeometry = onUnlockGeometry,
+                onSaveFavorite = onSaveVisualizerFavorite,
+                onShowToast = onShowToast,
+                appWideEnabled = settings.appWideVisualizerBg,
+                appWideOpacity = settings.appWideVisualizerOpacity,
+                visFpsCap = settings.visFpsCap,
+                visFadeControlsSec = settings.visFadeControlsSec,
+                visKeepScreenOn = settings.visKeepScreenOn,
+                onSetAppWideEnabled = onSetAppWideVisualizer,
+                onSetAppWideOpacity = onSetAppWideVisualizerOpacity,
+                onTogglePlay = onTogglePlay,
+                onSkipPrev = onPrev,
+                onSkipNext = onNext
+            )
+            Spacer(Modifier.height(12.dp))
+        }
     }
 }
 
