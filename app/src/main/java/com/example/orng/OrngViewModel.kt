@@ -3371,8 +3371,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                             title = nowPlaying.title.ifBlank { "BOUNZE! Party Track" },
                             artist = nowPlaying.artist.ifBlank { "Party Host" },
                             album = nowPlaying.album,
-                            durationText = "",
-                            durationMs = nowPlaying.durationMs,
+                            durationSec = (nowPlaying.durationMs / 1000L).coerceAtLeast(0L),
                             thumbnailUrl = nowPlaying.artUri,
                             isVideo = false
                         )

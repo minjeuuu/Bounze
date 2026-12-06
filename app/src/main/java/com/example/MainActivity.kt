@@ -340,8 +340,8 @@ class MainActivity : ComponentActivity() {
             if (uriLower.contains(".bounzepack") || mimeLower == "application/octet-stream") {
                 lifecycleScope.launch {
                     val imported = com.example.orng.system.LocalTrackLrcSharer.importBounzePackUri(this@MainActivity, uri)
-                    if (imported.isSuccess) {
-                        viewModel.importReceivedBounzePack(imported.getOrThrow(), playImmediately = true)
+                    if (imported != null) {
+                        viewModel.importReceivedBounzePack(imported, playImmediately = true)
                     } else {
                         runCatching { viewModel.importFiles(listOf(uri)) }
                     }
