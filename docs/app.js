@@ -1,8 +1,15 @@
-/* BOUNZE! Interactive Neo-Brutalist Showcase Script */
+/* BOUNZE! Ultra Neo-Brutalist Interactive Script */
 
 (() => {
   const REPO = 'minjeuuu/Bounze';
   const FALLBACK_URL = `https://github.com/${REPO}/releases/latest`;
+
+  const SITE_SKINS = [
+    { id: 'paper', label: 'PAPER', dot: '#CCFF00', dark: false },
+    { id: 'obsidian', label: 'DARK', dot: '#141620', dark: true },
+    { id: 'pop', label: 'POP', dot: '#FF9DE2', dark: false },
+    { id: 'cyber', label: 'MINT', dot: '#7CD4FF', dark: false }
+  ];
 
   const KINETIC_WORDS = [
     { text: 'BOUNZE!', bg: '#CCFF00' },
@@ -16,6 +23,8 @@
     {
       id: 'hype',
       label: 'HYPE POP',
+      title: 'Hype Groove',
+      sub: 'FLAC 24-BIT',
       code: 'POP',
       bpm: 124,
       mood: 'DANCING_GROOVE',
@@ -27,6 +36,8 @@
     {
       id: 'ballad',
       label: 'SAD BALLAD',
+      title: 'Midnight Echo',
+      sub: 'ALAC LOSSLESS',
       code: 'CRY',
       bpm: 72,
       mood: 'EMOTIONAL_TEARS',
@@ -38,6 +49,8 @@
     {
       id: 'rock',
       label: 'ROCK STAGE',
+      title: 'Amp Breaker',
+      sub: 'WAV 96KHZ',
       code: 'ROCK',
       bpm: 146,
       mood: 'DRUMMER_BEAT',
@@ -49,6 +62,8 @@
     {
       id: 'karaoke',
       label: 'KARAOKE',
+      title: 'Stage Instrumental',
+      sub: 'STFT -34dB',
       code: 'KTV',
       bpm: 112,
       mood: 'SINGING_KARAOKE',
@@ -60,6 +75,8 @@
     {
       id: 'club',
       label: 'DJ CLUB',
+      title: 'Wi-Fi Room Drop',
+      sub: 'PARTY SYNC',
       code: 'MIX',
       bpm: 132,
       mood: 'DJ_SCRATCH',
@@ -71,6 +88,8 @@
     {
       id: 'lofi',
       label: 'ZEN LO-FI',
+      title: 'Rain Desk Focus',
+      sub: 'AMBIENT MIX',
       code: 'ZEN',
       bpm: 82,
       mood: 'SLEEPY_ZZZ',
@@ -80,6 +99,41 @@
       lyric: 'Warm rain subtle tape hiss focus timer locked'
     }
   ];
+
+  const REPLAY_PERIODS = {
+    weekly: {
+      badge: 'WEEKLY REPLAY',
+      hours: '18.4 HRS',
+      plays: '142 PLAYS * 24-BIT LOSSLESS',
+      track: 'Starlight Overdrive',
+      artist: 'Midnight Collective',
+      bg: '#CCFF00'
+    },
+    monthly: {
+      badge: 'MONTHLY REPLAY',
+      hours: '74.2 HRS',
+      plays: '598 PLAYS * 14 KARAOKE SESSIONS',
+      track: 'Velvet Tape Memories',
+      artist: 'Neon Arcade',
+      bg: '#FF9DE2'
+    },
+    quarterly: {
+      badge: 'QUARTERLY REPLAY',
+      hours: '219.8 HRS',
+      plays: '1,820 PLAYS * 48 ARTISTS',
+      track: 'Electric Skyline',
+      artist: 'Chrome Pulse',
+      bg: '#7CD4FF'
+    },
+    yearly: {
+      badge: 'YEARLY REPLAY',
+      hours: '864.5 HRS',
+      plays: '7,412 PLAYS * TOP 1% AUDIOPHILE',
+      track: 'Midnight Encore (Live)',
+      artist: 'Studio Session',
+      bg: '#FFD84D'
+    }
+  };
 
   const PLAYGROUND_MOODS = [
     { id: 'DANCING_GROOVE', label: 'Dance', bg: '#CCFF00' },
@@ -125,7 +179,7 @@
     { id: 'note', name: 'Note', desc: 'Chunky double beamed note stamp' }
   ];
 
-  let isDark = false;
+  let activeSkinIdx = 0;
   let isSpinning = true;
   let isAudioOn = false;
   let audioCtx = null;
@@ -142,7 +196,9 @@
   const root = document.documentElement;
   const scrollMeterFill = document.getElementById('scrollMeterFill');
   const sparkLayer = document.getElementById('sparkLayer');
-  const themeToggleBtn = document.getElementById('themeToggleBtn');
+  const themeCycleBtn = document.getElementById('themeCycleBtn');
+  const themeSwatchDot = document.getElementById('themeSwatchDot');
+  const themeCycleName = document.getElementById('themeCycleName');
   const kineticFlipWord = document.getElementById('kineticFlipWord');
   const heroBounzy = document.getElementById('heroBounzy');
   const playgroundBounzy = document.getElementById('playgroundBounzy');
@@ -161,6 +217,12 @@
   const deckEqBars = document.getElementById('deckEqBars');
   const vibePads = document.getElementById('vibePads');
 
+  const widgetDisc = document.getElementById('widgetDisc');
+  const widgetTrackTitle = document.getElementById('widgetTrackTitle');
+  const widgetTrackSub = document.getElementById('widgetTrackSub');
+  const widgetEqBars = document.getElementById('widgetEqBars');
+  const widgetLyricPill = document.getElementById('widgetLyricPill');
+
   const karaokeFader = document.getElementById('karaokeFader');
   const karaokePct = document.getElementById('karaokePct');
   const nullDbValue = document.getElementById('nullDbValue');
@@ -176,6 +238,14 @@
   const throwBurstBtn = document.getElementById('throwBurstBtn');
   const newCodeBtn = document.getElementById('newCodeBtn');
 
+  const replayCard = document.getElementById('replayCard');
+  const replayPeriodBadge = document.getElementById('replayPeriodBadge');
+  const replayHours = document.getElementById('replayHours');
+  const replayPlays = document.getElementById('replayPlays');
+  const replayTopTrack = document.getElementById('replayTopTrack');
+  const replayTopArtist = document.getElementById('replayTopArtist');
+  const replayPills = document.getElementById('replayPills');
+
   const playgroundStage = document.getElementById('playgroundStage');
   const playgroundMoodCode = document.getElementById('playgroundMoodCode');
   const playgroundQuip = document.getElementById('playgroundQuip');
@@ -190,13 +260,13 @@
   const siteFavicon = document.getElementById('siteFavicon');
 
   function burstSparks(x, y) {
-    if (!sparkLayer) return;
+    if (!sparkLayer || !x || !y) return;
     const colors = ['#CCFF00', '#FF9DE2', '#7CD4FF', '#FFD84D'];
     for (let i = 0; i < 8; i++) {
       const dot = document.createElement('span');
       dot.className = 'spark-dot';
       const ang = (Math.PI * 2 * i) / 8 + (Math.random() * 0.35);
-      const dist = 28 + Math.random() * 34;
+      const dist = 26 + Math.random() * 34;
       dot.style.left = `${x}px`;
       dot.style.top = `${y}px`;
       dot.style.background = colors[i % colors.length];
@@ -208,29 +278,44 @@
     }
   }
 
-  function applyTheme(darkMode) {
-    isDark = !!darkMode;
-    root.setAttribute('data-theme', isDark ? 'dark' : 'light');
+  function applySkin(skinId) {
+    const idx = SITE_SKINS.findIndex((s) => s.id === skinId);
+    activeSkinIdx = idx >= 0 ? idx : 0;
+    const spec = SITE_SKINS[activeSkinIdx];
+    root.setAttribute('data-skin', spec.id);
+    if (themeSwatchDot) themeSwatchDot.style.background = spec.dot;
+    if (themeCycleName) themeCycleName.textContent = spec.label;
+    document.querySelectorAll('.pal-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.skin === spec.id);
+    });
     try {
-      localStorage.setItem('bounze_site_theme', isDark ? 'dark' : 'light');
+      localStorage.setItem('bounze_site_skin', spec.id);
     } catch (_) {}
     if (window.BounzyEngine && creatorBounzy) {
-      window.BounzyEngine.update(creatorBounzy, { dark: isDark });
+      window.BounzyEngine.update(creatorBounzy, { dark: spec.dark });
     }
   }
 
-  function initTheme() {
-    let saved = null;
+  function initThemeSkins() {
+    let saved = 'paper';
     try {
-      saved = localStorage.getItem('bounze_site_theme');
+      saved = localStorage.getItem('bounze_site_skin') || 'paper';
     } catch (_) {}
-    applyTheme(saved === 'dark');
-    if (themeToggleBtn) {
-      themeToggleBtn.addEventListener('click', (e) => {
-        applyTheme(!isDark);
+    applySkin(saved);
+
+    if (themeCycleBtn) {
+      themeCycleBtn.addEventListener('click', (e) => {
+        const next = SITE_SKINS[(activeSkinIdx + 1) % SITE_SKINS.length];
+        applySkin(next.id);
         burstSparks(e.clientX, e.clientY);
       });
     }
+    document.querySelectorAll('.pal-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        applySkin(btn.dataset.skin);
+        burstSparks(e.clientX, e.clientY);
+      });
+    });
   }
 
   function initScrollMeter() {
@@ -258,7 +343,6 @@
     }, 2600);
   }
 
-  /* Optional WebAudio tactile synth groove (zero external files, user-opt-in only) */
   function playSynthPulse(vibe) {
     if (!isAudioOn || !isSpinning) return;
     const AudioCtor = window.AudioContext || window.webkitAudioContext;
@@ -276,7 +360,7 @@
     osc.frequency.setValueAtTime(freq, now);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.055, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.05, now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
 
     osc.connect(gain);
@@ -319,18 +403,26 @@
   }
 
   function buildEqBars() {
-    if (!deckEqBars) return;
-    deckEqBars.innerHTML = '';
-    for (let i = 0; i < 16; i++) {
-      const bar = document.createElement('span');
-      bar.className = 'eq-bar';
-      const dur = (0.4 + ((i * 19) % 7) * 0.08).toFixed(2);
-      const delay = ((i * 0.07) % 0.6).toFixed(2);
-      const peak = 46 + ((i * 29) % 52);
-      bar.style.setProperty('--eq-dur', `${dur}s`);
-      bar.style.setProperty('--eq-delay', `${delay}s`);
-      bar.style.setProperty('--eq-peak', `${peak}%`);
-      deckEqBars.appendChild(bar);
+    if (deckEqBars) {
+      deckEqBars.innerHTML = '';
+      for (let i = 0; i < 16; i++) {
+        const bar = document.createElement('span');
+        bar.className = 'eq-bar';
+        bar.style.setProperty('--eq-dur', `${(0.4 + ((i * 19) % 7) * 0.08).toFixed(2)}s`);
+        bar.style.setProperty('--eq-delay', `${((i * 0.07) % 0.6).toFixed(2)}s`);
+        bar.style.setProperty('--eq-peak', `${46 + ((i * 29) % 52)}%`);
+        deckEqBars.appendChild(bar);
+      }
+    }
+    if (widgetEqBars) {
+      widgetEqBars.innerHTML = '';
+      for (let i = 0; i < 8; i++) {
+        const bar = document.createElement('span');
+        bar.style.setProperty('--eq-dur', `${(0.45 + ((i * 13) % 5) * 0.09).toFixed(2)}s`);
+        bar.style.setProperty('--eq-delay', `${(i * 0.08).toFixed(2)}s`);
+        bar.style.setProperty('--eq-peak', `${48 + ((i * 23) % 48)}%`);
+        widgetEqBars.appendChild(bar);
+      }
     }
   }
 
@@ -350,6 +442,10 @@
       heroQuip.textContent = spec ? spec.quip : vibe.label;
       heroQuip.style.background = vibe.accent;
     }
+    if (widgetTrackTitle) widgetTrackTitle.textContent = vibe.title;
+    if (widgetTrackSub) widgetTrackSub.textContent = vibe.sub;
+    if (widgetLyricPill) widgetLyricPill.textContent = vibe.lyric;
+
     if (window.BounzyEngine && heroBounzy) {
       window.BounzyEngine.setMood(heroBounzy, vibe.mood);
       window.BounzyEngine.poke(heroBounzy);
@@ -387,8 +483,10 @@
       deckSpinBtn.addEventListener('click', () => {
         isSpinning = !isSpinning;
         deckSpinBtn.setAttribute('aria-pressed', isSpinning ? 'true' : 'false');
-        if (deckSpinLabel) deckSpinLabel.textContent = isSpinning ? 'SPINNING' : 'PAUSED';
+        if (deckSpinLabel) deckSpinLabel.textContent = isSpinning ? 'PLAY' : 'PAUSE';
         if (vinylDisc) vinylDisc.classList.toggle('spinning', isSpinning);
+        if (widgetDisc) widgetDisc.classList.toggle('spinning', isSpinning);
+        document.querySelectorAll('.tape-spool').forEach((s) => s.classList.toggle('spinning', isSpinning));
         if (tonearm) tonearm.classList.toggle('playing', isSpinning);
         if (deckEqBars) deckEqBars.classList.toggle('paused', !isSpinning);
         restartBeatEngine();
@@ -398,7 +496,7 @@
       deckAudioBtn.addEventListener('click', () => {
         isAudioOn = !isAudioOn;
         deckAudioBtn.setAttribute('aria-pressed', isAudioOn ? 'true' : 'false');
-        if (deckAudioLabel) deckAudioLabel.textContent = isAudioOn ? 'SYNTH ON' : 'SYNTH OFF';
+        if (deckAudioLabel) deckAudioLabel.textContent = isAudioOn ? 'ON' : 'SYNTH';
         restartBeatEngine();
       });
     }
@@ -412,13 +510,13 @@
     setDeckVibe(0);
   }
 
-  /* Interactive Hands-On Mini Lab */
   function initLab() {
     const tabs = document.querySelectorAll('.lab-tab');
     const panels = {
       karaoke: document.getElementById('labKaraoke'),
       shelves: document.getElementById('labShelves'),
-      radar: document.getElementById('labRadar')
+      radar: document.getElementById('labRadar'),
+      replay: document.getElementById('labReplay')
     };
 
     tabs.forEach((tab) => {
@@ -435,7 +533,6 @@
       });
     });
 
-    // Karaoke Dual-Wave Visualizer
     const vocalBase = [42, 65, 86, 94, 78, 88, 96, 82, 74, 90, 84, 62, 50, 38];
     const instBase = [66, 78, 60, 74, 88, 70, 62, 84, 92, 68, 76, 86, 72, 64];
 
@@ -479,13 +576,10 @@
       }
     }
 
-    if (karaokeFader) {
-      karaokeFader.addEventListener('input', updateKaraokeVisuals);
-    }
+    if (karaokeFader) karaokeFader.addEventListener('input', updateKaraokeVisuals);
     updateKaraokeVisuals();
     setInterval(updateKaraokeVisuals, 180);
 
-    // 3D Physical Book Shelf
     function renderBooks() {
       if (!bookStage) return;
       bookStage.innerHTML = '';
@@ -517,7 +611,6 @@
     }
     renderBooks();
 
-    // Zero-IP Radar Demo
     const codes = ['BNZ4', 'KTV9', 'POP7', 'JAM2', 'VIN8', 'SYNC'];
     let codeCursor = 0;
     function triggerBurst(msg) {
@@ -546,6 +639,23 @@
       newCodeBtn.addEventListener('click', () => {
         codeCursor = (codeCursor + 1) % codes.length;
         if (demoRoomCode) demoRoomCode.textContent = codes[codeCursor];
+      });
+    }
+
+    // Replay Period Switcher
+    if (replayPills) {
+      replayPills.querySelectorAll('[data-period]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          const p = REPLAY_PERIODS[btn.dataset.period] || REPLAY_PERIODS.weekly;
+          replayPills.querySelectorAll('[data-period]').forEach((b) => b.classList.toggle('active', b === btn));
+          if (replayCard) replayCard.style.background = p.bg;
+          if (replayPeriodBadge) replayPeriodBadge.textContent = p.badge;
+          if (replayHours) replayHours.textContent = p.hours;
+          if (replayPlays) replayPlays.textContent = p.plays;
+          if (replayTopTrack) replayTopTrack.textContent = p.track;
+          if (replayTopArtist) replayTopArtist.textContent = p.artist;
+          burstSparks(e.clientX, e.clientY);
+        });
       });
     }
   }
@@ -597,7 +707,8 @@
       });
     }
     if (window.BounzyEngine && creatorBounzy) {
-      window.BounzyEngine.attach(creatorBounzy, { mood: 'SHADES_COOL', dark: isDark });
+      const dark = SITE_SKINS[activeSkinIdx].dark;
+      window.BounzyEngine.attach(creatorBounzy, { mood: 'SHADES_COOL', dark });
       creatorBounzy.addEventListener('click', (e) => {
         window.BounzyEngine.poke(creatorBounzy);
         burstSparks(e.clientX, e.clientY);
@@ -684,10 +795,12 @@
 
       const navVer = document.getElementById('navVersionTag');
       const relTag = document.getElementById('releaseTag');
+      const footerVer = document.getElementById('footerVersionChip');
       const sizeBadge = document.getElementById('apkSizeBadge');
       const dlBtn = document.getElementById('downloadApkBtn');
       if (navVer) navVer.textContent = tag;
       if (relTag) relTag.textContent = `${tag} RELEASE`;
+      if (footerVer) footerVer.textContent = tag;
       if (sizeBadge) sizeBadge.textContent = sizeMb;
       if (dlBtn) dlBtn.href = downloadUrl;
     } catch (_) {
@@ -695,7 +808,7 @@
     }
   }
 
-  initTheme();
+  initThemeSkins();
   initScrollMeter();
   initKineticHeadline();
   initDeck();

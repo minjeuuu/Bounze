@@ -145,7 +145,7 @@ Every built-in launcher icon in **BOUNZE!** is individually designed and switcha
 3. Tap the downloaded APK and allow installation from your browser or file manager if prompted.
 4. Launch **BOUNZE!**, scan your local music folders or explore online streams, and customize your deck skin, mascot, theme, and launcher icon.
 
-**Supported Platforms:** Android 8.0 (API 26) through Android 15 (API 35) on phones, foldables, and tablets.
+**Supported Platforms:** Android 8.0+ (phones, foldables, and tablets).
 
 ---
 

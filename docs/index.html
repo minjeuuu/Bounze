@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>BOUNZE! by Matthew Corpuz - Neo-Brutalist Android Music Deck</title>
-  <meta name="description" content="Tactile Neo-Brutalist Android music workstation by Matthew Corpuz with studio karaoke DSP, monotonic vocal-synced lyrics, background video audio, zero-IP Party and Drop, 3D book shelves, and 16 one-of-one app icons." />
-  <meta property="og:title" content="BOUNZE! by Matthew Corpuz" />
-  <meta property="og:description" content="Neo-Brutalist Android music deck with studio karaoke DSP, vocal-locked lyrics, background video audio, zero-IP Wi-Fi rooms, 3D shelves, and reactive Bounzy companions." />
+  <title>BOUNZE! - Neo-Brutalist Android Music Workstation</title>
+  <meta name="description" content="Tactile Neo-Brutalist Android music deck crafted by Matthew Corpuz with 2048-pt STFT studio karaoke DSP, monotonic vocal-locked lyrics, background video audio, zero-IP Party and Drop, 3D book shelves, 36 live widgets, and 16 one-of-one app icons." />
+  <meta property="og:title" content="BOUNZE! - Neo-Brutalist Android Music Workstation" />
+  <meta property="og:description" content="Studio karaoke DSP, vocal-locked lyrics, background video audio, zero-IP Wi-Fi rooms, 3D book shelves, 36 live widgets, and animated Bounzy companions." />
   <meta property="og:type" content="website" />
   <meta property="og:image" content="https://minjeuuu.github.io/Bounze/assets/bounze-icon.svg" />
   <link id="siteFavicon" rel="icon" type="image/svg+xml" href="assets/bounze-icon.svg" />
@@ -20,7 +20,7 @@
   <div class="bg-grid" aria-hidden="true"></div>
   <div id="sparkLayer" class="spark-layer" aria-hidden="true"></div>
 
-  <!-- Floating Tactile Studio Navigation -->
+  <!-- Zero-Scroll Floating Neo-Brutalist Navigation Dock -->
   <header class="dock-wrap">
     <nav class="dock-bar" aria-label="Primary Navigation">
       <a href="#top" class="dock-status" aria-label="Scroll to top">
@@ -28,21 +28,14 @@
         <span id="navVersionTag">v3.8.0</span>
       </a>
       <div class="dock-links">
-        <a href="#features">Engines</a>
-        <a href="#lab">Try Live</a>
-        <a href="#playground">Mascot</a>
+        <a href="#lab">Lab</a>
+        <a href="#widgets">Widgets</a>
         <a href="#icons">Icons</a>
         <a href="#release">Get App</a>
-        <a href="#creator">Links</a>
       </div>
-      <button type="button" id="themeToggleBtn" class="theme-toggle" aria-label="Toggle dark or light mode" title="Switch Paper / Obsidian theme">
-        <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="4"/>
-          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
-        </svg>
-        <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-        </svg>
+      <button type="button" id="themeCycleBtn" class="theme-cycle" aria-label="Cycle Neo-Brutalist color theme" title="Switch Theme">
+        <span class="swatch-dot" id="themeSwatchDot" aria-hidden="true"></span>
+        <span id="themeCycleName" class="theme-cycle-name">PAPER</span>
       </button>
     </nav>
   </header>
@@ -54,8 +47,8 @@
         <div class="hero-copy reveal">
           <div class="sticker-row">
             <span class="sticker sticker-ink">MATTHEW CORPUZ</span>
-            <span class="sticker sticker-pink">NEO-BRUTALIST DECK</span>
-            <span class="sticker sticker-cyan">ANDROID 8 - 15</span>
+            <span class="sticker sticker-pink tilt-neg">NEO-BRUTALIST DECK</span>
+            <span class="sticker sticker-cyan tilt-pos">ANDROID 8.0+</span>
           </div>
 
           <h1 class="kinetic-title" aria-label="Music built to bounce, sing, and move.">
@@ -73,7 +66,7 @@
           </h1>
 
           <p class="hero-lead">
-            A hyper-tactile Android music workstation with 2048-pt STFT studio karaoke, monotonic vocal-locked lyrics,
+            A tactile Android music workstation with 2048-pt STFT studio karaoke, monotonic vocal-locked lyrics,
             background video audio, zero-IP Wi-Fi rooms, 3D book shelves, and a live mascot that feels every beat.
           </p>
 
@@ -92,20 +85,29 @@
             </a>
           </div>
 
+          <!-- Instant 4-Theme Palette Strip -->
+          <div class="palette-bar" role="group" aria-label="Live Neo-Brutalist page theme">
+            <span class="palette-lbl">VIBE SKIN</span>
+            <button type="button" class="pal-btn active" data-skin="paper">PAPER LIME</button>
+            <button type="button" class="pal-btn" data-skin="obsidian">OBSIDIAN</button>
+            <button type="button" class="pal-btn" data-skin="pop">PINK POP</button>
+            <button type="button" class="pal-btn" data-skin="cyber">CYBER MINT</button>
+          </div>
+
           <div class="metric-strip">
-            <div class="metric-chip">
+            <div class="metric-chip chip-lime">
               <strong class="counter" data-target="36">36</strong>
               <span>Live Widgets</span>
             </div>
-            <div class="metric-chip">
+            <div class="metric-chip chip-pink">
               <strong class="counter" data-target="16">16</strong>
               <span>Unique Icons</span>
             </div>
-            <div class="metric-chip">
+            <div class="metric-chip chip-cyan">
               <strong class="counter" data-target="14">14</strong>
               <span>Karaoke DSP</span>
             </div>
-            <div class="metric-chip">
+            <div class="metric-chip chip-gold">
               <strong>1080p</strong>
               <span>Replay MP4</span>
             </div>
@@ -113,65 +115,77 @@
         </div>
 
         <!-- Interactive Live Turntable, Synth Groove & Reactive Bounzy Deck -->
-        <div class="stage-col reveal" style="--reveal-delay:110ms">
-          <div class="brutal-deck" id="liveDeck">
-            <div class="deck-topbar">
+        <div class="stage-col reveal" style="--reveal-delay:100ms">
+          <div class="brutal-deck window-frame" id="liveDeck">
+            <!-- Rotating Neo-Brutalist Stamp Badge -->
+            <div class="burst-stamp" aria-hidden="true">
+              <span>LIVE<br/>DECK</span>
+            </div>
+
+            <div class="window-chrome">
+              <div class="win-dots" aria-hidden="true">
+                <span class="wd wd-pink"></span>
+                <span class="wd wd-gold"></span>
+                <span class="wd wd-lime"></span>
+              </div>
               <div class="deck-brand-pill">
                 <img id="deckBrandIcon" src="assets/bounze-icon.svg" alt="BOUNZE app icon" class="deck-mini-icon" />
-                <span>INTERACTIVE DECK</span>
+                <span>TURNTABLE.EXE</span>
               </div>
               <div class="deck-controls">
                 <button type="button" id="deckAudioBtn" class="spin-toggle" aria-pressed="false" title="Toggle live WebAudio synth groove">
                   <span class="audio-led" aria-hidden="true"></span>
-                  <span id="deckAudioLabel">SYNTH OFF</span>
+                  <span id="deckAudioLabel">SYNTH</span>
                 </button>
                 <button type="button" id="deckSpinBtn" class="spin-toggle" aria-pressed="true">
                   <span class="spin-led" aria-hidden="true"></span>
-                  <span id="deckSpinLabel">SPINNING</span>
+                  <span id="deckSpinLabel">PLAY</span>
                 </button>
               </div>
             </div>
 
-            <div class="deck-stage-body">
-              <div class="vinyl-bay">
-                <div class="vinyl-disc spinning" id="vinylDisc">
-                  <div class="vinyl-grooves"></div>
-                  <div class="vinyl-label" id="vinylLabel">
-                    <span class="vinyl-code" id="vinylCode">POP</span>
-                    <span class="vinyl-hole"></span>
+            <div class="deck-inner">
+              <div class="deck-stage-body">
+                <div class="vinyl-bay">
+                  <div class="vinyl-disc spinning" id="vinylDisc">
+                    <div class="vinyl-grooves"></div>
+                    <div class="vinyl-label" id="vinylLabel">
+                      <span class="vinyl-code" id="vinylCode">POP</span>
+                      <span class="vinyl-hole"></span>
+                    </div>
+                  </div>
+                  <div class="tonearm playing" id="tonearm" aria-hidden="true">
+                    <div class="tonearm-pivot"></div>
+                    <div class="tonearm-rod"></div>
+                    <div class="tonearm-head"></div>
                   </div>
                 </div>
-                <div class="tonearm playing" id="tonearm" aria-hidden="true">
-                  <div class="tonearm-pivot"></div>
-                  <div class="tonearm-rod"></div>
-                  <div class="tonearm-head"></div>
+
+                <div class="deck-bounzy-bay">
+                  <div class="speech-bubble" id="heroQuip">GROOVIN!</div>
+                  <canvas id="heroBounzy" width="150" height="150" aria-label="Interactive animated Bounzy mascot"></canvas>
+                  <span class="tap-hint">TAP BOUNZY</span>
                 </div>
               </div>
 
-              <div class="deck-bounzy-bay">
-                <div class="speech-bubble" id="heroQuip">GROOVIN!</div>
-                <canvas id="heroBounzy" width="150" height="150" aria-label="Interactive animated Bounzy mascot"></canvas>
-                <span class="tap-hint">TAP BOUNZY</span>
+              <!-- Live Word-by-Word Synced Lyric Sweep -->
+              <div class="deck-lyric-bar">
+                <span class="lyric-tag" id="deckBpmTag">124 BPM</span>
+                <div id="deckLyricWords" class="deck-lyric-words" aria-live="polite"></div>
               </div>
+
+              <div class="eq-bars" id="deckEqBars" aria-hidden="true"></div>
+
+              <div class="vibe-pads" id="vibePads" role="tablist" aria-label="Demo music mood"></div>
             </div>
-
-            <!-- Live Word-by-Word Synced Lyric Sweep -->
-            <div class="deck-lyric-bar">
-              <span class="lyric-tag" id="deckBpmTag">124 BPM</span>
-              <div id="deckLyricWords" class="deck-lyric-words" aria-live="polite"></div>
-            </div>
-
-            <div class="eq-bars" id="deckEqBars" aria-hidden="true"></div>
-
-            <div class="vibe-pads" id="vibePads" role="tablist" aria-label="Demo music mood"></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Tilted Kinetic Neo-Brutalist Ticker Tape (strictly clipped for zero mobile horizontal scroll) -->
+    <!-- Double Counter-Scrolling Neo-Brutalist Kinetic Tape Ribbons (strictly clipped) -->
     <div class="ticker-clip" aria-hidden="true">
-      <div class="ticker-band">
+      <div class="ticker-band ticker-a">
         <div class="ticker-track">
           <span>STUDIO KARAOKE DSP</span><i>*</i>
           <span>VOCAL-LOCKED LYRICS</span><i>*</i>
@@ -179,7 +193,7 @@
           <span>ZERO-IP PARTY &amp; DROP</span><i>*</i>
           <span>3D BOOK SHELVES</span><i>*</i>
           <span>1080P REPLAY STORIES</span><i>*</i>
-          <span>36 REAL-TIME WIDGETS</span><i>*</i>
+          <span>36 LIVE WIDGETS</span><i>*</i>
           <span>16 ONE-OF-ONE ICONS</span><i>*</i>
           <span>STUDIO KARAOKE DSP</span><i>*</i>
           <span>VOCAL-LOCKED LYRICS</span><i>*</i>
@@ -187,13 +201,31 @@
           <span>ZERO-IP PARTY &amp; DROP</span><i>*</i>
           <span>3D BOOK SHELVES</span><i>*</i>
           <span>1080P REPLAY STORIES</span><i>*</i>
-          <span>36 REAL-TIME WIDGETS</span><i>*</i>
+          <span>36 LIVE WIDGETS</span><i>*</i>
           <span>16 ONE-OF-ONE ICONS</span><i>*</i>
+        </div>
+      </div>
+      <div class="ticker-band ticker-b">
+        <div class="ticker-track ticker-reverse">
+          <span>HI-RES FLAC &amp; WAV</span><i>//</i>
+          <span>COVER-SAFE STREAMS</span><i>//</i>
+          <span>800+ LANGUAGE TRANSLATION</span><i>//</i>
+          <span>TV CAST STAGES</span><i>//</i>
+          <span>ZEN FOCUS DESK</span><i>//</i>
+          <span>CREATIVE PRINT LAB</span><i>//</i>
+          <span>ADAPTIVE PHONE &amp; TABLET</span><i>//</i>
+          <span>HI-RES FLAC &amp; WAV</span><i>//</i>
+          <span>COVER-SAFE STREAMS</span><i>//</i>
+          <span>800+ LANGUAGE TRANSLATION</span><i>//</i>
+          <span>TV CAST STAGES</span><i>//</i>
+          <span>ZEN FOCUS DESK</span><i>//</i>
+          <span>CREATIVE PRINT LAB</span><i>//</i>
+          <span>ADAPTIVE PHONE &amp; TABLET</span><i>//</i>
         </div>
       </div>
     </div>
 
-    <!-- Core Feature Bento Grid (6 Unique Custom SVG Icons) -->
+    <!-- Core Feature Bento Grid (6 Unique Custom SVG Icons + Brutalist Window Stripes) -->
     <section id="features" class="section">
       <div class="wrap">
         <div class="section-head reveal">
@@ -220,6 +252,7 @@
               2048-pt STFT M/S Wiener center-vocal nulling with 14 genre presets, Full Instrumental, Guide Vocal, Duet,
               and Acapella modes, plus +/-12 semitone transpose and 10-band EQ.
             </p>
+            <div class="card-tags"><span>2048-PT STFT</span><span>14 PRESETS</span></div>
           </article>
 
           <article class="nb-card reveal" style="--card-accent:#7CD4FF; --reveal-delay:55ms">
@@ -238,6 +271,7 @@
               Monotonic syllable-by-syllable sweep, local LRC auto-alignment, live radio ICY sync, SponsorBlock video
               timing, and 3-line translation plus pronunciation across 800+ languages.
             </p>
+            <div class="card-tags"><span>AUTO-ALIGN</span><span>800+ LANGS</span></div>
           </article>
 
           <article class="nb-card reveal" style="--card-accent:#FF9DE2; --reveal-delay:110ms">
@@ -254,9 +288,10 @@
             </div>
             <h3>Background Video Audio</h3>
             <p>
-              Keep listening to the exact video audio when closing Now Playing, browsing other tabs, or locking the screen.
+              Keep listening to exact video audio when closing Now Playing, browsing other tabs, or locking the screen.
               Cover-safe metadata protection and exact-title audio matching built in.
             </p>
+            <div class="card-tags"><span>ZERO STOP</span><span>COVER SAFE</span></div>
           </article>
 
           <article class="nb-card reveal" style="--card-accent:#FFD84D; --reveal-delay:165ms">
@@ -275,6 +310,7 @@
               Host synchronized Wi-Fi listening rooms with 4-letter codes, QR invites, and shared queues, or throw complete
               tracks with full tags, HD cover art, and .lrc files over NSD radar.
             </p>
+            <div class="card-tags"><span>ZERO IP</span><span>FULL BUNDLE</span></div>
           </article>
 
           <article class="nb-card reveal" style="--card-accent:#C7B8FF; --reveal-delay:220ms">
@@ -294,6 +330,7 @@
               Real hardcover track books with spring pull-out and neighbor-lean physics, individual track covers, plus a
               unified Track, Artist, and Album Creative Export Studio.
             </p>
+            <div class="card-tags"><span>3D PHYSICS</span><span>8 PRINT TEMPLATES</span></div>
           </article>
 
           <article class="nb-card reveal" style="--card-accent:#FF785A; --reveal-delay:275ms">
@@ -313,102 +350,197 @@
               Weekly, monthly, quarterly, and yearly track-matched Replay stories exported to crisp 1080p 30fps MP4,
               plus 36 live audio-reactive home screen widgets and full TV Cast stages.
             </p>
+            <div class="card-tags"><span>1080P MP4</span><span>TV CAST</span></div>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- Interactive Hands-On Mini Lab (Try Karaoke DSP, 3D Physics Shelves, Zero-IP Radar) -->
+    <!-- Interactive 4-Tab Hands-On Studio Lab -->
     <section id="lab" class="section">
       <div class="wrap">
-        <div class="lab-shell reveal">
-          <div class="lab-header">
-            <div>
-              <span class="sticker sticker-gold">INTERACTIVE DEMO LAB</span>
-              <h2>Touch the mechanics right here.</h2>
+        <div class="lab-shell window-frame reveal">
+          <div class="window-chrome chrome-light">
+            <div class="win-dots" aria-hidden="true">
+              <span class="wd wd-pink"></span>
+              <span class="wd wd-gold"></span>
+              <span class="wd wd-lime"></span>
             </div>
-            <div class="lab-tabs" role="tablist" aria-label="Interactive engine demos">
-              <button type="button" class="lab-tab active" data-lab="karaoke" role="tab" aria-selected="true">Karaoke DSP</button>
-              <button type="button" class="lab-tab" data-lab="shelves" role="tab" aria-selected="false">3D Book Shelf</button>
-              <button type="button" class="lab-tab" data-lab="radar" role="tab" aria-selected="false">Zero-IP Radar</button>
+            <span class="chrome-title">BOUNZE_INTERACTIVE_LAB.APP</span>
+            <span class="chrome-pill">HANDS-ON</span>
+          </div>
+
+          <div class="lab-body">
+            <div class="lab-header">
+              <div>
+                <span class="sticker sticker-gold">TOUCH &amp; TEST LIVE</span>
+                <h2>Play with the mechanics.</h2>
+              </div>
+              <div class="lab-tabs" role="tablist" aria-label="Interactive engine demos">
+                <button type="button" class="lab-tab active" data-lab="karaoke" role="tab" aria-selected="true">Karaoke DSP</button>
+                <button type="button" class="lab-tab" data-lab="shelves" role="tab" aria-selected="false">3D Shelf</button>
+                <button type="button" class="lab-tab" data-lab="radar" role="tab" aria-selected="false">Zero-IP Radar</button>
+                <button type="button" class="lab-tab" data-lab="replay" role="tab" aria-selected="false">Replay Story</button>
+              </div>
+            </div>
+
+            <!-- Panel 1: Live Karaoke Vocal Nulling Fader -->
+            <div id="labKaraoke" class="lab-panel">
+              <div class="karaoke-stage">
+                <div class="karaoke-meters">
+                  <div class="meter-box">
+                    <span class="meter-lbl">CENTER VOCAL NULL</span>
+                    <strong id="nullDbValue">-32.4 dB</strong>
+                  </div>
+                  <div class="meter-box">
+                    <span class="meter-lbl">STEREO INSTRUMENTAL</span>
+                    <strong id="instPresValue">98% WIDE</strong>
+                  </div>
+                  <div class="meter-box">
+                    <span class="meter-lbl">ACTIVE MODE</span>
+                    <strong id="karaokeModeValue">INSTRUMENTAL</strong>
+                  </div>
+                </div>
+
+                <div class="dual-wave-stage">
+                  <div class="wave-lane">
+                    <span class="lane-tag lane-pink">CENTER VOCALS</span>
+                    <div id="vocalWaveBars" class="mini-bars"></div>
+                  </div>
+                  <div class="wave-lane">
+                    <span class="lane-tag lane-lime">STEREO INSTRUMENTAL</span>
+                    <div id="instWaveBars" class="mini-bars"></div>
+                  </div>
+                </div>
+
+                <div class="fader-row">
+                  <label for="karaokeFader">VOCAL CANCEL STRENGTH</label>
+                  <input id="karaokeFader" type="range" min="0" max="100" value="92" />
+                  <span id="karaokePct" class="mono-readout">92%</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel 2: Interactive 3D Physical Hardcover Book Shelf -->
+            <div id="labShelves" class="lab-panel hidden">
+              <div class="shelf-demo">
+                <div class="shelf-caption-row">
+                  <span class="mono-readout" id="shelfActiveInfo">TAP ANY BOOK TO PULL IT OUT &amp; LEAN NEIGHBORS</span>
+                </div>
+                <div class="book-stage" id="bookStage" role="list" aria-label="Interactive 3D album books"></div>
+                <div class="shelf-ledge" aria-hidden="true"></div>
+              </div>
+            </div>
+
+            <!-- Panel 3: Zero-IP NSD Wi-Fi Radar & Instant Throw -->
+            <div id="labRadar" class="lab-panel hidden">
+              <div class="radar-demo">
+                <div class="radar-scope" id="radarScope">
+                  <span class="radar-ring r1"></span>
+                  <span class="radar-ring r2"></span>
+                  <span class="radar-ring r3"></span>
+                  <span class="radar-sweep"></span>
+                  <span class="radar-core">YOU</span>
+                  <button type="button" class="radar-peer p1" data-peer="Studio Tablet">TAB</button>
+                  <button type="button" class="radar-peer p2" data-peer="Friend Phone">PHN</button>
+                  <button type="button" class="radar-peer p3" data-peer="Living Room TV">TV</button>
+                </div>
+                <div class="radar-info">
+                  <div class="room-code-card">
+                    <span>PARTY ROOM CODE</span>
+                    <strong id="demoRoomCode">BNZ4</strong>
+                  </div>
+                  <p id="radarStatusText">
+                    Zero IP addresses needed. Nearby BOUNZE! devices appear automatically over local Wi-Fi NSD radar.
+                    Tap a peer dot or hit Throw Track to test a bundle burst.
+                  </p>
+                  <div class="radar-actions">
+                    <button type="button" id="throwBurstBtn" class="nb-btn nb-btn-lime nb-btn-sm">Throw Track + LRC</button>
+                    <button type="button" id="newCodeBtn" class="nb-btn nb-btn-paper nb-btn-sm">New Room Code</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel 4: Interactive Neo-Brutalist Replay Story Preview -->
+            <div id="labReplay" class="lab-panel hidden">
+              <div class="replay-demo">
+                <div class="replay-card" id="replayCard">
+                  <div class="replay-halftone" aria-hidden="true"></div>
+                  <div class="replay-top">
+                    <span class="replay-badge" id="replayPeriodBadge">WEEKLY REPLAY</span>
+                    <span class="replay-spec">1080x1920 * 30FPS</span>
+                  </div>
+                  <div class="replay-stat-big">
+                    <strong id="replayHours">18.4 HRS</strong>
+                    <span id="replayPlays">142 PLAYS * 24-BIT LOSSLESS</span>
+                  </div>
+                  <div class="replay-track-box">
+                    <span class="replay-rank">#1</span>
+                    <div>
+                      <strong id="replayTopTrack">Starlight Overdrive</strong>
+                      <span id="replayTopArtist">Midnight Collective</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="replay-controls">
+                  <h3>Track-Matched Replay Stories</h3>
+                  <p>
+                    Switch between Weekly, Monthly, Quarterly, and Yearly editions across your full listening history.
+                    Every card adapts its Neo-Brutalist palette to your #1 track and exports cleanly to PNG or 1080p MP4.
+                  </p>
+                  <div class="replay-pills" id="replayPills">
+                    <button type="button" class="mood-chip active" data-period="weekly">Weekly</button>
+                    <button type="button" class="mood-chip" data-period="monthly">Monthly</button>
+                    <button type="button" class="mood-chip" data-period="quarterly">Quarterly</button>
+                    <button type="button" class="mood-chip" data-period="yearly">Yearly</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Animated Neo-Brutalist Home Screen Widgets Preview -->
+    <section id="widgets" class="section">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <span class="sticker sticker-pink">36 LIVE GLANCE WIDGETS</span>
+          <h2>Widgets that actually move in real time.</h2>
+          <p>Audio-reactive decks, lyric pills, Bauhaus grids, and cassette counters synced straight to playback.</p>
+        </div>
+
+        <div class="widgets-grid">
+          <div class="mini-widget w-vinyl reveal">
+            <div class="w-head"><span>VINYL DECK 2x2</span><span class="w-live">LIVE</span></div>
+            <div class="w-vinyl-row">
+              <div class="mini-disc spinning" id="widgetDisc"><span></span></div>
+              <div class="w-meta">
+                <strong id="widgetTrackTitle">Hype Groove</strong>
+                <span id="widgetTrackSub">FLAC 24-BIT</span>
+              </div>
             </div>
           </div>
 
-          <!-- Panel 1: Live Karaoke Vocal Nulling Fader -->
-          <div id="labKaraoke" class="lab-panel">
-            <div class="karaoke-stage">
-              <div class="karaoke-meters">
-                <div class="meter-box">
-                  <span class="meter-lbl">CENTER VOCAL NULL</span>
-                  <strong id="nullDbValue">-32.4 dB</strong>
-                </div>
-                <div class="meter-box">
-                  <span class="meter-lbl">STEREO INSTRUMENTAL</span>
-                  <strong id="instPresValue">98% WIDE</strong>
-                </div>
-                <div class="meter-box">
-                  <span class="meter-lbl">MODE</span>
-                  <strong id="karaokeModeValue">INSTRUMENTAL</strong>
-                </div>
-              </div>
-
-              <div class="dual-wave-stage">
-                <div class="wave-lane">
-                  <span class="lane-tag lane-pink">CENTER VOCALS</span>
-                  <div id="vocalWaveBars" class="mini-bars"></div>
-                </div>
-                <div class="wave-lane">
-                  <span class="lane-tag lane-lime">STEREO INSTRUMENTAL</span>
-                  <div id="instWaveBars" class="mini-bars"></div>
-                </div>
-              </div>
-
-              <div class="fader-row">
-                <label for="karaokeFader">VOCAL CANCEL STRENGTH</label>
-                <input id="karaokeFader" type="range" min="0" max="100" value="92" />
-                <span id="karaokePct" class="mono-readout">92%</span>
-              </div>
-            </div>
+          <div class="mini-widget w-bauhaus reveal" style="--reveal-delay:60ms">
+            <div class="w-head"><span>BAUHAUS EQ 4x2</span><span class="w-live">60HZ</span></div>
+            <div class="w-bauhaus-bars" id="widgetEqBars"></div>
           </div>
 
-          <!-- Panel 2: Interactive 3D Physical Hardcover Book Shelf -->
-          <div id="labShelves" class="lab-panel hidden">
-            <div class="shelf-demo">
-              <div class="shelf-caption-row">
-                <span class="mono-readout" id="shelfActiveInfo">TAP ANY BOOK TO PULL IT OUT &amp; LEAN NEIGHBORS</span>
-              </div>
-              <div class="book-stage" id="bookStage" role="list" aria-label="Interactive 3D album books"></div>
-              <div class="shelf-ledge" aria-hidden="true"></div>
-            </div>
+          <div class="mini-widget w-lyric reveal" style="--reveal-delay:120ms">
+            <div class="w-head"><span>SYNCED PILL 4x1</span><span class="w-live">LRC</span></div>
+            <div class="w-lyric-pill" id="widgetLyricPill">Feel the bass kick right through the floor</div>
           </div>
 
-          <!-- Panel 3: Zero-IP NSD Wi-Fi Radar & Instant Throw -->
-          <div id="labRadar" class="lab-panel hidden">
-            <div class="radar-demo">
-              <div class="radar-scope" id="radarScope">
-                <span class="radar-ring r1"></span>
-                <span class="radar-ring r2"></span>
-                <span class="radar-ring r3"></span>
-                <span class="radar-sweep"></span>
-                <span class="radar-core">YOU</span>
-                <button type="button" class="radar-peer p1" data-peer="Studio Tablet">TAB</button>
-                <button type="button" class="radar-peer p2" data-peer="Friend Phone">PHN</button>
-                <button type="button" class="radar-peer p3" data-peer="Living Room TV">TV</button>
-              </div>
-              <div class="radar-info">
-                <div class="room-code-card">
-                  <span>PARTY ROOM CODE</span>
-                  <strong id="demoRoomCode">BNZ4</strong>
-                </div>
-                <p id="radarStatusText">
-                  Zero IP addresses needed. Nearby BOUNZE! devices appear automatically over local Wi-Fi NSD radar.
-                  Tap a peer dot or hit Throw Track to test a bundle burst.
-                </p>
-                <div class="radar-actions">
-                  <button type="button" id="throwBurstBtn" class="nb-btn nb-btn-lime nb-btn-sm">Throw Track + LRC</button>
-                  <button type="button" id="newCodeBtn" class="nb-btn nb-btn-paper nb-btn-sm">New Room Code</button>
-                </div>
-              </div>
+          <div class="mini-widget w-cassette reveal" style="--reveal-delay:180ms">
+            <div class="w-head"><span>TAPE DECK 4x2</span><span class="w-live">TAPE</span></div>
+            <div class="w-tape-box">
+              <span class="tape-spool spinning"></span>
+              <span class="tape-bridge">SIDE A * 02:14</span>
+              <span class="tape-spool spinning"></span>
             </div>
           </div>
         </div>
@@ -474,7 +606,7 @@
           <h2>Get BOUNZE! on Android</h2>
           <p class="ticket-lead">
             Direct signed release build hosted on GitHub Releases. Adaptive layouts for phones, foldables, and tablets
-            running Android 8.0 through Android 15.
+            running Android 8.0+.
           </p>
           <ul class="ticket-list">
             <li>16 completely unique launcher icons synced natively with Android adaptive mipmaps</li>
@@ -586,10 +718,13 @@
     <div class="wrap footer-inner">
       <div class="footer-brand">
         <img id="footerIcon" src="assets/bounze-icon.svg" alt="BOUNZE icon" class="footer-icon" />
-        <span>BOUNZE! by Matthew Corpuz</span>
+        <span class="footer-wordmark">BOUNZE!</span>
+        <span id="footerVersionChip" class="footer-ver">v3.8.0</span>
       </div>
       <div class="footer-right">
-        <span class="mono-muted">Android Music Workstation</span>
+        <a href="https://github.com/minjeuuu/Bounze" target="_blank" rel="noopener" class="footer-pill">GitHub</a>
+        <a href="https://www.facebook.com/anmnso" target="_blank" rel="noopener" class="footer-pill">Facebook</a>
+        <a href="https://www.instagram.com/an_mnso" target="_blank" rel="noopener" class="footer-pill">Instagram</a>
         <a href="#top" class="top-chip">Top</a>
       </div>
     </div>
